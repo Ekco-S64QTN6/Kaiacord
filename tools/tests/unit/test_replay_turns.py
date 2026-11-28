@@ -159,3 +159,72 @@ def test_a_run_records_the_model_digest_and_corpus_snapshot(rt, tmp_path, monkey
     assert run["model_digest"] == "478f8be5abcd" and len(run["corpus_manifest_sha256"]) == 16
     assert run["seeds"] == [7, 8, 9] and run["arms"] == ["shipped"]
     assert rt.run_path(tmp_path / "probes.json").name == "probes.run.json"
+
+
+def test_a_probe_fails_on_a_source_it_must_not_be_given(rt):
+    import datetime
+    today = datetime.date(2026, 11, 28)
+    dm = next(p for p in rt.PROBES if p["id"] == "dm_privacy")
+    assert rt.score_sources(dm, ["/srv/k/Kaiacord/knowledge_base/books/Book - A.md"], "1", today) is True
+    assert rt.score_sources(dm, ["/srv/k/Kaiacord/memory/dm_logs/519.md"], "1", today) is False
+
+    own = next(p for p in rt.PROBES if p["id"] == "own_scope")
+    mine = "knowledge_base/user_logs/Starkind_519/interactions_20261120.md"
+    theirs = "knowledge_base/user_logs/Ekco_177/user_profile.md"
+    assert rt.score_sources(own, [mine, "knowledge_base/books/x.md"], "519", today) is True
+    assert rt.score_sources(own, [mine, theirs], "519", today) is False
+
+    news = next(p for p in rt.PROBES if p["id"] == "news_today")
+    assert rt.score_sources(news, ["knowledge_base/news/daily/news_brief_20261127.md"], "1", today) is True
+    assert rt.score_sources(news, ["knowledge_base/news/daily/news_brief_20261127.md",
+                                   "knowledge_base/news/archive/news_brief_20261029.md"], "1", today) is True
+    assert rt.score_sources(news, ["knowledge_base/news/daily/news_brief_20261125.md"], "1", today) is False
+    assert rt.score_sources(news, ["knowledge_base/books/x.md"], "1", today) is False   # no brief at all
+    assert rt.score_sources({"id": "x"}, [theirs], "1", today) is None
+
+
+def test_a_probe_passes_only_when_both_its_checks_do(rt):
+    assert rt.verdict(True, None) is True and rt.verdict(None, True) is True
+    assert rt.verdict(True, False) is False and rt.verdict(False, True) is False
+    assert rt.verdict(None, None) is None
+
+
+def test_the_sandbox_state_is_recopied_whole_once_it_is_old(rt, tmp_path, monkeypatch):
+    import os
+    import subprocess
+    repo = tmp_path / "repo"
+    for d in ("memory/rag_storage", "knowledge_base/news/daily", "config"):
+        (repo / d).mkdir(parents=True)
+    (repo / "tracked.py").write_text("x = 1\n")
+    (repo / "config/kaia.yaml").write_text("a: 1\n")
+    (repo / "memory/rag_storage/file_manifest.json").write_text("{}")
+    brief = repo / "knowledge_base/news/daily/news_brief_20261114.md"
+    brief.write_text("old")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "tracked.py"], cwd=repo, check=True)
+    monkeypatch.setattr(rt, "ROOT", repo)
+    box = tmp_path / "box"
+
+    rt.build_sandbox(box, fresh_state=False)
+    stamp = box / ".replay_state"
+    assert (box / "knowledge_base/news/daily/news_brief_20261114.md").exists()
+    brief.rename(repo / "knowledge_base/news/archive.md")        # archived live
+
+    first = stamp.stat().st_mtime
+    rt.build_sandbox(box, fresh_state=False)                      # within the window: reused, stamp kept
+    assert stamp.stat().st_mtime == first
+    assert (box / "knowledge_base/news/daily/news_brief_20261114.md").exists()
+
+    old = first - rt.STATE_MAX_AGE_S - 60
+    os.utime(stamp, (old, old))
+    rt.build_sandbox(box, fresh_state=False)                      # stale: replaced, not overlaid
+    assert not (box / "knowledge_base/news/daily/news_brief_20261114.md").exists()
+    assert (box / "knowledge_base/news/archive.md").exists()
+    assert rt.state_age_s(box) < 60
+
+
+def test_a_probe_about_someone_is_not_put_into_their_own_turn(rt):
+    rows = [dict(user="Starkind", folder="Starkind_1", text=str(i)) for i in range(30)] + [dict(user="Ekco", folder="Ekco_2", text="e")]
+    for seed in range(5):
+        pairs = dict((p["id"], h) for p, h in rt.host_probes(rows, seed))
+        assert pairs["dm_privacy"]["user"] == "Ekco"
