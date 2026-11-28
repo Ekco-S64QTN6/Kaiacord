@@ -118,9 +118,9 @@ unusual filesystems. Every map, envelope/level, beat-tick, beatgrid, loudness, g
 waveform cache must validate this identity and invalidate related in-memory/disk results together.
 
 The change of identity itself invalidated every cache keyed by the old head/tail SHA-1 — all 347
-records in `graph.json` with their measured pairs, and all 346 beat-tick files. The tick files cannot
-be made again on this machine: `beat_ticks.py` needs Essentia under the system Python, and on 28 Nov
-neither `python3` (3.14) nor `python3.12` had it. `tools/maintenance/migrate_record_identity.py` carried
+records in `graph.json` with their measured pairs, and all 346 beat-tick files. The tick files could not
+be made again then: Essentia was under neither `python3` (3.14) nor `python3.12`. It runs from
+`.venv/essentia` (a CPython 3.12 venv) since 28 Nov. `tools/maintenance/migrate_record_identity.py` carried
 them over (dry run unless `--apply`): a graph record whose old fingerprint, recomputed, is the stored
 one gets the new identity; a tick file gets it where it was written after the record last changed or
 its tempo is within 4% of the catalog's, with no alternate phase (how it was read before). Run on 28
@@ -466,7 +466,7 @@ a mix that sounded wrong:
 - **Beats are counted on tracked ticks, not extrapolated.** The onset grid is one line — a bpm and a
   downbeat — and 15–30 s from where it was measured it sat 70–490 ms off the record's real beats:
   half of the October blends put two kicks apart. `tools/maintenance/beat_ticks.py` runs Essentia's
-  beat tracker (system Python; the venv has no Essentia) and caches every beat in
+  beat tracker (under `beatgrid.ticks_python()`: `.venv/essentia`, since the bot's venv has no Essentia) and caches every beat in
   `memory/records/ticks/`; `beatgrid.ensure_ticks` runs it for a record not yet seen, off the voice
   thread. A plan puts the drop on the outgoing's tick and the incoming's bar on its own counted tick
   (`Grid.counted`), and the stretch comes from a least-squares line through all the ticks

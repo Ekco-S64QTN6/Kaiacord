@@ -1022,8 +1022,8 @@ that are easy to break:
   transition: taste is judged by listening, not by a test.
 - **Every audio-derived cache is keyed by `audio_identity.audio_signature`** (a BLAKE2 of the whole
   payload, tags excluded), not path or mtime. Changing what the identity is invalidates every cache
-  keyed by it — the graph's measured pairs and the beat ticks, which cannot be found again while
-  Essentia is missing from the system Python — so it ships with a migration
+  keyed by it — the graph's measured pairs (hours of CPU) and the beat ticks (Essentia, run from
+  `.venv/essentia`) — so it ships with a migration
   (`tools/maintenance/migrate_record_identity.py`).
 - **None of it runs in the 20 ms callback:** profiles, hashing and planning are on worker threads or
   `records_graph.py`'s process.
