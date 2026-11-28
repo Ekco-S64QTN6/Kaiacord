@@ -1596,7 +1596,8 @@ retrieval never reported:
   `include_news=False`, and the scorer drops every news node then — the corpus that costs a
   Gemini call a day was never retrieved. News is included when the turn asks about it; a turn
   asking for what is *current* is also offered the newest briefs on its topic
-  (`_latest_news_candidates`), and one that names its period ("in June") is not decayed by age.
+  (`_latest_news_candidates`; with no topic, "anything interesting in the news today?", at the pool's best
+  score, since a timeless transcript outranked the day's brief), and one that names its period ("in June") is not decayed by age.
   And four words or fewer meant casual, which searches only profiles and logs, so "who wrote
   Neuromancer?" never reached the book — `_is_short_question` keeps real short questions out of
   that bucket. Check a change here by asking the index real questions, not by reading scores.

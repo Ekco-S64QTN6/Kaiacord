@@ -76,6 +76,8 @@ _NEWS_FILLER = frozenset("""
 news headlines headline latest today tonight recent recently current events this week now new
 yesterday breaking what what's whats about any anything happening happened going with the
 tell give show and for are there has have been kaia you your me some from over
+interesting good big cool notable noteworthy important major exciting worth else lately
+out there's stuff things much really world
 """.split())
 
 
@@ -1160,7 +1162,9 @@ class RAGQueryMixin:
         never reached the pool. Offering the newest few at a middling score
         lets recency and relevance decide, rather than forcing them in. A chunk
         must name one of the question's topic words; a question with none
-        ("any news today?") takes them all.
+        ("any news today?") takes them all, at the pool's best score: it asks
+        only what is new, and at the median a transcript that matched its
+        wording (timeless, so never aged) outranked the day's brief every time.
         """
         topic = [w for w in re.findall(r"[a-z][a-z0-9'-]{2,}", query_lower)
                  if w not in _NEWS_FILLER]
@@ -1178,7 +1182,7 @@ class RAGQueryMixin:
         dated.sort(reverse=True)
 
         scores = sorted(float(getattr(n, 'score', 0) or 0) for n in pool)
-        base = scores[len(scores) // 2] if scores else 0.5
+        base = (scores[-1] if topic_re is None else scores[len(scores) // 2]) if scores else 0.5
         held = {getattr(getattr(n, 'node', n), 'node_id', None) for n in pool}
         out = []
         for _, path in dated[:n_files]:

@@ -63,6 +63,15 @@ def test_the_newest_briefs_on_the_topic_join_a_news_pool(monkeypatch):
 
     general = rag._latest_news_candidates(pool, "any news today?")
     assert len(general) == 2  # no topic: every newest brief not already held
+    # With no topic the question is only "what is new": the newest lead the pool.
+    pool.append(NodeWithScore(node=TextNode(text="a podcast transcript"), score=0.7))
+    pool.append(NodeWithScore(node=TextNode(text="another one"), score=0.6))
+    assert {n.score for n in rag._latest_news_candidates(pool, "any news today?")} == {1.2}
+    assert {n.score for n in rag._latest_news_candidates(pool, "what's the latest news on iran")} == {0.7}
+    # "interesting" is not a topic: it kept only chunks with the word in them, so
+    # asked on 28 Nov she was offered none of the week's briefs.
+    assert len(rag._latest_news_candidates(pool, "anything interesting in the news today?")) == 2
+    assert len(rag._latest_news_candidates(pool, "any big news out there lately?")) == 2
 
 
 @pytest.mark.parametrize("q,strategy", [
