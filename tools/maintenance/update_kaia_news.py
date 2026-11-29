@@ -138,7 +138,12 @@ def grounding_retry_delay(attempt: int) -> float:
 class KaiaNewsUpdater:
     def __init__(self, gemini_api_key: str):
         """Initialize with Gemini API key"""
-        self.client = genai.Client(api_key=gemini_api_key)
+        # Google Search grounding is served on v1beta only; google-genai 3.x
+        # defaults the Gemini API to v1, which refuses the search tool.
+        self.client = genai.Client(
+            api_key=gemini_api_key,
+            http_options=types.HttpOptions(api_version="v1beta"),
+        )
         self.model_name = 'gemini-2.5-flash'
         self.knowledge_dir = Path("./knowledge_base/news/daily")
         self.knowledge_dir.mkdir(parents=True, exist_ok=True)

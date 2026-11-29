@@ -214,3 +214,21 @@ def test_exhausted_transient_grounding_failure_emits_followup_marker(monkeypatch
         updater.generate_daily_brief()
 
     assert "[NEWS_RETRYABLE_EXHAUSTED]" in capsys.readouterr().out
+
+
+def test_the_client_asks_for_the_api_version_that_serves_search_grounding(monkeypatch, tmp_path):
+    """google-genai 3.x defaults the Gemini API to v1, which answers the search tool with
+    400 INVALID_ARGUMENT: no brief was filed from 29 Nov until the client named v1beta."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "_ukn_api_version", "tools/maintenance/update_kaia_news.py"
+    )
+    ukn = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ukn)
+
+    monkeypatch.delenv("GOOGLE_GENAI_API_VERSION", raising=False)
+    monkeypatch.chdir(tmp_path)
+    updater = ukn.KaiaNewsUpdater("test-key-not-real")
+
+    assert updater.client._api_client._http_options.api_version == "v1beta"
