@@ -6,6 +6,7 @@ import json
 import datetime
 import time
 import random
+import textwrap
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 import ollama
@@ -22,6 +23,11 @@ load_dotenv(dotenv_path=Path(__file__).parent.parent.parent / '.env')
 GROUNDING_MAX_ATTEMPTS = 5
 GROUNDING_RETRY_BASE_SECONDS = 10
 GROUNDING_RETRY_MAX_SECONDS = 60
+#: A grounded day has 16 stories or more (median 41). Fewer than this is a search
+#: that came back empty, and filing it stops the afternoon refresh writing a real one.
+MIN_STORIES = 8
+#: A whole brief fits; a cut one leaves the summary to guess at the later sections.
+SUMMARY_SOURCE_CHARS = 16_000
 
 
 def with_frontmatter(brief: str, date: str) -> str:
@@ -34,7 +40,7 @@ def with_frontmatter(brief: str, date: str) -> str:
     summary = ""
     m = re.search(r"^## EXECUTIVE_SUMMARY\s*\n(.+?)(?=\n## |\Z)", brief, re.S | re.M)
     if m:
-        summary = " ".join(m.group(1).split())[:400]
+        summary = textwrap.shorten(m.group(1), 400, placeholder="…")
     sections = [x.replace("_", " ").lower() for x in re.findall(r"^## ([A-Z_]+)\s*$", brief, re.M)
                 if x != "EXECUTIVE_SUMMARY"]
     front = dump_frontmatter({"title": f"News Brief - {date}", "category": "news",
@@ -108,8 +114,30 @@ class RetryableGroundingResponseError(RuntimeError):
     """A grounded response that is incomplete and safe to request again."""
 
 
+def quota_details(error: Exception) -> tuple[list[str], float | None]:
+    """The quota ids a 429 names and the wait it asks for, in seconds."""
+    body = getattr(error, "details", None)
+    body = body.get("error", body) if isinstance(body, dict) else {}
+    ids: list[str] = []
+    delay = None
+    for d in body.get("details") or []:
+        if not isinstance(d, dict):
+            continue
+        for v in d.get("violations") or []:
+            name = v.get("quotaId") or v.get("quotaMetric") if isinstance(v, dict) else None
+            if name:
+                ids.append(str(name))
+        m = re.fullmatch(r"([\d.]+)s", str(d.get("retryDelay") or ""))
+        if m:
+            delay = float(m.group(1))
+    return ids, delay
+
+
 def _is_retryable_grounding_error(error: Exception) -> bool:
-    """Retry transient provider/network failures, not permanent API/config errors."""
+    """Retry transient provider/network failures, not permanent API/config errors.
+    A daily quota is spent until it resets: asking again in a minute cannot help."""
+    if any("perday" in q.lower() for q in quota_details(error)[0]):
+        return False
     if isinstance(error, (RetryableGroundingResponseError, TimeoutError, ConnectionError, ServerError)):
         return True
     if isinstance(error, APIError):
@@ -276,15 +304,20 @@ RULES:
                         "Empty grounded response (" + _empty_response_diagnostics(response) + ")"
                     )
 
-                if story_count(brief) == 0:
+                if (found := story_count(brief)) < MIN_STORIES:
                     # Do not file an empty result as proof that no news exists.
                     raise RetryableGroundingResponseError(
-                        "The grounded brief has no verified stories in any section"
+                        f"The grounded brief has {found} verified stories (at least {MIN_STORIES} expected)"
                     )
                 return brief
 
             except Exception as e:
                 last_exception = e
+                quotas, asked_wait = quota_details(e)
+                if quotas or asked_wait:
+                    # On a line of its own: the error's text is cut before its details.
+                    print(f"[DEBUG] Gemini quota: {', '.join(quotas) or 'unnamed'}; "
+                          f"asked to wait {asked_wait if asked_wait is not None else '?'} s")
                 if not _is_retryable_grounding_error(e):
                     print(
                         f"❌ Non-retryable news generation error on attempt {attempt}: "
@@ -298,6 +331,8 @@ RULES:
                 )
                 if attempt < max_attempts:
                     sleep_time = grounding_retry_delay(attempt)
+                    if asked_wait and asked_wait <= GROUNDING_RETRY_MAX_SECONDS:
+                        sleep_time = max(sleep_time, asked_wait)
                     print(f"Retrying in {sleep_time:.1f} seconds (full jitter)...")
                     time.sleep(sleep_time)
 
@@ -337,7 +372,7 @@ RULES:
         Format as short bullet points grouped by category.
         
         SOURCE BRIEF:
-        {full_brief[:3500]}
+        {full_brief[:SUMMARY_SOURCE_CHARS]}
         
         CATEGORIES:
         - ## Technology: AI, LLM releases, hardware, cloud, infrastructure

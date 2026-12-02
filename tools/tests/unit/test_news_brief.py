@@ -39,7 +39,7 @@ def test_grounding_retries_503_with_capped_exponential_backoff(monkeypatch):
             return SimpleNamespace(text=(
                 "# NEWS_BRIEF: 2026-11-03\n\n"
                 "## EXECUTIVE_SUMMARY\nA verified report was published.\n\n"
-                "## GENERAL_NEWS\n- A verified report was published today. - *AP*\n"
+                "## GENERAL_NEWS\n" + "- A verified report was published today. - *AP*\n" * 9
             ))
 
     models = FlakyModels()
@@ -232,3 +232,83 @@ def test_the_client_asks_for_the_api_version_that_serves_search_grounding(monkey
     updater = ukn.KaiaNewsUpdater("test-key-not-real")
 
     assert updater.client._api_client._http_options.api_version == "v1beta"
+
+
+def _news_tool():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_ukn_quota", "tools/maintenance/update_kaia_news.py")
+    ukn = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ukn)
+    return ukn
+
+
+def _quota_error(ukn, quota_id, delay="31s"):
+    return ukn.APIError(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "quota", "details": [
+        {"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": quota_id}]},
+        {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay}]}})
+
+
+def _updater(ukn, generate):
+    from types import SimpleNamespace
+    updater = ukn.KaiaNewsUpdater.__new__(ukn.KaiaNewsUpdater)
+    updater.client = SimpleNamespace(models=SimpleNamespace(generate_content=generate))
+    updater.model_name = "gemini-2.5-flash"
+    updater.today = "2026-12-02"
+    return updater
+
+
+def test_a_spent_daily_quota_is_asked_once_and_named(monkeypatch, capsys):
+    import pytest
+    ukn = _news_tool()
+    calls = []
+
+    def generate(**_kw):
+        calls.append(1)
+        raise _quota_error(ukn, "GenerateRequestsPerDayPerProjectPerModel-FreeTier")
+
+    monkeypatch.setattr(ukn.time, "sleep", lambda _s: None)
+    with pytest.raises(Exception, match="after 1 attempt"):
+        _updater(ukn, generate).generate_daily_brief()
+    out = capsys.readouterr().out
+    assert len(calls) == 1 and "GenerateRequestsPerDay" in out
+    assert "[NEWS_RETRYABLE_EXHAUSTED]" not in out
+
+
+def test_a_per_minute_quota_waits_as_long_as_it_asks(monkeypatch):
+    from types import SimpleNamespace
+    ukn = _news_tool()
+    brief = "# NEWS_BRIEF\n\n## GENERAL_NEWS\n" + "- A story.\n" * 20
+    answers = [_quota_error(ukn, "GenerateRequestsPerMinutePerProject"), SimpleNamespace(text=brief)]
+
+    def generate(**_kw):
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    sleeps = []
+    monkeypatch.setattr(ukn.random, "uniform", lambda _l, _h: 0)
+    monkeypatch.setattr(ukn.time, "sleep", sleeps.append)
+    assert _updater(ukn, generate).generate_daily_brief().startswith("# NEWS_BRIEF")
+    assert sleeps == [31.0]
+
+
+def test_a_brief_of_one_story_is_not_filed_as_the_day(monkeypatch):
+    import pytest
+    from types import SimpleNamespace
+    ukn = _news_tool()
+    thin = "# NEWS_BRIEF\n\n## BUSINESS\n- One outage, still going.\n- Jobs: No verified developments today.\n"
+    monkeypatch.setattr(ukn, "GROUNDING_MAX_ATTEMPTS", 2)
+    monkeypatch.setattr(ukn.random, "uniform", lambda _l, _h: 0)
+    monkeypatch.setattr(ukn.time, "sleep", lambda _s: None)
+    with pytest.raises(Exception, match="1 verified stories"):
+        _updater(ukn, lambda **_kw: SimpleNamespace(text=thin)).generate_daily_brief()
+
+
+def test_the_filed_summary_ends_on_a_whole_word():
+    import yaml
+    ukn = _news_tool()
+    brief = "# NEWS_BRIEF\n\n## EXECUTIVE_SUMMARY\n" + "verified developments continue " * 30 + "\n\n## GENERAL_NEWS\n- x\n"
+    front = yaml.safe_load(ukn.with_frontmatter(brief, "2026-12-02").split("---")[1])
+    assert len(front["summary"]) <= 400
+    assert front["summary"].rstrip("…").split()[-1] in {"verified", "developments", "continue"}

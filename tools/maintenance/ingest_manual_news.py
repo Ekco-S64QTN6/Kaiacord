@@ -217,13 +217,13 @@ def ingest_manual_news(apply=False):
 
 def generate_summary(full_brief, target_date, summary_path):
     summary_prompt = f"""
-    Create a BALANCED news summary with 1-2 bullet points from EACH category below.
+    Create a BALANCED news summary with 1-2 bullet points from each category below that the brief covers.
     Format as concise bullet points grouped by category.
     
     SOURCE BRIEF:
-    {full_brief[:4000]}
+    {full_brief[:16000]}
     
-    REQUIRED CATEGORIES (include 1-2 items from EACH):
+    CATEGORIES (1-2 items from each; skip one the brief has nothing for):
     - **General/World**: Major breaking world news
     - **Politics**: US or international political developments
     - **Business/Economy**: Markets, companies, economic news
@@ -233,8 +233,8 @@ def generate_summary(full_brief, target_date, summary_path):
     - **Security**: Only if major (breaches, CVEs for !news hacker)
     
     CRITICAL RULES:
-    1. Keep each bullet to ONE sentence. Total: 10-14 bullets covering ALL categories.
-    2. DO NOT invent or hallucinate specific numbers or statistics.
+    1. Keep each bullet to ONE sentence. Total: at most 14 bullets.
+    2. Use only what the brief says. DO NOT invent items, numbers or statistics.
     3. NO blank lines between bullets or categories.
     4. Start each category header on its own line immediately followed by its bullets.
     """

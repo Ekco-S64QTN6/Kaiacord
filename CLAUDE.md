@@ -349,7 +349,7 @@ Verified 2026-11-10: **369 monsters**, **395 gear + 58 consumables = 453 items**
 - **A tool that rewrites a log the bot appends to takes `atomic_write.append_lock(path)`, re-reads, and writes
   only if the file is unchanged.** Metadata enrichment held a file for the length of a model call and then
   wrote its old copy back over the turns appended meanwhile; `enrich_metadata` and `compact_user_logs` now skip
-  a file that moved and leave it for the next pass.
+  a file that moved and leave it for the next pass (`atomic_write.rewrite_if_unchanged` does all of it).
 - **Appends to a user log are serialised by a sidecar `flock`.** `append_atomic` and the RAG
   interaction logger (`_write_interaction_to_disk`) both lock `.<log name>.append.lock` beside the
   log and decide "first write, add the header" inside the lock — two worker threads each carried
