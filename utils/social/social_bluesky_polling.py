@@ -251,6 +251,10 @@ async def _get_bluesky_mentions(_silenced_replied_ids: set, _save_replied_ids_as
             except Exception as e2:
                 log_warning(f"Bluesky fetch timed out again (transient network issue).")
                 _bluesky_breaker.record_failure()
+        elif error_type in ("NetworkError", "ConnectError"):
+            # The connection, not the account: the next poll asks again.
+            log_warning(f"Bluesky unreachable this poll ({error_type}): {e.__cause__ or e}")
+            _bluesky_breaker.record_failure()
         else:
             log_error(f"Failed to fetch Bluesky mentions ({error_type}): {e}")
             import traceback

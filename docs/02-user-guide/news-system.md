@@ -4,7 +4,7 @@ The Daily News Updater is an automated system that keeps Kaia informed about cur
 ## 1. How it Works
 The system uses the Gemini API with **Google Search grounding** to generate accurate daily briefs based on real, current news stories.
 
-- **Generation**: `tools/maintenance/update_kaia_news.py` calls the Gemini API (`gemini-2.5-flash`) with Google Search grounding enabled.
+- **Generation**: `tools/maintenance/update_kaia_news.py` calls the Gemini API (`gemini-2.5-flash-lite`, the one model whose free tier may search) with Google Search grounding enabled.
 - **Grounding**: passes the `google_search` tool, so the brief is written from real search results rather than the model's memory.
 - **Transient failures**: generation is retried up to five times with capped exponential full jitter (a random wait from zero to 10, 20, 40, then 60 seconds). Empty grounded responses and transient provider/network failures are retried; permanent API/request errors and a spent daily quota fail fast, with the quota named on its own log line. A brief of fewer than 8 stories (a normal day has 16 or more) is a search that came back empty: it is retried, and never filed as the day. If those attempts are exhausted after a transient failure, the running bot schedules one additional grounded attempt 15 minutes later (maximum one follow-up per local date). A successful brief is never regenerated; permanent errors do not schedule a follow-up. If grounding remains unavailable, the updater never falls back to ungrounded generation or relabels an older brief as current.
 - **Ingestion**: The brief is saved to `knowledge_base/news/daily/news_brief_YYYYMMDD.md`.

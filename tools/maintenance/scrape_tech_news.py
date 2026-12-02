@@ -92,7 +92,8 @@ class TechNewsScraper:
         for name, url in feeds.items():
             try:
                 print(f"📡 Fetching RSS from {name}...")
-                req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+                # TechCrunch refuses a bare browser string and serves a feed reader.
+                req = urllib.request.Request(url, headers={'User-Agent': 'feed-reader/1.0'})
                 with urllib.request.urlopen(req, timeout=10) as r:
                     xml_data = r.read()
                     root = ET.fromstring(xml_data)

@@ -149,5 +149,6 @@ async def test_news_scheduler_reports_partial_when_grounded_brief_fails_but_tech
     assert any("News refresh partially completed" in line for line in warnings)
     assert not any("Integrated news refresh completed" in line for line in successes)
     assert any("Gemini empty response" in line for line in debug)
+    assert errors == ["Grounded global news brief not written: Traceback: grounded brief failed"]
     assert any("grounded global brief unavailable" in line for line in warnings)
     assert any("Daily tech news aggregator completed successfully" in line for line in successes)

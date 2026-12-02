@@ -45,6 +45,10 @@ import sys
 import time
 from pathlib import Path
 
+# The filters log every line they change, and this runs them over months of old
+# turns: in the live log each would read as a reply she had just sent.
+os.environ.setdefault("KAIACORD_LOG_FILE", os.devnull)
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 

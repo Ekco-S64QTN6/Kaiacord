@@ -2163,7 +2163,10 @@ class CoreTaskManager:
                     elif global_brief_succeeded:
                         log_success("Grounded global news brief generated.")
                     else:
-                        log_error(f"Grounded global news brief failed with return code {process.returncode}")
+                        reason = [ln.strip() for ln in (stderr or b"").decode(errors="replace").splitlines()
+                                  if ln.strip()]
+                        log_error("Grounded global news brief not written: "
+                                  + (reason[-1] if reason else f"return code {process.returncode}"))
                     # The updater prints retry diagnostics to stdout. Preserve those
                     # on failure too; previously only stderr survived a nonzero exit.
                     if stdout:
@@ -2173,7 +2176,7 @@ class CoreTaskManager:
                     if stderr:
                         for line in stderr.decode(errors="replace").splitlines():
                             if line.strip():
-                                (log_debug if global_brief_succeeded else log_error)(f"[News] {line}")
+                                log_debug(f"[News] {line}")
                 except Exception as news_error:
                     log_error(f"Could not execute the grounded global news updater: {news_error}")
             else:

@@ -117,7 +117,7 @@ def test_permanent_api_error_is_not_retried(monkeypatch, capsys):
     monkeypatch.setattr(ukn.time, "sleep", sleeps.append)
 
     import pytest
-    with pytest.raises(Exception, match="Grounding failed after 1 attempt"):
+    with pytest.raises(Exception, match="after 1 attempt"):
         updater.generate_daily_brief()
 
     assert models.attempts == 1
@@ -210,7 +210,7 @@ def test_exhausted_transient_grounding_failure_emits_followup_marker(monkeypatch
     monkeypatch.setattr(ukn.random, "uniform", lambda _low, _high: 0)
     monkeypatch.setattr(ukn.time, "sleep", lambda _seconds: None)
 
-    with pytest.raises(Exception, match="Grounding failed after 2 attempt"):
+    with pytest.raises(Exception, match="after 2 attempts"):
         updater.generate_daily_brief()
 
     assert "[NEWS_RETRYABLE_EXHAUSTED]" in capsys.readouterr().out
@@ -312,3 +312,50 @@ def test_the_filed_summary_ends_on_a_whole_word():
     front = yaml.safe_load(ukn.with_frontmatter(brief, "2026-12-02").split("---")[1])
     assert len(front["summary"]) <= 400
     assert front["summary"].rstrip("…").split()[-1] in {"verified", "developments", "continue"}
+
+
+def test_a_refusal_that_names_no_quota_is_asked_once_and_explained(monkeypatch, capsys):
+    """What a model with no search allowance answers: a 429 with only a help link."""
+    import pytest
+    ukn = _news_tool()
+    calls = []
+
+    def generate(**kw):
+        calls.append(kw["model"])
+        raise ukn.APIError(429, {"error": {
+            "code": 429, "status": "RESOURCE_EXHAUSTED", "message": "You exceeded your current quota.",
+            "details": [{"@type": "type.googleapis.com/google.rpc.Help", "links": [{"url": "https://x"}]}]}})
+
+    monkeypatch.setattr(ukn.time, "sleep", lambda _s: None)
+    with pytest.raises(ukn.NewsUnavailable, match="refused gemini-2.5-flash .*naming no quota.*after 1 attempt"):
+        _updater(ukn, generate).generate_daily_brief()
+    assert len(calls) == 1
+    assert "[NEWS_RETRYABLE_EXHAUSTED]" not in capsys.readouterr().out
+
+
+def test_the_updater_reports_a_missing_brief_in_one_line(tmp_path):
+    """Run as the bot runs it, with a client that refuses: one line on stderr, no traceback."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[3]
+    stub = tmp_path / "run.py"
+    stub.write_text(
+        "import runpy, sys\n"
+        "from google import genai\n"
+        "class Models:\n"
+        "    def generate_content(self, **kw):\n"
+        "        from google.genai.errors import APIError\n"
+        "        raise APIError(429, {'error': {'code': 429, 'status': 'RESOURCE_EXHAUSTED', 'message': 'm',\n"
+        "                                       'details': []}})\n"
+        "class Client:\n"
+        "    def __init__(self, **kw): self.models = Models()\n"
+        "genai.Client = Client\n"
+        f"sys.path.insert(0, {str(root)!r})\n"
+        f"runpy.run_path({str(root / 'tools/maintenance/update_kaia_news.py')!r}, run_name='__main__')\n")
+    env = {**os.environ, "GEMINI_API_KEY": "not-a-key", "KAIACORD_LOG_FILE": os.devnull}
+    done = subprocess.run([sys.executable, str(stub)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1
+    lines = [ln for ln in done.stderr.splitlines() if ln.strip() and "Warning" not in ln]
+    assert "naming no quota" in lines[-1] and "Traceback" not in done.stderr, done.stderr

@@ -23,6 +23,10 @@ load_dotenv(dotenv_path=Path(__file__).parent.parent.parent / '.env')
 GROUNDING_MAX_ATTEMPTS = 5
 GROUNDING_RETRY_BASE_SECONDS = 10
 GROUNDING_RETRY_MAX_SECONDS = 60
+#: Search grounding on the free tier exists for the 2.5 Flash-Lite model only:
+#: gemini-2.5-flash is served by a 3.x model since 1 December 2026, and no 3.x
+#: model may search without billing (a 429 that names no quota).
+GROUNDED_MODEL = "gemini-2.5-flash-lite"
 #: A grounded day has 16 stories or more (median 41). Fewer than this is a search
 #: that came back empty, and filing it stops the afternoon refresh writing a real one.
 MIN_STORIES = 8
@@ -114,6 +118,10 @@ class RetryableGroundingResponseError(RuntimeError):
     """A grounded response that is incomplete and safe to request again."""
 
 
+class NewsUnavailable(Exception):
+    """No brief could be written; the message is one line saying why."""
+
+
 def quota_details(error: Exception) -> tuple[list[str], float | None]:
     """The quota ids a 429 names and the wait it asks for, in seconds."""
     body = getattr(error, "details", None)
@@ -133,10 +141,32 @@ def quota_details(error: Exception) -> tuple[list[str], float | None]:
     return ids, delay
 
 
+def refused_without_a_quota(error: Exception) -> bool:
+    """A 429 naming no quota and no wait: this key has no allowance at all for the
+    model or its search tool, as opposed to one it has used up."""
+    return (isinstance(error, APIError) and getattr(error, "code", None) == 429
+            and quota_details(error) == ([], None))
+
+
+def failure_reason(error: Exception, model: str) -> str:
+    """One line for the log: what refused, and which limit if it named one."""
+    if isinstance(error, APIError):
+        said = f"{getattr(error, 'code', '?')} {getattr(error, 'status', '') or ''}".strip()
+        quotas, _ = quota_details(error)
+        if quotas:
+            return f"Gemini refused {model} ({said}): quota {', '.join(quotas)}"
+        if refused_without_a_quota(error):
+            return (f"Gemini refused {model} ({said}) naming no quota: "
+                    "this key may not use that model or Google Search with it")
+        return f"Gemini refused {model} ({said}): {str(getattr(error, 'message', '') or '')[:160]}"
+    return f"{type(error).__name__}: {str(error)[:200]}"
+
+
 def _is_retryable_grounding_error(error: Exception) -> bool:
     """Retry transient provider/network failures, not permanent API/config errors.
-    A daily quota is spent until it resets: asking again in a minute cannot help."""
-    if any("perday" in q.lower() for q in quota_details(error)[0]):
+    A daily quota is spent until it resets, and a refusal that names no quota is an
+    allowance of none: asking again in a minute cannot help either."""
+    if any("perday" in q.lower() for q in quota_details(error)[0]) or refused_without_a_quota(error):
         return False
     if isinstance(error, (RetryableGroundingResponseError, TimeoutError, ConnectionError, ServerError)):
         return True
@@ -172,7 +202,7 @@ class KaiaNewsUpdater:
             api_key=gemini_api_key,
             http_options=types.HttpOptions(api_version="v1beta"),
         )
-        self.model_name = 'gemini-2.5-flash'
+        self.model_name = GROUNDED_MODEL
         self.knowledge_dir = Path("./knowledge_base/news/daily")
         self.knowledge_dir.mkdir(parents=True, exist_ok=True)
         self.today = datetime.datetime.now().strftime("%Y-%m-%d")
@@ -293,7 +323,9 @@ RULES:
                     contents=prompt,
                     config=types.GenerateContentConfig(
                         tools=[{"google_search": {}}],
-                        temperature=0.0
+                        temperature=0.0,
+                        # Off by default on Flash-Lite, where 2.5 Flash had it on.
+                        thinking_config=types.ThinkingConfig(thinking_budget=-1),
                     )
                 )
 
@@ -341,12 +373,9 @@ RULES:
             # Permanent API/configuration failures must never schedule it.
             print("[NEWS_RETRYABLE_EXHAUSTED] grounded generation may recover on a later attempt.")
 
-        error_msg = (
-            f"Grounding failed after {attempts_made} attempt(s) ({last_exception}). "
-            "Refusing to fall back to ungrounded standard generation to prevent hallucinated news."
-        )
-        print(f"❌ CRITICAL: {error_msg}")
-        raise Exception(error_msg)
+        # Never an ungrounded brief instead: it would be invented news.
+        tries = f"{attempts_made} attempt" + ("s" if attempts_made != 1 else "")
+        raise NewsUnavailable(f"{failure_reason(last_exception, self.model_name)} (after {tries})")
     
     def save_to_knowledge_base(self, brief: str, target_date: str = None):
         """Save the brief to Kaia's knowledge base"""
@@ -549,17 +578,11 @@ RULES:
         except Exception as e:
             error_str = str(e)
             print(f"❌ Error generating daily brief: {error_str}")
-            
+
             # No brief today. Cloning yesterday's under today's date made the
             # same news retrievable twice and presented it as current; every
             # reader already falls back to the most recent real brief.
-            if "429" in error_str or "RESOURCE_EXHAUSTED" in error_str:
-                print("⚠️ Gemini API quota exhausted. Skipping update.")
-            else:
-                print("\n❌ Unknown error. Skipping update.")
-            
-            # Re-raise if no fallback was possible to ensure failures are propagated
-            raise e
+            raise
     
     def trigger_reindex(self):
         """Ask the running bot to pick up the new brief on its next maintenance tick."""
@@ -578,4 +601,8 @@ if __name__ == "__main__":
         sys.exit(1)
 
     updater = KaiaNewsUpdater(api_key)
-    updater.run(skip_backfill="--backfill" not in sys.argv)
+    try:
+        updater.run(skip_backfill="--backfill" not in sys.argv)
+    except NewsUnavailable as e:
+        print(e, file=sys.stderr)
+        sys.exit(1)
