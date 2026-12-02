@@ -8,13 +8,14 @@ import pytest
 
 @pytest.fixture
 def build_messages():
-    """build_messages(text, author="Ekco", parent_context=None) -> the messages
-    `_construct_messages` would send to the model for that turn."""
+    """build_messages(text, author="Ekco", parent_context=None, replies_to_her=False)
+    -> the messages `_construct_messages` would send to the model for that turn."""
+    from utils.core.intent_classifier import IntentParser
     from utils.core.message_context import MessageContext
     from utils.core.message_processor import MessageProcessor
     from utils.infrastructure.system.yaml_config import config
 
-    def build(text, author="Ekco", parent_context=None):
+    def build(text, author="Ekco", parent_context=None, replies_to_her=False):
         who = MagicMock()
         who.display_name = who.name = author
         who.id = 1
@@ -24,6 +25,8 @@ def build_messages():
         msg.channel.id = 1
         ctx = MessageContext(message=msg, sanitized_content=text, is_social=False, is_mention=True,
                              is_dm=False, parent_context=parent_context, start_time=0.0)
+        ctx.replies_to_her = replies_to_her
+        ctx.intent = IntentParser().fast_parse(text)
         p = MessageProcessor.__new__(MessageProcessor)
         p.config = config
         return p._construct_messages(ctx, {"persona": "P", "rag": "", "history": []})

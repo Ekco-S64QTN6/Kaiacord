@@ -1437,6 +1437,41 @@ class PostGenerationSafetyPipeline:
         return bool(m) and (m.group("head") in cls._VERDICT_ADJ
                             or cls._VERDICT_TAG.search(m.group("tag") or "") is not None)
 
+    #: The frames a paragraph of open-ended musing starts on: "i keep thinking
+    #: about …", "it's funny how …", "i keep wondering if …", "it's almost
+    #: comforting …". One is how she talks; a reply built of them is a template.
+    #: From 30 Nov each long reply was five to eight such paragraphs on whatever
+    #: came next, copied from the reply before: "i keep thinking" opened 11% of
+    #: her later paragraphs (0.16% before) and "i keep wondering" 6% (none).
+    _MUSING = re.compile(
+        r"^(?:and\s+|but\s+|maybe\s+)?(?:"
+        r"i\s+(?:keep\s+(?:thinking|wondering|coming\s+back)|(?:do\s+)?wonder\s+(?:if|how|what|whether))"
+        r"|it(?:'s|\s+is)\s+(?:almost|kind\s+of|sort\s+of)\s+(?:comforting|ironic|humbling|paradoxical|amusing|comical|"
+        r"funny|liberating|unsettling|poetic|tragic|beautiful|like|a\s+cautionary)"
+        r"|it(?:'s|\s+is)\s+(?:funny|strange|interesting|humbling|comforting|easy|ironic|curious)\s+(?:how|that|to|when)"
+        r"|it(?:'s|\s+is)\s+a\s+(?:strange|curious|humbling)\s+(?:feeling|thing|thought)"
+        r"|it\s+(?:makes\s+me\s+(?:think|wonder)|reminds\s+me))\b", re.IGNORECASE)
+    _PREPOSITION = frozenset(("of", "in", "on", "to", "for", "from", "with", "by", "at", "into", "about"))
+    #: A shown window with this many such paragraphs is showing a template.
+    MUSING_REPEATS = 3
+
+    @classmethod
+    def _musing_paragraphs(cls, text: str) -> list:
+        """Indices of the paragraphs, after the first, that open on a musing frame."""
+        paras = re.split(r"\n\s*\n", (text or "").strip())
+        return [i for i, p in enumerate(paras)
+                if i and cls._MUSING.match(p.strip().replace("’", "'").replace("…", " "))]
+
+    @classmethod
+    def without_musing(cls, text: str) -> str:
+        """`text` without the later paragraphs that open on a musing frame. The
+        first paragraph, and everything that opens any other way, stays."""
+        drop = set(cls._musing_paragraphs(text))
+        if not drop:
+            return text
+        paras = re.split(r"\n\s*\n", text.strip())
+        return "\n\n".join(p for i, p in enumerate(paras) if i not in drop)
+
     @classmethod
     def _opener_key(cls, text: str):
         sents = cls._full_sentences(cls.strip_address_tag(text or ""))
@@ -1446,6 +1481,13 @@ class PostGenerationSafetyPipeline:
         # "tenno henka, …" to the name pattern.
         first = cls._LEAD_NAME.sub("", sents[0], count=1)
         if cls._is_verdict(sents[0]) or cls._is_verdict(first):
+            return cls.VERDICT_KEY
+        # "a crucial refinement.", "a subtle but significant shift." is the same
+        # preamble without its verb. One with a preposition ("a sequence of
+        # coordinates.", "a shift in focus.") names something.
+        bare = cls._WORD.findall(first.lower())
+        if (bare and bare[0] in ("a", "an") and 3 <= len(bare) <= 6
+                and not cls._PREPOSITION & set(bare) and cls._frag_key(first)):
             return cls.VERDICT_KEY
         words = cls._WORD.findall(first.lower().replace("’", "'"))
         return " ".join(words[:cls.OPENER_WORDS]) if len(words) >= cls.OPENER_MIN_WORDS else None
@@ -1516,8 +1558,12 @@ class PostGenerationSafetyPipeline:
         what keeps one repeated line from becoming the next reply's template."""
         mine = [i for i, t in enumerate(history or []) if isinstance(t, dict) and t.get("role") == "assistant"]
         out = list(history or [])
-        for i in mine:                            # the prompt's own note, never hers to repeat
-            tagless = cls.normalize_litany_paragraphs(cls.undash(cls.strip_address_tag(str(out[i].get("content", "")))))
+        shown = {i: cls.strip_address_tag(str(out[i].get("content", ""))) for i in mine}   # the note is never hers
+        if len(mine) >= 3 and sum(len(cls._musing_paragraphs(t)) for t in shown.values()) >= cls.MUSING_REPEATS:
+            # Before the reflow, which joins a short paragraph to the one before it.
+            shown = {i: cls.without_musing(t) for i, t in shown.items()}
+        for i in mine:
+            tagless = cls.normalize_litany_paragraphs(cls.undash(shown[i]))
             tagless = cls._collapse_runs(tagless, cls._the_fragment)
             if tagless != out[i].get("content", ""):
                 out[i] = {**out[i], "content": tagless}

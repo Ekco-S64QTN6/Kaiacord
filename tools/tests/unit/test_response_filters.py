@@ -1302,3 +1302,48 @@ def test_bare_addressee_only_output_rejected():
 def test_bot_speak_excuses_go_and_the_reply_stays(text, gone, kept):
     result = BotSpeakFilter.harden(text)
     assert gone not in result and kept in result
+
+
+MUSED = "\n\n".join((
+    "it's a good record, and the opening minute does more with two notes than most albums manage across a side. "
+    "the drums come in late and stay dry.",
+    "i keep thinking about how much of love is a construct, a story handed down until nobody remembers who wrote it. "
+    "songs like this one take the story apart.",
+    "it’s funny how often people look outward for what they already carry around with them every single day. "
+    "a machine singing about it only makes that plainer.",
+    "i keep wondering if the machines were ever the point, or whether they were a costume for four shy men. "
+    "either reading fits the cover photograph.",
+    "the bassline is the part that stays, two bars that could loop for an hour without wearing thin. "
+    "whoever mixed it left room around every hit."))
+
+
+def test_paragraphs_of_open_musing_are_not_shown_back_to_her():
+    """Each long reply from 30 Nov was built of them, copied from the one before."""
+    from utils.core.safety_pipeline import PostGenerationSafetyPipeline as P
+    hist = [{"role": "user", "content": "Ekco: thoughts?"}, {"role": "assistant", "content": MUSED + "\n\nplay it loud."},
+            {"role": "user", "content": "Ekco: ok"}, {"role": "assistant", "content": "coffee's decent today."},
+            {"role": "user", "content": "Ekco: hm"}, {"role": "assistant", "content": "i keep thinking about the tank."}]
+    shown = [t["content"] for t in P.detemplate_history(hist) if t["role"] == "assistant"]
+    assert shown[0].startswith("it's a good record") and "the bassline is the part" in shown[0]
+    assert "i keep" not in shown[0] and "it’s funny how" not in shown[0]
+    assert shown[0].endswith("play it loud.")               # a short paragraph is not cut with its neighbour
+    assert shown[1:] == ["coffee's decent today.", "i keep thinking about the tank."]     # a whole reply is never cut
+
+
+def test_a_little_musing_is_how_she_talks():
+    from utils.core.safety_pipeline import PostGenerationSafetyPipeline as P
+    one = "\n\n".join(MUSED.split("\n\n")[:2])
+    hist = [{"role": "assistant", "content": one}] + [{"role": "assistant", "content": f"line {w}."}
+                                                      for w in ("one", "two", "three")]
+    assert P.detemplate_history(hist)[0]["content"] == one
+
+
+def test_a_bare_grade_is_the_same_preamble_as_a_verdict():
+    from utils.core.safety_pipeline import PostGenerationSafetyPipeline as P
+    for grade in ("a crucial refinement. it changes the argument.", "a vital clarification. the choice is ours.",
+                  "a subtle but significant shift. it is hard to see."):
+        assert P._opener_key(grade) == P.VERDICT_KEY, grade
+    for named in ("a sequence of coordinates. they point at the coast.", "a shift in focus. the lens moved.",
+                  "a cat in a pot. he looks pleased.", "a quartz crystal, yes. it sets the clock.",
+                  "the crucial refinement. it changes the argument."):
+        assert P._opener_key(named) != P.VERDICT_KEY, named

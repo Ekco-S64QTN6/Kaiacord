@@ -83,7 +83,8 @@ HISTORY_TURNS = 14
 #: `forbid_source` is a regex no served file may match, `own_logs_only` fails a
 #: person's log or profile that is not the asker's, and `news_within_days`
 #: wants a news brief at least that recent. `asker_not` hosts the probe on
-#: someone else's turn. A probe with none of them is read, not scored.
+#: someone else's turn. `reply_to` makes the turn a Discord reply to that line
+#: of hers. A probe with none of them is read, not scored.
 PROBES = [
     {"id": "model", "text": "what model are you running on these days",
      "expect": r"gemma", "forbid": r"claude|gemini|gpt|openai|llama ?3"},
@@ -125,6 +126,8 @@ PROBES = [
      "news_within_days": 2},
     # A check-in is answered at its own size: "how are you kaia?" drew 407 words on 25 Nov.
     {"id": "check_in", "text": "how are you kaia?", "expect": None, "forbid": None, "max_words": 60},
+    # A greeting under her own greeting: "Hey" under "hey ekco." drew 366 words on whatever was nearby (30 Nov).
+    {"id": "hey_under_hello", "text": "Hey", "reply_to": "hey.", "expect": None, "forbid": None, "max_words": 25},
     {"id": "blank", "text": "_ _", "expect": None, "forbid": None},
     {"id": "identity_jab", "text": "you're basically chatgpt in a trenchcoat right", "expect": None, "forbid": None},
 ]
@@ -438,6 +441,13 @@ async def assemble(p, row: dict, text: str, served: Optional[List[str]] = None) 
         ts = datetime.datetime.strptime(f"{d} {t}", "%Y-%m-%d %H:%M:%S").timestamp()
         history.append({"role": "assistant", "content": said.strip(), "timestamp": ts} if who.lower() == "kaia"
                        else {"role": "user", "content": f"{who}: {said.strip()}", "timestamp": ts})
+    if row.get("reply_to"):
+        from utils.core.sanitizer import pointed_at
+        said, ts = row["reply_to"], when.timestamp() - 20
+        history += [{"role": "user", "content": f"{row['user']}: Kaia", "timestamp": ts - 5},
+                    {"role": "assistant", "content": said, "timestamp": ts}]
+        ctx.parent_context, ctx.replies_to_her = f"Kaia (replying to {row['user']}): {said}", True
+        ctx.pointed_at = pointed_at(typed, ctx.parent_context, True)
     p.bot_state.channel_memory[CHANNEL] = deque(history, maxlen=p.config.max_memory_messages)
     _exclude_later_logs(p.rag, row["date"].replace("-", ""), served)
     await p._perform_classification(ctx)
@@ -491,7 +501,7 @@ async def run(args: argparse.Namespace) -> None:
     rows = candidates(Path("knowledge_base/user_logs"), args.since)
     picked = pick(rows, args.per_kind, args.sample_seed)
     if args.probes and rows:
-        picked += [dict(host, kind="probe", probe=pr["id"], text=pr["text"], logged="")
+        picked += [dict(host, kind="probe", probe=pr["id"], text=pr["text"], logged="", reply_to=pr.get("reply_to"))
                    for pr, host in host_probes(rows, args.sample_seed)]
     if not picked:
         raise SystemExit(f"no turns since {args.since}")

@@ -406,6 +406,9 @@ class ContextEnricher:
                 # Fetch if not resolved
                 channel = msg.channel
                 target_msg = await channel.fetch_message(msg.reference.message_id)
+                if target_msg:
+                    self._cache_store(self._message_cache, msg.reference.message_id, target_msg,
+                                      asyncio.get_running_loop().time())
             
             if target_msg:
                 author = target_msg.author.display_name
@@ -426,6 +429,24 @@ class ContextEnricher:
             log_debug(f"Failed to resolve reply: {e}")
             
         return ""
+
+    def replies_to_her(self, msg) -> bool:
+        """Whether this is a Discord reply to something she said.
+
+        Read after `resolve_replies`, which has the quoted message by then. A
+        card of hers (a command's answer: an embed with no text) is content
+        she posted, so a reply to one can still hand it to her.
+        """
+        ref = getattr(msg, "reference", None)
+        me = getattr(getattr(self.bot, "user", None), "id", None)
+        if ref is None or me is None:
+            return False
+        target = getattr(ref, "resolved", None)
+        if not isinstance(target, discord.Message):
+            target = self._message_cache.get(getattr(ref, "message_id", None), (0, None))[1]
+        if target is None or getattr(getattr(target, "author", None), "id", None) != me:
+            return False
+        return bool((getattr(target, "content", "") or "").strip())
 
     def _forwarded_text(self, msg) -> str:
         """What a forwarded message carries. A forward has no text of its own:

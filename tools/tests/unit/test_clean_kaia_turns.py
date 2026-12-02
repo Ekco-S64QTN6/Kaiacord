@@ -42,3 +42,13 @@ def test_a_repeated_opening_is_counted_against_what_she_said():
     rewritten, changes = cleaner.clean_log(raw, [], [])
     assert rewritten.count("it’s funny how") == 2
     assert all(r in rewritten for r in rest)
+
+
+def test_a_reply_built_of_musing_paragraphs_keeps_the_rest():
+    paras = ["the record opens on a kick.", "i keep thinking about how it was made.",
+             "it's funny how little is in it.", "i keep wondering if that is the point.", "the drop is worth it."]
+    said = "\n\n".join(paras)
+    assert cleaner.clean(said, []) .split("\n\n")[0].startswith("the record opens on a kick.")
+    assert "keep" not in cleaner.clean(said, []) and "the drop is worth it." in cleaner.clean(said, [])
+    two = "\n\n".join(paras[:3])
+    assert "i keep thinking" in cleaner.clean(two, [])

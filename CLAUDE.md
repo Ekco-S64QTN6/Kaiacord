@@ -446,6 +446,13 @@ result against real data (`memory/relationships/`, `knowledge_base/user_logs/`) 
 trusting it. The same audit found the curiosity scanner reading the user's *forum* folder and
 quoting Kaia's own lines back as theirs, and memory anchors injecting "you remember None".
 
+**A Discord reply to a line of hers is conversation, never "pointing".** `pointed_at` is for a message of someone
+else's, a link or a card handed to her with a few words. Until 2 Dec "Hey" in reply to her own "hey ekco." counted: intent
+and retrieval were read from her quoted line (24k characters of noise) and the prompt asked for "your take on it", so she
+gave 84 to 372 words on whatever was in the window. `ctx.replies_to_her` (`ContextEnricher.replies_to_her`, by id; an
+embed-only card of hers does not count) keeps the turn's own words in charge; "hey" or "?" under her line has its own
+note. Probe: `hey_under_hello` (`reply_to` in `replay_turns.py`).
+
 **What is persisted is what the user typed.** Channel history, the user log and the fine-tune
 corpus all store `sanitizer.summarize_link_context(ctx.sanitized_content)`: the `[REPLYING_TO]`
 prefix is dropped and each enricher block becomes a fixed citation — `[shared link: <host>]`,
@@ -767,6 +774,11 @@ quotes and stage directions keep their lines) and runs in what she sends and in 
 not finished until the logs match it:** her logged turns are retrieved and her recent ones are the template, so
 `tools/maintenance/clean_kaia_turns.py` runs the same filters over her turns in `user_logs/`, channel memory and
 her board posts (a person's turns are never touched; it refuses while the bot runs), then reindex.
+From 30 Nov her long replies were five to eight paragraphs of "i keep thinking about…", "it's funny how…", "i keep
+wondering if…" (three or more in 19% of replies, under 1% before). A shown window with `MUSING_REPEATS` of them loses them
+(`without_musing`; a reply's first paragraph and any other paragraph stay): 8 turns of 1 Dec replayed, 24 replies a side,
+0.92 such paragraphs a reply down to 0.04 and a median of 170 words to 113. A bare grade ("a crucial refinement.") has the
+verdict's opener key.
 On 2 Nov a half-sentence copied from a quip, "the thing about those old…", stood in ten replies in a morning (five words:
 under the six-word key, and no stock vocabulary), and "the cycles of decline. the patterns of collapse." runs reached 38%
 of her replies (under 2% before mid-October). `detemplate_history` drops any short line she has used twice in the window

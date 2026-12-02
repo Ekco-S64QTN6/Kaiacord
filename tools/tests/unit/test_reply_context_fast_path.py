@@ -139,3 +139,106 @@ def test_a_quote_that_is_only_an_author_label_is_not_a_subject():
     assert pointed_at("kaia", "Ekco:") is None
     assert pointed_at("kaia", "Ekco: ") is None
     assert pointed_at("kaia", "Ekco: something quoted") == "Ekco: something quoted"
+
+
+# --- A reply to her own line is conversation, not a message handed to her -----
+#
+# "Kaia" -> "hey ekco." -> "Hey" (as a Discord reply) read as Ekco pointing her
+# at "hey ekco." for her take on it: 366 words on explainable ai, with a
+# knowledge-base search for the greeting. All 11 turns that took this path on
+# 28 Nov - 1 Dec were replies to her.
+
+HERS = "Kaia (replying to Ekco): hey ekco."
+
+
+@pytest.mark.parametrize("typed", ["Hey", "Hi", "hey kaia", "Kaia", "lol", "what", "please do", "?", "", "this"])
+def test_a_reply_to_her_never_points_at_her_own_words(typed):
+    from utils.core.sanitizer import pointed_at
+    assert pointed_at(typed, HERS, parent_is_hers=True) is None
+
+
+def test_a_linked_message_is_still_the_subject_in_a_reply_to_her():
+    from utils.core.sanitizer import pointed_at
+    assert pointed_at(LINKED, HERS, parent_is_hers=True).endswith("battery")
+
+
+def _greeting_turn(replies_to_her):
+    """Which way a "Hey" under a quoted line goes: "generate" or "retrieve"."""
+    import asyncio
+    from unittest.mock import AsyncMock
+    from utils.core.intent_classifier import IntentParser
+    from utils.core.message_processor import MessageProcessor
+
+    class Retrieved(Exception):
+        pass
+
+    mp = MessageProcessor.__new__(MessageProcessor)
+    mp.intent_parser = IntentParser()
+    mp._generate_response_stage = AsyncMock()
+    mp._setup_retrieval_tasks = AsyncMock(side_effect=Retrieved)
+    ctx = _ctx("what", HERS)
+    ctx.sanitized_content, ctx.pointed_at, ctx.replies_to_her = "Hey", None, replies_to_her
+
+    async def go():
+        await mp._perform_classification(ctx)
+        assert ctx.intent.suggested_strategy == "SOCIAL_GREETING"
+        try:
+            await mp._retrieve_and_generate(ctx)
+        except Retrieved:
+            return "retrieve"
+        return "generate"
+    return asyncio.run(go())
+
+
+def test_a_greeting_under_her_line_searches_nothing():
+    assert _greeting_turn(True) == "generate"
+    assert _greeting_turn(False) == "retrieve"          # someone else's post needs its retrieval
+
+
+def test_a_greeting_back_is_told_so_and_not_asked_for_a_take(build_messages):
+    last = build_messages("Hey", parent_context=HERS, replies_to_her=True)[-1]["content"]
+    assert "saying hi back" in last
+    assert "POINTED_AT_MESSAGE" not in last and "wants your" not in last
+
+
+def test_a_question_mark_under_her_line_asks_what_she_meant(build_messages):
+    last = build_messages("?", parent_context=HERS, replies_to_her=True)[-1]["content"]
+    assert "didn't follow the line of yours" in last
+    assert "non-content" not in last
+    assert "didn't follow" not in build_messages("?")[-1]["content"]
+
+
+def _enricher(target):
+    from types import SimpleNamespace
+    from utils.core.context_enricher import ContextEnricher
+    e = ContextEnricher(SimpleNamespace(user=SimpleNamespace(id=7)))
+
+    async def fetch_message(_id):
+        return target
+    msg = SimpleNamespace(
+        content="Hey", embeds=[], attachments=[], guild=None, mentions=[], author=SimpleNamespace(id=1),
+        reference=SimpleNamespace(message_id=55, resolved=None),
+        channel=SimpleNamespace(id=9, fetch_message=fetch_message))
+    return e, msg
+
+
+@pytest.mark.parametrize("author_id, content, hers", [
+    (7, "hey ekco.", True),
+    (1, "a post by someone", False),
+    (7, "", False),                 # a card of hers: content she posted, which a reply can hand her
+])
+def test_whose_line_is_quoted_is_read_from_its_author(author_id, content, hers):
+    import asyncio
+    from types import SimpleNamespace
+    target = SimpleNamespace(content=content, embeds=[], attachments=[], mentions=[], guild=None,
+                             author=SimpleNamespace(id=author_id, display_name="Kaia"))
+    e, msg = _enricher(target)
+    assert e.replies_to_her(msg) is False       # nothing resolved yet
+    asyncio.run(e.resolve_replies(msg))
+    assert e.replies_to_her(msg) is hers
+
+
+def test_a_turn_without_a_reply_is_not_one():
+    from types import SimpleNamespace
+    e, _ = _enricher(None)
+    assert e.replies_to_her(SimpleNamespace(reference=None)) is False

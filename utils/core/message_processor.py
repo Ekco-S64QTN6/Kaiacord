@@ -621,7 +621,12 @@ class MessageProcessor:
             root_context=root_text,
             start_time=time.time()
         )
-        ctx.pointed_at = pointed_at(sanitized_content, parent_text)
+        try:
+            ctx.replies_to_her = (bool(parent_text)
+                                  and self.context_enricher.replies_to_her(msg) is True)
+        except Exception as e:
+            log_debug(f"Could not tell whose message is quoted: {e}")
+        ctx.pointed_at = pointed_at(sanitized_content, parent_text, ctx.replies_to_her)
         if ctx.pointed_at:
             log_info(f"Turn points at a quoted or linked message "
                      f"({len(ctx.pointed_at)} chars); treating it as the subject.")
@@ -747,9 +752,10 @@ class MessageProcessor:
             # full confidence, and she answered "hey ekco. what's up?" to a
             # quoted paragraph she never read. The quoted post is the subject of
             # the turn; a one-word body is how you point at it, not a greeting.
+            # Unless the quote is her own line: "hey" under it is a greeting.
             if (fast_intent.confidence > 0.9
                     and fast_intent.suggested_strategy in ["SOCIAL_GREETING", "COMMAND_EXECUTION", "RECAP_QUERY"]
-                    and not getattr(ctx, "parent_context", None)):
+                    and (ctx.replies_to_her or not getattr(ctx, "parent_context", None))):
                 return
 
         # Layer 2 is deliberately not dispatched. `ctx.intent` is only ever
@@ -785,10 +791,11 @@ class MessageProcessor:
         # 1. REDUNDANCY BYPASS: Skip RAG for simple greetings and commands
         # This saves ~4-6 seconds of latency for simple interactions.
         # The same exclusion: a reply quoting a post needs retrieval for what it
-        # quotes, and the bare persona this branch installs has none of it.
+        # quotes, and the bare persona this branch installs has none of it. Her
+        # own line quoted back needs none: it is already in the history.
         if (ctx.intent and ctx.intent.confidence >= 0.9
                 and ctx.intent.suggested_strategy in ["SOCIAL_GREETING", "COMMAND_EXECUTION"]
-                and not getattr(ctx, "parent_context", None)):
+                and (ctx.replies_to_her or not getattr(ctx, "parent_context", None))):
             from utils.social.kaia_social_responder import load_persona_async
             log_info(f"Adaptive Skip: Bypassing RAG for high-confidence {ctx.intent.suggested_strategy}")
             
@@ -1377,6 +1384,10 @@ class MessageProcessor:
         target_user_id = ctx.author_id
         target_user_name = ctx.author_name
         
+        if ctx.replies_to_her and not re.search(r"\w", clean_query):
+            # "?" or a picture under a line of hers: the line is what it is about.
+            clean_query = (ctx.parent_context or "").split(":", 1)[-1].strip().lower()
+
         if not clean_query or clean_query in ["who am i", "what am i"]:
             clean_query = f"Who is {display_name}?"
         elif clean_query in ["who are you", "what are you", "who is kaia"]:
@@ -1967,6 +1978,16 @@ class MessageProcessor:
                 # The message it points at travels in the reminder below.
                 from utils.core.sanitizer import user_authored_text
                 user_msg_content = user_authored_text(user_msg_content) or "(points at the message above)"
+            elif (ctx.replies_to_her and not has_attachments
+                  and re.fullmatch(r"[\s?!]*\?[\s?!]*", ctx.own_words or "")):
+                user_msg_content = (f"{user_msg_content} [{ctx.author_name} didn't follow the line of yours "
+                                    f"quoted above. say what you meant by it, plainly, in a sentence or two.]")
+            elif (ctx.replies_to_her and stripped_alpha != "kaia" and not has_attachments
+                  and getattr(ctx.intent, "suggested_strategy", None) == "SOCIAL_GREETING"):
+                # Her greeting answered with one: nothing earlier is being raised.
+                user_msg_content = (f"{user_msg_content} [{ctx.author_name} is saying hi back; they have raised nothing. "
+                                    f"the messages above are old. one short casual line: the hello, or a small thing "
+                                    f"from where you are right now.]")
             elif not stripped_alpha and not has_attachments:
                 if raw_msg_text:
                     user_msg_content = f"{raw_msg_text} [User sent non-content/empty formatting characters with no text. Respond in-character.]"

@@ -17,6 +17,8 @@ class MessageContext:
     parent_context: Optional[str] = None
     # The quoted or linked message, when the turn is only pointing at it.
     pointed_at: Optional[str] = None
+    # The turn is a reply to something she said (not to a card of hers).
+    replies_to_her: bool = False
     intent: Optional[Intent] = None
     fast_intent_strategy: Optional[str] = None  # Stashed from fast-path, immune to async overwrite
     history: List[Dict[str, str]] = field(default_factory=list)

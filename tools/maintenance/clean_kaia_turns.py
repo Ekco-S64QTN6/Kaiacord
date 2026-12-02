@@ -8,8 +8,9 @@ grading opener ("a quiet affirmation. a measured assessment.") spread that way.
 This applies the same filters the bot now applies before sending —
 `repair_cut_ellipsis`, `strip_address_tag` (with bracket-only narration lines), `strip_repeated_lines` and
 `strip_repeated_opening` (against her previous six turns in
-the same conversation), `strip_grading_opener` and `reflow_paragraphs` (short
-lines joined back into paragraphs, no word changed) — to:
+the same conversation), `strip_grading_opener`, `without_musing` (a reply built of
+"i keep thinking …" paragraphs) and `reflow_paragraphs` (short lines joined back
+into paragraphs, no word changed) — to:
 
   - Kaia's turns in knowledge_base/user_logs/<person>/interactions_*.md
     (people only; forum histories are other people's posts)
@@ -67,6 +68,8 @@ def clean(text: str, previous: list, said: list = None) -> str:
     out = P.strip_repeated_lines(out, previous, window=WINDOW)
     out = P.strip_repeated_opening(out, previous if said is None else said, window=WINDOW, repeats=2)
     out = P.strip_grading_opener(out)
+    if len(P._musing_paragraphs(out)) >= P.MUSING_REPEATS:
+        out = P.without_musing(out)
     out = P.normalize_litany_paragraphs(out)
     return out if out.strip() else text
 

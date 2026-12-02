@@ -188,20 +188,25 @@ _DISCORD_LINK = re.compile(
 _LABEL_ONLY = re.compile(r"^[^:\n]{1,64}:\s*$")
 
 
-def pointed_at(sanitized_content: str, parent_context: str | None) -> str | None:
+def pointed_at(sanitized_content: str, parent_context: str | None,
+               parent_is_hers: bool = False) -> str | None:
     """The message a turn points at, when pointing is all the turn does.
 
     Replying to a post with just "Kaia", or pasting a message link and her
     name, means "look at this". The words typed carry nothing; the quoted or
     linked message is the subject. Returns that message, or None when the
     user said something of their own or nothing was quoted or linked.
+
+    A reply to something she said (`parent_is_hers`) is the next line of the
+    conversation, never a message handed to her: "hey" under her "hey ekco."
+    is a greeting, and asking for her take on her own greeting got an essay.
     """
     text = sanitized_content or ""
     linked = ""
     if "[LINKED_MESSAGE_CONTEXT]" in text:
         linked = text.split("[LINKED_MESSAGE_CONTEXT]", 1)[1]
         linked = linked.split("\n\n[LINKED_WEB_CONTENT]", 1)[0].strip()
-    subject = linked or (parent_context or "").strip()
+    subject = linked or ("" if parent_is_hers else (parent_context or "").strip())
     if not subject or _LABEL_ONLY.match(subject):
         return None     # nothing quoted but an author's name: there is no subject to point at
 
