@@ -435,3 +435,47 @@ def test_ordinary_sellable_gatherable_still_sells():
     assert success
     assert "gilded_mushroom" not in updated["inventory"]
     assert updated["gil"] > 0
+
+
+def test_a_night_at_the_inn_is_worth_one_hunt_all_the_next_day():
+    """The innkeeper sells "+1 Hunt tomorrow": hunting must not use the bonus
+    up, and the day after has to start without it."""
+    from utils.ttrpg.progression import check_and_reset_hunts, get_max_hunts, hunts_remaining
+
+    sheet = {"user_id": "0", "hunts_today": 5, "hunts_reset_date": "1999-12-31",
+             "conditions": ["blessed"], "inn_rest_pending": True, "hp": {"current": 30, "max": 30}}
+    plain = {**sheet, "conditions": ["blessed"], "inn_rest_pending": False}
+    check_and_reset_hunts(sheet)
+    check_and_reset_hunts(plain)
+    assert sheet["conditions"] == ["blessed", "rested"] and sheet["inn_rest_pending"] is False
+    assert get_max_hunts(sheet, housing={}) == get_max_hunts(plain, housing={}) + 1
+
+    sheet["hunts_today"] += 1
+    plain["hunts_today"] += 1
+    assert hunts_remaining(sheet, housing={}) == hunts_remaining(plain, housing={}) + 1
+
+    sheet["hunts_reset_date"] = "1999-12-31"
+    check_and_reset_hunts(sheet)
+    assert sheet["conditions"] == ["blessed"]
+
+
+def test_hunting_does_not_spend_the_rested_condition():
+    import inspect
+    from utils.ttrpg import rpg_combat_handler
+    assert 'remove("rested")' not in inspect.getsource(rpg_combat_handler)
+
+
+@pytest.mark.parametrize("spent, expected", [(0, 6), (3, 3)])
+def test_an_event_hunt_counts_before_and_after_the_first_hunt(monkeypatch, spent, expected):
+    from utils.ttrpg import rpg_combat_handler as combat
+    from utils.ttrpg.progression import hunts_remaining
+
+    monkeypatch.setattr(combat, "check_level_up", lambda s: (False, s["level"]))
+    monkeypatch.setattr("utils.ttrpg.calendar.get_special_day", lambda *a, **k: None)
+    from datetime import date
+    sheet = {"user_id": "0", "level": 1, "xp": 0, "gil": 0, "hp": {"current": 9, "max": 9},
+             "conditions": [], "hunts_today": spent, "hunts_reset_date": date.today().isoformat()}
+    before = hunts_remaining(sheet, housing={})
+    combat._apply_forest_event_mechanics(sheet, {
+        "xp": 0, "gil": 0, "hp_change": 0, "condition_add": "", "condition_remove": "", "extra_hunt": True})
+    assert hunts_remaining(sheet, housing={}) == before + 1 == expected

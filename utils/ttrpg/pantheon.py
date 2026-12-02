@@ -168,12 +168,3 @@ def get_deity_for_class(class_name: str) -> dict | None:
 def get_class_deity_name(class_name: str) -> str:
     d = get_deity_for_class(class_name)
     return d["name"] if d else "the Silent Ones"
-
-
-def get_class_deity_epithet(class_name: str) -> str:
-    """Return a random epithet for the class's deity."""
-    import secrets as _sec
-    d = get_deity_for_class(class_name)
-    if not d or not d.get("epithets"):
-        return "the Unknown"
-    return _sec.choice(d["epithets"])

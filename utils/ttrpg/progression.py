@@ -29,6 +29,8 @@ MAX_HUNTS_CEILING = 8  # Hard cap regardless of stacking (ale + inn + pet + clas
 MAX_FREE_FOREST_EVENT_ATTEMPTS_PER_DAY = 5
 
 # Conditions preserved across daily resets (all others are cleared at dawn)
+#: Conditions a sweep of temporary buffs leaves alone. `rested` lasts one day:
+#: `start_new_day` is what removes it.
 PERMANENT_CONDITIONS = {"blessed", "mognet_pending", "rested"}
 
 
@@ -133,6 +135,32 @@ def check_level_up(sheet: dict) -> tuple[bool, int]:
     return leveled, final_level
 
 
+def start_new_day(sheet: dict, today: str) -> None:
+    """The daily boundary on one sheet: hunts, the free-event budget, and every
+    condition that only lasts the day.
+
+    A night at the inn (`inn_rest_pending`) becomes today's `rested`, which is
+    worth one hunt until the next boundary. Yesterday's is dropped first.
+    """
+    sheet["hunts_today"] = 0
+    sheet["hunts_reset_date"] = today
+    sheet["forest_event_attempts_today"] = 0
+
+    # Ale raises max HP for the day, so it comes off with the condition.
+    old_conds = sheet.get("conditions", [])
+    if not isinstance(old_conds, list):
+        old_conds = []
+    if "ale_warmth" in old_conds:
+        hp = sheet.setdefault("hp", {})
+        hp["max"] = max(1, int(hp.get("max", 1)) - 3)
+        hp["current"] = min(int(hp.get("current", 0) or 0), hp["max"])
+
+    sheet["conditions"] = [c for c in old_conds if c in PERMANENT_CONDITIONS and c != "rested"]
+    if sheet.get("inn_rest_pending", False):
+        sheet["conditions"].append("rested")
+        sheet["inn_rest_pending"] = False
+
+
 def check_and_reset_hunts(sheet: dict, housing: dict = None) -> dict:
     """Reset character-only daily hunts and temporary conditions.
 
@@ -145,27 +173,7 @@ def check_and_reset_hunts(sheet: dict, housing: dict = None) -> dict:
     # Older character sheets predate the separate free-event budget.
     sheet.setdefault("forest_event_attempts_today", 0)
     if sheet.get("hunts_reset_date") != today:
-        sheet["hunts_today"] = 0
-        sheet["hunts_reset_date"] = today
-        sheet["forest_event_attempts_today"] = 0
-
-        # BUG-H1 fix: strip ale_warmth HP bonus before clearing conditions
-        old_conds = sheet.get("conditions", [])
-        if "ale_warmth" in old_conds:
-            sheet["hp"]["max"] = max(1, sheet["hp"]["max"] - 3)
-            sheet["hp"]["current"] = min(sheet["hp"]["current"], sheet["hp"]["max"])
-
-        # Clear temporary conditions (PERMANENT_CONDITIONS survive)
-        sheet["conditions"] = [c for c in old_conds if c in PERMANENT_CONDITIONS]
-
-        # BUG-C2 fix: transfer inn_rest buff to "rested" condition (after clear)
-        if sheet.get("inn_rest_pending", False):
-            sheet.setdefault("conditions", [])
-            if "rested" not in sheet["conditions"]:
-                sheet["conditions"].append("rested")
-            sheet["inn_rest_pending"] = False
-
-
+        start_new_day(sheet, today)
     return sheet
 
 

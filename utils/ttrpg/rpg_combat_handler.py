@@ -349,7 +349,7 @@ async def _resolve_dungeon_combat_exchange(encounter: dict) -> dict:
     _housing = await load_housing_async(str(sheet.get("user_id", "")))
     _pet_bonuses = get_pet_passive(_housing) if _housing else {}
     _home_bonuses = get_home_bonuses(_housing) if _housing else {}
-    _furniture_atk = _home_bonuses.get("home_atk", 0)  # local_atk only applies at home location
+    _furniture_atk = _home_bonuses.get("home_atk", 0)
 
     world_state = get_current_state()
     # Calendar day ATK buffs (spring_awakening +1, amber_sight +2)
@@ -1034,10 +1034,6 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
     # Pay hunt cost BEFORE spawn (crash-safe: hunt is consumed even if spawn fails)
     sheet["hunts_today"] = sheet.get("hunts_today", 0) + 1
 
-    # BUG-C2 fix: consume "rested" condition after first hunt of the day
-    if "rested" in sheet.get("conditions", []):
-        sheet["conditions"].remove("rested")
-
     await save(sheet)
 
     # Spawn monsters based on density
@@ -1247,10 +1243,7 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
         _b_ow = _sp_ow.get("buff")
         if _b_ow in ("spring_awakening", "amber_sight"):
             _cal_atk_ow = _sp_ow.get("buff_value", 0)
-    if sheet.get("location") == "housing_district":
-        atk_mod_global = state.get("atk_mod", 0) + home_bonuses.get("home_atk", 0) + home_bonuses.get("local_atk", 0) + _cal_atk_ow
-    else:
-        atk_mod_global = state.get("atk_mod", 0) + home_bonuses.get("home_atk", 0) + _cal_atk_ow
+    atk_mod_global = state.get("atk_mod", 0) + home_bonuses.get("home_atk", 0) + _cal_atk_ow
 
     monster_instance_id = str(monster.get("id") or "")
     if not monster_instance_id:
@@ -2162,7 +2155,12 @@ def _apply_forest_event_mechanics(sheet, result):
     if result["condition_remove"] and result["condition_remove"] in sheet.get("conditions", []):
         sheet["conditions"].remove(result["condition_remove"])
     if result["extra_hunt"]:
-        sheet["hunts_today"] = max(0, sheet.get("hunts_today", 1) - 1)
+        # An event is free, so it can come before the day's first hunt, when
+        # there is no spent hunt to hand back.
+        if sheet.get("hunts_today", 0) > 0:
+            sheet["hunts_today"] -= 1
+        else:
+            sheet.setdefault("conditions", []).append("hunt_bonus")
 
     item_delivery = None
     if result.get("item_add"):

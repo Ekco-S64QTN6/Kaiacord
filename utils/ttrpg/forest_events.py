@@ -223,7 +223,7 @@ def _aeridor_fragment(sheet: dict) -> dict:
     xp = 20 + (sheet.get("level", 1) * 3)
     r["xp"] = xp
     r["item_add"] = "aeridor_shard"
-    r["outcome"] = f"Found an Aeridor crystal shard. +{xp} XP. Added to inventory. Sell to Hemlock for 30 gil."
+    r["outcome"] = f"Found an Aeridor crystal shard. +{xp} XP. Added to inventory. Hemlock buys these."
     r["narration_hook"] = (
         "Half-buried in the root system of a deadfall — a crystalline fragment, Aeridorian in origin. "
         "It hums at a frequency that's more felt than heard. The light inside it doesn't come from outside."

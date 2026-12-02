@@ -25,7 +25,7 @@ FURNITURE = {
     "weapon_rack": {
         "name": "Weapon Rack",
         "cost": 100,
-        "desc": "Holds up to 3 weapons for display. Grants +1 ATK while in your home.",
+        "desc": "Holds up to 3 weapons for display. +1 ATK.",
         "emoji": "⚔️",
         "tier": 1,
         "bonus": {"type": "home_atk", "value": 1},
@@ -141,10 +141,6 @@ FURNITURE = {
         "bonus": {"type": "home_scout", "value": 1},
     },
 }
-
-def get_furniture_by_tier(max_tier: int) -> dict:
-    """Return all furniture available up to max_tier."""
-    return {k: v for k, v in FURNITURE.items() if v["tier"] <= max_tier}
 
 HOUSING_TIER_TO_FURNITURE_TIER = {
     "hut": 1,

@@ -172,14 +172,12 @@ async def _reset_dawn_character(user_id, today):
     commands, views, and other background events.
     """
     from utils.ttrpg.calendar import SPECIAL_DAYS
-    from utils.ttrpg.progression import PERMANENT_CONDITIONS
+    from utils.ttrpg.progression import PERMANENT_CONDITIONS, start_new_day
 
     def reset(sheet):
         modified = False
         if sheet.get("hunts_reset_date") != today:
-            sheet["hunts_today"] = 0
-            sheet["hunts_reset_date"] = today
-            sheet["forest_event_attempts_today"] = 0
+            start_new_day(sheet, today)
             modified = True
 
         flags = sheet.get("flags")

@@ -290,7 +290,7 @@ def get_sell_price(item_value: int, reputation: int = 0, cha_mod: int = 0) -> in
     return max(1, int(item_value * sell_mult))
 
 def process_sell(sheet: dict, item_key: str, reputation: int = 0, cha_mod: int = 0) -> tuple[bool, str, dict]:
-    """Processes a sale. Sells at 50% base value + reputation bonus + CHA bonus."""
+    """Processes a sale. Priced by `get_sell_price`: 20% of value plus reputation and CHA."""
     loc = sheet.get("location", "hemlocks_store")
     if reputation < -50:
         merchant_name = "The merchant" if loc == "caravan" else "Hemlock"

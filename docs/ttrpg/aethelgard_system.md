@@ -289,7 +289,7 @@ dropped gear on 74–100% of kills, and selling it was three quarters of all inc
 | 🌿 Injured Silvani | WIS check → herbs + XP |
 | 🧙 Old Man's Riddle | INT check DC 8 → XP/Gil/Sharp Mind |
 | 🐦 Chocobo Tracks | +1 hunt, +12 XP |
-| 💎 Aeridor Fragment | Crystal shard (sell 30g) |
+| 💎 Aeridor Fragment | Crystal shard (sells for about 20g) |
 | 🍄 Gilded Mushroom | Rare ingredient (sell to Hemlock) |
 | 👁️ Veiled Elder | Class-specific buff until next combat |
 | 🔪 Timid Tonberry | 60-100 Gil / knife / clean escape |
@@ -588,12 +588,13 @@ Travel to **Tricklebrook Pond** (`!rpg go tricklebrook_pond`) to fish. Open the 
 
 ## Conditions & Buffs
 
-All temporary conditions are cleared on daily reset (midnight). Only `Blessed` and `mognet_pending` persist.
+All temporary conditions are cleared on daily reset (midnight). Only `Blessed` and `mognet_pending` persist; a night at the inn makes the next day `Rested`.
 
 | Condition | Source | Effect |
 |:--|:--|:--|
 | Blessed | Shrine prayer | +2 to all rolls (consumed after 1 combat) |
-| Ale Warmth | Stone Hearth drink | +3 temp HP (cleared on rest or day reset) |
+| Ale Warmth | Stone Hearth drink | +3 temp HP and +1 hunt (cleared on rest or day reset) |
+| Rested | Night at the Stone Hearth | +1 hunt for the whole next day |
 | XP Boosted | Experience Tonic | +25% XP on the next combat kill |
 | Fortified | Ironbark Tonic / Warding Salve | +2 DEF applied for one entire combat encounter |
 | Embered | Firebrew / Frenzy Draught | +2 ATK applied for one entire combat encounter |

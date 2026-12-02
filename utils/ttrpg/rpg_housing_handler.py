@@ -309,7 +309,6 @@ async def _handle_my_home(ctx, msg, send, rest, uid, uname, is_owner):
     furniture_lines = []
     bonus_labels = {
         "home_atk": "ATK",
-        "local_atk": "Local ATK",
         "farm_yield": "Farm Yield",
         "talk_xp": "Talk XP",
         "dungeon_xp": "Dungeon XP",
