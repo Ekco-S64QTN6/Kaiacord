@@ -1023,6 +1023,10 @@ that are easy to break:
 - **Two beats play together only when `mixcheck` measures them locking**; otherwise an echo-out, never a
   bare cut. Anything that rebuilds a `Next` uses `dataclasses.replace` (its `source` decides whether a pick
   may be swapped).
+- **A lock is not a pairing.** A band's record never steps into a club record unless one of them is a remix
+  (`library.kinds`/`clash`; the set builder and the live pick both use it), and that reads the catalog's genre:
+  after adding records run `tools/maintenance/record_genres.py`, then rebuild the sets. "Electronic" is what the
+  analysis files when it found nothing, which is how Modest Mouse came to sit between two dance records.
 - **Stretch with rubberband, not `atempo`**; key shifts keep formants. Levels are LUFS, raised only as far
   as true peak allows.
 - **Check a mix change on click tracks through the real `CrossfadeSource`**, and a booth change by driving

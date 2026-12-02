@@ -4313,7 +4313,7 @@ class RecordsSession:
         # order — the first pass follows the catalog tempo of the record alone.
         seen = set(self.played) | set(passed_over)
         pool = [r for r in self.crate if r.path not in seen and r.bpm and library.tempo_ratio(playing, r.bpm)]
-        pool.sort(key=lambda r: ({0: 0, 1: 1, 2: 2}.get(library.key_step(deck.record.key, r.key), 3),
+        pool.sort(key=lambda r: (library.clash(deck.record, r), {0: 0, 1: 1, 2: 2}.get(library.key_step(deck.record.key, r.key), 3),
                                  abs(library.tempo_ratio(playing, r.bpm) - 1.0)))
         for rec in pool[:self.BLEND_TRIES]:
             seconds = probe_seconds(rec.path)
@@ -4387,6 +4387,7 @@ class RecordsSession:
         played = set(self.played)
         heard = [self._by_path[p] for p in played if p in self._by_path] + [deck.record]
         options = [p for p in nbrs if p not in played and p in self._by_path
+                   and not library.clash(deck.record, self._by_path[p])
                    and not any(library.same_song(self._by_path[p], h) for h in heard)]
         if not options:
             return None
@@ -4483,7 +4484,7 @@ class RecordsSession:
         playing = (deck.grid.bpm * deck.ratio) if deck.grid else ((deck.record.bpm or 0) * deck.ratio or None)
 
         def fresh(r):
-            return (r.path not in played and r.bpm and (exclude is None or not library.same_song(r, exclude))
+            return (r.path not in played and r.bpm and not library.clash(deck.record, r) and (exclude is None or not library.same_song(r, exclude))
                     and not any(library.same_song(r, h) for h in heard))
         nbrs = setlist.partners(self.graph, deck.record.path)
         onward = lambda r: len(setlist.partners(self.graph, r.path))

@@ -577,12 +577,21 @@ a mix that sounded wrong:
 - **Sets run about an hour** (`make_sets`): depth-first walks through the graph until `SET_TARGET_S` of
   played time (record lengths less each transition's overlap), dropped under `SET_MIN_S`; no song twice
   (`library.same_song`: the title without its version, by an artist they share — "Bad Blood" by two
-  artists is two songs); held to one genre family (`FAMILIES`) where the graph allows; whole mixes over
+  artists is two songs); no step between kinds of music that are not mixed (`library.clash`, below); held to one genre family (`FAMILIES`) where the graph allows; whole mixes over
   `MAX_SET_RECORD_S` left out; a record in at most `MAX_USES` sets; starts spread over families and
   tempo bands. Rotated per session (`set_rotation.json`) — the booth's SETS tab lists them, marks the one
   playing and the one the rotation starts next, and ▶ PLAY follows a set from there (`play_set`: its
   first unplayed record is the next pick; a plan not yet begun is called off and the pick in flight
   dropped by generation). `records_graph.py --md FILE` writes the listing.
+- **A band does not go into a club record unless somebody remixed it.** A lock says two grids line up, not
+  that the records belong together: "Dashboard" (136 BPM, 9A) locked with BICEP and sat in two sets between
+  dance records. `library.kinds` reads a record's genre as rock, new wave, pop, rap, phonk, dance, mellow or
+  groove; `library.clash` is two records with no pair of kinds in `_GOES_WITH`; a remix by its title
+  (`remade`) is also dance. The set builder drops clashing edges, the live pick avoids them while anything
+  else fits, and `score` takes 20 off. A record whose genre says nothing ("Electronic" alone is dance;
+  "Music" is none) is held back from nothing, so the genres have to be right:
+  `tools/maintenance/record_genres.py` finds them for the records the catalog could only call "Electronic"
+  (233 of 347 until 2 Dec, Modest Mouse among them, because the analysis's Last.fm key had stopped working).
 - **The renderer works from one snapshot per frame.** A skip, a load or a cue from the booth calls a
   plan off on another thread; a frame that read the plan before it and the incoming deck after it raised
   `'NoneType' object has no attribute 'slot'`, and discord.py stopped the set. `read()` takes plan,

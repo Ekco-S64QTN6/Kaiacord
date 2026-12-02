@@ -37,7 +37,7 @@ VERSION = 2
 #: evidence.
 METHOD = 5
 # Playlist taste changes rebuild paths, not the expensive measured audio graph.
-SET_METHOD = 3
+SET_METHOD = 4
 MAX_SETS = 16
 #: A set runs about an hour: it is walked until it reaches SET_TARGET_S of
 #: played time, and one that cannot reach SET_MIN_S is not a set.
@@ -58,8 +58,10 @@ FAMILIES = (
                               "outrun", "italo")),
     ("Hip-hop & Phonk", ("hip-hop", "hip hop", "rap", "phonk", "trap", "grime")),
     ("Downtempo", ("downtempo", "chill", "ambient", "trip-hop", "trip hop", "lo-fi", "lofi")),
-    ("Pop & Rock", ("pop", "rock", "indie", "punk")),
+    ("Pop", ("pop",)),
 )
+#: Bands playing their own songs: a family of their own, whatever else the genre says.
+ROCK = "Rock & Alternative"
 
 _lock = threading.Lock()
 _building = threading.Event()
@@ -509,6 +511,9 @@ def build(crate: list, budget_s: Optional[float] = None,
 
 
 def family(rec) -> str:
+    from utils.audio import library
+    if library.kinds(rec) == {"rock"}:
+        return ROCK
     g = (getattr(rec, "genre", "") or "").lower()
     for name, words in FAMILIES:
         if any(w in g for w in words):
@@ -643,7 +648,9 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
             return False
         sec = _seconds(g, p)
         return not secs_known or (sec >= 30.0 and sec <= MAX_SET_RECORD_S)
-    edges = {a: {b: e for b, e in nb.items() if eligible(b)}
+    # A lock says two beats agree, not that the records belong together: a pair
+    # that clashes (`library.clash`) is not a step in a set.
+    edges = {a: {b: e for b, e in nb.items() if eligible(b) and not library.clash(live[a], live[b])}
              for a, nb in g.get("edges", {}).items() if eligible(a)}
     fam = {p: family(live[p]) for p in live}
     used: dict = {}

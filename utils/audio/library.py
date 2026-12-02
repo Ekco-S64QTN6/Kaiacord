@@ -126,6 +126,78 @@ def same_song(a: Record, b: Record) -> bool:
     return not wa or not wb or bool(wa & wb)
 
 
+#: Kinds of music, by the words of a genre. A record is every kind its genre
+#: names ("Drum & Bass / Trip-Hop" is two); one with no genre is none of them.
+_KINDS = {
+    "newwave": re.compile(r"new wave|post-?punk|synth-?pop|synthpunk|new romantic|electropop|electroclash"),
+    "rock": re.compile(r"\b(?:rock|metal|\w+metal|metalcore|grunge|emo|screamo|shoegaze|alternative|indie|hardcore"
+                       r"|folk|country|bluegrass|americana|blues|singer-songwriter)\b|(?<!post-)(?<!post )\bpunk\b"),
+    "rap": re.compile(r"hip[- ]?hop|\brap\b|\btrap\b|grime|crunk|screwed"),
+    "phonk": re.compile(r"phonk"),
+    "dance": re.compile(r"drum (?:&|and|n) bass|\bdnb\b|jungle|break|techno|trance|house|disco|garage|industrial"
+                        r"|\bebm\b|hardstyle|\bacid\b(?! jazz)|dubstep|electro|\bdance\b|\bedm\b|big beat|synthwave"
+                        r"|retrowave|vaporwave|outrun|darkwave|\bidm\b|rave|french touch"),
+    "mellow": re.compile(r"downtempo|chill|ambient|trip[- ]hop|lo-?fi|classical|soundtrack|new age"),
+    "groove": re.compile(r"\bfunk\b|soul|r&b|jazz|reggae|\bdub\b|\bska\b|latin|afrobeat"),
+    "pop": re.compile(r"\bpop\b|dance-pop"),
+}
+#: Kinds one can be mixed into the other, each way. A band and a club record are
+#: not on the list: a drummer, verses and a chorus against a programmed four to
+#: the floor is a record stopping and another one starting, whatever locks.
+_GOES_WITH = {
+    "rock": {"rock", "newwave", "pop", "groove"},
+    "newwave": {"newwave", "rock", "pop", "dance", "mellow", "groove"},
+    "pop": {"pop", "rock", "newwave", "dance", "rap", "mellow", "groove"},
+    "rap": {"rap", "phonk", "pop", "mellow", "groove"},
+    "phonk": {"phonk", "rap", "dance", "mellow"},
+    "dance": {"dance", "newwave", "pop", "mellow", "groove", "phonk"},
+    "mellow": {"mellow", "dance", "newwave", "pop", "rap", "phonk", "groove"},
+    "groove": {"groove", "rock", "newwave", "pop", "dance", "rap", "mellow"},
+}
+#: A title that says somebody made the song over for the floor. "Radio edit",
+#: "extended mix" and "Taylor's version" are the song itself.
+_REMADE = re.compile(r"\b(?:remix|rmx|rework|refunk|remode|bootleg|mash-?up|flip|vip|re-?edit)\b|\bvs\b"
+                     r"|[\(\[][^\)\]]*\b(?:dnb|drum|house|techno|trance|phonk|synthwave|dubstep|disco|club|dub)\b[^\)\]]*[\)\]]")
+_MIXED_BY = re.compile(r"[\(\[]([^\)\]]*?)\s+(?:mix|edit)\b[^\)\]]*[\)\]]")
+_OWN_MIX = re.compile(r"\b(?:radio|single|album|original|extended|full|long|short|video|clean|explicit|stereo|mono|demo"
+                      r"|rough|main|lp|12\"|7\")\b")
+
+
+@functools.lru_cache(maxsize=4096)
+def remade(rec: Record) -> bool:
+    """Whether a record is somebody's remix of a song, by its title."""
+    t = f"{rec.artist} - {rec.title}".lower()
+    if _REMADE.search(t):
+        return True
+    m = _MIXED_BY.search(t)
+    return bool(m and m.group(1) and not _OWN_MIX.search(m.group(1)))
+
+
+@functools.lru_cache(maxsize=4096)
+def kinds(rec: Record) -> frozenset:
+    """The kinds of music a record is; empty when its genre does not say. A remix
+    of a band's song is dance music as well, so it bridges the two."""
+    found = set()
+    for part in re.split(r"[/,;]", rec.genre.lower()):
+        if re.search(r"(?:indie|alternative)[- ]dance|dance-punk|indietronica", part):
+            found |= {"rock", "dance"}
+        elif _KINDS["newwave"].search(part):
+            found.add("newwave")
+        elif _KINDS["rock"].search(part):
+            found.add("rock")           # industrial rock, folk metal, rap rock: a band
+        else:
+            found |= {k for k, p in _KINDS.items() if p.search(part)}
+    if found and remade(rec):
+        found.add("dance")
+    return frozenset(found)
+
+
+def clash(a: Record, b: Record) -> bool:
+    """Whether two records are kinds of music that are not mixed into each other."""
+    ka, kb = kinds(a), kinds(b)
+    return bool(ka and kb) and not any(y in _GOES_WITH[x] for x in ka for y in kb)
+
+
 def key_step(a: Optional[str], b: Optional[str]) -> Optional[int]:
     """Moves round the Camelot wheel from a to b: 0 same, 1 a neighbour or the
     relative key, 2 two steps; None if unknown or further."""
@@ -181,6 +253,9 @@ def score(current: Record, candidate: Record) -> float:
         s += 3.0 - 20.0 * abs(ratio - 1.0)
     if current.genre and candidate.genre and current.genre.casefold().strip() == candidate.genre.casefold().strip():
         s += 1.5
+    # Last resort only: it plays when there is nothing else.
+    if clash(current, candidate):
+        s -= 20.0
     # Artist variety is a soft preference; it never removes a compatible record.
     if shares_artist(current, candidate):
         s -= 0.75

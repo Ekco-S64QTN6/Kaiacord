@@ -313,3 +313,66 @@ def test_verify_converts_pitch_rated_source_clock_plan_to_wall_time(monkeypatch)
     assert observed["drop"] == pytest.approx(17.0)
     assert observed["heard"] == pytest.approx(8.0)
     assert observed["beat"] == pytest.approx(0.5)
+
+
+def _kind(genre, title="Song", artist="Someone"):
+    return Record(f"/m/{artist}-{title}-{genre}.mp3", artist, title, 128.0, "8A", genre)
+
+
+@pytest.mark.parametrize("a, b, clashes", [
+    (_kind("Indie Rock", "Dashboard", "Modest Mouse"), _kind("House"), True),
+    (_kind("Alternative Rock"), _kind("Electronic"), True),
+    (_kind("Metal"), _kind("Drum & Bass"), True),
+    (_kind("Progressive Metal"), _kind("Techno"), True),
+    (_kind("Industrial Rock"), _kind("EBM / Industrial"), True),
+    (_kind("Hip-Hop"), _kind("Trance"), True),
+    (_kind("Hip-Hop"), _kind("Metal"), True),
+    (_kind("Indie Rock", "Wolf (Boy Harsher Remix)"), _kind("Techno"), False),
+    (_kind("Indie Rock", "Wolf (Boy Harsher Remix)"), _kind("Alternative Rock"), False),
+    (_kind("Classic Rock", "Out Of Touch (dj moy remix)"), _kind("House"), False),
+    (_kind("Classic Rock", "Running Up That Hill (Paul Kold Edit)"), _kind("House"), False),
+    (_kind("Indie Rock", "Dashboard (Radio Edit)"), _kind("House"), True),
+    (_kind("Indie Rock", "Dashboard (Official Music Video)"), _kind("House"), True),
+    (_kind("Indie Rock", "Style (Taylor's Version)"), _kind("House"), True),
+    (_kind("Indie Rock"), _kind("New Wave"), False),
+    (_kind("New Wave"), _kind("House"), False),
+    (_kind("Indie Rock"), _kind("Alternative Rock"), False),
+    (_kind("Electro Hip-Hop"), _kind("House"), False),
+    (_kind("Drum & Bass / Trip-Hop"), _kind("Hip-Hop"), False),
+    (_kind("Pop"), _kind("House"), False),
+    (_kind("Post-Punk / New Wave"), _kind("Synthwave"), False),
+    (_kind(""), _kind("House"), False),
+    (_kind("Music"), _kind("Indie Rock"), False),
+])
+def test_a_band_and_a_club_record_clash_unless_one_is_a_remix(a, b, clashes):
+    from utils.audio import library
+    assert library.clash(a, b) is clashes and library.clash(b, a) is clashes
+
+
+def test_a_set_never_steps_from_a_band_to_a_club_record():
+    """Modest Mouse into Junkie XL: a pair that locks, and does not belong together."""
+    names = [f"r{i}" for i in range(12)]
+    live = {f"/m/{n}.mp3": Record(f"/m/{n}.mp3", f"Artist {n}", n, 128.0, "8A", "House") for n in names}
+    rock = Record("/m/rock.mp3", "Modest Mouse", "Dashboard", 128.0, "8A", "Indie Rock")
+    live[rock.path] = rock
+    edge = {"beats": 64, "agree": 14, "bars": 16, "ratio": 1.0}
+    graph = {"records": {p: {"seconds": 400.0} for p in live},
+             "edges": {a: {b: dict(edge) for b in live if b != a} for a in live}}
+    sets = setlist.make_sets(graph, live, random.Random(1))
+    assert sets and all(rock.path not in s for s in sets)
+
+
+def test_a_bands_records_are_a_family_of_their_own():
+    assert setlist.family(_kind("Indie Rock")) == setlist.ROCK
+    assert setlist.family(_kind("Garage Rock")) == setlist.ROCK
+    assert setlist.family(_kind("Indie Rock", "Wolf (Boy Harsher Remix)")) != setlist.ROCK
+    assert setlist.family(_kind("Disco")) == "House & Disco"
+
+
+def test_the_next_record_is_never_a_clash_while_anything_else_fits():
+    from utils.audio import library
+    current = _kind("Indie Rock", "Dashboard", "Modest Mouse")
+    closest = Record("/m/closest.mp3", "B", "Closest", 128.0, "8A", "House")
+    further = Record("/m/further.mp3", "C", "Further", 90.0, "2A", "Alternative Rock")
+    assert library.next_record(current, [closest, further], [], random.Random(1)) is further
+    assert library.next_record(current, [closest], [], random.Random(1)) is closest
