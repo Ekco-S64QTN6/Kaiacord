@@ -37,7 +37,7 @@ VERSION = 2
 #: evidence.
 METHOD = 5
 # Playlist taste changes rebuild paths, not the expensive measured audio graph.
-SET_METHOD = 4
+SET_METHOD = 5
 MAX_SETS = 16
 #: A set runs about an hour: it is walked until it reaches SET_TARGET_S of
 #: played time, and one that cannot reach SET_MIN_S is not a set.
@@ -49,15 +49,20 @@ MAX_SET_RECORD_S = 900.0
 MAX_USES = 2
 #: Records the walk may visit looking for an hour, per set.
 WALK_BUDGET = 4000
+#: What each step away from a set's kind of music costs against the phrase
+#: preference (about -0.8 to 0.3): enough that a set leaves its family when the
+#: phrases inside it are poor or run out, not for a slightly better phrase.
+STYLE_WEIGHT = 0.5
 #: Genre families a set is held to where it can be, first match wins.
 FAMILIES = (
-    ("Drum & Bass", ("drum & bass", "drum and bass", "dnb", "jungle", "breakbeat", "breaks")),
+    ("Drum & Bass", ("drum & bass", "drum and bass", "dnb", "jungle", "breakbeat", "breaks", "big beat")),
     ("Techno & Trance", ("techno", "trance", "industrial", "ebm", "hardstyle", "acid")),
-    ("House & Disco", ("house", "disco", "garage", "french touch", "funk")),
+    ("House & Disco", ("house", "disco", "garage", "french touch")),
     ("Synthwave & New Wave", ("synthwave", "synthpop", "synth-pop", "new wave", "darkwave", "retrowave",
-                              "outrun", "italo")),
+                              "outrun", "italo", "post-punk", "electropop")),
     ("Hip-hop & Phonk", ("hip-hop", "hip hop", "rap", "phonk", "trap", "grime")),
     ("Downtempo", ("downtempo", "chill", "ambient", "trip-hop", "trip hop", "lo-fi", "lofi")),
+    ("Funk, Soul & Reggae", ("funk", "soul", "r&b", "jazz", "reggae")),
     ("Pop", ("pop",)),
 )
 #: Bands playing their own songs: a family of their own, whatever else the genre says.
@@ -522,6 +527,16 @@ def family(rec) -> str:
 
 
 
+def style_step(current, candidate, start_family: str) -> int:
+    """How far a record is from the set's kind of music: 0 in the family of the
+    record before it or of the set's first, 1 another family of the same kind
+    (house and techno are both dance), 2 a kind that is only allowed."""
+    from utils.audio import library
+    if family(candidate) in (family(current), start_family):
+        return 0
+    return 1 if library.kinds(candidate) & library.kinds(current) else 2
+
+
 def build_profiles(live: dict, graph: Optional[dict] = None) -> dict:
     """Build/read phrase profiles off the voice callback for set planning.
 
@@ -694,10 +709,10 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
                 ]
                 candidate_assessment = assessment(cur, b)
                 preference, _ = musical_plan.contextual_score(candidate_assessment, recent_roles)
-                # Musical preference may outrank a duller measured option,
-                # while the rank remains an explicit tie-breaker. All options
-                # here are still measured locks.
-                return (-preference, rank[:-1], used.get(b, 0), rng.random())
+                # The kind of music and the phrases decide together; the rank is
+                # the tie-breaker. All options here are still measured locks.
+                style = style_step(live[cur], live[b], fam[start])
+                return (round(STYLE_WEIGHT * style - preference, 3), rank[:-1], used.get(b, 0), rng.random())
             # Keep the whole ranked frontier. The bounded DFS below widens
             # from the best five to further candidates when preferred paths
             # dead-end; truncating here made backtracking unable to see them.

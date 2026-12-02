@@ -376,3 +376,41 @@ def test_the_next_record_is_never_a_clash_while_anything_else_fits():
     further = Record("/m/further.mp3", "C", "Further", 90.0, "2A", "Alternative Rock")
     assert library.next_record(current, [closest, further], [], random.Random(1)) is further
     assert library.next_record(current, [closest], [], random.Random(1)) is closest
+
+
+def test_a_set_stays_in_its_kind_of_music_over_a_slightly_better_phrase(monkeypatch):
+    """Phrase preference sorted first, so genre was never consulted: 59 of the 201
+    steps on 2 Dec stayed in a family."""
+    from utils.audio import musical_plan
+    recs, edges = {}, {}
+    for name, genre in (("H", "House"), ("T", "Techno"), ("P", "Pop")):
+        for i in range(N):
+            p = f"/m/{name}{i}.mp3"
+            recs[p] = Record(p, name, f"{name}{i}", 124.0, "8A", genre)
+    for i in range(N - 1):
+        for name in "HTP":
+            edges[f"/m/{name}{i}.mp3"] = {f"/m/{o}{i + 1}.mp3": {"beats": 64, "back": 0, "cue": 0, "agree": 16} for o in "HTP"}
+    better = {"H": -0.2, "T": 0.0, "P": 0.2}
+
+    def assess(a, b, *rest):
+        return musical_plan.MusicalAssessment(True, better[b.artist], "neutral", "", None, None, "unknown", False, False, {}, ())
+    monkeypatch.setattr(musical_plan, "assess_transition", assess)
+    g = {"records": {p: {"seconds": 420.0} for p in recs}, "edges": edges}
+    sets = setlist.make_sets(g, recs, random.Random(1))
+    steps = [(a, b) for s in sets for a, b in zip(s, s[1:])]
+    assert steps and all(setlist.family(recs[a]) == setlist.family(recs[b]) for a, b in steps)
+
+
+def test_how_far_a_record_is_from_the_sets_kind_of_music():
+    house, techno, pop = (Record(f"/m/{g}.mp3", g, g, 124.0, "8A", g) for g in ("House", "Techno", "Pop"))
+    assert setlist.style_step(house, house, "House & Disco") == 0
+    assert setlist.style_step(pop, house, "House & Disco") == 0         # back to the set's own
+    assert setlist.style_step(house, techno, "House & Disco") == 1
+    assert setlist.style_step(house, pop, "House & Disco") == 2
+
+
+@pytest.mark.parametrize("genre, family", [
+    ("Soul / R&B", "Funk, Soul & Reggae"), ("Reggae", "Funk, Soul & Reggae"), ("Nu-Disco / Funk", "House & Disco"),
+    ("Post-Punk", "Synthwave & New Wave"), ("Big Beat", "Drum & Bass"), ("Dubstep", "Electronic"), ("Metal", setlist.ROCK)])
+def test_the_family_a_genre_is_in(genre, family):
+    assert setlist.family(Record("/m/a.mp3", "A", "a", 124.0, "8A", genre)) == family

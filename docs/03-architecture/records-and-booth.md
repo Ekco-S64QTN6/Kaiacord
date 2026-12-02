@@ -577,7 +577,9 @@ a mix that sounded wrong:
 - **Sets run about an hour** (`make_sets`): depth-first walks through the graph until `SET_TARGET_S` of
   played time (record lengths less each transition's overlap), dropped under `SET_MIN_S`; no song twice
   (`library.same_song`: the title without its version, by an artist they share — "Bad Blood" by two
-  artists is two songs); no step between kinds of music that are not mixed (`library.clash`, below); held to one genre family (`FAMILIES`) where the graph allows; whole mixes over
+  artists is two songs); no step between kinds of music that are not mixed (`library.clash`, below); held to
+  its genre family (`FAMILIES`, `style_step`, weighed against the phrase preference by `STYLE_WEIGHT`: until
+  2 Dec the preference sorted first and 59 of 201 steps stayed in a family; at 0.5, 172 of 195); whole mixes over
   `MAX_SET_RECORD_S` left out; a record in at most `MAX_USES` sets; starts spread over families and
   tempo bands. Rotated per session (`set_rotation.json`) — the booth's SETS tab lists them, marks the one
   playing and the one the rotation starts next, and ▶ PLAY follows a set from there (`play_set`: its
