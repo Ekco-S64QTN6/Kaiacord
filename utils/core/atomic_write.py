@@ -151,6 +151,20 @@ def append_lock(path: PathLike):
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
+def rewrite_if_unchanged(path: PathLike, was: str, now: str, encoding: str = "utf-8") -> bool:
+    """Replace `path` with `now` only if it still reads as `was`.
+
+    For a tool that rewrites a file the bot may append to: the check and the
+    write are under the append lock, so a turn logged since the tool read the
+    file is never overwritten. False means it moved; leave it for the next pass."""
+    dest = Path(path)
+    with append_lock(dest):
+        if dest.read_text(encoding=encoding, errors="replace") != was:
+            return False
+        write_atomic(dest, now, encoding=encoding)
+    return True
+
+
 def append_atomic(path: PathLike, text: str, encoding: str = "utf-8") -> Path:
     """Append to a small log without losing concurrent writers.
 

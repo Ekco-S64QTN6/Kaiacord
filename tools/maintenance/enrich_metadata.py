@@ -21,7 +21,7 @@ from pathlib import Path
 # Fix path to allow importing from utils
 sys.path.append(str(Path(__file__).parent.parent.parent))
 from utils.infrastructure.logging.kaia_logger import log_action, log_success, log_error, log_warning, log_info
-from utils.core.atomic_write import write_atomic
+from utils.core.atomic_write import rewrite_if_unchanged
 
 OLLAMA_HOST = "http://localhost:11434"
 # Resolve chat model dynamically from configuration
@@ -292,12 +292,9 @@ async def process_file(filepath: Path, category: str, session: aiohttp.ClientSes
             # The model call took seconds, and a live log is appended to meanwhile.
             # Write only if the file is still what was read; otherwise leave it for
             # the next pass instead of replacing the new turns with the old text.
-            from utils.core.atomic_write import append_lock
-            with append_lock(filepath):
-                if filepath.read_text(encoding='utf-8') != content:
-                    log_info(f"{filepath.name} changed while it was being enriched; left for the next pass.")
-                    return 'changed'
-                write_atomic(filepath, new_content)
+            if not rewrite_if_unchanged(filepath, content, new_content):
+                log_info(f"{filepath.name} changed while it was being enriched; left for the next pass.")
+                return 'changed'
             log_success(f"Enriched {filepath.name}")
         except Exception as e:
             log_error(f"Failed to write {filepath}: {e}")

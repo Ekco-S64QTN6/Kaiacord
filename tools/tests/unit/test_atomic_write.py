@@ -139,7 +139,7 @@ def test_writers_that_run_unattended_are_atomic(path):
     """These run from background tasks or user commands with nobody watching, so
     an interrupted write is found weeks later as a short document."""
     src = Path(path).read_text(encoding="utf-8")
-    assert "write_atomic" in src, f"{path} no longer writes atomically"
+    assert "write_atomic" in src or "rewrite_if_unchanged" in src, f"{path} no longer writes atomically"
 
 
 def test_threads_writing_one_file_do_not_share_a_temporary(tmp_path):

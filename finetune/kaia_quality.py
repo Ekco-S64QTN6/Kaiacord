@@ -1,8 +1,8 @@
 """What makes a Kaia turn good enough to train on.
 
 One definition, shared by the builder (`01_convert_logs.py`), the pre-flight
-gate (`01f_clean_targets.py`), the length audit (`01d_scan_length_outliers.py`)
-and the evaluation (`05c_evaluate_persona.py`), so the four cannot drift apart.
+check (`01f_check_dataset.py`) and the evaluation (`05c_evaluate_persona.py`),
+so the three cannot drift apart.
 
 A target is the text Kaia should have said. It goes through the live runtime
 filters first, so the model learns what the pipeline would have delivered, and

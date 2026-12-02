@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
 # After sys.path.insert: `utils` is not importable until that line runs.
-from utils.core.atomic_write import write_atomic  # noqa: E402
+from utils.core.atomic_write import rewrite_if_unchanged  # noqa: E402
 
 USER_LOGS = ROOT / "knowledge_base" / "user_logs"
 BACKUP = ROOT / "memory" / "log_compaction_backup"
@@ -266,12 +266,9 @@ def main() -> int:
                 shutil.copy2(f, dest / f.name)
             # Under the live logger's append lock, and only if nothing was
             # appended since this pass read the file.
-            from utils.core.atomic_write import append_lock
-            with append_lock(f):
-                if f.read_text(encoding="utf-8", errors="replace") != text:
-                    print(f"  ! skipped {f.parent.name}/{f.name}: it changed while compacting")
-                    continue
-                write_atomic(f, new_text)
+            if not rewrite_if_unchanged(f, text, new_text):
+                print(f"  ! skipped {f.parent.name}/{f.name}: it changed while compacting")
+                continue
     print(f"scanned {files} transcripts, {touched} would change" if not args.apply
           else f"scanned {files} transcripts, {touched} changed")
     for k in ("flattened", "scaffolding", "link_dump", "fragments", "preamble"):

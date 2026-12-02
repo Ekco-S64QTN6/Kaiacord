@@ -160,10 +160,10 @@ def main():
         print(f"{'='*60}")
         print(f"\n  FROM {relative_path}\n")
         print("Then load into Ollama:")
-        print("  cd /home/ekco/github/Kaiacord")
+        print(f"  cd {os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}")
         print("  ollama rm kaia-lora || true")
         print("  ollama create kaia-lora -f finetune/Modelfile")
-        print("  python3 -u finetune/05b_test_ollama.py")
+        print("  venv/bin/python3 -u finetune/05b_test_ollama.py")
     else:
         print(f"\n  Output directory: {GGUF_OUTPUT_DIR}")
         print("  WARNING: Could not find .gguf file in output dir.")

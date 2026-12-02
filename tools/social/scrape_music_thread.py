@@ -2,22 +2,22 @@
 """
 P99 "What Are You Listening To?" Thread Scraper
 ================================================
-Scrapes all 752 pages of the Project 1999 forum thread, extracts YouTube links,
+Scrapes every page of the Project 1999 forum thread, extracts YouTube links,
 resolves song metadata via yt-dlp and MusicBrainz, and uploads to Google Sheets.
 
 Usage:
     # Full pipeline (resumable — picks up where it left off)
-    python tools/scrape_music_thread.py
+    venv/bin/python3 tools/social/scrape_music_thread.py
 
     # Run specific stages
-    python tools/scrape_music_thread.py --stage scrape      # Stage 1: Scrape forum pages
-    python tools/scrape_music_thread.py --stage resolve      # Stage 2: Resolve YouTube titles
-    python tools/scrape_music_thread.py --stage enrich       # Stage 3: MusicBrainz enrichment
-    python tools/scrape_music_thread.py --stage upload       # Stage 4: Upload to Google Sheets
+    venv/bin/python3 tools/social/scrape_music_thread.py --stage scrape      # Stage 1: Scrape forum pages
+    venv/bin/python3 tools/social/scrape_music_thread.py --stage resolve      # Stage 2: Resolve YouTube titles
+    venv/bin/python3 tools/social/scrape_music_thread.py --stage enrich       # Stage 3: MusicBrainz enrichment
+    venv/bin/python3 tools/social/scrape_music_thread.py --stage upload       # Stage 4: Upload to Google Sheets
 
     # Options
-    python tools/scrape_music_thread.py --max-pages 10       # Limit scraping to first N pages
-    python tools/scrape_music_thread.py --reset               # Wipe checkpoints and start fresh
+    venv/bin/python3 tools/social/scrape_music_thread.py --max-pages 10       # Limit scraping to first N pages
+    venv/bin/python3 tools/social/scrape_music_thread.py --reset               # Wipe checkpoints and start fresh
 """
 
 import argparse
@@ -140,8 +140,9 @@ def stage_scrape(max_pages: int = TOTAL_PAGES):
     checkpoint = load_json(CHECKPOINT_SCRAPE, {"last_page": 0, "urls": {}})
     start_page = checkpoint["last_page"] + 1
     all_urls = checkpoint["urls"]  # {normalized_url: {video_id, first_seen_page, poster}}
+    failed = list(checkpoint.get("failed", []))        # pages an earlier run could not fetch
 
-    if start_page > max_pages:
+    if start_page > max_pages and not failed:
         print(f"✓ Scraping already complete ({len(all_urls)} unique URLs from {checkpoint['last_page']} pages)")
         return all_urls
 
@@ -149,9 +150,11 @@ def stage_scrape(max_pages: int = TOTAL_PAGES):
     session.headers.update(HEADERS)
 
     end_page = min(max_pages, TOTAL_PAGES)
-    print(f"📄 Scraping pages {start_page}–{end_page} (found {len(all_urls)} URLs so far)...")
+    pages = failed + list(range(start_page, end_page + 1))
+    print(f"📄 Scraping {len(pages)} pages up to {end_page} (found {len(all_urls)} URLs so far)...")
+    failed = []
 
-    for page in range(start_page, end_page + 1):
+    for page in pages:
         try:
             resp = session.get(THREAD_URL, params={"t": THREAD_ID, "page": page}, timeout=15)
             resp.raise_for_status()
@@ -168,10 +171,6 @@ def stage_scrape(max_pages: int = TOTAL_PAGES):
                 poster = "Unknown"
                 post_id_match = re.search(r'post_message_(\d+)', post.get('id', ''))
                 if post_id_match:
-                    pid = post_id_match.group(1)
-                    # vBulletin stores username in a specific structure
-                    user_link = soup.find('a', class_='bigusername', href=re.compile(rf'member\.php.*'))
-                    # Just grab from the post block
                     post_root = post.find_parent('div', id=re.compile(r'^edit\d+'))
                     if post_root:
                         ulink = post_root.find('a', class_='bigusername')
@@ -198,28 +197,25 @@ def stage_scrape(max_pages: int = TOTAL_PAGES):
                 print(f"  Page {page}/{end_page} — {len(all_urls)} unique URLs (+{page_count} this page)")
 
             # Checkpoint every 25 pages
-            if page % 25 == 0:
-                checkpoint["last_page"] = page
-                checkpoint["urls"] = all_urls
+            if page % 25 == 0 and page >= start_page:
+                checkpoint.update(last_page=page, urls=all_urls, failed=failed)
                 save_json(CHECKPOINT_SCRAPE, checkpoint)
 
             time.sleep(SCRAPE_DELAY)
 
         except requests.RequestException as e:
-            print(f"  ⚠ Page {page} failed: {e}. Saving checkpoint and continuing...")
-            checkpoint["last_page"] = page - 1
-            checkpoint["urls"] = all_urls
-            save_json(CHECKPOINT_SCRAPE, checkpoint)
+            print(f"  ⚠ Page {page} failed: {e}. Kept for the next run.")
+            failed.append(page)
             time.sleep(3)  # Back off on errors
             continue
 
     # Final checkpoint
-    checkpoint["last_page"] = end_page
-    checkpoint["urls"] = all_urls
+    checkpoint.update(last_page=max(checkpoint["last_page"], end_page), urls=all_urls, failed=failed)
     save_json(CHECKPOINT_SCRAPE, checkpoint)
     save_json(CHECKPOINT_URLS, all_urls)
 
-    print(f"✓ Scrape complete: {len(all_urls)} unique YouTube URLs from {end_page} pages")
+    print(f"✓ Scraped to page {end_page}: {len(all_urls)} unique YouTube URLs"
+          + (f"; {len(failed)} page(s) failed, run again to retry" if failed else ""))
     return all_urls
 
 
@@ -778,17 +774,16 @@ def stage_upload():
 
 
 def upload_to_sheets(rows: list[dict], fieldnames: list[str]):
-    """Upload data to Google Sheets using service account or API key."""
-    # Try service account first
+    """Upload data to Google Sheets with a service account."""
     sa_path = Path("config/secrets/.google_service_account.json")
     if not sa_path.exists():
         sa_path = Path(os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "config/secrets/.google_service_account.json"))
 
-    if sa_path.exists():
-        _upload_via_service_account(rows, fieldnames, sa_path)
-    else:
-        # Fall back to API key approach (Sheets API v4 with public-edit sheet)
-        _upload_via_api_key(rows, fieldnames)
+    if not sa_path.exists():
+        # A Sheets write needs OAuth or a service account; an API key only reads.
+        raise RuntimeError(f"no service account file at {sa_path}. Create one, share the sheet with it, "
+                           "or import the CSV into the sheet by hand.")
+    _upload_via_service_account(rows, fieldnames, sa_path)
 
 
 def _upload_via_service_account(rows, fieldnames, sa_path):
@@ -809,47 +804,6 @@ def _upload_via_service_account(rows, fieldnames, sa_path):
     worksheet.format('A1:I1', {'textFormat': {'bold': True}})
 
     print(f"  ✓ Uploaded {len(rows)} rows via service account")
-
-
-def _upload_via_api_key(rows, fieldnames):
-    """Upload using Google Sheets API v4 with API key (for public-edit sheets)."""
-    from dotenv import load_dotenv
-    load_dotenv()
-
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    if not api_key:
-        raise RuntimeError("No GEMINI_API_KEY found in .env and no service account file exists.\n"
-                           "To upload, either:\n"
-                           "  1. Create a Google Cloud service account and save as .google_service_account.json\n"
-                           "  2. Or import the CSV manually into Google Sheets")
-
-    # Try using the Sheets API with the API key
-    from googleapiclient.discovery import build
-    service = build('sheets', 'v4', developerKey=api_key)
-
-    # Prepare data
-    all_data = [fieldnames] + [[row.get(f, "") for f in fieldnames] for row in rows]
-
-    body = {
-        'values': all_data
-    }
-
-    # Clear existing data
-    service.spreadsheets().values().clear(
-        spreadsheetId=GOOGLE_SHEET_ID,
-        range='Sheet1',
-        body={}
-    ).execute()
-
-    # Write new data
-    service.spreadsheets().values().update(
-        spreadsheetId=GOOGLE_SHEET_ID,
-        range='A1',
-        valueInputOption='RAW',
-        body=body
-    ).execute()
-
-    print(f"  ✓ Uploaded {len(rows)} rows via API key")
 
 
 # ===========================================================================

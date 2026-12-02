@@ -309,7 +309,7 @@ def test_enrich_kb_metadata_reads_frontmatter_only_at_the_top(tmp_path, monkeypa
     ekm = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ekm)
     written = {}
-    monkeypatch.setattr(ekm, "write_atomic", lambda p, c: written.__setitem__(p, c))
+    monkeypatch.setattr(ekm, "rewrite_if_unchanged", lambda p, was, now: written.__setitem__(p, now) or True)
     monkeypatch.setattr(ekm, "DRY_RUN", False)
     no_front = tmp_path / "thread.md"
     no_front.write_text("# **A walkthrough**\n\n## Post #1\n\nfirst: post\n\n---\n\nsecond: post\n\n---\n")
@@ -372,24 +372,19 @@ def test_ebook_furniture_strip_keeps_a_title_that_appears_once():
     assert "JANUARY 2014" not in out and "\n12\n" not in out
 
 
-def test_the_self_model_hears_everyone_recent_not_the_first_names(tmp_path, monkeypatch):
+def test_the_self_model_hears_everyone_recent_not_the_first_names(tmp_path):
     """Alphabetical order and a small budget built her self-model from Cecily
     and Ekco only, and from the oldest turns of each file."""
-    import importlib.util
     from datetime import datetime
-    spec = importlib.util.spec_from_file_location("gsm", "tools/development/generate_self_model.py")
-    gsm = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gsm)
+    from utils.core import self_model
     today = datetime.now().strftime("%Y%m%d")
-    for name in ("Aaron_1", "Bea_2", "Zed_3", "forum_Stranger_4"):
+    for name in ("Aaron_1", "Bea_2", "Zed_3", "forum_Stranger_4", "injected_Fake_5", "Kaia-opolis_6"):
         d = tmp_path / name
         d.mkdir()
         (d / f"interactions_{today}.md").write_text("OLDEST TURN\n" + "x" * 5000 + "\nNEWEST TURN\n")
-    monkeypatch.setattr(gsm, "KB_USER_LOGS", tmp_path)
-    monkeypatch.setattr(gsm, "MAX_LOG_CHARS", 6500)
-    monkeypatch.setattr(gsm, "_info", lambda m: None)
-    out = gsm._gather_interaction_logs()
-    assert all(f"[{n} —" in out for n in ("Aaron", "Bea", "Zed")) and "Stranger" not in out
+    out = self_model.gather_logs(tmp_path, budget=6500)
+    assert all(f"[{n} —" in out for n in ("Aaron", "Bea", "Zed"))
+    assert not any(n in out for n in ("Stranger", "Fake", "Kaia-"))
     assert "NEWEST TURN" in out and "OLDEST TURN" not in out
 
 

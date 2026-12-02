@@ -6,11 +6,11 @@ Offline diagnostic that replays reconstructed Kaia prompts through Ollama in
 multi-path mode (persona'd vs bare vs LoRA fine-tuned) to surface how deeply
 the persona has shaped the model's response distribution.
 
-STANDALONE: No imports from utils/. Talks directly to Ollama HTTP API.
+Talks directly to the Ollama HTTP API, with the bot's runner options.
 Must be run while Kaiacord.py is NOT running (shared VRAM on RTX 3060).
 
 Usage:
-    python3 tools/diagnostics/jspace_probe.py [--model gemma3:12b] [--lora-model kaia-lora:latest]
+    venv/bin/python3 tools/diagnostics/jspace_probe.py [--model gemma3:12b] [--lora-model kaia-lora:latest]
 """
 
 import argparse
@@ -704,7 +704,8 @@ def parse_user_logs(limit_probes=12, turns_of_history=4):
         warn("user_logs directory not found, skipping conversation log replay.")
         return []
 
-    user_dirs = [d for d in user_logs_dir.iterdir() if d.is_dir() and not d.name.startswith(".")]
+    user_dirs = [d for d in user_logs_dir.iterdir() if d.is_dir()
+                 and not d.name.startswith((".", "_", "forum_", "Kaia-", "injected_"))]
     probes = []
     msg_start_re = re.compile(r'^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s*([^:]+):\s*(.*)')
 

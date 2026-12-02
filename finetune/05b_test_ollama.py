@@ -37,7 +37,7 @@ for p in PROMPTS:
         "stream": False
     }
     try:
-        response = requests.post(URL, json=data)
+        response = requests.post(URL, json=data, timeout=300)
         response.raise_for_status()
         res_json = response.json()
         print(f"Kaia: {res_json['message']['content'].strip()}")

@@ -13,7 +13,7 @@ import sys
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from utils.core.atomic_write import write_atomic  # noqa: E402
+from utils.core.atomic_write import rewrite_if_unchanged  # noqa: E402
 
 # Resolved from this file rather than hardcoded to one developer's home.
 KB_DIR = os.path.join(
@@ -24,8 +24,11 @@ KB_DIR = os.path.join(
 DRY_RUN = True
 
 def enrich_file(filepath, category):
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding='utf-8', errors='replace') as f:
         content = f.read()
+    if '\ufffd' in content:
+        print(f"Skipped, not clean UTF-8: {filepath}")
+        return
 
     # Frontmatter only at the top of the file. Splitting on any "---" line took
     # a forum thread's post separators, or a horizontal rule in a log, for the
@@ -85,7 +88,9 @@ def enrich_file(filepath, category):
         if DRY_RUN:
             print(f"Would update frontmatter: {filepath}")
             return
-        write_atomic(filepath, new_content)
+        if not rewrite_if_unchanged(filepath, content, new_content):
+            print(f"Skipped, it changed meanwhile: {filepath}")
+            return
         print(f"Updated/Added frontmatter for {filepath}")
 
 def main():

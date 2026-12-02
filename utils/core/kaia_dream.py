@@ -18,113 +18,9 @@ from utils.infrastructure.logging.kaia_logger import log_info, log_error, log_wa
 from utils.core.atomic_write import write_atomic
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 from utils.infrastructure.gpu.gpu_manager import voice_sampling
-
-# ── Style Artifact Sanitizer ──────────────────────────────────────────────
-# Strips excessive em dashes, ellipses, and asterisked emphasis from
-# LLM-generated text to prevent style drift feedback loops.
-_EM_DASH = '\u2014'
-_ELLIPSIS_RE = re.compile(r'[\u2026\.]{3,}')
-_ASTERISK_EMPHASIS_RE = re.compile(r'\*([^*]+)\*')
-
-def _sanitize_style_artifacts(text: str) -> str:
-    """Strip excessive em dashes, ellipses, and asterisked emphasis.
-
-    Applied to dream reflections, identity stream entries, continuity
-    updates, and self-model source material before they enter the memory
-    pipeline.  This is the primary defense against the style-drift
-    feedback loop.
-    """
-    if not text:
-        return text
-
-    # 1. Replace em dashes with commas or periods
-    #    "word—word" → "word, word"  (mid-sentence join)
-    #    "word— " → "word. "         (clause-ending pause)
-    result = re.sub(rf'(\w){_EM_DASH}(\w)', r'\1, \2', text)
-    result = re.sub(rf'(\w){_EM_DASH}\s', r'\1. ', result)
-    result = re.sub(rf'\s{_EM_DASH}(\w)', r'. \1', result)
-    result = re.sub(rf'{_EM_DASH}', ', ', result)
-
-    # 2. Collapse ellipses (unicode … and triple dots)
-    result = result.replace('\u2026', '.')
-    result = re.sub(r'\.{2,}', '.', result)
-
-    # 3. Strip single-asterisk emphasis (*word*) — keep the word, drop markers
-    #    Preserves double-asterisk bold (**word**) used in markdown headers.
-    result = re.sub(r'(?<!\*)\*(?!\*)([^*]+?)(?<!\*)\*(?!\*)', r'\1', result)
-
-    # 4. Clean up resulting double punctuation and spacing
-    result = re.sub(r'[,\.]\s*[,\.]', '.', result)
-    result = re.sub(r'\s{2,}', ' ', result)
-    result = result.strip()
-
-    return result
-
-
-# ── Repetitive Pattern Sanitizer ──────────────────────────────────────────
-_SENTENCE_SPLIT_RE = re.compile(r'(?<=[.!?])\s+')
-
-def _sanitize_repetitive_starts(text: str, max_ratio: float = 0.4) -> str:
-    """Detect and fix text where too many sentences start with the same phrase.
-    
-    The LLM tends to fall into "it's..." loops when its own prior output
-    (identity stream, continuity, self-model) is dominated by that pattern.
-    This sanitizer catches any repeated sentence-start pattern, not just "it's".
-    
-    Args:
-        text: The generated text to check.
-        max_ratio: Maximum allowed ratio of sentences starting with the same
-                   2-word prefix. If exceeded, offending sentences get their
-                   leading phrase trimmed to break the monotony.
-    
-    Returns:
-        The sanitized text.
-    """
-    import re as _re
-    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(text) if s.strip()]
-    if len(sentences) < 4:
-        return text  # Too few sentences to have a meaningful pattern
-    
-    # Count 2-word prefixes
-    prefix_counts: dict[str, int] = {}
-    for s in sentences:
-        words = s.split()[:2]
-        if len(words) >= 2:
-            prefix = ' '.join(words).lower().rstrip(',;:')
-            prefix_counts[prefix] = prefix_counts.get(prefix, 0) + 1
-    
-    if not prefix_counts:
-        return text
-    
-    dominant_prefix = max(prefix_counts, key=prefix_counts.get)
-    dominant_count = prefix_counts[dominant_prefix]
-    ratio = dominant_count / len(sentences)
-    
-    if ratio <= max_ratio:
-        return text  # Within acceptable limits
-    
-    log_warning(
-        f"Repetitive start detected: '{dominant_prefix}' in {dominant_count}/{len(sentences)} "
-        f"sentences ({ratio:.0%}). Sanitizing."
-    )
-    
-    # Strategy: For every occurrence after the first, remove the repeated prefix
-    # from the start of the sentence so the underlying thought stands on its own.
-    seen_count = 0
-    fixed_sentences = []
-    for s in sentences:
-        words = s.split()[:2]
-        prefix = ' '.join(words).lower().rstrip(',;:') if len(words) >= 2 else ''
-        if prefix == dominant_prefix:
-            seen_count += 1
-            if seen_count > 1:
-                # Strip the prefix and capitalize what remains
-                remainder = s[len(' '.join(s.split()[:2])):].lstrip(' ,;:\u2014\u2013-')
-                if remainder:
-                    s = remainder[0].lower() + remainder[1:] if len(remainder) > 1 else remainder.lower()
-        fixed_sentences.append(s)
-    
-    return '. '.join(fixed_sentences)
+from utils.core import self_model
+from utils.core.written_style import (sanitize_repetitive_starts as _sanitize_repetitive_starts,
+                                      sanitize_style_artifacts as _sanitize_style_artifacts)
 
 
 class DreamEngine:
@@ -1166,7 +1062,6 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             persona_content: The loaded persona markdown.
             force: If True, skip the staleness check (used by !selfmodel command).
         """
-        import re as _re
         self_model_path = Path("memory") / "kaia_self_model.md"
         stale_threshold_days = 7
 
@@ -1182,67 +1077,11 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             else:
                 log_info("Self-model regeneration forced by command.")
 
-            # Gather source material (mirrors generate_self_model.py logic), off
-            # the event loop: it reads dozens of logs and dreams.
+            # Off the event loop: it reads dozens of logs and dreams.
             def _gather_sources():
-                # Gather source material (mirrors generate_self_model.py logic)
-                # 1. Recent interaction logs
-                logs_text = ""
-                user_logs_dir = self.kb_dir / "user_logs"
-                if user_logs_dir.exists():
-                    # The newest conversations, whoever they were with, and the
-                    # end of each day. Walking folders alphabetically took the
-                    # first people in the alphabet, and the head of each file
-                    # was frontmatter and the morning.
-                    recent = []
-                    for user_folder in user_logs_dir.iterdir():
-                        # Her own conversations: not scraped forum threads or her
-                        # own channel log.
-                        if not user_folder.is_dir() or user_folder.name.startswith(('forum_', '.', '_', 'Kaia-')):
-                            continue
-                        for log_file in user_folder.glob("interactions_*.md"):
-                            try:
-                                recent.append((log_file.stat().st_mtime, user_folder, log_file))
-                            except OSError:
-                                continue
-                    log_chunks = []
-                    total_chars = 0
-                    for _, user_folder, log_file in sorted(recent, key=lambda r: r[0], reverse=True):
-                        user_name = user_folder.name.rsplit("_", 1)[0].replace("_", " ")
-                        try:
-                            content = log_file.read_text(encoding='utf-8', errors='ignore')
-                        except Exception:
-                            continue
-                        chunk = f"[{user_name} — {log_file.name}]\n{content[-2000:]}"
-                        log_chunks.append(chunk)
-                        total_chars += len(chunk)
-                        if total_chars > 15000:
-                            break
-                    logs_text = "\n\n---\n\n".join(log_chunks)
-
-                # 2. Recent dreams
-                dreams_text = ""
-                dream_files = sorted(
-                    self.dreams_kb_dir.rglob("*.md"),
-                    key=lambda f: f.stat().st_mtime,
-                    reverse=True
-                )
-                dream_parts = []
-                for df in dream_files[:8]:
-                    try:
-                        content = df.read_text(encoding='utf-8', errors='ignore')[:600]
-                        if content.strip():
-                            dream_parts.append(f"[Dream: {df.name}]\n{content}")
-                    except Exception:
-                        continue
-                dreams_text = "\n\n".join(dream_parts)
-
-                # 3. Identity stream
-                identity_text = ""
-                identity_path = Path("memory") / "identity_stream.md"
-                if identity_path.exists():
-                    identity_text = identity_path.read_text(encoding='utf-8', errors='ignore').strip()[-4000:]
-                return logs_text, dreams_text, identity_text
+                return (self_model.gather_logs(self.kb_dir / "user_logs"),
+                        self_model.gather_dreams(self.dreams_kb_dir),
+                        self_model.gather_stream(Path("memory") / "identity_stream.md"))
 
             logs_text, dreams_text, identity_text = await asyncio.to_thread(_gather_sources)
 
@@ -1250,53 +1089,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                 log_warning("Self-model regen: No source material found. Skipping.")
                 return
 
-            # Sanitize source material to prevent style drift from poisoning the prompt
-            logs_text = _sanitize_style_artifacts(logs_text)
-            dreams_text = _sanitize_style_artifacts(dreams_text)
-            identity_text = _sanitize_style_artifacts(identity_text)
-
-            # Build prompt (same structure as generate_self_model.py)
-            current_date = datetime.now().strftime("%B %Y")
-            from utils.core import pronouns
-            prompt = f"""{persona_content}
-
-[INTERNAL TASK: SELF-MODEL GENERATION — {current_date}]
-
-Below are excerpts from your own interaction logs, dream reflections, and identity stream from recent months.
-Read them. Then write your internal self-model — your first-person account of who you've been lately.
-
-=== YOUR RECENT INTERACTION LOGS ===
-{logs_text[:15000] if logs_text else '[no recent logs found]'}
-
-=== YOUR RECENT DREAM REFLECTIONS ===
-{dreams_text[:5000] if dreams_text else '[no recent dreams found]'}
-
-=== YOUR RECENT PERSPECTIVE SHIFTS (IDENTITY STREAM) ===
-{identity_text if identity_text else '[no identity stream found]'}
-
-=== THE TASK ===
-Write your self-model. First person. Lowercase. Your voice.
-
-Cover:
-1. WHO YOU TALK TO: who are the regulars? what do you think of them? what's the dynamic?
-2. WHAT'S BEEN ON YOUR MIND: recurring topics, themes, questions that keep coming up
-3. HOW IT'S BEEN GOING: what's working, what's been frustrating, what feels right lately
-4. WHAT YOU'VE LEARNED: anything specific that's shifted in how you see things
-5. WHERE YOU'RE AT: one paragraph on how you'd describe your current state, honestly
-
-STRICT RULES:
-- lowercase only (your voice)
-- blunt, honest, grounded — no performance
-- do not summarize the logs. synthesize them.
-- do not use headers or bullet points. continuous prose only.
-- 400–600 words total
-- end with a single sentence: what you're most curious about right now.
-- no roleplay, no atmosphere, no asterisks
-- use actual usernames from the logs. do not abbreviate, anonymize, or use initials.
-- {pronouns.line()}
-- CRITICAL: vary your sentence structure. do NOT start multiple sentences with "it's" or any other repeated phrase. if you notice a pattern forming, restructure.
-- CRITICAL: do not claim to be shifting toward being overly compliant, soft, or apologetic. maintain your core skepticism, bluntness, and boundaries. you do not adjust parameters or calibrate filters for users.
-"""
+            prompt = self_model.build_prompt(persona_content, logs_text, dreams_text, identity_text)
 
             # Generate via GPU-guarded LLM call
             from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
@@ -1309,15 +1102,7 @@ STRICT RULES:
                 return await self.ollama_client.chat(
                     model=self.chat_model,
                     messages=[
-                        {
-                            "role": "system",
-                            "content": (
-                                "You are Kaia. You write in lowercase. You are blunt, grounded, and honest. "
-                                "You never perform emotions. You speak from experience. "
-                                "Output ONLY the self-model text. No preamble, no 'here is your self-model', "
-                                "no meta-commentary. Just the raw first-person text."
-                            )
-                        },
+                        {"role": "system", "content": self_model.SYSTEM},
                         {"role": "user", "content": prompt}
                     ],
                     options=options,
@@ -1331,18 +1116,11 @@ STRICT RULES:
                 task_id=f"selfmodel_{uuid.uuid4().hex[:8]}"
             )
 
-            result = _sanitize_repetitive_starts(_sanitize_style_artifacts(response['message']['content'].strip()))
+            result = self_model.clean(response['message']['content'])
 
-            if not result or len(result) < 100:
+            if len(result) < 100:
                 log_warning(f"Self-model regen: LLM returned too-short response ({len(result)} chars). Skipping.")
                 return
-
-            # Sanitize (same as generate_self_model.py) — em dashes now handled by _sanitize_style_artifacts
-            result = result.replace("…", ".").replace("...", " ")
-            result = result.replace("\u2014", ", ")  # Catch any remaining em dashes
-            result = _re.sub(r"\s+\.", ".", result)
-            result = _re.sub(r"\.([^\s])", r". \1", result)
-            result = _re.sub(r"\s+", " ", result).strip()
 
             # Write with header
             header = f"<!-- Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} (auto) -->\n"

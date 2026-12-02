@@ -35,7 +35,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # for utils.core.atomic_write
 
 RE_BARE_NUM = re.compile(r"^[ \t]*(\d{1,4})[ \t]*$")
-RE_BODY_H1 = re.compile(r"^# (?!.*\Z)", re.M)
 
 CHAPTER_PATTERNS = [
     # "Chapter One", "Chapter Twenty-Three"

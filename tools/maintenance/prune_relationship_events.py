@@ -12,7 +12,8 @@ the user's words (a thread dump, a scraped page, quoted reply context): the
 summary is cut at 120 characters, so a positive signal later in the message
 cannot be re-checked and absence of evidence is not evidence here.
 
-Dry run by default. --apply copies each changed file to <file>.bak first.
+Dry run by default. --apply copies each changed file to <file>.bak first, and is
+refused while the bot is running: it holds these files and saves over them.
 """
 import argparse
 import json
@@ -24,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from utils.core.atomic_write import write_atomic  # noqa: E402
+from tools.maintenance.clean_kaia_turns import bot_running  # noqa: E402
 from utils.core.relationship_manager import RELATIONSHIPS_DIR, detect_event_type  # noqa: E402
 
 NOT_THE_USER = ("THREAD TITLE:", "[LINKED_WEB_CONTENT]", "[REPLYING_TO]")
@@ -45,6 +47,10 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--apply", action="store_true", help="rewrite the files (default: report only)")
     args = ap.parse_args()
+
+    if args.apply and bot_running():
+        print("the bot is running and would save over this. Stop it first.", file=sys.stderr)
+        return 1
 
     tally = Counter()
     for path in sorted(Path(RELATIONSHIPS_DIR).glob("*.json")):

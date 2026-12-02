@@ -111,9 +111,9 @@ def main() -> int:
         print(f"  {path.name}")
         print(f"    keywords: {keywords}")
         if args.apply:
-            front = set_field(front, "keywords", json.dumps(keywords))
+            front = set_field(front, "keywords", json.dumps(keywords, ensure_ascii=False))
             if summary:
-                front = set_field(front, "summary", json.dumps(summary))
+                front = set_field(front, "summary", json.dumps(summary, ensure_ascii=False))
             from utils.core.atomic_write import write_atomic
             write_atomic(path, front + "\n\n" + body)
 

@@ -44,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import yaml
 
-from utils.core.atomic_write import write_atomic
+from utils.core.atomic_write import rewrite_if_unchanged
 
 SCALAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):[ \t]+(\S.*)$")
 
@@ -319,7 +319,10 @@ def main():
         repaired += 1
         rel = path.relative_to(root)
         if args.apply:
-            write_atomic(path, new)
+            if not rewrite_if_unchanged(path, text, new):
+                repaired -= 1
+                print(f"  skipped   {rel}: it changed meanwhile")
+                continue
             print(f"  repaired  {rel}")
         else:
             before = len(text.split("\n"))

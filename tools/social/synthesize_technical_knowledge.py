@@ -49,7 +49,8 @@ async def _guarded_chat(client, model_name, prompt, options, tag):
 
     The original called `client.chat` through `asyncio.to_thread` directly, so
     four concurrent 12B inferences competed with live chat for a 12 GB card.
-    BACKGROUND priority means this yields to anything the bot is doing.
+    The guard is this process's own: it keeps the tool to one call at a time.
+    Against the bot, Ollama queues per model, so a message waits for one call.
     """
     from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager, GPUTaskPriority
     return await gpu_memory_manager.run_with_gpu_guard(
