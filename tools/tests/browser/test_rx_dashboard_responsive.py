@@ -129,3 +129,61 @@ def test_rx_dashboard_reflows_on_mobile_and_tablet_and_supports_touch_dial(rx_da
         finally:
             page.close()
             browser.close()
+
+
+def test_monitor_off_stops_every_audio_stream_and_one_click_starts_only_one(rx_dashboard_url):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            headless=True, args=["--autoplay-policy=no-user-gesture-required"])
+        page = browser.new_page()
+        asked = []
+        page.on("request", lambda r: asked.append(r.url.rsplit("/", 1)[-1].split("?")[0]))
+        try:
+            page.goto(rx_dashboard_url, wait_until="domcontentloaded")
+            page.wait_for_function("typeof startMon === 'function'")
+            page.click("#mon")
+            page.wait_for_function("mon && mon.ctx && mon.ctx.state === 'running'", timeout=5000)
+            page.evaluate("startMon()")                    # a tune while it is already on
+            page.wait_for_timeout(300)
+            assert asked.count("audio") == 1
+
+            page.click("#mon")
+            page.wait_for_timeout(2500)                    # past the reconnect delay
+            assert page.evaluate("mon === null")
+            assert not page.locator("#mon.lit").count()
+            assert "monitor.wav" not in asked and asked.count("audio") == 1
+
+            # Off again before it has finished starting.
+            page.evaluate("() => { startMon(); stopMon(); }")
+            page.wait_for_timeout(800)
+            assert page.evaluate("mon === null")
+            assert not page.locator("#mon.lit").count()
+            assert "monitor.wav" not in asked and asked.count("audio") == 1
+        finally:
+            page.close()
+            browser.close()
+
+
+def test_the_monitor_comes_back_when_its_stream_ends(rx_dashboard_url):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            headless=True, args=["--autoplay-policy=no-user-gesture-required"])
+        page = browser.new_page()
+        calls = []
+
+        def audio(route):
+            calls.append(1)
+            route.fulfill(status=200, content_type="application/octet-stream", body=b"\x00\x00" * 64)
+
+        page.route("**/audio", audio)
+        try:
+            page.goto(rx_dashboard_url, wait_until="domcontentloaded")
+            page.wait_for_function("typeof startMon === 'function'")
+            page.click("#mon")
+            page.wait_for_timeout(2500)
+            assert len(calls) >= 2
+            assert page.evaluate("!!(mon && mon.ctx)")
+            assert page.locator("#mon.lit").count() == 1
+        finally:
+            page.close()
+            browser.close()

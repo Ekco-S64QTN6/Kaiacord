@@ -484,3 +484,65 @@ def test_real_browser_pitch_fader_is_persistent_and_resets_to_unity(booth):
         finally:
             page.close()
             browser.close()
+
+
+def test_real_browser_cancelled_touch_lets_go_of_the_crossfader(booth):
+    _session, source, _record, base = booth
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context(viewport={"width": 1600, "height": 1100}, has_touch=True)
+        page = context.new_page()
+        page.add_init_script("localStorage.setItem('kaia.fx', '0')")
+        try:
+            page.goto(base, wait_until="domcontentloaded", timeout=15000)
+            _wait_for_ui_state(page, "#deck1 [data-f=state]", "ON AIR")
+            fader = page.locator("#xf")
+            fader.scroll_into_view_if_needed()
+            box = fader.bounding_box()
+            x, y = box["x"] + box["width"] * 0.25, box["y"] + box["height"] / 2
+            cdp = context.new_cdp_session(page)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            deadline = time.monotonic() + 3.0
+            while source.controls.xfader is None and time.monotonic() < deadline:
+                page.wait_for_timeout(50)
+            put = source.controls.xfader
+            assert put is not None and put < 0.4, "the touch did not move the crossfader"
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+            page.mouse.move(box["x"] + box["width"] * 0.6, y)
+            page.mouse.move(box["x"] + box["width"] * 0.9, y)
+            page.wait_for_timeout(400)
+            assert source.controls.xfader == pytest.approx(put)
+        finally:
+            context.close()
+            browser.close()
+
+
+def test_real_browser_gaze_and_lanes_follow_the_deck_the_stream_names(booth):
+    _session, source, _record, base = booth
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 1600, "height": 1100})
+        page.add_init_script("localStorage.setItem('kaia.fx', '0')")
+        try:
+            page.goto(base, wait_until="domcontentloaded", timeout=15000)
+            _wait_for_ui_state(page, "#deck1 [data-f=state]", "ON AIR")
+            # The stream names slots as strings: {"in_slot": "1"}.
+            looks = page.evaluate("""() => {
+              const seen = [];
+              kaiaBooth.codec = {setMood() {}, speak() {}, react() {}, animator: {
+                setOffsets() {}, setBehavior() {}, lookAt(x) { seen.push(x); }}};
+              for (const slot of ["1", "2"]) kaiaAvatar({}, {started: true, in_slot: slot});
+              return seen;
+            }""")
+            assert looks[0] < 0 < looks[1]
+
+            assert source.current.set_pitch(1.06)
+            for _ in range(R.PITCH_BEND_RAMP_FRAMES + 1):
+                source.read()
+            page.wait_for_function("S && S.decks[1].playback_rate > 1.05", timeout=5000)
+            # A mark on the plan's clock nears the needle as fast as the pitched record plays.
+            rate = page.evaluate("() => { S.mix = {out_slot: '1', now: 10}; const r = mixRate(); S.mix = null; return r; }")
+            assert rate == pytest.approx(1.06, abs=1e-3)
+        finally:
+            page.close()
+            browser.close()

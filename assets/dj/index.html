@@ -631,13 +631,15 @@ function wantWaves() {
     waves[d.id] = "pending";
     const get = () => fetch("/wave/" + d.id).then((r) => {
       if (r.status === 202) { setTimeout(get, 800); return null; }
-      return r.ok ? r.json() : null;
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json();
     }).then((w) => {
-      if (!w || !w.data) return;
+      if (!w) return;                                  // still being read
+      if (!w.data) throw new Error(w.error || "no data");
       const bin = atob(w.data), u = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
       waves[d.id] = { cps: w.cols_per_s, n: u.length / 3, data: u };
-    }).catch(() => { delete waves[d.id]; });
+    }).catch(() => { setTimeout(() => { delete waves[d.id]; }, 10000); });
     get();
   }
 }
@@ -673,7 +675,9 @@ const canBend = (slot) => {
     && !(d.bend && d.bend.active));
 };
 const handDeck = () => { const d = S && S.decks && S.decks[S.free]; return d && d.hand && !S.mix && (d.state === "playing" || d.state === "cued") ? d : null; };
-function mixNow() { return S.mix ? S.mix.now + since() - syncLag() : 0; }
+// A plan is on the outgoing deck's own clock, which its pitch fader and jog speed up or slow down.
+function mixRate() { const d = S.mix && S.decks && S.decks[S.mix.out_slot]; return (d && d.playback_rate) || 1; }
+function mixNow() { return S.mix ? S.mix.now + (since() - syncLag()) * mixRate() : 0; }
 function beatLen(d) { return d.grid ? 60 / d.grid.bpm : null; }
 function beatAt(d, pos) { const b = beatLen(d); return b ? (pos - d.grid.downbeat) / b : null; }
 const fmt = (s) => { if (!isFinite(s)) return "--:--"; s = Math.max(0, s); const m = Math.floor(s / 60); const r = Math.floor(s % 60); return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`; };
@@ -790,13 +794,12 @@ function drawLanes() {
     g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(0, y0 + 2, W, laneH - 4);
     g.strokeStyle = COL.line; g.lineWidth = 1; g.beginPath(); g.moveTo(0, mid); g.lineTo(W, mid); g.stroke();
     if (!d) { g.fillStyle = COL.faint; g.font = "600 12px JetBrains Mono"; g.fillText(`DECK ${slot} · EMPTY`, 14, mid + 4); return; }
-    const w = waves[d.id], pos = posOf(d), ratio = (d.ratio || 1) * (d.bend && d.bend.rate ? d.bend.rate : 1), [r, gg, b] = RGB[slot];
+    const w = waves[d.id], pos = posOf(d), ratio = (d.ratio || 1) * (d.playback_rate || 1), [r, gg, b] = RGB[slot];
     // where this deck sits on the shared timeline: the outgoing deck's played clock
     const xOf = (t) => cx + (t - pos) / ratio * pps;
     // transition shading on both lanes
     if (mix) {
-      const outD = S.decks[mix.out_slot];
-      const toX = (tPlayed) => cx + (tPlayed - mnow) * pps;
+      const toX = (tPlayed) => cx + (tPlayed - mnow) / mixRate() * pps;
       if (mix.kind === "blend" || mix.kind === "fade") {
         const x1 = toX(mix.drop), x2 = toX(mix.done), xs = toX(mix.drop + mix.length / 2);
         const grd = g.createLinearGradient(x1, 0, x2, 0);
@@ -1277,7 +1280,7 @@ function slider(el, slot, name, axis, reset) {
   let held = false;
   el.addEventListener("pointerdown", (e) => { held = true; el.setPointerCapture(e.pointerId); place(e); e.preventDefault(); });
   el.addEventListener("pointermove", (e) => { if (held) place(e); });
-  el.addEventListener("pointerup", () => { held = false; });
+  for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(end, () => { held = false; });
   el.addEventListener("dblclick", () => setCtl(slot, name, reset));
 }
 [1, 2].forEach((slot) => {
@@ -1442,6 +1445,7 @@ async function phonesStart() {
   phonesDesired = true;
   if (phonesAbort || phonesConnecting) return;
   phonesConnecting = true;
+  let reopen = false;
   try {
     if (!phonesContext) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1482,6 +1486,7 @@ async function phonesStart() {
     const controller = new AbortController(); phonesAbort = controller;
     const response = await fetch("/phones/stream", { signal: controller.signal });
     if (!response.ok || !response.body || response.headers.get("X-Kaia-PCM") !== "s16le;rate=48000;channels=2;frame_ms=20") throw new Error("the headphone PCM stream could not be opened");
+    reopen = true;
     const reader = response.body.getReader();
     let pending = new Uint8Array(0);
     while (phonesDesired && !controller.signal.aborted) {
@@ -1499,10 +1504,13 @@ async function phonesStart() {
     }
     if (phonesDesired && !controller.signal.aborted) throw new Error("the headphone PCM stream ended");
   } catch (error) {
-    if (phonesDesired && error.name !== "AbortError") toast("headphones unavailable: " + error.message);
+    if (error.name === "AbortError") reopen = true;
+    else if (phonesDesired) toast("headphones unavailable: " + error.message);
   } finally {
     phonesAbort = null; phonesConnecting = false;
     if (phonesNode) phonesNode.port.postMessage({ type: "clear" });
+    // Asked for again while the old stream was still closing, or the stream ended under it.
+    if (phonesDesired && reopen) setTimeout(() => { if (phonesDesired) phonesStart(); }, 500);
   }
 }
 function phonesStop() {
@@ -1553,7 +1561,8 @@ function scrubbing(slot) {
     held = "ov"; ov.setPointerCapture(e.pointerId); moveCue(slot, frac(e) * S.decks[slot].length);
   });
   ov.addEventListener("pointermove", (e) => { if (held === "ov") moveCue(slot, frac(e) * S.decks[slot].length); });
-  ov.addEventListener("pointerup", () => { if (held === "ov") { held = null; commitCue(slot); } });
+  const endOv = () => { if (held === "ov") { held = null; commitCue(slot); } };
+  for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) ov.addEventListener(end, endOv);
   // On-air platter movement changes the actual decoder consumption rate;
   // on the free deck the same platter remains a cue-position control.
   let ang = 0;
@@ -1641,7 +1650,8 @@ function scrubbing(slot) {
     const r = cv.getBoundingClientRect(), pps = r.width / (2 * WINDOW_S), d = S.decks[lane];
     moveCue(lane, dragCue[lane] - (e.clientX - lastX) / pps * (d.ratio || 1)); lastX = e.clientX;
   });
-  cv.addEventListener("pointerup", () => { if (lane) { commitCue(lane); lane = null; } });
+  const endLane = () => { if (lane) { const slot = lane; lane = null; commitCue(slot); } };
+  for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) cv.addEventListener(end, endLane);
 })();
 function drawKnobV(cv, frac, color, flatFrac, autoFrac, kaia) {
   // frac: what is applied (0–1 of the travel) — the hand's setting times Kaia's
@@ -1938,7 +1948,7 @@ function kaiaAvatar(m, mix) {
     flowSpeed: 2 * (e - 0.5), conduit: 0.6 * (e - 0.5),
   });
   const md = masterDeck(); if (md && md.tempo) c.animator.setBehavior({ pulseRate: Math.min(3, md.tempo / 60) });
-  if (mix && mix.started && mix.in_slot) c.animator.lookAt(mix.in_slot === 1 ? -0.55 : 0.55, 0.15, 1.0);   // deck 1 left, deck 2 right
+  if (mix && mix.started && mix.in_slot) c.animator.lookAt(+mix.in_slot === 1 ? -0.55 : 0.55, 0.15, 1.0);   // deck 1 left, deck 2 right
   const line = $("say").textContent;
   const newest = (S.chatter || []).reduce((t, l) => Math.max(t, l.ts || 0), 0);
   if (line !== kaiaBooth.said || newest > kaiaBooth.fed) {

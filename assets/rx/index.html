@@ -1041,7 +1041,7 @@ let gainTouched = false, gainTimer = null;
 const nearestGain = (db) => GAINS.reduce((bi, g, i) => (Math.abs(g - db) < Math.abs(GAINS[bi] - db) ? i : bi), 0);
 $("gainsl").oninput = () => {
   gainTouched = true; const db = GAINS[+$("gainsl").value]; $("gainv").textContent = `${db.toFixed(1)} dB`;
-  clearTimeout(gainTimer); gainTimer = setTimeout(() => post("/gain", { db }).then((j) => { toast(j.say); gainTouched = false; }).catch(() => {}), 120);
+  clearTimeout(gainTimer); gainTimer = setTimeout(() => post("/gain", { db }).then((j) => toast(j.say)).catch(() => {}).finally(() => { gainTouched = false; }), 120);
 };
 $("step").value = String(store.get("step", 0)); $("step").onchange = () => store.set("step", +$("step").value);
 $("avg").value = store.get("avg", 0.6); $("avg").oninput = () => store.set("avg", +$("avg").value);
@@ -1058,6 +1058,11 @@ $("palette").onchange = applyPalette; applyPalette();
 let mon = null;
 $("mon").onclick = () => { mon ? stopMon() : startMon(); };
 async function startMon() {
+  if (mon) return;
+  // Claimed before anything is awaited: two quick tunes asked for two monitors,
+  // and one switched off while it was starting carried on unlit.
+  const me = mon = {};
+  const on = () => mon === me;
   // Web Audio first: raw PCM scheduled ~80 ms ahead, the lowest latency there
   // is. The context runs at the device's own rate (WebKitGTK refused a 12 kHz
   // one and stayed suspended), so the 12 kHz stream is resampled here. If it
@@ -1068,45 +1073,55 @@ async function startMon() {
     const ctx = new AC(), gain = ctx.createGain();
     gain.gain.value = +$("vol").value; gain.connect(ctx.destination);
     try { await ctx.resume(); } catch (_) {}
-    if (ctx.state === "running") {
-      const ctl = new AbortController(); mon = { ctx, gain, ctl, at: 0, last: 0, phase: 0 };
+    if (on() && ctx.state === "running") {
+      Object.assign(me, { ctx, gain, ctl: new AbortController(), at: 0, last: 0, phase: 0 });
       toast("monitoring in this window — silent until something keys up, unless SQL is OPEN (M toggles)");
-      const r = await fetch("/audio", { signal: ctl.signal }), rd = r.body.getReader(); let carry = new Uint8Array(0);
-      const ratio = 12000 / ctx.sampleRate;
-      for (;;) {
-        const { value, done } = await rd.read(); if (done || !mon || mon.ctx !== ctx) break;
-        const buf = new Uint8Array(carry.length + value.length); buf.set(carry); buf.set(value, carry.length);
-        const n = Math.floor(buf.length / 2); carry = buf.slice(n * 2);
-        if (!n) continue;
-        const s16 = new Int16Array(buf.buffer, buf.byteOffset, n);
-        if (!s16.some((v) => v !== 0) && mon.at < ctx.currentTime) continue;       // the server's keep-alive silence
-        // Linear resample 12 kHz -> the context's rate, continuous across chunks.
-        const m = Math.floor((n - mon.phase) / ratio), ab = ctx.createBuffer(1, Math.max(1, m), ctx.sampleRate), ch = ab.getChannelData(0);
-        for (let i = 0; i < m; i++) {
-          const x = mon.phase + i * ratio, k = Math.floor(x), fr = x - k;
-          const a0 = k < 0 ? mon.last : s16[k] / 32768, a1 = k + 1 < n ? s16[k + 1] / 32768 : a0;
-          ch[i] = a0 + (a1 - a0) * fr;
-        }
-        mon.phase = mon.phase + m * ratio - n; mon.last = s16[n - 1] / 32768;
-        const src = ctx.createBufferSource(); src.buffer = ab; src.connect(gain);
-        const now = ctx.currentTime;
-        if (mon.at < now + 0.02 || mon.at > now + 0.5) mon.at = now + 0.08;       // underrun or drift: back to ~80 ms
-        src.start(mon.at); mon.at += ab.duration;
+      while (on()) {                                   // the server restarting ends a stream, not the monitor
+        try { await playStream(me, on); } catch (_) {}
+        if (on()) await new Promise((r) => setTimeout(r, 1500));
       }
       return;
     }
     ctx.close();
   } catch (_) {}
-  const el = new Audio("/monitor.wav?" + Date.now());
-  el.volume = +$("vol").value; mon = { el };
+  if (!on()) return;
+  const el = me.el = new Audio("/monitor.wav?" + Date.now());
+  el.volume = +$("vol").value;
+  el.onended = el.onerror = () => { if (on()) stopMon(); };
   toast("monitoring in this window (media fallback: higher latency)");
-  try { await el.play(); } catch (e) { toast("this window can't play audio: " + e.message); stopMon(); }
+  try { await el.play(); } catch (e) { if (on()) { toast("this window can't play audio: " + e.message); stopMon(); } }
+}
+async function playStream(me, on) {
+  const { ctx, gain, ctl } = me;
+  const r = await fetch("/audio", { signal: ctl.signal }), rd = r.body.getReader(); let carry = new Uint8Array(0);
+  const ratio = 12000 / ctx.sampleRate;
+  me.last = me.phase = 0;
+  for (;;) {
+    const { value, done } = await rd.read(); if (done || !on()) return;
+    const buf = new Uint8Array(carry.length + value.length); buf.set(carry); buf.set(value, carry.length);
+    const n = Math.floor(buf.length / 2); carry = buf.slice(n * 2);
+    if (!n) continue;
+    const s16 = new Int16Array(buf.buffer, buf.byteOffset, n);
+    if (!s16.some((v) => v !== 0) && me.at < ctx.currentTime) continue;       // the server's keep-alive silence
+    // Linear resample 12 kHz -> the context's rate, continuous across chunks.
+    const m = Math.floor((n - me.phase) / ratio), ab = ctx.createBuffer(1, Math.max(1, m), ctx.sampleRate), ch = ab.getChannelData(0);
+    for (let i = 0; i < m; i++) {
+      const x = me.phase + i * ratio, k = Math.floor(x), fr = x - k;
+      const a0 = k < 0 ? me.last : s16[k] / 32768, a1 = k + 1 < n ? s16[k + 1] / 32768 : a0;
+      ch[i] = a0 + (a1 - a0) * fr;
+    }
+    me.phase = me.phase + m * ratio - n; me.last = s16[n - 1] / 32768;
+    const src = ctx.createBufferSource(); src.buffer = ab; src.connect(gain);
+    const now = ctx.currentTime;
+    if (me.at < now + 0.02 || me.at > now + 0.5) me.at = now + 0.08;       // underrun or drift: back to ~80 ms
+    src.start(me.at); me.at += ab.duration;
+  }
 }
 function stopMon() {
   if (!mon) return;
-  if (mon.ctl) { mon.ctl.abort(); mon.ctx.close(); }
-  if (mon.el) { mon.el.pause(); mon.el.removeAttribute("src"); mon.el.load(); }
-  mon = null; $("mon").classList.remove("lit");
+  const m = mon; mon = null; $("mon").classList.remove("lit");      // off before the aborts, so nothing restarts
+  if (m.ctl) { m.ctl.abort(); m.ctx.close(); }
+  if (m.el) { m.el.pause(); m.el.removeAttribute("src"); m.el.load(); }
 }
 $("vol").oninput = () => { if (!mon) return; if (mon.gain) mon.gain.gain.value = +$("vol").value; if (mon.el) mon.el.volume = +$("vol").value; };
 
