@@ -13,7 +13,6 @@ LOCATION_DATA = {
                  "ale that's always warm. Mira keeps the peace.",
         "exits": ["oakhaven"],
         "atmosphere": "smoky, close, warm. Voices kept low.",
-        "services": {"rest": 5, "ale": 2, "meal": 3},
     },
     "hemlocks_store": {
         "name": "Hemlock's General Store",
@@ -28,7 +27,6 @@ LOCATION_DATA = {
                  "Someone left fresh flowers this morning.",
         "exits": ["oakhaven", "herbalists_hut"],
         "atmosphere": "quiet, oddly still. The forest sounds stop at the threshold.",
-        "blessing": "passive_wis_plus_1",
     },
     "watchtower": {
         "name": "The Watchtower",
@@ -65,7 +63,6 @@ LOCATION_DATA = {
         "recommended_level": 7,
         "density": 3,
         "dist_mult": 1.5,
-        "lore_events": True,
     },
     "trade_road": {
         "name": "The Trade Road",

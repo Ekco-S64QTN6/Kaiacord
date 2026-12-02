@@ -37,10 +37,24 @@ def slug(heading: str) -> str:
     return s.replace(' ', '-')
 
 
+def without_fences(text: str) -> str:
+    """The text with fenced code blanked: a shell comment is not a heading, and
+    a link shown in an example is not a link."""
+    out, fence = [], ""
+    for line in text.splitlines():
+        mark = re.match(r'\s{0,3}(`{3,}|~{3,})', line)
+        if mark and not fence:
+            fence = mark.group(1)
+        elif mark and mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence):
+            fence, line = "", ""
+        out.append("" if fence else line)
+    return "\n".join(out)
+
+
 def anchors_of(text: str) -> dict:
     """Map heading text -> anchor, numbering duplicates the way GitHub does."""
     out, seen = {}, {}
-    for line in text.splitlines():
+    for line in without_fences(text).splitlines():
         m = HEADING.match(line)
         if not m:
             continue
@@ -58,9 +72,10 @@ def check(path: Path, fix: bool = False) -> int:
     valid = set(by_title.values())
     plain = {EMPHASIS.sub('', t): a for t, a in by_title.items()}
 
-    broken = [(lbl, tgt) for lbl, tgt in LINK.findall(text) if tgt not in valid]
+    links = LINK.findall(without_fences(text))
+    broken = [(lbl, tgt) for lbl, tgt in links if tgt not in valid]
     if not broken:
-        print(f"OK   {path}: {len(LINK.findall(text))} in-page links resolve")
+        print(f"OK   {path}: {len(links)} in-page links resolve")
         return 0
 
     if fix:
@@ -70,7 +85,7 @@ def check(path: Path, fix: bool = False) -> int:
             return f"[{label}](#{correct})" if correct else m.group(0)
 
         path.write_text(LINK.sub(repl, text), encoding="utf-8")
-        remaining = [t for _, t in LINK.findall(path.read_text(encoding="utf-8"))
+        remaining = [t for _, t in LINK.findall(without_fences(path.read_text(encoding="utf-8")))
                      if t not in valid]
         print(f"FIX  {path}: repaired {len(broken) - len(remaining)} of {len(broken)}")
         return 1 if remaining else 0

@@ -32,42 +32,38 @@ def _generate_floor_pool(floor_num: int) -> list:
     Combines the zone's thematic pool with 15 random monsters from the
     ENTIRE registry that match the floor's difficulty tier.
     Returns list of (monster_key, weight) tuples."""
-    try:
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        if project_root not in sys.path:
-            sys.path.insert(0, project_root)
-        exec_globals = {}
-        registry_path = os.path.join(project_root, 'utils', 'ttrpg', 'monster_registry.py')
-        exec(open(registry_path).read(), exec_globals)
-        monsters = exec_globals.get('MONSTERS', {})
-        tables = exec_globals.get('ENCOUNTER_TABLES', {})
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+    exec_globals = {}
+    registry_path = os.path.join(project_root, 'utils', 'ttrpg', 'monster_registry.py')
+    exec(open(registry_path).read(), exec_globals)
+    monsters = exec_globals.get('MONSTERS', {})
+    tables = exec_globals.get('ENCOUNTER_TABLES', {})
 
-        # Determine allowed tiers for this floor depth
-        if floor_num <= 10: allowed_tiers = ["easy", "medium"]
-        elif floor_num <= 30: allowed_tiers = ["medium", "hard"]
-        elif floor_num <= 50: allowed_tiers = ["hard", "deadly"]
-        else: allowed_tiers = ["deadly"]
+    # Determine allowed tiers for this floor depth
+    if floor_num <= 10: allowed_tiers = ["easy", "medium"]
+    elif floor_num <= 30: allowed_tiers = ["medium", "hard"]
+    elif floor_num <= 50: allowed_tiers = ["hard", "deadly"]
+    else: allowed_tiers = ["deadly"]
 
-        # Get all valid non-boss monsters from the entire registry matching tier
-        valid_monsters = []
-        for mk, m_data in monsters.items():
-            if m_data.get("tier") in allowed_tiers and not m_data.get("is_boss"):
-                valid_monsters.append(mk)
+    # Get all valid non-boss monsters from the entire registry matching tier
+    valid_monsters = []
+    for mk, m_data in monsters.items():
+        if m_data.get("tier") in allowed_tiers and not m_data.get("is_boss"):
+            valid_monsters.append(mk)
 
-        # Include the zone's thematic pool to ensure flavor
-        zone_key = _get_zone_key(floor_num)
-        zone_pool = [k for k, w in tables.get('aeridor_ruins', {}).get(zone_key, [])]
+    # Include the zone's thematic pool to ensure flavor
+    zone_key = _get_zone_key(floor_num)
+    zone_pool = [k for k, w in tables.get('aeridor_ruins', {}).get(zone_key, [])]
 
-        import random
-        random.shuffle(valid_monsters)
-        # Combine the zone pool with 15 random tier-appropriate monsters from anywhere
-        floor_pool_keys = list(set(valid_monsters[:15] + zone_pool))
+    import random
+    random.shuffle(valid_monsters)
+    # Combine the zone pool with 15 random tier-appropriate monsters from anywhere
+    floor_pool_keys = list(set(valid_monsters[:15] + zone_pool))
 
-        # Assign equal weights to all
-        return [(k, 10) for k in floor_pool_keys]
-    except Exception as e:
-        print(f"WARNING: Could not generate floor pool: {e}")
-        return [("goblin", 10)]
+    # Assign equal weights to all
+    return [(k, 10) for k in floor_pool_keys]
 
 def _pick_from_pool(pool: list) -> str:
     """Weighted random pick from a [(key, weight), ...] pool."""

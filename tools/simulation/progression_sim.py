@@ -451,7 +451,7 @@ def life(cls, days, policy):
         lvl = sheet["level"]
         f0, d0, e0 = stats["fights"], stats["deaths"], sum(ledger.earned.values())
         fl0 = stats.get("fled", 0)
-        xp0 = prog.XP_THRESHOLDS.get(sheet["level"], 0) + sheet["xp"] - prog.XP_THRESHOLDS.get(sheet["level"], 0)
+        xp0 = sheet["xp"]
         r0, h0 = len(stats["rounds"]), len(stats["hp_lost"])
         play_day(sheet, stats, ledger, policy)
         b = stats["by_level"].setdefault(lvl, {"days": 0, "fights": 0, "deaths": 0, "earned": 0,

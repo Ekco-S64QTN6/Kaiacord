@@ -48,10 +48,10 @@ def gather_logs(user_logs: Path, days: int = 60, budget: int = LOG_CHARS) -> str
     for folder in user_logs.iterdir():
         if not folder.is_dir() or folder.name.startswith(NOT_PEOPLE):
             continue
-        files = sorted(((d, f) for f in folder.glob("interactions_*.md") if (d := _dated(f)) and d >= cutoff),
+        dated = sorted(((d, f) for f in folder.glob("interactions_*.md") if (d := _dated(f)) and d >= cutoff),
                        reverse=True)[:5]
-        if files:
-            people.append((files[0][0], folder.name.rsplit("_", 1)[0].replace("_", " "), [f for _, f in files]))
+        if dated:
+            people.append((dated[0][0], folder.name.rsplit("_", 1)[0].replace("_", " "), [f for _, f in dated]))
     people.sort(key=lambda p: p[0], reverse=True)
 
     chunks, total = [], 0

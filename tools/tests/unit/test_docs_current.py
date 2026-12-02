@@ -110,3 +110,12 @@ def test_docs_do_not_reference_folders_that_were_merged_away(folder):
             if f"knowledge_base/{folder}" in line:
                 offenders.append(f"{p}: {line.strip()[:90]}")
     assert not offenders, offenders
+
+
+def test_in_page_anchors_resolve_and_fenced_code_is_not_a_heading(capsys):
+    from tools.maintenance import check_md_anchors as anchors
+
+    assert anchors.anchors_of("# A\n```bash\n# no\n```\n## B\n~~~\n```\n# no\n~~~\n# C") == {
+        "A": "a", "B": "b", "C": "c"}
+    broken = [str(p) for p in TRACKED if anchors.check(p)]
+    assert not broken, capsys.readouterr().out
