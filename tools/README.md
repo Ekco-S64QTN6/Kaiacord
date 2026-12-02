@@ -72,6 +72,7 @@ nobody is talking to her.
 | `fetch_radio_assets.py` | Fetches kiwiclient for `!radio`. Run once. |
 | `audition_tracks.py` | Plays each `!music` track and measures every part; `--calibrate` writes `levels.json`. |
 | `records_graph.py` | Measures which records lock with which and walks hour-long sets through them (`memory/records/graph.json`, extended, never rebuilt). The bot runs it niced when a set starts with unmeasured records. |
+| `record_genres.py` | Gives the records filed only as "Electronic" or "Music" their genre (title, then MusicBrainz and Deezer), in the catalog and the file's tag. Dry run unless `--apply`; `--set "WORDS=GENRE"` by hand. Rebuild the sets after. |
 | `beat_ticks.py` | Caches Essentia beat positions for each record, for the mixer's grids. |
 | `band_notebook.py` | The local scanner's ledger as a notebook, one entry per frequency; `--write` updates the git-ignored `docs/reports/reference/local_band_notebook.md`, keeping its "My notes". Runs after every watch. |
 | `ledger_repair.py` | Brings the scanner ledger up to how catches are judged now (`--clips`, …); dry run unless `--apply`. |
@@ -111,7 +112,8 @@ nobody is talking to her.
 | `scrape_p99_wiki.py` | Crawls the Project 1999 wiki into `wiki/`. |
 | `scrape_technical_discussion.py` | Scrapes the technical forum, resumably; a thread whose post count has not changed is skipped. |
 | `synthesize_technical_knowledge.py` | Turns the technical forum and wiki into troubleshooting guides. The dry run makes no model call; `--apply` writes, and retries threads that errored. |
-| `scrape_music_thread.py` | The "What Are You Listening To?" thread to a Google Sheet. |
+| `scrape_music_thread.py` | The "What Are You Listening To?" thread to a Google Sheet, adding to what the sheet holds and never dropping a row. The forum answers scripts with a browser check: save the new pages from a browser as `<page>.html` and pass `--pages-dir`. `--stage genres` looks up the artists with no genre. |
+| `download_thread_music.py` | Fills the record library's thin genres from that sheet's YouTube links with yt-dlp (same folder, archive and MP3 settings as `download_music.sh`). Dry run unless `--apply`. |
 | `export_x_cookies.py` | Writes `memory/x_cookies.json` for twikit from a browser session, a profile file, or two pasted cookies. |
 | `smoke_test_x.py` | Logs into X and reads the account back. |
 

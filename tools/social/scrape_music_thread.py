@@ -2,8 +2,10 @@
 """
 P99 "What Are You Listening To?" Thread Scraper
 ================================================
-Scrapes every page of the Project 1999 forum thread, extracts YouTube links,
-resolves song metadata via yt-dlp and MusicBrainz, and uploads to Google Sheets.
+Reads the Project 1999 forum thread from where the last run stopped, extracts YouTube
+links, resolves song metadata via yt-dlp and MusicBrainz, and adds what is new to a Google
+Sheet. The sheet is the record: with no checkpoints, a run starts from its last page, and
+an upload adds to its rows and never drops one.
 
 Usage:
     # Full pipeline (resumable — picks up where it left off)
@@ -13,15 +15,18 @@ Usage:
     venv/bin/python3 tools/social/scrape_music_thread.py --stage scrape      # Stage 1: Scrape forum pages
     venv/bin/python3 tools/social/scrape_music_thread.py --stage resolve      # Stage 2: Resolve YouTube titles
     venv/bin/python3 tools/social/scrape_music_thread.py --stage enrich       # Stage 3: MusicBrainz enrichment
+    venv/bin/python3 tools/social/scrape_music_thread.py --stage genres       # The sheet's artists with no genre (slow the first time)
     venv/bin/python3 tools/social/scrape_music_thread.py --stage upload       # Stage 4: Upload to Google Sheets
 
     # Options
     venv/bin/python3 tools/social/scrape_music_thread.py --max-pages 10       # Limit scraping to first N pages
-    venv/bin/python3 tools/social/scrape_music_thread.py --reset               # Wipe checkpoints and start fresh
+    venv/bin/python3 tools/social/scrape_music_thread.py --reset               # Wipe checkpoints; start from the sheet
+    venv/bin/python3 tools/social/scrape_music_thread.py --pages-dir ~/pages   # Pages saved from a browser (773.html …)
 """
 
 import argparse
 import csv
+import io
 import json
 import os
 import re
@@ -45,7 +50,6 @@ from utils.infrastructure.gpu.gpu_manager import chat_options  # noqa: E402
 # ---------------------------------------------------------------------------
 THREAD_URL = "https://www.project1999.com/forums/showthread.php"
 THREAD_ID = 17745
-TOTAL_PAGES = 772
 SCRAPE_DELAY = 1.0        # seconds between page fetches (be polite)
 YTDLP_DELAY = 0.5         # seconds between yt-dlp calls
 MB_DELAY = 1.1             # MusicBrainz rate limit: 1 req/sec
@@ -129,37 +133,107 @@ def extract_video_id(url: str) -> str | None:
     return v
 
 
+FIELDS = ["Count", "Artist", "Song", "Album", "Year", "Genre", "Posted By", "Thread Pages", "YouTube URLs"]
+
+
+class ThreadClosed(Exception):
+    """The forum asked for a browser check instead of answering."""
+
+
+def sheet_rows() -> list[dict]:
+    """What the Google Sheet holds now: the record of every earlier run. Through the
+    service account, else as the CSV anyone with the link can read."""
+    sa_path = service_account_file()
+    if sa_path:
+        import gspread
+        rows = gspread.service_account(filename=str(sa_path)).open_by_key(GOOGLE_SHEET_ID).sheet1.get_all_values()
+        return [dict(zip(rows[0], r)) for r in rows[1:]] if rows else []
+    r = requests.get(f"https://docs.google.com/spreadsheets/d/{GOOGLE_SHEET_ID}/export",
+                     params={"format": "csv"}, timeout=60)
+    r.raise_for_status()
+    if "text/csv" not in r.headers.get("content-type", ""):
+        raise RuntimeError("the sheet could not be read: no service account file, and it is not shared by link")
+    return list(csv.DictReader(io.StringIO(r.content.decode("utf-8"))))
+
+
+def split_cell(cell) -> list[str]:
+    return [x.strip() for x in str(cell or "").split(",") if x.strip()]
+
+
+def start_checkpoint() -> dict:
+    """Where the last run left off: the checkpoint file, or, when it is gone, the
+    sheet (every URL in it is known, and its last page is where to start)."""
+    saved = load_json(CHECKPOINT_SCRAPE, None)
+    if saved:
+        return saved
+    rows = sheet_rows()
+    pages = [int(p) for r in rows for p in split_cell(r.get("Thread Pages")) if p.isdigit()]
+    # The last page filed was not full yet: read it again.
+    last = max(pages, default=1) - 1
+    print(f"↻ No checkpoint; taking the sheet's {len(rows)} rows as done, up to page {last + 1}")
+    return {"last_page": last, "urls": {}, "known": sorted({u for r in rows for u in split_cell(r.get("YouTube URLs"))})}
+
+
+def page_text(session, page: int, pages_dir: Path | None = None) -> str | None:
+    """One page of the thread: from `pages_dir` (a page saved from a browser as
+    <number>.html) or the forum. None for a page not saved."""
+    if pages_dir:
+        saved = pages_dir / f"{page}.html"
+        return saved.read_text(encoding="utf-8", errors="replace") if saved.is_file() else None
+    resp = session.get(THREAD_URL, params={"t": THREAD_ID, "page": page}, timeout=15)
+    if resp.status_code == 403 and resp.headers.get("cf-mitigated") == "challenge":
+        raise ThreadClosed(
+            "the forum answers scripts with a browser check (Cloudflare). Open the pages in a browser, save each as "
+            "<page number>.html in one folder, and run again with --pages-dir <folder>")
+    resp.raise_for_status()
+    return resp.text
+
+
+def last_page_of(html: str) -> int:
+    """The thread's page count, from its own "Page 3 of 790"."""
+    m = re.search(r"Page\s+\d+\s+of\s+(\d+)", html)
+    return int(m.group(1)) if m else 0
+
+
 # ===========================================================================
 # Stage 1: Scrape Forum Pages
 # ===========================================================================
-def stage_scrape(max_pages: int = TOTAL_PAGES):
+def stage_scrape(max_pages: int | None = None, pages_dir: Path | None = None):
     """Scrape the forum thread and extract all YouTube URLs."""
     ensure_work_dir()
 
     # Load checkpoint
-    checkpoint = load_json(CHECKPOINT_SCRAPE, {"last_page": 0, "urls": {}})
+    checkpoint = start_checkpoint()
+    known = set(checkpoint.get("known", []))           # filed by a run whose checkpoint is gone
     start_page = checkpoint["last_page"] + 1
     all_urls = checkpoint["urls"]  # {normalized_url: {video_id, first_seen_page, poster}}
     failed = list(checkpoint.get("failed", []))        # pages an earlier run could not fetch
 
-    if start_page > max_pages and not failed:
-        print(f"✓ Scraping already complete ({len(all_urls)} unique URLs from {checkpoint['last_page']} pages)")
-        return all_urls
-
     session = requests.Session()
     session.headers.update(HEADERS)
 
-    end_page = min(max_pages, TOTAL_PAGES)
-    pages = failed + list(range(start_page, end_page + 1))
-    print(f"📄 Scraping {len(pages)} pages up to {end_page} (found {len(all_urls)} URLs so far)...")
+    if pages_dir:
+        available = sorted(int(p.stem) for p in pages_dir.glob("*.html") if p.stem.isdigit())
+        end_page = max(available, default=0)
+        pages = [p for p in available if p >= start_page or p in failed]
+    else:
+        if max_pages and start_page > max_pages:
+            end_page = max_pages
+        else:
+            end_page = last_page_of(page_text(session, start_page)) or start_page
+        pages = failed + list(range(start_page, end_page + 1))
+    if max_pages:
+        end_page = min(end_page, max_pages)
+        pages = [p for p in pages if p <= max_pages]
+    if not pages:
+        print(f"✓ Nothing new to read ({len(all_urls)} new URLs so far, up to page {checkpoint['last_page']})")
+        return all_urls
+    print(f"📄 Scraping {len(pages)} pages up to {end_page} (found {len(all_urls)} new URLs so far)...")
     failed = []
 
     for page in pages:
         try:
-            resp = session.get(THREAD_URL, params={"t": THREAD_ID, "page": page}, timeout=15)
-            resp.raise_for_status()
-
-            soup = BeautifulSoup(resp.text, 'html.parser')
+            soup = BeautifulSoup(page_text(session, page, pages_dir) or "", 'html.parser')
 
             # Find all post content divs
             posts = soup.find_all('div', id=re.compile(r'^post_message_\d+'))
@@ -182,7 +256,7 @@ def stage_scrape(max_pages: int = TOTAL_PAGES):
                     for match in pattern.finditer(post_text):
                         raw_url = match.group(0)
                         normalized = normalize_youtube_url(raw_url)
-                        if normalized and normalized not in all_urls:
+                        if normalized and normalized not in all_urls and normalized not in known:
                             vid = extract_video_id(normalized)
                             all_urls[normalized] = {
                                 "video_id": vid,
@@ -201,7 +275,8 @@ def stage_scrape(max_pages: int = TOTAL_PAGES):
                 checkpoint.update(last_page=page, urls=all_urls, failed=failed)
                 save_json(CHECKPOINT_SCRAPE, checkpoint)
 
-            time.sleep(SCRAPE_DELAY)
+            if not pages_dir:
+                time.sleep(SCRAPE_DELAY)
 
         except requests.RequestException as e:
             print(f"  ⚠ Page {page} failed: {e}. Kept for the next run.")
@@ -222,15 +297,20 @@ def stage_scrape(max_pages: int = TOTAL_PAGES):
 # ===========================================================================
 # Feature 1: LLM Text Extraction
 # ===========================================================================
-def stage_extract_text(max_pages: int = TOTAL_PAGES):
+def stage_extract_text(max_pages: int | None = None, pages_dir: Path | None = None):
     """Scrape posts without YouTube links and extract Artist - Song using Ollama."""
     ensure_work_dir()
     
-    checkpoint = load_json(CHECKPOINT_TEXT_EXTRACTED, {"last_page": 0, "entries": {}})
+    checkpoint = load_json(CHECKPOINT_TEXT_EXTRACTED, None)
+    if not checkpoint:
+        checkpoint = {"last_page": start_checkpoint()["last_page"], "entries": {}}
     start_page = checkpoint["last_page"] + 1
     entries = checkpoint["entries"]
-    
-    if start_page > max_pages:
+    end_page = load_json(CHECKPOINT_SCRAPE, {}).get("last_page", 0)     # as far as the scrape stage read
+    if max_pages:
+        end_page = min(end_page, max_pages)
+
+    if start_page > end_page:
         print(f"✓ Text extraction already complete ({len(entries)} songs found)")
         return entries
         
@@ -243,7 +323,6 @@ def stage_extract_text(max_pages: int = TOTAL_PAGES):
         print(f"✗ Could not connect to Ollama: {e}")
         return entries
 
-    end_page = min(max_pages, TOTAL_PAGES)
     print(f"🤖 Extracting text-only songs via Ollama pages {start_page}–{end_page}...")
     
     prompt_template = """
@@ -257,9 +336,7 @@ def stage_extract_text(max_pages: int = TOTAL_PAGES):
 
     for page in range(start_page, end_page + 1):
         try:
-            resp = session.get(THREAD_URL, params={"t": THREAD_ID, "page": page}, timeout=15)
-            resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, 'html.parser')
+            soup = BeautifulSoup(page_text(session, page, pages_dir) or "", 'html.parser')
             posts = soup.find_all('div', id=re.compile(r'^post_message_\d+'))
             
             page_count = 0
@@ -614,7 +691,9 @@ def stage_enrich():
         return enriched
 
     import musicbrainzngs
-    musicbrainzngs.set_useragent("P99MusicScraper", "1.0", "https://github.com/Ekco-S64QTN6/Kaiacord")
+    musicbrainzngs.set_useragent("music-genre-lookup", "1.0")
+    from utils.audio.genre_lookup import Genres
+    genres = Genres()
 
     print(f"🔍 Enriching {len(needs_enrichment)} tracks via MusicBrainz ({len(enriched)} already done)...")
 
@@ -661,6 +740,12 @@ def stage_enrich():
         except Exception as e:
             pass  # MusicBrainz lookup is best-effort
 
+        if not data.get("genre") and data.get("artist"):
+            try:
+                data["genre"] = genres.genre(data["artist"])
+            except Exception as e:
+                print(f"  ⚠ genre of {data['artist']}: {type(e).__name__}")
+
         enriched[url] = data
 
         if (i + 1) % 25 == 0 or (i + 1) == len(needs_enrichment):
@@ -676,6 +761,7 @@ def stage_enrich():
         if url not in enriched:
             enriched[url] = data
 
+    genres.save()
     save_json(CHECKPOINT_ENRICHED, enriched)
     print(f"✓ Enrichment complete: {len(enriched)} entries")
     return enriched
@@ -684,104 +770,120 @@ def stage_enrich():
 # ===========================================================================
 # Stage 4: Export CSV + Upload to Google Sheets
 # ===========================================================================
+def merge_rows(base: list[dict], entries: dict) -> list[dict]:
+    """The sheet's rows with this run's entries added: a song already there gains
+    the poster, page and URL, and fills what it had blank. No row is dropped."""
+    rows = {}
+    for r in base:
+        row = {f: str(r.get(f) or "").strip() for f in FIELDS}
+        row["Count"] = int(row["Count"] or 1)
+        for f in ("Posted By", "Thread Pages", "YouTube URLs"):
+            row[f] = split_cell(row[f])
+        key = (row["Artist"].lower(), row["Song"].lower())
+        while key in rows:                              # two rows of one name stay two rows
+            key += ("",)
+        rows[key] = row
+    known = {u for r in rows.values() for u in r["YouTube URLs"]}
+
+    for url, data in entries.items():
+        artist, song = (data.get("artist") or "").strip(), (data.get("song") or "").strip()
+        if data.get("status") != "resolved" or not (artist or song) or url in known:
+            continue
+        key = (artist.lower(), song.lower())
+        row = rows.get(key)
+        if row is None:
+            row = rows[key] = {"Count": 0, "Artist": artist, "Song": song, "Album": "", "Year": "", "Genre": "",
+                               "Posted By": [], "Thread Pages": [], "YouTube URLs": []}
+        row["Count"] += 1
+        known.add(url)
+        for field, value in (("Posted By", data.get("poster")), ("Thread Pages", str(data.get("page") or "")),
+                             ("YouTube URLs", url)):
+            if value and value not in row[field]:
+                row[field].append(value)
+        for field in ("Album", "Year", "Genre"):
+            row[field] = row[field] or (data.get(field.lower()) or "")
+
+    out = []
+    for row in rows.values():
+        out.append({**row, **{f: ", ".join(row[f]) for f in ("Posted By", "Thread Pages", "YouTube URLs")}})
+    out.sort(key=lambda r: (-r["Count"], r["Artist"].lower(), r["Song"].lower()))
+    return out
+
+
+def stage_genres(limit: int | None = None):
+    """Look up the sheet's rows that have no genre: the songs on Deezer (three a
+    second), then the artists posted most on MusicBrainz (one a second)."""
+    from collections import Counter
+    from utils.audio.genre_lookup import Genres, Songs, norm
+    genres, songs = Genres(), Songs()
+    blank = [(r["Artist"].strip(), r["Song"].strip()) for r in sheet_rows()
+             if r.get("Artist", "").strip() and r.get("Song", "").strip() and not r.get("Genre")]
+    artists = [a for a, _ in Counter(a for a, _ in blank).most_common() if len(a) <= 60 and norm(a) not in genres.known]
+    print(f"🔍 {len(blank[:limit])} songs, then {len(artists[:limit])} artists to look up")
+    for ask, todo in ((songs.genre, blank[:limit]), (genres.genre, [(a,) for a in artists[:limit]])):
+        for i, what in enumerate(todo, 1):
+            try:
+                ask(*what)
+            except Exception as e:
+                print(f"  ⚠ {' - '.join(what)}: {type(e).__name__}: {str(e)[:80]}")
+            if i % 250 == 0:
+                print(f"  {i}/{len(todo)}")
+    songs.save()
+    genres.save()
+
+
 def stage_upload():
-    """Export to CSV and upload to Google Sheets."""
+    """Add this run's songs to what the sheet holds, export the CSV, and upload."""
     ensure_work_dir()
 
-    enriched = load_json(CHECKPOINT_ENRICHED, {})
-    if not enriched:
-        # Fall back to resolved
-        enriched = load_json(CHECKPOINT_RESOLVED, {})
-    if not enriched:
-        print("✗ No data to upload. Run previous stages first.")
-        return
+    entries = dict(load_json(CHECKPOINT_ENRICHED, {}) or load_json(CHECKPOINT_RESOLVED, {}))
+    entries.update(load_json(CHECKPOINT_TEXT_EXTRACTED, {}).get("entries", {}))
+    base = sheet_rows()
+    rows = merge_rows(base, entries)
+    if len(rows) < len(base):
+        raise RuntimeError(f"{len(rows)} rows would replace the sheet's {len(base)}; nothing was uploaded")
 
-    # Merge in text-extracted songs
-    text_data = load_json(CHECKPOINT_TEXT_EXTRACTED, {}).get("entries", {})
-    for url, data in text_data.items():
-        enriched[url] = data
+    # Blank genres, from what is already known about the artists (the genres stage asks).
+    from utils.audio.genre_lookup import Genres, Songs, settle
+    genres, songs, filled = Genres(), Songs(), 0
+    for row in rows:
+        if not row["Genre"] and row["Artist"]:
+            row["Genre"] = settle(genres.genre(row["Artist"], ask=False, sure=True),
+                                  songs.genre(row["Artist"], row["Song"], ask=False))
+            filled += bool(row["Genre"])
 
-    # Build aggregated rows
-    aggregated = {}
-    for url, data in enriched.items():
-        if data.get("status") != "resolved":
-            continue
-            
-        artist = data.get("artist", "").strip()
-        song = data.get("song", "").strip()
-        if not artist and not song:
-            continue
-            
-        # Group by case-insensitive artist and song
-        key = (artist.lower(), song.lower())
-        poster = data.get("poster", "")
-        page = str(data.get("page", ""))
-        
-        if key not in aggregated:
-            aggregated[key] = {
-                "Count": 1,
-                "Artist": artist,
-                "Song": song,
-                "Album": data.get("album", ""),
-                "Year": data.get("year", ""),
-                "Genre": data.get("genre", ""),
-                "Posted By": [poster] if poster else [],
-                "Thread Pages": [page] if page else [],
-                "YouTube URLs": [url],
-            }
-        else:
-            aggregated[key]["Count"] += 1
-            if poster and poster not in aggregated[key]["Posted By"]:
-                aggregated[key]["Posted By"].append(poster)
-            if page and page not in aggregated[key]["Thread Pages"]:
-                aggregated[key]["Thread Pages"].append(page)
-            if url not in aggregated[key]["YouTube URLs"]:
-                aggregated[key]["YouTube URLs"].append(url)
-
-    # Format the aggregated lists into strings
-    rows = []
-    for data in aggregated.values():
-        data["Posted By"] = ", ".join(data["Posted By"])
-        data["Thread Pages"] = ", ".join(data["Thread Pages"])
-        data["YouTube URLs"] = ", ".join(data["YouTube URLs"])
-        rows.append(data)
-
-    # Sort by Count (descending), then Artist, then Song
-    rows.sort(key=lambda r: (-r["Count"], r["Artist"].lower(), r["Song"].lower()))
-
-    # Write CSV
-    fieldnames = ["Count", "Artist", "Song", "Album", "Year", "Genre", "Posted By", "Thread Pages", "YouTube URLs"]
     with open(OUTPUT_CSV, 'w', newline='', encoding='utf-8') as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(rows)
+    dead = sum(1 for d in entries.values() if d.get("status") != "resolved")
+    print(f"📊 CSV exported: {OUTPUT_CSV} ({len(rows)} songs, {len(rows) - len(base)} new, {filled} genres filled in, "
+          f"{dead} dead links skipped)")
 
-    available = len(rows)
-    unavailable = sum(1 for d in enriched.values() if d.get("status") != "resolved")
-    print(f"📊 CSV exported: {OUTPUT_CSV} ({available} tracks, {unavailable} unavailable/dead links skipped)")
-
-    # Upload to Google Sheets
     print(f"📤 Uploading {len(rows)} rows to Google Sheets...")
     try:
-        upload_to_sheets(rows, fieldnames)
+        upload_to_sheets(rows, FIELDS)
         print(f"✓ Google Sheets updated: https://docs.google.com/spreadsheets/d/{GOOGLE_SHEET_ID}")
     except Exception as e:
         print(f"⚠ Google Sheets upload failed: {e}")
         print(f"  CSV is saved at {OUTPUT_CSV} — you can import manually.")
-        print(f"  To fix: ensure Google Sheets API is enabled in your Google Cloud project")
-        print(f"  and create a service account. See below for details.")
         raise
+
+
+def service_account_file() -> Path | None:
+    for p in (Path("config/secrets/.google_service_account.json"),
+              Path(os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON") or "config/secrets/.google_service_account.json")):
+        if p.exists():
+            return p
+    return None
 
 
 def upload_to_sheets(rows: list[dict], fieldnames: list[str]):
     """Upload data to Google Sheets with a service account."""
-    sa_path = Path("config/secrets/.google_service_account.json")
-    if not sa_path.exists():
-        sa_path = Path(os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "config/secrets/.google_service_account.json"))
-
-    if not sa_path.exists():
+    sa_path = service_account_file()
+    if sa_path is None:
         # A Sheets write needs OAuth or a service account; an API key only reads.
-        raise RuntimeError(f"no service account file at {sa_path}. Create one, share the sheet with it, "
+        raise RuntimeError("no service account file in config/secrets. Create one, share the sheet with it, "
                            "or import the CSV into the sheet by hand.")
     _upload_via_service_account(rows, fieldnames, sa_path)
 
@@ -793,11 +895,10 @@ def _upload_via_service_account(rows, fieldnames, sa_path):
     sheet = gc.open_by_key(GOOGLE_SHEET_ID)
     worksheet = sheet.sheet1
 
-    # Clear existing data
-    worksheet.clear()
-
-    # Write header + data
+    # Written over what is there, never cleared first: a write that fails leaves the old sheet.
     all_data = [fieldnames] + [[row.get(f, "") for f in fieldnames] for row in rows]
+    if worksheet.row_count < len(all_data):
+        worksheet.resize(rows=len(all_data))
     worksheet.update(range_name='A1', values=all_data)
 
     # Format header row (bold)
@@ -811,12 +912,14 @@ def _upload_via_service_account(rows, fieldnames, sa_path):
 # ===========================================================================
 def main():
     parser = argparse.ArgumentParser(description="P99 Music Thread Scraper")
-    parser.add_argument("--stage", choices=["scrape", "extract_text", "resolve", "recover_dead", "enrich", "upload", "all"], default="all",
+    parser.add_argument("--stage", choices=["scrape", "extract_text", "resolve", "recover_dead", "enrich", "genres", "upload", "all"], default="all",
                         help="Which stage to run (default: all)")
-    parser.add_argument("--max-pages", type=int, default=TOTAL_PAGES,
-                        help=f"Max pages to scrape (default: {TOTAL_PAGES})")
+    parser.add_argument("--max-pages", type=int, default=None, help="Stop at this page (default: the thread's last)")
+    parser.add_argument("--pages-dir", type=Path, help="Read pages saved from a browser as <page number>.html here, "
+                                                       "instead of the forum")
+    parser.add_argument("--genre-limit", type=int, default=None, help="genres stage: look up at most this many artists")
     parser.add_argument("--reset", action="store_true",
-                        help="Wipe all checkpoints and start fresh")
+                        help="Wipe all checkpoints and start from the sheet")
     args = parser.parse_args()
 
     if args.reset:
@@ -828,11 +931,12 @@ def main():
     ensure_work_dir()
 
     stages = {
-        "scrape": lambda: stage_scrape(args.max_pages),
-        "extract_text": lambda: stage_extract_text(args.max_pages),
+        "scrape": lambda: stage_scrape(args.max_pages, args.pages_dir),
+        "extract_text": lambda: stage_extract_text(args.max_pages, args.pages_dir),
         "resolve": stage_resolve,
         "recover_dead": stage_recover_dead,
         "enrich": stage_enrich,
+        "genres": lambda: stage_genres(args.genre_limit),
         "upload": stage_upload,
     }
 
@@ -842,7 +946,7 @@ def main():
         print("=" * 60)
         print("P99 Music Thread Scraper — Full Pipeline")
         print(f"Thread: https://project1999.com/forums/showthread.php?t={THREAD_ID}")
-        print(f"Pages: up to {args.max_pages}")
+        print(f"Pages: up to {args.max_pages or 'the last'}")
         print(f"Output: {OUTPUT_CSV}")
         print(f"Google Sheet: https://docs.google.com/spreadsheets/d/{GOOGLE_SHEET_ID}")
         print("=" * 60)
@@ -851,9 +955,16 @@ def main():
             print(f"\n{'─' * 40}")
             print(f"Stage: {name.upper()}")
             print(f"{'─' * 40}")
-            fn()
+            try:
+                fn()
+            except ThreadClosed as e:
+                print(f"✗ {e}")          # what is already on file still goes through
     else:
-        stages[args.stage]()
+        try:
+            stages[args.stage]()
+        except ThreadClosed as e:
+            print(f"✗ {e}", file=sys.stderr)
+            return 1
 
     elapsed = time.time() - start_time
     hours, remainder = divmod(int(elapsed), 3600)
@@ -862,4 +973,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

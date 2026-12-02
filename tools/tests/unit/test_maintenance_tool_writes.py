@@ -111,10 +111,11 @@ def test_the_thread_scraper_retries_the_page_that_failed(monkeypatch, tmp_path):
             asked.append(params["page"])
             if params["page"] in down:
                 raise smt.requests.ConnectionError("down")
-            return SimpleNamespace(raise_for_status=lambda: None, text="<html></html>")
+            return SimpleNamespace(raise_for_status=lambda: None, text="<html>Page 1 of 3</html>", status_code=200, headers={})
 
     monkeypatch.setattr(smt.requests, "Session", Session)
-    smt.stage_scrape(max_pages=3)
+    monkeypatch.setattr(smt, "sheet_rows", lambda: [])
+    smt.stage_scrape()
     assert smt.load_json(tmp_path / "scrape.json")["failed"] == [2]
     down.clear()
     asked.clear()
