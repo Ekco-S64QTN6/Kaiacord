@@ -123,12 +123,12 @@ async def test_news_scheduler_reports_partial_when_grounded_brief_fails_but_tech
     manager = background_tasks.CoreTaskManager.__new__(background_tasks.CoreTaskManager)
     manager.ctx = SimpleNamespace(rag=None, news_manager=SimpleNamespace(refresh=lambda: None))
     manager._communicate_or_kill = AsyncMock(side_effect=[
-        (b"Gemini empty response after five attempts", b"Traceback: grounded brief failed"),
+        (b"Feed not read: BBC News", b"Traceback: brief failed"),
         (b"Saved 18 technical stories", b""),
     ])
 
     processes = [
-        SimpleNamespace(returncode=1),  # Grounded global brief failed.
+        SimpleNamespace(returncode=1),  # The daily brief failed.
         SimpleNamespace(returncode=0),  # Independent tech digest succeeded.
     ]
 
@@ -136,7 +136,7 @@ async def test_news_scheduler_reports_partial_when_grounded_brief_fails_but_tech
         return processes.pop(0)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     successes, warnings, errors, debug = [], [], [], []
     monkeypatch.setattr(background_tasks, "log_success", successes.append)
@@ -148,7 +148,7 @@ async def test_news_scheduler_reports_partial_when_grounded_brief_fails_but_tech
 
     assert any("News refresh partially completed" in line for line in warnings)
     assert not any("Integrated news refresh completed" in line for line in successes)
-    assert any("Gemini empty response" in line for line in debug)
-    assert errors == ["Grounded global news brief not written: Traceback: grounded brief failed"]
-    assert any("grounded global brief unavailable" in line for line in warnings)
+    assert any("Feed not read" in line for line in debug)
+    assert errors == ["Daily news brief not written: Traceback: brief failed"]
+    assert any("daily brief unavailable" in line for line in warnings)
     assert any("Daily tech news aggregator completed successfully" in line for line in successes)

@@ -98,7 +98,7 @@ Key subcommands:
 - `!rpg fish` / `!rpg fish_shop` / `!rpg sell_catch` — Rod-based fishing economy
 
 ### 📰 News (`!news [category]`)
-Fetches news by category from auto-generated daily briefs. Requires `GEMINI_API_KEY` for brief generation.
+Fetches news by category from auto-generated daily briefs.
 
 **Categories:** `today`, `technology`, `security`, `hacking`, `politics`, `business`, `science`, `culture`, `general`
 

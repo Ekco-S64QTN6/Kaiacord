@@ -2058,17 +2058,17 @@ class CoreTaskManager:
         today = datetime.now().strftime("%Y-%m-%d")
         pending = self._news_followup_retry_task
         if self._news_followup_retry_date == today or (pending and not pending.done()):
-            log_debug(f"Grounded-news follow-up already scheduled or used for {today}.")
+            log_debug(f"News follow-up already scheduled or used for {today}.")
             return
 
-        # Persist the daily cap so a bot restart cannot turn one transient
-        # outage into repeated API retries throughout the same local date.
+        # Persist the daily cap so a bot restart cannot turn one
+        # outage into repeated fetches throughout the same local date.
         try:
             if NEWS_FOLLOWUP_STATE_PATH.exists():
                 saved = json.loads(NEWS_FOLLOWUP_STATE_PATH.read_text(encoding="utf-8"))
                 if isinstance(saved, dict) and saved.get("date") == today:
                     self._news_followup_retry_date = today
-                    log_debug(f"Grounded-news follow-up already consumed or scheduled for {today}.")
+                    log_debug(f"News follow-up already consumed or scheduled for {today}.")
                     return
             NEWS_FOLLOWUP_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
             from utils.core.atomic_write import write_atomic
@@ -2077,9 +2077,9 @@ class CoreTaskManager:
                 json.dumps({"date": today, "scheduled_at": datetime.now().isoformat()}),
             )
         except Exception as e:
-            # Fail closed: when the quota guard cannot be persisted, do not
+            # Fail closed: when the daily cap cannot be persisted, do not
             # risk an unbounded retry loop after another process restart.
-            log_warning(f"Grounded-news follow-up not scheduled; daily cap could not be persisted: {e}")
+            log_warning(f"News follow-up not scheduled; daily cap could not be persisted: {e}")
             return
 
         self._news_followup_retry_date = today
@@ -2094,37 +2094,37 @@ class CoreTaskManager:
         from utils.infrastructure.monitoring.async_task_registry import task_registry
         task_registry.register("grounded_news_followup_retry", retry_task)
         log_warning(
-            f"Grounded global brief exhausted transient retries; one follow-up is "
+            f"The daily news brief could not be written; one follow-up is "
             f"scheduled in {self.NEWS_FOLLOWUP_RETRY_DELAY_SECONDS // 60} minutes."
         )
 
     async def _run_news_followup_retry(self, target_date: str) -> None:
-        """Retry only a transiently failed global brief, once, without overlapping refreshes."""
+        """Retry only a transiently failed daily brief, once, without overlapping refreshes."""
         try:
             await asyncio.sleep(self.NEWS_FOLLOWUP_RETRY_DELAY_SECONDS)
             if shutdown_manager.shutting_down:
-                log_info("Grounded-news follow-up cancelled during shutdown.")
+                log_info("News follow-up cancelled during shutdown.")
                 return
             if datetime.now().strftime("%Y-%m-%d") != target_date:
-                log_info("Grounded-news follow-up expired at the local date boundary.")
+                log_info("News follow-up expired at the local date boundary.")
                 return
 
             filed = NEWS_DAILY_DIR / f"news_brief_{target_date.replace('-', '')}.md"
             if filed.exists():
-                log_info("Grounded-news follow-up skipped: today's brief has already been filed.")
+                log_info("News follow-up skipped: today's brief has already been filed.")
                 if self.ctx and self.ctx.news_manager:
                     await asyncio.to_thread(self.ctx.news_manager.refresh)
-                _request_rag_retry("already-filed grounded-news follow-up")
+                _request_rag_retry("already-filed news follow-up")
                 return
 
-            log_action("Running the one scheduled follow-up for today's grounded global news brief.")
+            log_action("Running the one scheduled follow-up for today's news brief.")
             # The normal path owns the same lock and refreshes the technology
             # feed/RAG/cache independently. This retry cannot overlap it.
             await self.run_news_update()
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log_warning(f"Grounded-news follow-up failed (no further retry today): {e}")
+            log_warning(f"News follow-up failed (no further retry today): {e}")
         finally:
             self._news_followup_retry_task = None
 
@@ -2136,57 +2136,52 @@ class CoreTaskManager:
             import os
             import sys
             import asyncio
-            api_key = os.getenv("GEMINI_API_KEY")
             global_brief_succeeded = False
             retryable_global_failure = False
-            if api_key:
-                # Run as a separate process using the same Python executable to assure environment consistency.
-                script_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools", "maintenance", "update_kaia_news.py")
-                try:
-                    log_debug(f"Invoking {script_path} via {sys.executable}")
-                    process = await asyncio.create_subprocess_exec(
-                        sys.executable, script_path, "--skip-backfill", "--no-prompt",
-                        stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.PIPE,
-                        env=os.environ.copy(),
-                        start_new_session=True,
-                    )
-                    stdout, stderr = await self._communicate_or_kill(process, "news update")
-                    stdout_text = stdout.decode(errors="replace") if stdout else ""
-                    global_brief_succeeded = process.returncode == 0
-                    retryable_global_failure = (
-                        not global_brief_succeeded
-                        and "[NEWS_RETRYABLE_EXHAUSTED]" in stdout_text
-                    )
-                    if global_brief_succeeded and "already exists. Skipping generation" in stdout_text:
-                        log_info("Grounded global news brief: today's is already filed; not regenerated.")
-                    elif global_brief_succeeded:
-                        log_success("Grounded global news brief generated.")
-                    else:
-                        reason = [ln.strip() for ln in (stderr or b"").decode(errors="replace").splitlines()
-                                  if ln.strip()]
-                        log_error("Grounded global news brief not written: "
-                                  + (reason[-1] if reason else f"return code {process.returncode}"))
-                    # The updater prints retry diagnostics to stdout. Preserve those
-                    # on failure too; previously only stderr survived a nonzero exit.
-                    if stdout:
-                        for line in stdout.decode(errors="replace").splitlines():
-                            if line.strip():
-                                log_debug(f"[News] {line}")
-                    if stderr:
-                        for line in stderr.decode(errors="replace").splitlines():
-                            if line.strip():
-                                log_debug(f"[News] {line}")
-                except Exception as news_error:
-                    log_error(f"Could not execute the grounded global news updater: {news_error}")
-            else:
-                log_warning("Grounded global news update skipped: GEMINI_API_KEY not set.")
-
+            # Run as a separate process using the same Python executable to assure environment consistency.
+            script_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools", "maintenance", "update_kaia_news.py")
+            try:
+                log_debug(f"Invoking {script_path} via {sys.executable}")
+                process = await asyncio.create_subprocess_exec(
+                    sys.executable, script_path, "--skip-backfill", "--no-prompt",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    env=os.environ.copy(),
+                    start_new_session=True,
+                )
+                stdout, stderr = await self._communicate_or_kill(process, "news update")
+                stdout_text = stdout.decode(errors="replace") if stdout else ""
+                global_brief_succeeded = process.returncode == 0
+                retryable_global_failure = (
+                    not global_brief_succeeded
+                    and "[NEWS_RETRYABLE_EXHAUSTED]" in stdout_text
+                )
+                if global_brief_succeeded and "already exists. Skipping generation" in stdout_text:
+                    log_info("Daily news brief: today's is already filed; not regenerated.")
+                elif global_brief_succeeded:
+                    log_success("Daily news brief written.")
+                else:
+                    reason = [ln.strip() for ln in (stderr or b"").decode(errors="replace").splitlines()
+                              if ln.strip()]
+                    log_error("Daily news brief not written: "
+                              + (reason[-1] if reason else f"return code {process.returncode}"))
+                # The updater prints retry diagnostics to stdout. Preserve those
+                # on failure too; previously only stderr survived a nonzero exit.
+                if stdout:
+                    for line in stdout.decode(errors="replace").splitlines():
+                        if line.strip():
+                            log_debug(f"[News] {line}")
+                if stderr:
+                    for line in stderr.decode(errors="replace").splitlines():
+                        if line.strip():
+                            log_debug(f"[News] {line}")
+            except Exception as news_error:
+                log_error(f"Could not execute the daily news updater: {news_error}")
             if retryable_global_failure:
                 self._schedule_news_followup_retry()
 
-            # Run daily tech news aggregator independently of the grounded
-            # global brief so one provider failure does not discard this feed.
+            # Run daily tech news aggregator independently of the
+            # daily brief so one provider's failure does not discard this feed.
             tech_aggregator_succeeded = False
             try:
                 tech_scraper_path = os.path.join(
@@ -2234,7 +2229,7 @@ class CoreTaskManager:
             else:
                 incomplete = []
                 if not global_brief_succeeded:
-                    incomplete.append("grounded global brief unavailable; !news overview will show the last filed date")
+                    incomplete.append("daily brief unavailable; !news overview will show the last filed date")
                 if not tech_aggregator_succeeded:
                     incomplete.append("technology digest unavailable")
                 if not rag_refresh_completed:

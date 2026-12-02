@@ -112,7 +112,7 @@ sudo systemctl start ollama
 
 ## 🔴 Import Errors
 
-**Symptom**: `ModuleNotFoundError` — `utils`, or a package such as `bs4` or `google.genai` failing
+**Symptom**: `ModuleNotFoundError` — `utils`, or a package such as `bs4` failing
 deep inside one subsystem
 
 **Cause**: the wrong interpreter. `Kaiacord.py` re-launches itself in the venv, but a tool run

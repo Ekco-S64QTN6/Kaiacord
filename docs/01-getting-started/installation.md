@@ -15,7 +15,6 @@ Complete installation guide for Kaiacord.
 - **Discord**: Bot token ([Get one here](https://discord.com/developers/applications))
 
 ### Optional
-- **Gemini API Key**: For news generation feature
 - **SSD Storage**: Recommended for faster model loading
 - **ffmpeg, pactl**: `!music` and live radio in voice; `venv/bin/python3 tools/maintenance/fetch_music_assets.py` and `fetch_radio_assets.py` fetch Strudel, kiwiclient and faster-whisper
 - **An RTL-SDR dongle** and the `rtl-sdr` package (librtlsdr, `rtl_fm`): the local `!scanner`. Name your local repeaters and nets under `radio.local` in `kaia.yaml`
@@ -115,8 +114,7 @@ cp .env.example .env
 # then set DISCORD_TOKEN; everything else is optional
 ```
 
-`GEMINI_API_KEY` is used only for the daily news brief, and `NASA_API_KEY` lifts `!nasa` and
-`!earth` off NASA's shared demo key. Bluesky, X and the forum each need their credentials
+`NASA_API_KEY` lifts `!nasa` and `!earth` off NASA's shared demo key. Bluesky, X and the forum each need their credentials
 **and** their `enabled` flag in `config/kaia.yaml`.
 
 ### Option B: Advanced Setup (YAML)

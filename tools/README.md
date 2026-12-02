@@ -56,7 +56,7 @@ nobody is talking to her.
 | `youtube_to_kb_md.py` | A YouTube transcript to Markdown with timestamp anchors. |
 | `transcript_names.py` | Corrects names speech recognition misheard in a transcript. |
 | `process_ingress.py` | Files what `!download` and `!youtube` staged in `_ingress/`. Runs hourly. |
-| `update_kaia_news.py` | Writes the daily brief through Gemini with search grounding. |
+| `update_kaia_news.py` | Writes the daily brief from public news feeds (`utils/news/feeds.py`). |
 | `ingest_manual_news.py` | Files a brief written by hand into `news/daily/`. |
 | `scrape_tech_news.py` | Writes the daily tech digest. |
 | `backfill_forum_corpus.py` | Pre-fills the Project 1999 Off-Topic corpus. |
@@ -94,7 +94,6 @@ nobody is talking to her.
 | `ask_index.py` | Asks the RAG index a question the way a chat turn does and prints what comes back. Reads a copy of the index. |
 | `check_indexing_health.py` | Manifest against the files on disk, judged by the indexer's own exclusion rules. |
 | `jspace_probe.py` | Replays prompts through Ollama persona'd, bare and fine-tuned. Bot stopped. |
-| `list_gemini_models.py` | Lists the Gemini models this API key can call. |
 | `scanner_hardware_check.py` | The scanner's own code on the real RTL-SDR against NOAA Weather Radio: levels, crystal error, tuned audio, hopping, and that the dongle is released. Outside watch hours; writes to a temporary folder. |
 
 ## development/

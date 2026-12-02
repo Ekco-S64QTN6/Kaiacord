@@ -29,7 +29,7 @@ moved it). A lock regenerated without a pin moves such versions: read every line
 | **Music** | `utils/audio/` | Live-coded sets in a voice channel, driving Strudel in a real browser; `!music records` mixes the local library with a playable DJ booth. No LLM, no GPU — see [§7](#7-music-engine). |
 | **Social & forum** | `utils/social/` | Project 1999 forum client, moderation queue, Bluesky/X, each behind its own enable flag. |
 | **Monitoring** | `utils/infrastructure/monitoring/`, `utils/admin/` | Curses dashboard (`btop_dashboard_v2.py`); KAIA // OPS, the read-only browser dashboard in its own process — see [§9](#kaia--ops). |
-| **News** | `utils/news/` | Daily briefs filed into `knowledge_base/news/`. The generator (`tools/maintenance/update_kaia_news.py`) calls the Gemini API with Google Search grounding — the only path that sends anything *of hers* off the machine. `utils/news/` itself only reads what was filed. |
+| **News** | `utils/news/` | Daily briefs filed into `knowledge_base/news/`. The generator (`tools/maintenance/update_kaia_news.py`) writes each from public feeds (`utils/news/feeds.py`): a publisher's headline and the opening of its own summary, named, nothing generated and no key. (Gemini with Google Search wrote them until 1 December 2026, when Google ended search for keys without billing.) `brief.py` reads what was filed. |
 | **Radio** | `utils/radio/` | `!skyking` (military EAMs from eam.watch), `!numbers` (number-station schedule from Priyom), `!radio` (scheduled KiwiSDR recording, CPU transcription, live listening in voice), `!scanner` (a local RTL-SDR's nightly waterfall watch and frequency ledger; `!scanner dash` is KAIA//RX, its receiver dashboard). Feeds polled every `radio.poll_hours` (6); history in `memory/radio/`. `!nightshift` is a button panel over all of it. See §7. |
 | **Sky** | `utils/sky/` | `!iss`, `!nasa`, `!earth`, `!spaceweather`, `!rocks`, `!launch`, `!quake`, `!sky`. Public feeds fetched on request and cached per feed; passes and the night sky computed locally (Skyfield). Every radio/sky box ends with the theme's small print from `utils/commands/nightshift.py`. |
 | **LoRA fine-tune** | `finetune/` | Numbered pipeline (`01_convert_logs.py` → `05c_evaluate_persona.py`), driven by `scripts/run_finetune.sh`. Trains a persona adapter on her own logs and exports GGUF for Ollama. Off the runtime path — see [§16](#16-fine-tuning). |
@@ -1610,8 +1610,8 @@ retrieval never reported:
   supermarket hacks and Brave New World. On an ordinary turn a document only the vector search found is dropped; a question
   keeps the nearest two. Known-answer questions (`compare_book_chunking.QUESTIONS`) found the same 12 of 16 before and after.
 - **Retrieval, not just indexing, decides what she can know.** Chat always passed
-  `include_news=False`, and the scorer drops every news node then — the corpus that costs a
-  Gemini call a day was never retrieved. News is included when the turn asks about it; a turn
+  `include_news=False`, and the scorer drops every news node then — the corpus written
+  every day was never retrieved. News is included when the turn asks about it; a turn
   asking for what is *current* is also offered the newest briefs on its topic
   (`_latest_news_candidates`; with no topic, "anything interesting in the news today?", at the pool's best
   score, since a timeless transcript outranked the day's brief), and one that names its period ("in June") is not decayed by age.

@@ -1,4 +1,4 @@
-"""Bounded follow-up scheduling for transient grounded-news failures."""
+"""Bounded follow-up scheduling for a news brief that could not be written."""
 import asyncio
 from datetime import datetime
 from pathlib import Path
@@ -160,8 +160,8 @@ async def test_followup_retry_is_registered_and_drained_during_shutdown(tmp_path
 @pytest.mark.parametrize(
     ("global_stdout", "expected_schedules"),
     [
-        (b"[NEWS_RETRYABLE_EXHAUSTED] grounded generation may recover later.", 1),
-        (b"invalid API key; permanent request error.", 0),
+        (b"[NEWS_RETRYABLE_EXHAUSTED] the feeds may answer later.", 1),
+        (b"Traceback: something else.", 0),
     ],
 )
 def test_manager_schedules_followup_only_for_retryable_marker(
@@ -172,7 +172,7 @@ def test_manager_schedules_followup_only_for_retryable_marker(
     manager._schedule_news_followup_retry = Mock()
 
     processes = [
-        SimpleNamespace(returncode=1),  # grounded updater
+        SimpleNamespace(returncode=1),  # daily-brief updater
         SimpleNamespace(returncode=0),  # independent technology scraper
     ]
     outputs = [(global_stdout, b""), (b"", b"")]
@@ -186,7 +186,6 @@ def test_manager_schedules_followup_only_for_retryable_marker(
         return outputs.pop(0)
 
     manager._communicate_or_kill = communicate
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(bg.asyncio, "create_subprocess_exec", spawn)
 
     asyncio.run(manager._run_news_update_body())

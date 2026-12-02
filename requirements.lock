@@ -1,5 +1,5 @@
 # Resolved from requirements.txt for CPython 3.12.16 on linux x86_64 (pip 25.0.1). Do not edit by hand.
-# requirements.txt sha256: 8f7045016d3c186ee8f8f4e0a2bc513789c9e67bcecff532407caafe01233454
+# requirements.txt sha256: ebbff9e847814f0a6375f73ecf12208e53370ca2946fb898c6cf009762d5958e
 # Install: venv/bin/pip install -r requirements.txt -c requirements.lock
 # Regenerate after editing requirements.txt: venv/bin/python3 tools/maintenance/lock_requirements.py --write
 aiohappyeyeballs==2.7.1
@@ -33,7 +33,6 @@ filetype==1.2.0
 frozenlist==1.8.0
 fsspec==2025.9.0
 google-auth==2.63.1
-google-genai==3.6.1
 greenlet==3.5.6
 griffe==2.4.1
 griffecli==2.4.1

@@ -100,7 +100,6 @@ def load_hierarchical_config() -> Dict[str, Any]:
     env_mappings = {
         'DISCORD_TOKEN': 'discord.token',
         'BLACKLISTED_CHANNELS': 'discord.blacklisted_channels',
-        'GEMINI_API_KEY': 'api.gemini_key',
         'CHAT_MODEL': 'models.chat',
         'EMBEDDING_MODEL': 'models.embedding',
     }
@@ -129,9 +128,6 @@ def validate_config(config: Dict[str, Any]) -> tuple[bool, list[str]]:
     if not get_nested(config, 'discord.token'):
         errors.append("Discord token not set (DISCORD_TOKEN environment variable)")
         
-    if not os.getenv("GEMINI_API_KEY") and not get_nested(config, 'api.gemini_key'):
-        errors.append("GEMINI_API_KEY environment variable not set (required for news generation)")
-    
     # Model names
     models = get_nested(config, 'models', {})
     if not models.get('chat'):

@@ -23,7 +23,7 @@ else
     # Falling back to the system interpreter is not a neutral default. A system
     # update moved python3 from 3.12 to 3.14, and with a stray set of packages
     # in ~/.local the bot started anyway and then failed inside two subsystems
-    # (bs4 for forum scraping, google-genai for news) hours later. Say so here.
+    # (bs4 for forum scraping) hours later. Say so here.
     PYTHON="python3"
     echo "WARNING: $VENV not found — falling back to system $(python3 -V 2>&1)." >&2
     echo "         Project deps live in the venv; recreate it with:" >&2
@@ -845,17 +845,15 @@ menu_documents() {
 menu_news() {
     while true; do
         CHOICE=$(ui_dialog --title "Kaiacord Tools — News" --menu \
-            "Choose an operation:" "$(menu_height 4)" "$(menu_width 66)" 4 \
-            "1" "Update today's news  (requires GEMINI_API_KEY)" \
-            "2" "Update with backfill  (fill missing days, uses more API quota)" \
-            "3" "Ingest manual news brief  (paste-in or file-based)" \
+            "Choose an operation:" "$(menu_height 3)" "$(menu_width 66)" 3 \
+            "1" "Update today's news" \
+            "2" "Ingest manual news brief  (paste-in or file-based)" \
             "b" "← Back" \
             3>&1 1>&2 2>&3) || return
 
         case "$CHOICE" in
         1) run_tool "Update Today's News" tools/maintenance/update_kaia_news.py ;;
-        2) run_tool "Update News with Backfill" tools/maintenance/update_kaia_news.py --backfill ;;
-        3) run_tool "Ingest Manual News Brief" tools/maintenance/ingest_manual_news.py ;;
+        2) run_tool "Ingest Manual News Brief" tools/maintenance/ingest_manual_news.py ;;
         b|B) return ;;
         esac
     done

@@ -46,7 +46,7 @@ the "My notes" section is kept as written.
 **Usage**: `venv/bin/python3 tools/maintenance/band_notebook.py [--write]`
 
 ### `update_kaia_news.py`
-**Purpose**: Fetches grounded daily tech news briefs via Gemini API and creates summaries.  
+**Purpose**: Writes the day's news brief from public feeds and a condensed summary of it.  
 **Usage**: `venv/bin/python3 tools/maintenance/update_kaia_news.py`
 
 ### `ingest_manual_news.py`
