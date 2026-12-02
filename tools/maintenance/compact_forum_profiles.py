@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import yaml
 
-from utils.core.atomic_write import write_atomic
+from utils.core.atomic_write import append_lock, write_atomic
 from utils.core.frontmatter import dump_frontmatter
 
 ROOT = Path("knowledge_base/user_logs")
@@ -196,6 +196,11 @@ def compact(d: Path, args) -> tuple:
                                                   uid=user_id))
         return "written", "own account — self-reference document restored"
 
+    def stamp(p: Path) -> tuple:
+        st = p.stat()
+        return st.st_mtime_ns, st.st_size
+
+    read_at = {p: stamp(p) for p in sources}
     material = "\n\n".join(filter(None, (prose_of(p) for p in sources)))
     words = len(material.split())
     if words < args.min_words:
@@ -252,8 +257,13 @@ def compact(d: Path, args) -> tuple:
         dest = BACKUP / d.name
         dest.mkdir(parents=True, exist_ok=True)
         for p in sources:
-            shutil.copy2(p, dest / p.name)
-            p.unlink()
+            # The forum client appends to these under the same lock; a file that
+            # grew while the model wrote is kept for the next run.
+            with append_lock(p):
+                if not p.exists() or stamp(p) != read_at[p]:
+                    continue
+                shutil.copy2(p, dest / p.name)
+                p.unlink()
             pruned += 1
     return "written", f"{words} words from {len(sources)} file(s)" + (
         f", {pruned} pruned" if pruned else "")

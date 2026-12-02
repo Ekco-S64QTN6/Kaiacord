@@ -73,7 +73,7 @@ class TestBlueskyModule:
     
     @pytest.mark.asyncio
     async def test_post_truncation(self):
-        """Test that long posts are truncated to 300 chars"""
+        """A long post goes out as a thread, every part within Bluesky's 300 characters."""
         long_text = "word " * 80
         
         with patch.dict('os.environ', {
@@ -84,16 +84,16 @@ class TestBlueskyModule:
             
             # Mock the client
             mock_client = AsyncMock()
-            mock_client.send_post = AsyncMock(return_value=Mock(uri="at://test/post/123"))
+            mock_client.send_post = AsyncMock(return_value=Mock(uri="at://test/post/123", cid="cid"))
             
             with patch('utils.social.kaia_bluesky.get_bluesky_client', return_value=mock_client):
                 success, result = await post_to_bluesky(long_text)
-                
-                if success:
-                    # Check that the posted text was truncated
-                    call_args = mock_client.send_post.call_args
-                    posted_text = call_args[0][0] if call_args[0] else call_args[1].get('text', '')
-                    assert len(posted_text) <= 300
+
+            assert success is True
+            posted = [call.args[0] for call in mock_client.send_post.await_args_list]
+            assert len(posted) == 2
+            assert all(len(text) <= 300 for text in posted)
+            assert sum(text.count("word") for text in posted) == 80
 
 
 # ── A retry must never re-post what is already live ───────────────────

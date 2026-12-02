@@ -1,5 +1,8 @@
+import copy
+
 import pytest
 from unittest.mock import patch, MagicMock
+from utils.ttrpg.encounter_tables import EVENTS
 from utils.ttrpg.forest_events import resolve_event
 
 @pytest.fixture
@@ -22,37 +25,30 @@ def base_sheet():
         }
     }
 
-def test_all_events_can_be_resolved(base_sheet):
-    """
-    Smoke test: ensures every event defined in EVENT_HANDLERS
-    can be called via resolve_event without throwing an exception.
-    """
-    events_to_test = [
-        "sylvan_sprites", "moogle_sighting", "injured_silvani",
-        "old_man_riddle", "chocobo_tracks", "aeridor_fragment",
-        "gilded_mushroom", "veiled_elder", "timid_tonberry",
-        "mognet_delivery", "crystal_resonance", "whisper_in_bark",
-        "cactuar_sighting", "abandoned_camp", "strange_statue",
-        "echo_of_aeridor", "dream_walker", "twin_wisps",
-        "lost_merchant", "ancient_coin"
-    ]
-    
-    # We patch secrets.randbelow to ensure deterministic paths if possible,
-    # and to prevent random failures in tests.
-    with patch("secrets.randbelow", return_value=0):
-        for event_key in events_to_test:
-            sheet = base_sheet.copy()
-            # Deep copy lists/dicts to prevent cross-contamination between tests
-            sheet["hp"] = dict(base_sheet["hp"])
-            sheet["stats"] = dict(base_sheet["stats"])
-            sheet["inventory"] = list(base_sheet["inventory"])
-            
-            try:
+@pytest.mark.parametrize("event_key", sorted(
+    {key for table in EVENTS.values() for key, _ in table} | {"missing_persons_found"}))
+def test_every_rollable_event_resolves_without_touching_the_sheet(base_sheet, event_key):
+    """Every roll, for a strong and a weak hero: its own card, real rewards, and
+    no gil taken that the hero does not have."""
+    from utils.ttrpg.combat_engine import ONE_FIGHT_BUFFS
+    from utils.ttrpg.shop import find_item
+
+    standing = {"mognet_pending", "lucky", "aeridorian_attunement"}
+    for roll in range(20):
+        for stat, hp, gil in ((18, 30, 100), (6, 1, 0)):
+            sheet = {**base_sheet, "stats": dict.fromkeys(base_sheet["stats"], stat),
+                     "hp": {"current": hp, "max": 30}, "gil": gil, "conditions": [], "lore_pages": []}
+            before = copy.deepcopy(sheet)
+            with patch("secrets.randbelow", side_effect=lambda n, roll=roll: min(roll, n - 1)):
                 result = resolve_event(event_key, sheet)
-                assert isinstance(result, dict), f"Event {event_key} did not return a dict result"
-                assert "outcome" in result or "event_key" in result, f"Event {event_key} returned malformed dict"
-            except Exception as e:
-                pytest.fail(f"Event {event_key} raised an exception: {e}")
+            assert sheet == before
+            assert result["event_key"] == event_key and result["title"] and result["outcome"]
+            assert sheet["gil"] + result["gil"] >= 0
+            if result["item_add"]:
+                assert find_item(result["item_add"])
+            if result["condition_add"]:
+                assert result["condition_add"] in standing or result["condition_add"] in ONE_FIGHT_BUFFS
+
 
 def test_event_sylvan_sprites(base_sheet):
     """Specific test for a healing event"""

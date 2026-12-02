@@ -72,21 +72,53 @@ def test_a_compacted_profile_still_counts_as_synthesised(user_dir):
     assert _is_synthesised_profile(user_dir / "user_profile.md")
 
 
-def test_the_compactor_carries_the_watermark_and_refuses_to_prune_without_it():
-    import inspect
+def _compactor(tmp_path, monkeypatch, *, total_posts=True):
     import importlib.util
-
     spec = importlib.util.spec_from_file_location(
         "cfp", "tools/maintenance/compact_forum_profiles.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "BACKUP", tmp_path / "backup")
+    monkeypatch.setattr(module, "identity_of", lambda d: (False, {}, ""))
+    d = tmp_path / "forum_Somebody_4242"
+    d.mkdir()
+    head = "---\nuser_id: 4242\n" + ("total_posts: 317\n" if total_posts else "") + "---\n\n"
+    (d / "post_history.md").write_text(head + "a post about the orc camp " * 40, encoding="utf-8")
+    (d / "interactions_20261101.md").write_text("another post about the orc camp " * 40, encoding="utf-8")
+    return module, d
 
-    src = inspect.getsource(module)
-    assert "def read_watermark" in src
-    # The key, not its rendering: the frontmatter goes through
-    # utils.core.frontmatter.dump_frontmatter now, so there is no
-    # `total_posts: {total_posts}` literal to match. Asserting the string was
-    # asserting the f-string that had to be removed.
-    assert '"total_posts"' in src, "watermark not written to the profile"
-    assert "dump_frontmatter(" in src, "frontmatter is not going through the YAML writer"
-    assert "NOT pruned" in src, "prunes even when the watermark could not be carried"
+
+def _prune(module, d, during=lambda: None):
+    import argparse
+    from unittest.mock import patch
+
+    def write_card(*_a):
+        during()
+        return "a person who camps orcs " * 20
+
+    args = argparse.Namespace(force=True, dry_run=False, prune=True, min_words=5)
+    with patch.object(module, "build_profile", write_card):
+        return module.compact(d, args)
+
+
+def test_the_compactor_carries_the_watermark_into_the_profile_it_leaves(tmp_path, monkeypatch):
+    module, d = _compactor(tmp_path, monkeypatch)
+    assert _prune(module, d)[0] == "written"
+    assert "total_posts: 317" in (d / "user_profile.md").read_text(encoding="utf-8")
+    assert sorted(p.name for p in d.glob("*.md")) == ["user_profile.md"]
+    assert (tmp_path / "backup" / d.name / "interactions_20261101.md").exists()
+
+
+def test_the_compactor_prunes_nothing_without_a_watermark_to_carry(tmp_path, monkeypatch):
+    module, d = _compactor(tmp_path, monkeypatch, total_posts=False)
+    assert "NOT pruned" in _prune(module, d)[1]
+    assert (d / "post_history.md").exists() and (d / "interactions_20261101.md").exists()
+
+
+def test_a_post_filed_while_the_profile_was_being_written_is_not_pruned(tmp_path, monkeypatch):
+    from utils.core.atomic_write import append_atomic
+    module, d = _compactor(tmp_path, monkeypatch)
+    log = d / "interactions_20261101.md"
+    _prune(module, d, during=lambda: append_atomic(log, "posted a moment ago\n"))
+    assert "posted a moment ago" in log.read_text(encoding="utf-8")
+    assert not (d / "post_history.md").exists()
