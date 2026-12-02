@@ -123,7 +123,7 @@ The dependency-audit artifact from this PR also found the still-permitted `PyNaC
 floor (CVE-2025-69277) and `starlette==0.50.0` (pulled by the unused FastAPI/Uvicorn server
 stack). The PyNaCl lower bound is raised to 1.6.2. Because discord.py 2.7.1's optional `[voice]`
 extra requires `PyNaCl<1.6`, Kaiacord installs `discord.py==2.7.1` without that extra and lists
-`PyNaCl>=1.6.2` and `davey>=0.1.6` separately; the voice client checks for those modules at
+`PyNaCl>=1.6.2` and `davey>=0.1.6,<0.2` separately; the voice client checks for those modules at
 runtime. Searches of repository source found no FastAPI, Uvicorn, uvloop or watchfiles imports
 or entry points, so those unused requirements were removed rather than upgrading an unused ASGI
 framework stack. The next dependency-audit run must confirm the resolved environment is clear.

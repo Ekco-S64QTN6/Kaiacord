@@ -13,8 +13,14 @@ discord.py==2.7.1
 # code 4017 and can never join a voice channel. discord.py 2.6.4 has no DAVE
 # support at all, so voice fails with five retries and "Not connected to
 # voice" no matter what the bot does.
+#
+# davey stays below 0.2: from 0.2 a session takes new keys only when told to
+# (prepare_transition / execute_transition), and discord.py 2.7.1 never tells
+# it, so every frame goes out under a key no listener holds: she joins, the set
+# plays and nobody hears it, with nothing logged. Raise this only with a
+# discord.py that calls them (test_voice_dependency_specs.py).
 PyNaCl>=1.6.2
-davey>=0.1.6
+davey>=0.1.6,<0.2
 # The !music engine drives Strudel in a local Chromium. Install the browser
 # once with: python -m playwright install chromium
 # (or run tools/maintenance/fetch_music_assets.py, which does that too).

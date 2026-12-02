@@ -16,7 +16,10 @@ inference on a single RTX 3060 12 GB.
 end-to-end-encryption protocol for all non-stage voice on 2 March 2026; a client without it is
 refused at the handshake with close code 4017 and can never join a voice channel. 2.6.4 has no
 DAVE support at all, so `!music` fails with five retries and "Not connected to voice" whatever
-the bot does. This file said 2.6.4 until September 2026 — check `requirements.txt`, not here.
+the bot does. This file said 2.6.4 until September 2026 — check `requirements.txt`, not here. `davey`
+stays below 0.2 until a discord.py calls its `prepare_transition`/`execute_transition`: with 2.7.1, 0.2 encrypts every
+frame under a key no listener holds, so a set plays and nobody hears it, with nothing logged (28 Nov – 2 Dec; the lock had
+moved it). A lock regenerated without a pin moves such versions: read every line of its diff, and change only what you meant to.
 
 | Subsystem | Where | Summary |
 |:--|:--|:--|

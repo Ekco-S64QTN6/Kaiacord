@@ -1,5 +1,5 @@
 # Resolved from requirements.txt for CPython 3.12.16 on linux x86_64 (pip 25.0.1). Do not edit by hand.
-# requirements.txt sha256: e2af0855b3c6d46cb7b84bcf7f85d34f35b41560c5d60fadce43298a6961b08c
+# requirements.txt sha256: 8f7045016d3c186ee8f8f4e0a2bc513789c9e67bcecff532407caafe01233454
 # Install: venv/bin/pip install -r requirements.txt -c requirements.lock
 # Regenerate after editing requirements.txt: venv/bin/python3 tools/maintenance/lock_requirements.py --write
 aiohappyeyeballs==2.7.1
@@ -21,7 +21,7 @@ cloudpickle==3.1.3
 colorama==0.4.6
 cryptography==50.0.2
 dataclasses-json==0.6.7
-davey==0.2.0
+davey==0.1.7
 defusedxml==0.7.1
 Deprecated==3.0.1
 dirtyjson==1.0.8
