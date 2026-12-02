@@ -63,11 +63,10 @@ memory/ttrpg/world_events.json     ← Rolling log of world events
 4. **Shared world reads** use `world_state.load_world_state()`, which returns an expiry-normalized view and does not write.
 5. **World-only updates** use `world_state.update_world_state(mutator)`; the transaction lock covers fresh load, mutation, and atomic save.
 6. **Character + world actions** use `world_state.mutate_world_state()` so resource costs/rewards and global state share one recovery journal. Combat, housing, dungeon, and Spine use their corresponding outcome/resource journals.
-
-A pending shared-world journal is single-owner. Recovery verifies that its non-empty `user_id` matches the saved `character_sheet.user_id` before writing either snapshot. A mismatch fails closed and leaves the journal untouched for diagnosis; it must never replay one player's snapshot into another player's character file.
-
 7. **Kaia narrates** via `rpg_prompt_builder.py` → GPU-guarded LLM call → flavor text embed.
 8. **Sheet/UI state** is persisted before the Discord view is returned.
+
+A pending shared-world journal is single-owner. Recovery verifies that its non-empty `user_id` matches the saved `character_sheet.user_id` before writing either snapshot. A mismatch fails closed and leaves the journal untouched for diagnosis; it must never replay one player's snapshot into another player's character file.
 
 Bulk character and housing discovery uses per-file scan reports. Readable players remain available
 when one record is damaged, but the report identifies the skipped path and owner ID; leaderboards
@@ -441,9 +440,9 @@ Recipes are discovered by picking up ingredients. Brewed at Sister Maren's Hut.
 | Recipe | Ingredients | Result |
 |:--|:--|:--|
 | Health Potion | Blood Thistle + Honey Sap | `potion_standard` (25 HP) |
-| Hi-Potion | Blood Thistle + Silver Moss | `hi_potion` (20 HP) |
-| Elixir | Silverleaf + Dire Root | `elixir` (30 HP) |
-| Phoenix Brew | Silverleaf + Star Ruby | `phoenix_down` (50 HP) |
+| Hi-Potion | Blood Thistle + Silver Moss | `hi_potion` (50 HP) |
+| Elixir | Silverleaf + Dire Root | `elixir` (75 HP) |
+| Phoenix Brew | Silverleaf + Star Ruby | `phoenix_down` (100 HP) |
 | Experience Tonic | Silverleaf + Emerald | `xp_tonic` (+25% XP) |
 | Hunter's Draught | Dire Root + Topaz | `hunters_draught` (+1 Hunt) |
 | Ironbark Tonic | Dire Root + Pearl | `ironbark_tonic` (+2 DEF) |
@@ -460,13 +459,13 @@ Recipes are discovered by picking up ingredients. Brewed at Sister Maren's Hut.
 
 | Item | HP Restore | Price | Tier |
 |:--|:--|:--|:--|
-| Bandage | 5 | 6g | 1 |
+| Bandage | 10 | 6g | 1 |
 | Healing Herb | 8 | 10g | 1 |
 | Tonic | 15 | 20g | 2 |
-| **Health Potion** (brewed) | **25** | 15g | 2 |
-| Hi-Potion | 20 | 30g | 3 |
-| Elixir | 30 | 50g | 4 |
-| Phoenix Down | 50 | 80g | 4 |
+| **Health Potion** (brewed) | **25** | 40g | 2 |
+| Hi-Potion | 50 | 60g | 3 |
+| Elixir | 75 | 100g | 4 |
+| Phoenix Down | 100 | 500g | 4 |
 | Antidote | — | 25g | 2 |
 | Smoke Bomb | — | 30g | 2 |
 | Warding Salve | — | 45g | 3 |
@@ -657,14 +656,14 @@ NPC dialogue is LLM-generated using `build_npc_prompt()` with context: season, t
 
 ## Calendar, Seasons & Day/Night Shifts
 
-The in-game calendar tracks seasons and special days with gameplay effects:
+The calendar follows the real date. Seasons and special days carry gameplay effects:
 
 | Season | Months |
 |:--|:--|
-| Spring | Months 1-3 |
-| Summer | Months 4-6 |
-| Autumn | Months 7-9 |
-| Winter | Months 10-12 |
+| Spring | March–May |
+| Summer | June–August |
+| Autumn | September–November |
+| Winter | December–February |
 
 Special days carry unique buffs (see `calendar.py` for full list): XP bonuses, hunt bonuses, attack bonuses, shrine effects, shop discounts, etc.
 

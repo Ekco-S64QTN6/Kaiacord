@@ -27,7 +27,8 @@ venv/bin/pip install -r requirements.txt
 
 # Pull AI models (this takes time!)
 ollama pull gemma3:12b
-ollama pull nomic-embed-text-cpu
+ollama pull nomic-embed-text
+ollama cp nomic-embed-text nomic-embed-text-cpu
 
 # Configure: set DISCORD_TOKEN
 cp .env.example .env

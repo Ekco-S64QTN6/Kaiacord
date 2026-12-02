@@ -56,7 +56,8 @@ git clone https://github.com/Ekco-S64QTN6/Kaiacord.git && cd Kaiacord
 python3 -m venv venv && venv/bin/pip install -r requirements.txt -c requirements.lock
 
 ollama pull gemma3:12b             # chat, narration, vision (GPU)
-ollama pull nomic-embed-text-cpu   # retrieval embeddings (CPU)
+ollama pull nomic-embed-text       # retrieval embeddings
+ollama cp nomic-embed-text nomic-embed-text-cpu   # the name the bot asks for
 
 cp .env.example .env               # DISCORD_TOKEN is the only required value
 venv/bin/python3 Kaiacord.py       # --no-gui for headless / systemd

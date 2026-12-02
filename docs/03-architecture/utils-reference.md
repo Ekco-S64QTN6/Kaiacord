@@ -16,7 +16,8 @@ Core utility modules used by Kaiacord.
 | `kaia_intelligence.py` | Intelligence facade — coordinates intent matching, budgeting and enrichment |
 | `intent_classifier.py` | Intent detection by regex. No model — the `gemma2:2b` second pass was removed in Sept 2026 because its verdict was never read |
 | `context_optimizer.py` | The one context budget, and the labels retrieved chunks carry into the prompt |
-| `context_enricher.py` | Reply context, embeds, attachments and fetched pages in labelled blocks; chat-linked PDFs use isolated child parsers with per-worker limits and a process-wide two-worker semaphore |
+| `context_enricher.py` | Reply context, embeds, attachments and fetched pages in labelled blocks; attached files, forwarded messages |
+| `pdf_worker.py` | The one PDF parser: a disposable child with memory, CPU, time, page and text limits, one at a time, for links, `!download`, the indexer and the dream |
 | `message_context.py` | `MessageContext`, the state one turn carries through the pipeline |
 | `hallucination_detector.py` | Canonical detector for AI structural leaks and fabrications |
 | `message_processor.py` | The on_message pipeline: intent, retrieval, behavioural injections, generation with retries and salvage |
@@ -73,6 +74,12 @@ Core utility modules used by Kaiacord.
 | `self_claims.py`, `self_correction.py` | A self-model that can be wrong, and correcting herself when a source says she was |
 | `kaia_telemetry.py` | Real numbers about herself, offered only at extremes |
 | `dm_log.py` | Direct messages logged to `memory/dm_logs/`, never to the shared user logs |
+| `private_turn.py` | Whether the turn being generated is a DM or private thread, so its text stays out of the diagnostic logs |
+| `turn_shape.py` | How long a reply should be, read from the speaker's own words; the one owner of length |
+| `grounding_notes.py`, `followup_note.py` | Notes beside the message for what she cannot see or place, and for a clipped follow-up that hands the last question to the speaker |
+| `belief_recall.py` | Which of her beliefs a message actually touches |
+| `self_model.py`, `written_style.py` | What her self-model is written from; the cleaning for everything she writes to herself |
+| `rag_persistence_lock.py` | The thread- and process-safe lock every writer of one `persist_dir` shares |
 
 ## Infrastructure (`utils/infrastructure/`)
 
@@ -113,6 +120,7 @@ Core utility modules used by Kaiacord.
 | `gpu_manager.py` | Ollama GPU options. `chat_options(**overrides)` is how every chat-model call builds its options — the runner options must match or Ollama reloads the model |
 | `gpu_manager.py` → `gpu_memory_manager` | `run_with_gpu_guard`: one semaphore for model calls, first come first served; the priority is logged, not used to reorder |
 | `clear_gpu_memory.py` | Unloads models and stops orphaned runners at shutdown |
+| `prewarm_recovery.py` | The delayed reload after a failed boot warm-up, registered so shutdown can cancel it |
 
 ## Specialized Handlers (`utils/commands/`)
 
@@ -166,6 +174,9 @@ No model and no VRAM: Strudel runs in a headed browser and is captured into voic
 | `library.py` | The record crate from `dj_catalog.json` and which record plays next |
 | `records.py` | Records decks/mixer, measured transitions, frame renderer, manual lane ownership, crossfader curves/assignments, independent PFL headphone bus, safe cue recall, bounded beat loops, momentary slip rolls, live jog bend with source-clock/PFL synchronization, and a manual tempo-locked master echo |
 | `record_cues.py` | Persistent one-memory/eight-hot cue banks keyed by stable audio identity, with atomic serialized storage outside the DJ catalog |
+| `audio_identity.py` | A record's identity: a BLAKE2 of its whole audio payload, tags excluded; every audio cache is keyed by it |
+| `songmap.py` | Loudness and band curves over a record, the points a mix can leave it at, and its phrase profile |
+| `musical_plan.py` | A soft preference among transitions already measured to lock, with its reasons |
 | `dj_skills.py` | Bounded catalog and phrase action scheduler for autonomous operations; slip roll, live jog bend and master echo exist as manual `records.py` controls only, not autonomous skills; permanent pitch rides, scratch and further FX remain absent |
 | `records_intent.py` | Typed, expiring listener direction for future autonomous records picks; feature-proxy scoring only, not vocal/percussion detection or immediate mixer control |
 | `beatgrid.py` | Beat and bar grids (bar one as the first strong beat, bars counted from it), the bassline's entry bar, the last strong beat, the rubberband stretch and key-shift filter |
@@ -177,7 +188,10 @@ No model and no VRAM: Strudel runs in a headed browser and is captured into voic
 | `process_lifecycle.py` | Terminating and reaping the child processes the audio and radio code own |
 
 The records DJ's product-quality bar is musical judgment over the whole set, not maximizing
-technical lock scores. See [records-and-booth.md](records-and-booth.md) for the expert-DJ target,\ncurrent limitations, skill repertoire and listening-based acceptance requirements.\n\n## Radio (`utils/radio/`)
+technical lock scores. See [records-and-booth.md](records-and-booth.md) for the expert-DJ target,
+current limitations, skill repertoire and listening-based acceptance requirements.
+
+## Radio (`utils/radio/`)
 
 Guest on volunteer services: polled every `radio.poll_hours`, history in `memory/radio/`.
 
@@ -201,6 +215,7 @@ Guest on volunteer services: polled every `radio.poll_hours`, history in `memory
 | `spectrogram.py` | A kept clip as a picture, rendered once beside it and pruned with it |
 | `bookmarks.py` | The receiver's bookmarks: channels a person named, tagged and marked |
 | `decode.py` | APRS packets and pager messages from a data catch, via multimon-ng if installed |
+| `interest.py` | Which catches in the ledger are worth playing, and why |
 | `streets.py` | Street names in dispatch transcripts corrected against a local street list |
 
 ## News (`utils/news/`)
@@ -271,6 +286,7 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | `rpg_views.py`, `rpg_ui.py` | Discord component views, stale-safe controls and RPG display helpers |
 | `dice_engine.py`, `progression.py`, `encounter_tables.py`, `forest_events.py`, `micro_events.py` | Rolls (`secrets`), levelling, encounters and events |
 | `rpg_prompt_builder.py`, `narration.py`, `broadcast.py` | What the model is given to narrate; validated world-event log with worker-thread async reads/writes, and Discord broadcasts |
+| `outing.py` | Hunts and events gathered per player into one daily record, told once at midnight |
 | `turn_buttons.py` | Every `!rpg` turn ends on a card with buttons; combat buttons answer with their first card in one call |
 | `combat_outcomes.py`, `housing_transactions.py`, `quest_completion.py` | Crash-safe journals: combat outcomes, a sheet plus one per-player resource, and exactly-once quest settlement |
 | `inventory_capacity.py` | The inventory cap (distinct item keys) and the grant-or-mail helpers |

@@ -314,7 +314,7 @@ From NPC dialogue and calendar events:
 ### Grimstone
 > [!IMPORTANT]
 > **IMPLEMENTATION STATUS: LORE ONLY (UNIMPLEMENTED)**
-> Grimstone is not a travelable or accessible overworld location in the active TTRPG. Its sub-locations (The Rusty Pick, Ironclad Guild Office, Assay Office, Pell's Depot, and the Tunnels) and associated NPCs (Marta, Rook, Valdric, Senna, Old Pell) are currently **lore-only** and do not exist in the active codebase. Quests referencing these characters (e.g., *The Merchant's Gambit*, *Shadows Over Grimstone*) are currently inactive. Do not generate commands, actions, or travel paths targeting Grimstone or its NPCs.
+> Grimstone is not a travelable or accessible overworld location in the active TTRPG. Its sub-locations (The Rusty Pick, Ironclad Guild Office, Assay Office, Pell's Depot, and the Tunnels) and associated NPCs (Marta, Rook, Valdric, Senna, Old Pell) are currently **lore-only** and do not exist in the active codebase. The two quests once written for them are given in Oakhaven instead: *The Merchant's Gambit* by the traveling merchant, *Shadows Over Grimstone* by the Watchtower guard. Do not generate commands, actions, or travel paths targeting Grimstone or its NPCs.
 
 **Atmosphere:** Heavy, utilitarian, oppressive. Controlled by the Ironclad Guild.
 *"A mining town built into the Spine's rock face. Grey stone, narrow streets, coal dust, and the smell of iron. The hammers never fully stop."*
@@ -333,7 +333,7 @@ From NPC dialogue and calendar events:
 ### The Spine of the World
 > [!IMPORTANT]
 > **IMPLEMENTATION STATUS: LORE ONLY OVERWORLD / MEGA-DUNGEON ONLY**
-> The overworld location of the Spine of the World is not travelable via standard overworld navigation. However, the **77-floor Spine of the World mega-dungeon** exists in the codebase as a procedural dungeon system accessed via Oakhaven dungeon entry. Do not write travel paths or overworld navigation options targeting the Spine of the World as an overworld zone.
+> The overworld location of the Spine of the World is not travelable via standard overworld navigation. However, the **77-floor Spine of the World mega-dungeon** is a fixed layout (`spine_layouts.json`) entered with `!rpg dungeon` from the Aeridor Ruins. Do not write travel paths or overworld navigation options targeting the Spine of the World as an overworld zone.
 
 **Atmosphere:** Cold, vast, alien. Wind that cuts. Rock that hums.
 *"Mountain passes and deep cave systems above the treeline. Stone that hasn't seen sun in centuries. The things that live here are old, patient, and enormous."*
@@ -727,11 +727,11 @@ The Silvani are the race with the most in-game presence through events:
 **Lore Hook:** Highlights the growing danger of the Whisperwood Deep. The monsters are not just wild beasts; they are becoming more organized and aggressive, moving closer to the town.
 
 ### Quest 6: The Merchant's Gambit
-**NPC:** Old Pell | **Level:** 8
-**Description:** *"Pell needs an escort for a cargo shipment through bandit territory. Defeat a 'Road Bandit' to secure the route."*
-**Tasks:** Defeat a Road Bandit → Return to Pell
+**NPC:** The traveling merchant | **Level:** 8
+**Description:** *"The traveling merchant needs an escort for a cargo shipment through bandit territory. Defeat a 'Road Bandit' to secure the route."*
+**Tasks:** Defeat a Road Bandit → Return to the merchant
 **Reward:** 800 XP, 300 Gil, Standard Potion
-**Completion:** *"Pell grins. 'Cargo arrived safe and sound. Hemlock's going to be pleased. Here's your cut.'"*
+**Completion:** *"The merchant grins. 'Cargo arrived safe and sound. Hemlock's going to be pleased. Here's your cut.'"*
 
 **Lore Hook:** Establishes the commercial connection between Grimstone and Oakhaven. The Trade Road is the lifeblood of both towns, but the bandit presence is tightening.
 
@@ -745,11 +745,11 @@ The Silvani are the race with the most in-game presence through events:
 **Lore Hook:** Explores the religious and mystical elements of Aethelgard. The three-flame seal and the Silent Ones' divinity are active forces holding back deep corruption.
 
 ### Quest 8: Shadows Over Grimstone
-**NPC:** Valdric | **Level:** 9
-**Description:** *"Rook reports constructs breaching the mine perimeter. Clear a dungeon and report back."*
-**Tasks:** Complete a dungeon → Return to Valdric
+**NPC:** Watchtower Guard | **Level:** 9
+**Description:** *"The Watchtower reports constructs breaching the mine perimeter. Clear a dungeon and report back."*
+**Tasks:** Complete a dungeon → Return to the Guard
 **Reward:** 1000 XP, 400 Gil, Ironbark Tonic
-**Completion:** *"Valdric nods approvingly. 'The constructs collapsed back into the dark. Excellent work, scout.'"*
+**Completion:** *"The guard nods approvingly. 'The constructs collapsed back into the dark. Excellent work, scout.'"*
 
 **Lore Hook:** Shows that the constructs' reactivation is not limited to Oakhaven—it is breaching Grimstone's mines as well. The threat is global.
 
@@ -788,6 +788,15 @@ The Silvani are the race with the most in-game presence through events:
 **Completion:** *"Elder Elara bows her head. 'It is done. The bones of Aeridor can finally rest. And so can we.'"*
 
 **Lore Hook:** The overworld finale. Clearing the ruins and defeating the final guardian grants the ultimate weapon `The End`, signaling the pacification of the overworld ruins.
+
+### Quest 13: What Sings Below
+**NPC:** The hooded figure | **Level:** 15
+**Description:** *"The crystals at the Aeridor Ruins aren't dead — something is singing through them from below. Study them (`!rpg look at crystals` in the ruins), then descend the Ironvein Deep (`!rpg dungeon` from the ruins) to floor 33 and silence the Crystal Dragon. Report back to the hooded figure at the Stone Hearth."*
+**Tasks:** Study the crystals → Kill the Crystal Dragon (Spine floor 33) → Return to the hooded figure
+**Reward:** 6000 XP, 2000 Gil, Aeridor Shard
+**Completion:** *"He listens without moving. When you describe the dragon's last note he closes his eyes. 'Absorbed. Not fallen. Now you've heard it too.' He slides a shard across the table. It's warm."*
+
+**Lore Hook:** Aeridor was absorbed, not destroyed: what is left of it is still sounding through the crystals.
 
 ---
 

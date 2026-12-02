@@ -79,6 +79,11 @@ nobody is talking to her.
 | `fetch_street_names.py` | Builds the scanner's street list from OpenStreetMap into `memory/radio/streets.json`. |
 | `uvk5.py` | Read-only Quansheng UV-K5 over its programming cable: find the port, firmware, EEPROM backup. Never transmits. |
 | `check_md_anchors.py` | Validates in-page Markdown anchors against GitHub's slug rules. |
+| `migrate_record_identity.py` | Carries the records caches over when the audio identity changes; dry run unless `--apply`. |
+| `replay_turns.py` | Replays logged turns through the real prompt on the live model, one arm per prompt variant; `--probes` scores the fact probes. |
+| `check_review_manifest.py` | Validates `docs/audits/repository-review-ledger.csv` against the tracked files. |
+| `lock_requirements.py` | Checks `requirements.lock` against `requirements.txt`; `--write` regenerates it (pins one you did not mean to move: read the diff). |
+| `type_ratchet.py`, `changed_line_coverage.py`, `dependency_audit_report.py` | What CI runs: mypy on changed files against their base, coverage of added lines, and the dependency audit's verdict. See [the quality gate](../docs/04-development/quality-gate.md). |
 | `kaia_admin.py` | KAIA // OPS, the read-only admin dashboard on 127.0.0.1:47433, in its own process (`--detach`, `--no-window`). |
 | `mem_report.py` | Reads `memory/diagnostics/mem_probe.jsonl`: RSS, what the heap trim gave back, and with `diagnostics.memory_trace` the lines Python's growth came from. |
 

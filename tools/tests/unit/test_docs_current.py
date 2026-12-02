@@ -36,15 +36,39 @@ def test_no_document_tells_anyone_to_pull_a_model_we_do_not_use():
     assert not offenders, offenders
 
 
-def test_the_embedding_model_is_named_with_its_suffix():
-    """`nomic-embed-text` and `nomic-embed-text-cpu` are different tags. A pull
-    instruction for the bare name leaves the health check reporting a miss."""
+def test_the_embedding_model_is_pulled_by_its_library_tag_and_copied_to_the_local_name():
+    """`nomic-embed-text-cpu` is not in Ollama's library, so pulling it fails. The
+    tag that exists is pulled and copied to the name the bot asks for."""
     offenders = []
     for p in TRACKED:
-        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-            if "ollama pull nomic-embed-text" in line and "-cpu" not in line:
-                offenders.append(f"{p}: {line.strip()}")
+        text = p.read_text(encoding="utf-8", errors="replace")
+        if "ollama pull nomic-embed-text-cpu" in text:
+            offenders.append(f"{p}: pulls a tag that does not exist")
+        if ("ollama pull nomic-embed-text\n" in text or "ollama pull nomic-embed-text " in text) \
+                and "ollama cp nomic-embed-text nomic-embed-text-cpu" not in text:
+            offenders.append(f"{p}: pulls the model without the copy the bot looks for")
     assert not offenders, offenders
+
+
+def test_the_consumables_table_matches_the_registry():
+    """Prices and healing drifted from the registry for months: Phoenix Down was
+    listed at 80g and sold at 500g."""
+    from utils.ttrpg.equipment_registry import CONSUMABLES
+
+    by_name = {c["name"]: c for c in CONSUMABLES.values()}
+    doc = Path("docs/ttrpg/aethelgard_system.md").read_text(encoding="utf-8")
+    table = doc.split("## Consumables\n\n", 1)[1].split("\n\n", 1)[0]
+    rows = [[cell.strip().replace("*", "") for cell in line.strip("|").split("|")]
+            for line in table.splitlines() if line.startswith("|")][2:]
+    assert len(rows) >= 10
+    wrong = []
+    for name, hp, price, tier in rows:
+        item = by_name[re.sub(r" \(.*\)", "", name)]
+        shown = (re.sub(r"\D", "", hp) or "0", re.sub(r"\D", "", price), tier)
+        real = (str(item.get("hp_restore", 0)), str(item["value"]), str(item["tier"]))
+        if shown != real:
+            wrong.append(f"{name}: {shown} in the manual, {real} in the registry")
+    assert not wrong, wrong
 
 
 def test_relative_links_in_tracked_docs_resolve():

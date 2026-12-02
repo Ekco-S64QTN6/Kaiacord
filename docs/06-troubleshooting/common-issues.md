@@ -101,8 +101,8 @@ ollama list
 
 # If empty, pull models. These two are the whole set:
 ollama pull gemma3:12b
-ollama pull nomic-embed-text-cpu    # note the -cpu suffix; the bare name is a
-                                    # different tag and will not be found
+ollama pull nomic-embed-text
+ollama cp nomic-embed-text nomic-embed-text-cpu    # a local name; pulling it directly fails
 
 # If Ollama not running:
 sudo systemctl start ollama
@@ -273,9 +273,9 @@ logs its lateness; vector search and gen-2 garbage collection were the two found
 
 ## 🟡 The DJ booth doesn't open
 
-The booth is served on `127.0.0.1:47431` (`music.dj_dashboard_port`) and opened as an app window in
-`music.dj_browser`, else an installed Chrome, Chromium, Brave or Edge, else Playwright's Chromium,
-when a records set starts. If no window appears, open that address in any browser, or run
+The booth is served on `127.0.0.1:47431` (`music.dj_dashboard_port`) and opened when a records
+set starts: in its own GTK window, else `music.dj_browser`, else an installed Chromium, Brave, Chrome or
+Edge, else Playwright's Chromium. If no window appears, open that address in any browser, or run
 `!music booth`. `music.dj_dashboard: false` turns the window off. PHONES and CUE play through the
 booth window's own audio: if nothing is heard, click anywhere in the window first (the browser
 allows sound only after a click).

@@ -9,7 +9,7 @@ what is already clean, so turning it on changed no existing code beyond one pre-
 | Lint | `quality.yml` | ruff 0.17.4 | whole repository, error rules only | yes |
 | Type ratchet | `quality.yml` | mypy 2.4.1 | changed `utils/*.py` files, against their base | yes |
 | Style count | `quality.yml` | ruff 0.17.4 | `utils`, `tools`, `.github` | no, run summary only |
-| Dependency audit | `dependency-audit.yml` | pip-audit 2.10.1 | resolved `requirements.txt` graph | yes for requirements-changing PRs; report-only on schedule/manual |
+| Dependency audit | `dependency-audit.yml` | pip-audit 2.10.1 | `requirements.lock` | yes for requirements-changing PRs; report-only on push, schedule and manual runs |
 | Changed-line coverage | `unit-tests.yml` | pytest-cov | added statements in changed `utils/*.py` | yes, 20% floor |
 
 There is no formatter, and no check rewrites a file.
@@ -24,7 +24,7 @@ Neither tool is in `requirements.txt`; the bot does not need them.
 venv/bin/python3 -m pip install ruff==0.17.4 mypy==2.4.1 pip-audit==2.10.1
 venv/bin/ruff check .                                  # the lint gate; reads ruff.toml
 venv/bin/python3 tools/maintenance/type_ratchet.py       # the type ratchet, against origin/main
-venv/bin/pip-audit -r requirements.txt --desc off      # the dependency audit
+venv/bin/pip-audit -r requirements.lock --no-deps --desc off   # the dependency audit
 ```
 
 To move a pinned tool version, change it in the workflow and in this file in one commit, and

@@ -153,7 +153,10 @@ venv/bin/python3 tools/maintenance/health_check.py
 
 ## GitHub Actions workflows
 
-The repository has two relevant unit-test workflows:
+The quality gate has [its own page](quality-gate.md); the records audio suites
+(`records-audio-tests.yml`) and the booth and KAIA//RX pages in Chromium
+(`records-browser-tests.yml`) run when their files change. The two that run the unit suites:
+
 
 - **General unit tests** (`.github/workflows/unit-tests.yml`) run on every pull request and
   every push to `main`. The workflow compiles `utils/` and `tools/`, then runs the baseline

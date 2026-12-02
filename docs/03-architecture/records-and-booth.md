@@ -15,17 +15,10 @@ hour-long set in which a listener hears an unexpected but coherent transition, a
 breakdown, a clever vocal overlay or a perfectly landed effect and thinks, *that was bloody good
 mixing*. The goal is musical storytelling and taste — not a sequence of green lock indicators.
 This is a product requirement, not a claim that the current implementation already meets it.
-Tracking: [#402 — Kaia's musical judgment and DJ skills](https://github.com/Ekco-S64QTN6/Kaiacord/issues/402),
-[#403 — professional booth controls](https://github.com/Ekco-S64QTN6/Kaiacord/issues/403), and
-[#401 — independent DJ dashboard test selection](https://github.com/Ekco-S64QTN6/Kaiacord/issues/401).
-
-The implementation is split into reviewable layers: [#408 — audio-cache identity correctness](https://github.com/Ekco-S64QTN6/Kaiacord/issues/408),
-[#404 — cached musical-state profiles](https://github.com/Ekco-S64QTN6/Kaiacord/issues/404),
-[#405 — set-level musical planning](https://github.com/Ekco-S64QTN6/Kaiacord/issues/405),
-[#403 — real booth/mixer capabilities](https://github.com/Ekco-S64QTN6/Kaiacord/issues/403),
-[#406 — composable skill/action execution](https://github.com/Ekco-S64QTN6/Kaiacord/issues/406), and
-[#407 — records-mode listener requests](https://github.com/Ekco-S64QTN6/Kaiacord/issues/407).
-The order and dependencies are maintained in the roadmap.
+The first layers were built 25–28 November: audio-cache identity (#408), cached musical-state profiles
+(#404), set-level planning (#405), booth controls (#403), the skill catalog (#406), records-mode
+requests (#407) and dashboard test selection (#401). Those issues are closed; what is left of them,
+and of the musical goal itself (#402), is tracked in [the roadmap](../ROADMAP.md).
 
 ### The quality hierarchy
 
@@ -107,10 +100,10 @@ choose from a small set of predetermined gestures; the existing booth is not yet
 CDJ/mixer parity. Richer musical reasoning, the composable skill library, a full set-level arc,
 and audible evidence that the choices are good are still work to build.
 
-**Cache identity is a prerequisite for musical intelligence.** The current path/mtime-based caches
-can reuse previous audio analysis or transition evidence when media is replaced at the same path.
-This affects song maps, kick/hit envelopes and levels, loudness/true-peak gain compensation,
-measured transition edges, beat-tick JSON, path-keyed beatgrid calculations and booth waveforms. The shared `audio_signature()` now streams a complete BLAKE2 digest of the audio payload,
+**Cache identity is a prerequisite for musical intelligence.** A cache keyed by path or mtime reuses
+the old analysis when a file is replaced at the same path. Song maps, kick/hit envelopes and levels,
+loudness/true-peak gain, measured transition edges, beat-tick JSON, beatgrid calculations and booth
+waveforms are all keyed by the audio instead. The shared `audio_signature()` streams a complete BLAKE2 digest of the audio payload,
 excluding leading ID3v2 and trailing ID3v1 metadata. It caches that digest against device/inode,
 size, mtime and ctime so ordinary same-path, same-size replacements with a preserved mtime
 invalidate immediately; a full revalidation is forced at least every five minutes to cover
@@ -826,8 +819,8 @@ a summary. They are the contracts the code and tests hold.
   The booth selectors must reflect the server snapshot and their actual values must affect the
   rendered channel gain. Keep the records-audio path filter watching `assets/dj/index.html` and
   test the transfer functions and HTTP/UI control routes. PFL, cue banks, beat loops, manual
-  slip rolls, live jog bend and the master echo now have real paths. Do not claim a permanent
-  pitch slider/ride, scratches, further FX, physical headphone/device acceptance or complete
+  slip rolls, live jog bend, the persistent pitch fader and the master echo have real paths. Do not
+  claim an autonomous pitch ride, scratches, further FX, physical headphone/device acceptance or complete
   #403 parity without those separate paths/evidence.
 
 - **Treat DJ skills as real musical operations, not labels or UI promises.** Every skill needs a
@@ -856,14 +849,7 @@ a summary. They are the contracts the code and tests hold.
   assessment of full-set musicality. The present compatibility graph, narrow mixcheck and limited
   phrase-locked `kaia_hands` gestures are foundations, not expert judgment. Full target and
   capability list: the sections above.
-  Active work: [#408](https://github.com/Ekco-S64QTN6/Kaiacord/issues/408) (audio-cache identity),
-  [#404](https://github.com/Ekco-S64QTN6/Kaiacord/issues/404) (musical-state profiles),
-  [#405](https://github.com/Ekco-S64QTN6/Kaiacord/issues/405) (set-level musical planning),
-  [#403](https://github.com/Ekco-S64QTN6/Kaiacord/issues/403) (real mixer capabilities),
-  [#406](https://github.com/Ekco-S64QTN6/Kaiacord/issues/406) (skill/action execution),
-  [#407](https://github.com/Ekco-S64QTN6/Kaiacord/issues/407) (records requests), and
-  [#401](https://github.com/Ekco-S64QTN6/Kaiacord/issues/401) (dashboard test coverage). #402
-  remains the parent musical-quality and real-listening acceptance bar.
+  #402, the musical-quality and real-listening bar, is the one still open (see the roadmap).
 - **A record path or mtime is not audio identity.** Every audio-derived cache and decision
   artifact (maps, envelopes/levels, loudness gain, beat ticks, beatgrid calculations, measured
   pair edges, derived sets and booth waveforms) must be tied to a robust, versioned source-audio identity. Preserve metadata-only retag

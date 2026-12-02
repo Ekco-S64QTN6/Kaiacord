@@ -94,9 +94,12 @@ are listed separately in `requirements.txt`.
 # Chat, narration and vision (~9.5 GiB of VRAM once loaded)
 ollama pull gemma3:12b
 
-# Embedding model (runs on CPU)
-ollama pull nomic-embed-text-cpu
+# Embedding model (runs on CPU), under the name the bot asks for
+ollama pull nomic-embed-text
+ollama cp nomic-embed-text nomic-embed-text-cpu
 ```
+
+`nomic-embed-text-cpu` is a local name, not a tag in Ollama's library: pulling it directly fails.
 
 Two models, and only two. A `gemma2:2b` classification model used to be listed
 here; it was removed in September 2026 because its verdict was never read. If you

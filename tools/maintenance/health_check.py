@@ -123,7 +123,10 @@ class HealthCheck:
                 else:
                     missing = set(required_models) - set(found_models)
                     self.check("Ollama Models", False, f"Missing: {', '.join(missing)}")
-                    pull_cmds = " && ".join(f"ollama pull {m}" for m in missing)
+                    # The embedding model's -cpu name is a local copy, not a library tag.
+                    pull_cmds = " && ".join(
+                        f"ollama pull {m[:-4]} && ollama cp {m[:-4]} {m}" if m.endswith("-cpu")
+                        else f"ollama pull {m}" for m in sorted(missing))
                     self.warn("Models", f"Run: {pull_cmds}")
             else:
                 self.check("Ollama", False, "Not responding")

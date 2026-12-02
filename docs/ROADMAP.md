@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 28 November 2026. This page is the tracker: the GitHub
+What is open, and the call on each. Updated 2 December 2026. This page is the tracker: the GitHub
 issues it used to point at are closed, and what was left of each is written here.
 
 Each item carries a decision: **Yes** (to build), **Watch** (measure before building), **Owner's
@@ -12,7 +12,6 @@ call**, or **No** (researched and declined, with the reason). Closed work is in 
 |:--|:--|:--|:--|
 | **Twitch chat** | Kaia in the owner's Twitch chat (IRC over TLS/WebSocket with a bot account's OAuth token). | 1–2 days | Yes, when the owner says go |
 | **UV-K5 as a scanner receiver** | The Quansheng UV-K5 alongside or instead of the RTL-SDR. It demodulates inside the radio and sends no IQ, so it needs an audio path (an AIOC, or a cable into a USB sound card). Receive only: Kaia never transmits. | 1 day once the audio path exists | Yes; blocked on hardware |
-| **Her self-written notes in the analyst register** | The identity stream, impressions, anchors and beliefs she writes overnight use the vocabulary her persona bans, and they are injected every turn. The fix is in the dream and impression writing prompts. | 2 h | Yes, on the owner's word |
 | **Verdicts on a member's state of mind** | Asked by one member to assess another, she judged a real person's mental state. The dream rule against diagnosing people does not cover live replies; it needs a grounding fact, not another negative instruction. | 1–2 h | Yes; the owner words it |
 
 ## Records (`!music records`)
@@ -78,7 +77,7 @@ source clock and selected PFL twin together, and ramps back to unity over eight 
 whole-gesture cap includes movement through the neutral centre; both the engine and browser release
 paths enforce it. If a browser reload loses the pointer state, a platter tap acknowledges the
 engine's completed release latch without requiring a global mixer reset. The browser acceptance
-tests exercise both the real platter nudge and this recovery path. This is a manual phase/pitch nudge, distinct from the persistent pitch fader described above
+tests exercise both the real platter nudge and this recovery path. This is a manual phase/pitch nudge, distinct from the persistent ±8% pitch fader
 and not an autonomous pitch-ride skill. Remaining booth work includes additional performance
 effects with independent bounds and recovery paths, wider control-interaction coverage and local
 audio/device audition.
