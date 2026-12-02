@@ -619,12 +619,20 @@ class BotState:
             for old_id in sorted_ids[:100]:
                 del self.relationships[old_id]
 
+    def mark_posted(self, user_id) -> None:
+        """Someone she knows posted in the server; `last_seen` is when they spoke to her."""
+        with self._lock:
+            rel = self.relationships.get(str(user_id))
+            if rel is not None:
+                rel['last_posted'] = time.time()
+
     def last_seen_by_name(self) -> dict:
-        """Display name -> the last time that person spoke to her (newest per name)."""
+        """Display name -> the last time that person posted or spoke to her (newest per name)."""
         with self._lock:
             out = {}
             for rel in self.relationships.values():
-                name, ts = rel.get('display_name') or '', rel.get('last_seen') or 0
+                name = rel.get('display_name') or ''
+                ts = max(rel.get('last_seen') or 0, rel.get('last_posted') or 0)
                 if name and ts > out.get(name, 0):
                     out[name] = ts
             return out
@@ -744,15 +752,17 @@ class BotState:
         if not rel or not rel.get('last_seen'):
             return ""  # First interaction, no hint needed
 
-        delta_hours = (time.time() - rel['last_seen']) / 3600.0
+        now = time.time()
+        delta_hours = (now - rel['last_seen']) / 3600.0
+        away_hours = (now - max(rel['last_seen'], rel.get('last_posted') or 0)) / 3600.0
 
-        if delta_hours > 120:  # > 5 days
+        if away_hours > 120:  # > 5 days
             return (
-                f"[{user_name} has been away for {int(delta_hours / 24)} days. "
+                f"[{user_name} has been away for {int(away_hours / 24)} days. "
                 f"Acknowledge the gap naturally if it comes up. "
                 f"Reset immediate context expectations.]"
             )
-        elif delta_hours > 12:  # 12h–5d
+        elif delta_hours > 12:
             return (
                 f"[New session with {user_name}. Standard re-engagement. "
                 f"Check open loops if relevant.]"

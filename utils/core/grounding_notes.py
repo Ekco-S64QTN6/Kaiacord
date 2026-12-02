@@ -88,7 +88,7 @@ _LAST_SEEN_ASK = re.compile(
 def last_seen_note(own_words: str, last_seen: dict, now: float) -> str:
     """The note for a question about when someone she knows last spoke, or "".
 
-    `last_seen`: display name -> the last time that person spoke to her. Only a
+    `last_seen`: display name -> the last time that person posted or spoke to her. Only a
     name she knows gets a note, so an unrelated word cannot be taken for one.
     """
     import datetime
@@ -105,7 +105,7 @@ def last_seen_note(own_words: str, last_seen: dict, now: float) -> str:
     days = int((now - ts) // 86400)
     when = datetime.datetime.fromtimestamp(ts).strftime("%A %d %B").replace(" 0", " ")
     ago = "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
-    return (f"[what you know: {name} last spoke to you on {when} ({ago}). you don't have "
+    return (f"[what you know: {name}'s last message was on {when} ({ago}). you don't have "
             f"what they said then, so don't make it up.]")
 
 
@@ -115,7 +115,7 @@ def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given:
 
     `tried_pictures`: the pipeline found a picture to load; whether it loaded is
     then the vision path's own note to give. `history`: the turns before this one.
-    `last_seen`: display name -> when that person last spoke to her.
+    `last_seen`: display name -> when that person last posted or spoke to her.
     """
     import time
     notes = [quote_note(own_words, given)]

@@ -1227,7 +1227,9 @@ unsupported or unterminated quotes is rejected before persistence or broadcast.
 cross-posted, and it names them: `harden` strips a leading name from any reply, which sent "been quiet without you
 around." to the channel addressed to nobody, so `kaia_proactive.addressed_to` runs after the filters. Key that on `trigger_type == "absence"`, not on `target_user` being set —
 `conversation_followup`, `personal_memory` and `anchor_callback` populate that field with the
-person the thought is *about*.
+person the thought is *about*. `last_seen` is when someone spoke *to her*; absence also reads `last_posted`
+(`mark_posted`, any server post she can see): Tenno had posted six times in the three days before she told the
+channel they hadn't been around (28 Nov).
 
 **Posting to a public feed needs a literal `true`.** `cross_posts` compares with `is True`:
 a MagicMock config answers every key with something truthy, and a test reached the real Bluesky

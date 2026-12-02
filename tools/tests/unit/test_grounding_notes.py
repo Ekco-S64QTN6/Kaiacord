@@ -125,7 +125,7 @@ _NOW = 1795900000.0
 def test_a_question_about_when_someone_last_spoke_gets_the_date_she_has(asked):
     from utils.core.grounding_notes import last_seen_note
     note = last_seen_note(asked, _SEEN, _NOW)
-    assert "Jimjam last spoke to you on Tuesday 6 October (52 days ago)" in note
+    assert "Jimjam's last message was on Tuesday 6 October (52 days ago)" in note
     assert "don't make it up" in note
 
 

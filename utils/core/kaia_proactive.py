@@ -166,7 +166,11 @@ def addressed_to(message: str, name: Optional[str]) -> str:
     usually opens on the name, and `harden` takes a leading name off any reply
     ("been quiet without you around." went to the channel addressed to nobody), so
     this runs after the filters."""
-    if not message or not name or name.lower() in message.lower():
+    if not message or not name:
+        return message
+    first = name.split()[0]
+    said = re.findall(r"\w+", message.lower())
+    if name.lower() in message.lower() or (len(first) > 2 and first.lower() in said):
         return message
     return f"{name.lower()}, {message}"
 
@@ -313,7 +317,8 @@ class ProactiveEngine:
 
             for user_id, rel in bot_state.relationships.items():
                 count = rel.get('interaction_count', 0)
-                last_seen = rel.get('last_seen', 0)
+                # Posting where she can see it is being around, spoken to or not.
+                last_seen = max(rel.get('last_seen') or 0, rel.get('last_posted') or 0)
                 if count >= 25 and last_seen > 0:
                     days_absent = (now - last_seen) / 86400
                     if days_absent >= ABSENCE_THRESHOLD_DAYS:

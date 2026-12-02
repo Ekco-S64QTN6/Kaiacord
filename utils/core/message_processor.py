@@ -369,12 +369,23 @@ class MessageProcessor:
         try:
             return await self._process_internal(msg)
         finally:
+            # After the turn, so a hint about how long they were away reads the time before it.
+            self._note_posted(msg)
             # _process_internal sets the actual DM/private-thread state before
             # dispatch. Restore the caller's context after every return path.
             try:
                 private_turn.leave(private_token)
             finally:
                 current_channel_id_var.reset(token)
+
+    def _note_posted(self, msg):
+        """Someone who posts where she can see it is not away, whether or not they spoke to her."""
+        try:
+            if (getattr(msg, 'platform', 'discord') == 'discord' and msg.guild is not None
+                    and not msg.author.bot and not _in_private_thread(msg)):
+                self.bot_state.mark_posted(msg.author.id)
+        except Exception:
+            pass
 
     async def _process_internal(self, msg):
         """Main entry point for message processing."""
