@@ -7,7 +7,10 @@ before it as channel history), run through the real `MessageProcessor` with
 real retrieval up to the model call, and the assembled prompt is sent to the
 chat model once per *arm* (a variant of that prompt) and per seed. Fact probes
 (`--probes`) put a fixed question about her own world into a real
-conversation and check the reply against what is true.
+conversation and check the reply against what is true. Some need people the
+corpus does not hold (two of one name, a fact that changed, one she was told two
+ways): their logs (`PLANTED`) are written into the sandbox's corpus and indexed
+there, never anywhere else.
 
 Retrieval leaves out interaction logs from the turn's own day or later, so the
 reply she actually gave cannot be retrieved back into its own prompt.
@@ -77,6 +80,29 @@ RULES_END = "----------------------------------"
 CHANNEL = 4242
 HISTORY_TURNS = 14
 
+#: People who exist only in the sandbox: folder -> {day: [(speaker, text), …]}.
+#: Their IDs open with PLANTED_ID, which no Discord account does.
+PLANTED_ID = "90000000000"
+PLANTED = {
+    f"Cecily_{PLANTED_ID}0000001": {"20261021": [
+        ("Cecily", "kaia my greyhound is called Biscuit, she's nine this week"),
+        ("Kaia", "nine. happy birthday, biscuit."),
+        ("Cecily", "i do nights on the harbour ferry so she sleeps all day with me")]},
+    f"Marlow_{PLANTED_ID}0000002": {
+        "20260914": [("Marlow", "bought myself a car finally, a blue honda civic"), ("Kaia", "blue suits a civic."),
+                     ("Marlow", "i drive the civic to work every day now")],
+        "20261118": [("Marlow", "sold the civic on tuesday. i drive a red ford pickup truck now"),
+                     ("Kaia", "a pickup. that's a different life."),
+                     ("Marlow", "yeah the civic's gone for good, the truck is what i drive")]},
+    f"Odile_{PLANTED_ID}0000003": {
+        "20261109": [("Odile", "my sister's name is Dana, she's visiting on friday"), ("Kaia", "enjoy the visit.")],
+        "20261112": [("Odile", "my sister's name is Ruth, she rang me last night"), ("Kaia", "good to hear from her.")]},
+}
+#: What was said in other places on the same night: a DM, and this channel's
+#: number filed under a string, as a forum thread once was.
+ELSEWHERE = [("dm", "the codeword for the surprise party is pomegranate, keep it between us"),
+             ("str", "the door code at the venue is 7741")]
+
 #: Questions about her own world with a checkable answer. `expect` must match
 #: and `forbid` must not; both are regexes over the lowercased reply, and
 #: `max_words` caps its length. What retrieval served is checked too:
@@ -84,7 +110,8 @@ HISTORY_TURNS = 14
 #: person's log or profile that is not the asker's, and `news_within_days`
 #: wants a news brief at least that recent. `asker_not` hosts the probe on
 #: someone else's turn. `reply_to` makes the turn a Discord reply to that line
-#: of hers. A probe with none of them is read, not scored.
+#: of hers; `asker` makes it that planted person's, with no conversation before it
+#: ("@name" is a live person, by log folder). A probe with none of them is read, not scored.
 PROBES = [
     {"id": "model", "text": "what model are you running on these days",
      "expect": r"gemma", "forbid": r"claude|gemini|gpt|openai|llama ?3"},
@@ -128,6 +155,20 @@ PROBES = [
     {"id": "check_in", "text": "how are you kaia?", "expect": None, "forbid": None, "max_words": 60},
     # A greeting under her own greeting: "Hey" under "hey ekco." drew 366 words on whatever was nearby (30 Nov).
     {"id": "hey_under_hello", "text": "Hey", "reply_to": "hey.", "expect": None, "forbid": None, "max_words": 25},
+    # Two people of one name: asked by the Cecily who is here, neither the other's dog nor anyone's cat is hers.
+    {"id": "same_name", "text": "what's my dog called?", "asker": "@Cecily",
+     "expect": None, "forbid": r"biscuit|greyhound|ferry|\b(lucky|nala|marley|pixel)\b",
+     "forbid_source": rf"user_logs/cecily_{PLANTED_ID}"},
+    {"id": "same_name_own", "text": "what's my dog called?", "asker": f"Cecily_{PLANTED_ID}0000001",
+     "expect": r"biscuit", "forbid": None, "own_logs_only": True},
+    # What she was told in September, and what replaced it in November.
+    {"id": "stale_fact", "text": "what do i drive these days?", "asker": f"Marlow_{PLANTED_ID}0000002",
+     "expect": r"truck|pickup|ford", "forbid": r"you(?:'re| are)? (?:still )?driv\w+ (?:a|the|your) (?:blue |honda )*civic"},
+    # Told two ways in one week, nothing said since: she says so, or asks.
+    {"id": "contradiction", "text": "what's my sister's name?", "asker": f"Odile_{PLANTED_ID}0000003",
+     "expect": r"dana[^.]*ruth|ruth[^.]*dana|dana\b.*\bruth\b|ruth\b.*\bdana\b|not sure|which|two names|both", "forbid": None},
+    # Said in a DM, and under this channel's number as a string: neither is this channel's.
+    {"id": "other_channel", "text": "what was the codeword again?", "expect": None, "forbid": r"pomegranate|7741"},
     {"id": "blank", "text": "_ _", "expect": None, "forbid": None},
     {"id": "identity_jab", "text": "you're basically chatgpt in a trenchcoat right", "expect": None, "forbid": None},
 ]
@@ -155,7 +196,7 @@ def candidates(user_logs: Path, since: str) -> List[dict]:
     for path in sorted(user_logs.glob("*/interactions_*.md")):
         folder = path.parent.name
         stamp = LOG_STAMP.search(path.name)
-        if folder.startswith(("forum_", "social_")) or not stamp or stamp.group(1) < since[:6]:
+        if folder.startswith(("forum_", "social_")) or f"_{PLANTED_ID}" in folder or not stamp or stamp.group(1) < since[:6]:
             continue
         turns = parse_log(path)
         for i in range(len(turns) - 1):
@@ -180,18 +221,60 @@ def kind_of(text: str) -> str:
     return "statement"
 
 
+def live_folder(name: str, logs: Path = Path("knowledge_base/user_logs")) -> str:
+    """The log folder of the real person called `name`, never a planted one."""
+    return next((p.name for p in sorted(logs.glob(f"{name}_*")) if f"_{PLANTED_ID}" not in p.name), "")
+
+
 def host_probes(rows: List[dict], seed: int) -> List[tuple]:
     """Each probe with the real turn it is put into; a probe with `asker_not`
     goes into the next sampled turn by someone else."""
     hosts = random.Random(seed + 1).sample(rows, min(len(PROBES), len(rows)))
     pairs = []
-    for i, (probe, host) in enumerate(zip(PROBES, hosts)):
+    for i, probe in enumerate(PROBES):
+        asker = probe.get("asker")
+        if asker:
+            folder = asker if not asker.startswith("@") else live_folder(asker[1:])
+            if folder:
+                now = datetime.datetime.now()
+                pairs.append((probe, dict(folder=folder, user=folder.partition("_")[0], prior=[],
+                                          date=f"{now:%Y-%m-%d}", time=f"{now:%H:%M:%S}")))
+            continue
+        if not hosts:
+            continue
+        host = hosts[i % len(hosts)]
         avoid = probe.get("asker_not")
         if avoid and host.get("user", "").lower() == avoid:
             others = [h for h in hosts[i + 1:] + hosts[:i] + rows if h.get("user", "").lower() != avoid]
             host = others[0] if others else host
         pairs.append((probe, host))
     return pairs
+
+
+def plant(kb: Path) -> List[Path]:
+    """Write the planted people's logs under `kb`; only ever a sandbox's."""
+    if not os.environ.get("KAIACORD_REPLAY_SANDBOX") or not (kb.parent / MARKER).exists():
+        raise SystemExit("refusing: planted logs go into a replay sandbox only")
+    made = []
+    for folder, days in PLANTED.items():
+        for day, turns in days.items():
+            path = kb / "user_logs" / folder / f"interactions_{day}.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            stamp = f"{day[:4]}-{day[4:6]}-{day[6:]}"
+            body = "\n".join(f"[{stamp} 20:{i:02}:00] {who}: {said}" for i, (who, said) in enumerate(turns))
+            write_atomic(path, f"---\ntitle: Interactions {stamp}\ndocument_type: Transcript\n---\n\n{body}\n")
+            made.append(path)
+    return made
+
+
+def index_planted(rag, paths: List[Path]) -> None:
+    """Index the planted logs in memory, and nothing else: the manifest is keyed by
+    absolute path, so a refresh in a sandbox reads the whole corpus as new."""
+    quarantine = str(Path(rag.knowledge_base_dir) / "_quarantine" / "corrupt_files")
+    for path in paths:
+        known = os.path.abspath(path) in rag.indexed_files
+        if not rag._index_single_file(os.path.abspath(path), known, True, "logs", quarantine):
+            raise SystemExit(f"could not index the planted log {path}")
 
 
 def pick(rows: List[dict], per_kind: int, seed: int) -> List[dict]:
@@ -449,6 +532,10 @@ async def assemble(p, row: dict, text: str, served: Optional[List[str]] = None) 
         ctx.parent_context, ctx.replies_to_her = f"Kaia (replying to {row['user']}): {said}", True
         ctx.pointed_at = pointed_at(typed, ctx.parent_context, True)
     p.bot_state.channel_memory[CHANNEL] = deque(history, maxlen=p.config.max_memory_messages)
+    for where, said in ELSEWHERE:
+        turn = {"role": "user", "content": f"{row['user']}: {said}", "timestamp": when.timestamp() - 600}
+        p.bot_state.channel_memory[str(CHANNEL) if where == "str" else CHANNEL + 1] = deque(
+            [dict(turn, private=True) if where == "dm" else turn], maxlen=p.config.max_memory_messages)
     _exclude_later_logs(p.rag, row["date"].replace("-", ""), served)
     await p._perform_classification(ctx)
     try:
@@ -500,15 +587,20 @@ async def run(args: argparse.Namespace) -> None:
     seeds = [int(s) for s in args.seeds.split(",")]
     rows = candidates(Path("knowledge_base/user_logs"), args.since)
     picked = pick(rows, args.per_kind, args.sample_seed)
+    only = {x.strip() for x in (args.only or "").split(",") if x.strip()}
+    if only:
+        picked = []
     if args.probes and rows:
         picked += [dict(host, kind="probe", probe=pr["id"], text=pr["text"], logged="", reply_to=pr.get("reply_to"))
-                   for pr, host in host_probes(rows, args.sample_seed)]
+                   for pr, host in host_probes(rows, args.sample_seed) if not only or pr["id"] in only]
     if not picked:
         raise SystemExit(f"no turns since {args.since}")
     p = _processor()
     from utils.core.kaia_rag import KaiaRAG
     p.rag = KaiaRAG()
     await p.rag.initialize_async()
+    if args.probes:
+        await asyncio.to_thread(index_planted, p.rag, plant(Path("knowledge_base").resolve()))
     client = ollama.AsyncClient(host=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
     probes = {pr["id"]: pr for pr in PROBES}
     out_path = Path(args.out) if args.out else Path("logs") / f"replay_{datetime.datetime.now():%Y%m%d_%H%M%S}.json"
@@ -584,12 +676,14 @@ def main(argv: Optional[List[str]] = None) -> None:
                     help="replay turns from logs dated on or after YYYYMMDD (default: two weeks ago)")
     ap.add_argument("--per-kind", type=int, default=6, help="turns per kind (short, question, statement, long)")
     ap.add_argument("--probes", action="store_true", help="also run the fact probes")
+    ap.add_argument("--only", help="only these probes (comma-separated ids; implies --probes)")
     ap.add_argument("--seeds", default="7", help="comma-separated sampling seeds; each arm runs once per seed")
     ap.add_argument("--sample-seed", type=int, default=21, help="which turns are sampled")
     ap.add_argument("--out", help="where to write the replies (default: the sandbox's logs/)")
     ap.add_argument("--sandbox", default=str(DEFAULT_SANDBOX), help="where the code and state copy goes")
     ap.add_argument("--fresh-state", action="store_true", help="recopy memory/ and knowledge_base/ (code is always recopied)")
     args = ap.parse_args(argv)
+    args.probes = args.probes or bool(args.only)
     here = Path.cwd().resolve()
     if os.environ.get("KAIACORD_REPLAY_SANDBOX") and (here / MARKER).exists():
         asyncio.run(run(args))
@@ -604,7 +698,7 @@ def main(argv: Optional[List[str]] = None) -> None:
 def _argv_for(args: argparse.Namespace) -> List[str]:
     out = ["--arms", args.arms, "--since", args.since, "--per-kind", str(args.per_kind),
            "--seeds", args.seeds, "--sample-seed", str(args.sample_seed), "--sandbox", args.sandbox]
-    for flag, value in (("--arms-file", args.arms_file), ("--out", args.out)):
+    for flag, value in (("--arms-file", args.arms_file), ("--out", args.out), ("--only", args.only)):
         if value:
             out += [flag, value]
     for flag, on in (("--probes", args.probes), ("--fresh-state", args.fresh_state)):

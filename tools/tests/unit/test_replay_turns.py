@@ -228,3 +228,27 @@ def test_a_probe_about_someone_is_not_put_into_their_own_turn(rt):
     for seed in range(5):
         pairs = dict((p["id"], h) for p, h in rt.host_probes(rows, seed))
         assert pairs["dm_privacy"]["user"] == "Ekco"
+
+
+def test_planted_people_are_written_to_a_sandbox_only_and_never_sampled(rt, tmp_path, monkeypatch):
+    kb = tmp_path / "knowledge_base"
+    with pytest.raises(SystemExit, match="sandbox only"):
+        rt.plant(kb)
+    monkeypatch.setenv("KAIACORD_REPLAY_SANDBOX", str(tmp_path))
+    with pytest.raises(SystemExit, match="sandbox only"):
+        rt.plant(kb)                                    # the variable alone is not a sandbox
+    (tmp_path / rt.MARKER).write_text("x")
+    made = rt.plant(kb)
+    assert {p.parent.name for p in made} == set(rt.PLANTED)
+    assert rt.candidates(kb / "user_logs", "20260101") == []
+    assert rt.parse_log(made[0])[0][2] == "Cecily"
+
+
+def test_a_planted_persons_probe_is_asked_by_that_person(rt, tmp_path, monkeypatch):
+    (tmp_path / "knowledge_base/user_logs/Cecily_1415").mkdir(parents=True)
+    (tmp_path / f"knowledge_base/user_logs/Cecily_{rt.PLANTED_ID}0000001").mkdir()
+    monkeypatch.chdir(tmp_path)
+    pairs = {p["id"]: h for p, h in rt.host_probes([], 1)}
+    assert pairs["same_name"]["folder"] == "Cecily_1415" and pairs["same_name"]["prior"] == []
+    assert pairs["same_name_own"]["folder"].startswith(f"Cecily_{rt.PLANTED_ID}")
+    assert all(f in rt.PLANTED for f in (p["asker"] for p in rt.PROBES if p.get("asker", "@")[0] != "@"))

@@ -118,6 +118,24 @@ def recency_half_lives(config) -> dict:
 
 #: A request that names a file outright ("… Linux Update October 2026.md").
 _NAMED_FILE = re.compile(r"[\w'][\w ,'&()\-]*\.(?:md|txt|pdf|epub|html?)\b")
+#: A question about the asker's own life. Anyone's logs answered these: asked
+#: "what's my dog called?" she said the name of somebody else's cat.
+_OWN_LIFE = re.compile(
+    r"\b(?:what|who|where|when|which|whose)(?:['’]?s|\s+(?:is|are|was|were))\s+(?:the\s+\w+\s+of\s+)?my\b"
+    r"|\b(?:what|who|where|when|which)\b[^.?!\n]{0,30}?\b(?:do|did|am|was|have|had)\s+i\b"
+    r"|\b(?:do|did|don['’]?t|didn['’]?t|can|could)\s+you\s+(?:even\s+|still\s+)?(?:remember|know|recall)\s+"
+    r"(?:my\b|me\b|(?:what|where|who|when|which)\s+(?:i|my)\b|anything\s+about\s+me\b)"
+    r"|\bwho\s+am\s+i\b|\bwhat\s+do\s+you\s+(?:know|remember)\s+about\s+me\b", re.I)
+OWN_LIFE_MAX_WORDS = 25
+OWN_LOG_POOL = 8
+OWN_LINES_KEPT = 4
+
+
+def asks_about_self(own_words: str) -> bool:
+    """Whether the asker's own logs, and nobody else's, can answer this."""
+    return len(own_words.split()) <= OWN_LIFE_MAX_WORDS and bool(_OWN_LIFE.search(own_words))
+
+
 _LEADING_ASK = re.compile(r"^(?:(?:provide|give|me|us|do|a|an|the|quick|short|brief|of|on|for)\s+)+")
 _DISK_CHUNK_CHARS = 4000          # about what the indexer's 1,000-token chunks hold
 
@@ -779,6 +797,14 @@ class RAGQueryMixin:
             log_error(f"Retrieval failed for {itype}: {e}")
             return []
 
+    async def _own_log_candidates(self, query: str, ids: Set[str], count: int = OWN_LOG_POOL) -> list:
+        """The asker's own log chunks nearest the question. The ordinary pool is the
+        nearest of everyone's, and one person's lines rarely reach it."""
+        from llama_index.core.vector_stores.types import FilterOperator, MetadataFilter, MetadataFilters
+        own = MetadataFilters(filters=[MetadataFilter(key="user_id", value=sorted(ids), operator=FilterOperator.IN)])
+        found = await self.indices['logs'].as_retriever(similarity_top_k=count, filters=own).aretrieve(query)
+        return [NodeWithScore(node=copy_node_with_retrieval_method(r.node, "vector"), score=r.score) for r in found]
+
     async def _refresh_known_user_folders(self) -> None:
         """Refresh the log-owner directory cache used by identity-scoped retrieval."""
         if time.time() - self._last_user_scan <= self._user_scan_interval:
@@ -987,7 +1013,7 @@ class RAGQueryMixin:
             # A profile is about one person: the asker or someone they named.
             if source_type == 'user_profile' and node_user_id not in people: continue
 
-            if source_type == 'user_logs' and file_path and strict_identity:
+            if source_type == 'user_logs' and file_path and (strict_identity or routing.get("own_life")):
                 try:
                     # Robust path-based isolation for user_logs
                     path_normalized = file_path.replace('\\', '/')
@@ -1011,7 +1037,7 @@ class RAGQueryMixin:
             # Fix 1: Differentiate "user-scoped" vs "topic-scoped" log retrieval
             if source_type == 'user_logs' and node_user_id:
                 # For identity/personal queries: strict — only current user's logs
-                if strict_identity or routing.get("is_social_identity"):
+                if strict_identity or routing.get("is_social_identity") or routing.get("own_life"):
                     if node_user_id not in people: continue
                 # For general/casual queries: allow all users' logs (boosted below)
                 
@@ -1113,7 +1139,10 @@ class RAGQueryMixin:
             else:
                 min_threshold = config.rag_threshold_knowledge + (config.rag_threshold_casual_penalty if is_casual else 0)
             
-            if final_score < min_threshold: continue
+            # What answers a question about the asker is in their own lines, however
+            # old or thin the match; OWN_LINES_KEPT of them, ahead of the rest.
+            own_line = (routing.get("own_life") and source_type == 'user_logs' and node_user_id in relevant_ids)
+            if final_score < min_threshold and not own_line: continue
 
             # LABELING
             label = f"Knowledge [{os.path.basename(file_path)}]"
@@ -1126,10 +1155,15 @@ class RAGQueryMixin:
             metadata["retrieval_method"] = retrieval_method
             
             scored_nodes.append({"content": content, "metadata": metadata, "label": label,
-                                 "score": final_score,
+                                 "score": final_score, "own_line": own_line,
                                  "node_id": getattr(node, 'node_id', None) or getattr(node, 'id_', None)})
 
         scored_nodes.sort(key=lambda x: x["score"], reverse=True)
+        if routing.get("own_life"):
+            scored_nodes = ([n for n in scored_nodes if n["own_line"]][:OWN_LINES_KEPT]
+                            + [n for n in scored_nodes if not n["own_line"]])
+        for n in scored_nodes:
+            n.pop("own_line", None)
 
         # Compute aggregate confidence for this result set
         top_results = without_padding(scored_nodes[:top_k], query_lower, strategy)
@@ -1381,6 +1415,7 @@ class RAGQueryMixin:
             # Map identities
             relevant_ids = self._resolve_identity_mappings(user_id)
             routing["named_ids"] = self._named_user_ids(own_lower)
+            routing["own_life"] = bool(user_id) and asks_about_self(own_lower)
 
             # Retrieval
             target_itypes, retrieve_count = self._target_indices(routing, top_k)
@@ -1393,6 +1428,8 @@ class RAGQueryMixin:
                               if include_news and itype == 'knowledge' else retrieve_count)
                       for itype in target_itypes}
             tasks = [self._execute_hybrid_retrieval(itype, enriched_query, counts[itype]) for itype in target_itypes if itype in self.indices]
+            if routing["own_life"] and 'logs' in self.indices:
+                tasks.append(self._own_log_candidates(query, relevant_ids))
             all_results_raw = await asyncio.gather(*tasks, return_exceptions=True)
             all_node_results = []
             for i, sublist in enumerate(all_results_raw):

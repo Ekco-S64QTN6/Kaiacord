@@ -143,6 +143,11 @@ def _node(path, text, **meta):
     return NodeWithScore(node=TextNode(text=text, metadata={"file_path": path, **meta}), score=1.0)
 
 
+def _at(node, score):
+    node.score = score
+    return node
+
+
 def _scored(nodes, routing, relevant_ids, **kw):
     rag = RAGQueryMixin()
     rag.indices = {}
@@ -233,3 +238,30 @@ def test_only_a_short_message_can_name_a_document_by_title():
     src = inspect.getsource(RAGQueryMixin)
     assert "len(own_lower.split()) > self.FAST_PATH_MAX_WORDS" in src
     assert RAGQueryMixin.FAST_PATH_MAX_WORDS <= 40
+
+
+def test_a_question_about_the_askers_own_life_reads_only_their_logs():
+    """Asked "what's my dog called?", she answered from other people's logs with the name
+    of somebody else's cat."""
+    from utils.core.kaia_rag_query import asks_about_self
+    for own in ("what's my dog called?", "what do i drive these days?", "do you remember my sister's name?",
+                "kaia who am i to you?", "what did i say about tool yesterday?"):
+        assert asks_about_self(own), own
+    for not_own in ("what should i put on my profile?", "how do i fix my dns", "when my dog died they asked me",
+                    "what do you think of starkind?", "i don't remember where i saw it"):
+        assert not asks_about_self(not_own), not_own
+    nodes = [_node("/kb/user_logs/Cecily_1/interactions_20261021.md", "my greyhound is biscuit",
+                   source_type="user_logs", user_id="1"),
+             _node("/kb/user_logs/Ekco_2/interactions_20261021.md", "lucky is asleep",
+                   source_type="user_logs", user_id="2")]
+    routing = dict(_ROUTING, strategy="CONVERSATIONAL", is_entity_query=False)
+    everyone = _scored(nodes, routing, {"1"}, strict=False)
+    own = _scored(nodes, dict(routing, own_life=True), {"1"}, strict=False)
+    assert len(everyone) == 2 and list(own) == ["/kb/user_logs/Cecily_1/interactions_20261021.md"]
+    named = _scored(nodes, dict(routing, own_life=True, named_ids={"2"}), {"1"}, strict=False)
+    assert len(named) == 2
+    # An old, thin match is still the only place the answer is, and it is read first.
+    thin = [_at(n, 0.2) for n in nodes[:1]] + [
+        _node("/kb/documents/Lore - Haplo's Dog.md", "the dog", source_type="general_knowledge")]
+    got = _scored(thin, dict(routing, own_life=True), {"1"}, strict=False)
+    assert list(got) == ["/kb/user_logs/Cecily_1/interactions_20261021.md", "/kb/documents/Lore - Haplo's Dog.md"]

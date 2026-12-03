@@ -1659,7 +1659,8 @@ retrieval never reported:
   Ask them the way chat does — as a user, with `strict_identity` — because that is where
   scoping bites: "who is starkind" is identity-scoped, and scoped to the asker alone it reached
   nothing Starkind had said. Logs and profiles are scoped to the asker *and anyone the question
-  names*, matched against the `user_logs/` folder names. Whole-document summaries and manifest-title fast
+  names*, matched against the `user_logs/` folder names. A question about the asker's own life ("what's my dog called?",
+  `asks_about_self`) reads their own logs and nobody else's, however old: it had answered from everyone's. Whole-document summaries and manifest-title fast
   paths apply that same scope before returning; they must reject another person's `user_logs/`
   path unless that person's ID was named in the request. Every error question is a diagnostic,
   and diagnostics searched chat logs only, so no troubleshooting guide was ever retrieved.

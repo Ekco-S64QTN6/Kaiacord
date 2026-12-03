@@ -2533,7 +2533,7 @@ class MessageProcessor:
                 self.bot_state.first_chat_done = True
                 return content
             except Exception as e:
-                log_error(f"Attempt {attempt + 1} failed: {e}")
+                log_error(f"Attempt {attempt + 1} failed: {type(e).__name__}: {e}")
                 
         # Last resort: defuse the cadence and re-validate.
         #
