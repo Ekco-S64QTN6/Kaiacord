@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from utils.audio import mixcheck, setlist
+from utils.audio import library, mixcheck, setlist
 from utils.audio.library import Record
 
 N = 14
@@ -403,10 +403,23 @@ def test_a_set_stays_in_its_kind_of_music_over_a_slightly_better_phrase(monkeypa
 
 def test_how_far_a_record_is_from_the_sets_kind_of_music():
     house, techno, pop = (Record(f"/m/{g}.mp3", g, g, 124.0, "8A", g) for g in ("House", "Techno", "Pop"))
-    assert setlist.style_step(house, house, "House & Disco") == 0
-    assert setlist.style_step(pop, house, "House & Disco") == 0         # back to the set's own
-    assert setlist.style_step(house, techno, "House & Disco") == 1
-    assert setlist.style_step(house, pop, "House & Disco") == 2
+    assert [setlist.style_step(house, r) for r in (house, techno, pop)] == [0, 1, 2]
+
+
+def test_a_set_does_not_walk_to_music_its_first_record_would_not_go_into():
+    """Rap goes into pop and pop into rock; Mobb Deep into Metallica was one set."""
+    recs, edges = {}, {}
+    for i in range(N):
+        genre = "Hip-Hop" if i < 5 else "Pop" if i < 9 else "Metal"
+        recs[f"/m/{i}.mp3"] = Record(f"/m/{i}.mp3", f"a{i}", f"t{i}", 100.0, "8A", genre)
+    for i in range(N - 1):
+        edges[f"/m/{i}.mp3"] = {f"/m/{j}.mp3": {"beats": 64, "back": 0, "cue": 0, "agree": 16}
+                                for j in (i + 1, i + 2) if j < N}
+    g = {"records": {p: {"seconds": 480.0} for p in recs}, "edges": edges}
+    sets = setlist.make_sets(g, recs, random.Random(1))
+    assert sets and any(recs[s[0]].genre == "Hip-Hop" for s in sets)
+    for s in sets:
+        assert not any(library.clash(recs[s[0]], recs[p]) for p in s), [recs[p].genre for p in s]
 
 
 @pytest.mark.parametrize("genre, family", [

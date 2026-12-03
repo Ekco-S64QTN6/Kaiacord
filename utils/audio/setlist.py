@@ -37,7 +37,7 @@ VERSION = 2
 #: evidence.
 METHOD = 5
 # Playlist taste changes rebuild paths, not the expensive measured audio graph.
-SET_METHOD = 5
+SET_METHOD = 6
 MAX_SETS = 16
 #: A set runs about an hour: it is walked until it reaches SET_TARGET_S of
 #: played time, and one that cannot reach SET_MIN_S is not a set.
@@ -527,14 +527,15 @@ def family(rec) -> str:
 
 
 
-def style_step(current, candidate, start_family: str) -> int:
-    """How far a record is from the set's kind of music: 0 in the family of the
-    record before it or of the set's first, 1 another family of the same kind
-    (house and techno are both dance), 2 a kind that is only allowed."""
+def style_step(start, candidate) -> int:
+    """How far a record is from the kind of music a set began with: 0 in its
+    family, 1 another family of the same kind (house and techno are both dance),
+    2 a kind that is only allowed. Read from the set's first record: read from
+    the last, a set walked from Mobb Deep to Metallica by way of Katy Perry."""
     from utils.audio import library
-    if family(candidate) in (family(current), start_family):
+    if family(candidate) == family(start):
         return 0
-    return 1 if library.kinds(candidate) & library.kinds(current) else 2
+    return 1 if library.kinds(candidate) & library.kinds(start) else 2
 
 
 def build_profiles(live: dict, graph: Optional[dict] = None) -> dict:
@@ -693,6 +694,7 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
 
         def options(cur):
             out = [b for b in edges.get(cur, {}) if used.get(b, 0) < MAX_USES
+                   and not library.clash(live[start], live[b])
                    and not any(library.same_song(live[b], live[x]) for x in path)]
 
             def score(b):
@@ -711,7 +713,7 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
                 preference, _ = musical_plan.contextual_score(candidate_assessment, recent_roles)
                 # The kind of music and the phrases decide together; the rank is
                 # the tie-breaker. All options here are still measured locks.
-                style = style_step(live[cur], live[b], fam[start])
+                style = style_step(live[start], live[b])
                 return (round(STYLE_WEIGHT * style - preference, 3), rank[:-1], used.get(b, 0), rng.random())
             # Keep the whole ranked frontier. The bounded DFS below widens
             # from the best five to further candidates when preferred paths

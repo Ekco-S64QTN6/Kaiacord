@@ -579,7 +579,8 @@ a mix that sounded wrong:
   (`library.same_song`: the title without its version, by an artist they share — "Bad Blood" by two
   artists is two songs); no step between kinds of music that are not mixed (`library.clash`, below); held to
   its genre family (`FAMILIES`, `style_step`, weighed against the phrase preference by `STYLE_WEIGHT`: until
-  2 Dec the preference sorted first and 59 of 201 steps stayed in a family; at 0.5, 172 of 195); whole mixes over
+  2 Dec the preference sorted first and 59 of 201 steps stayed in a family; at 0.5, 183 of 207), read from the
+  set's first record, which no record of the set may clash with (from the last, Mobb Deep walked to Metallica); whole mixes over
   `MAX_SET_RECORD_S` left out; a record in at most `MAX_USES` sets; starts spread over families and
   tempo bands. Rotated per session (`set_rotation.json`) — the booth's SETS tab lists them, marks the one
   playing and the one the rotation starts next, and ▶ PLAY follows a set from there (`play_set`: its
