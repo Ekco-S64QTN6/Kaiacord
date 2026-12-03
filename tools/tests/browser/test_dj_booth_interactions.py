@@ -637,6 +637,14 @@ def test_every_control_is_visible_in_the_booth_window(booth, size):
                 for (const r of document.querySelectorAll(`#deck${slot} .ro`))
                   if (box(r).bottom > ov.top + 1 || box(r).top < title.bottom - 1) out.push(`readout ${slot}`);
                 if (box(one(`#deck${slot} .loopbank`)).bottom > deck.bottom) out.push(`loops ${slot}`);
+                for (const b of document.querySelectorAll(`#deck${slot} .stem`)) {
+                  const r = box(b), ph = box(one(`#deck${slot} [data-f="ph"]`));
+                  if (r.right > deck.right || r.bottom > deck.bottom || r.left < ph.right || r.width < 40) out.push(`stem ${slot}`);
+                  for (const o of document.querySelectorAll(`#deck${slot} .transport > *:not(.stembank), #deck${slot} .loopbank > *`)) {
+                    const q = box(o);
+                    if (q.width && r.left < q.right - 1 && r.right > q.left + 1 && r.top < q.bottom - 1 && r.bottom > q.top + 1) out.push(`stem ${slot} over ${o.className}`);
+                  }
+                }
                 if (box(one(`#deck${slot} .jog`)).height < 180) out.push(`jog ${slot} ${box(one(`#deck${slot} .jog`)).height}`);
               }
               if (box(one('.btns')).bottom > mixer.bottom) out.push('buttons');
@@ -647,6 +655,33 @@ def test_every_control_is_visible_in_the_booth_window(booth, size):
             while page.evaluate(look) and time.monotonic() < deadline:     # fonts and panels settle
                 page.wait_for_timeout(50)
             assert page.evaluate(look) == []
+        finally:
+            browser.close()
+
+
+def test_vocal_and_melody_turn_a_records_voice_and_tune_on_and_off(booth):
+    """A button per channel, as on a controller with stems: lit is what is heard."""
+    _session, source, _record, base = booth
+    deck = source.current
+    with sync_playwright() as playwright:
+        browser, page = _open_booth(playwright, base, fx="0")
+        try:
+            vocal, melody = page.locator('#deck1 [data-stem="vocal"]'), page.locator('#deck1 [data-stem="melody"]')
+            assert vocal.is_disabled() and melody.is_disabled(), "a record not separated has no parts to turn off"
+            deck._frames.extend([b"\0" * R.FRAME_BYTES * R.STEM_STREAMS] * 3)
+            deck.streams = R.STEM_STREAMS
+            page.wait_for_selector('#deck1 [data-stem="vocal"].on:not([disabled])', timeout=10000)
+            _real_post_click(page, vocal, "/control", 204)
+            assert source.controls.stems[1] == {"vocal": 0.0, "melody": None}
+            # The button follows what is heard, not what was asked for.
+            deck._stem_now = (0.0, 1.0)
+            page.wait_for_selector('#deck1 [data-stem="vocal"].hand:not(.on)', timeout=10000)
+            assert "on" in (melody.get_attribute("class") or "").split()
+            _real_post_click(page, vocal, "/control", 204, button="right")
+            assert source.controls.stems[1] == {"vocal": None, "melody": None}
+            page.wait_for_selector('#deck1 [data-stem="vocal"]:not(.hand)', timeout=10000)
+            _real_post_click(page, melody, "/control", 204)
+            assert source.controls.stems[1]["melody"] == 0.0 and source.controls.stems[2]["melody"] is None
         finally:
             browser.close()
 

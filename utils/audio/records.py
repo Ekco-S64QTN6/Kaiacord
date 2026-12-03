@@ -36,7 +36,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from typing import Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 import numpy as np
 from pathlib import Path
@@ -110,29 +110,66 @@ setattr(gain_db, "cache_clear", _gain_db_cached.cache_clear)
 setattr(gain_db, "cache_info", _gain_db_cached.cache_info)
 
 
+#: The record, its drums and bass, its melody and its voice, each in stereo:
+#: what a deck whose record has been separated decodes (`open_pcm`).
+STEM_STREAMS = 4
+#: The parts go through the stretch as middle and side, and come back: rubberband
+#: keeps left and right together for the first pair of channels only, and parts
+#: stretched as left and right came out 1.3 dB thinner added up (0.8 this way).
+_STEM_PAN = ("pan=7.1|c0=c0|c1=c1"
+             "|c2=0.5*c0-0.5*c2-0.5*c4+0.5*c1-0.5*c3-0.5*c5|c3=0.5*c0-0.5*c2-0.5*c4-0.5*c1+0.5*c3+0.5*c5"
+             "|c4=0.5*c2+0.5*c3|c5=0.5*c2-0.5*c3|c6=0.5*c4+0.5*c5|c7=0.5*c4-0.5*c5")
+_STEM_UNPAN = "pan=7.1|c0=c0|c1=c1|c2=c2+c3|c3=c2-c3|c4=c4+c5|c5=c4-c5|c6=c6+c7|c7=c6-c7"
+
+
 def open_pcm(path: str, ratio: float = 1.0, gain: float = 0.0, offset: float = 0.0,
-             semitones: int = 0) -> subprocess.Popen:
+             semitones: int = 0, stems: Optional[str] = None) -> subprocess.Popen:
     """ffmpeg decoding a record to 48 kHz stereo s16le from `offset` seconds
     of its own time, stretched by `ratio` (`beatgrid.stretch_filter`: tempo
-    changed, pitch and kick timing kept), its key moved by `semitones`."""
+    changed, pitch and kick timing kept), its key moved by `semitones`. With
+    `stems` (`stems.audio`) it is eight channels instead: STEM_STREAMS, taken
+    apart before the stretch and stretched as one, so they stay together."""
     from utils.audio.beatgrid import stretch_filter
     args = ["ffmpeg", "-nostdin", "-loglevel", "error"]
-    if offset > 0:
-        args += ["-ss", f"{offset:.4f}"]
-    args += ["-i", path]
+    seek = ["-ss", f"{offset:.4f}"] if offset > 0 else []
+    args += seek + ["-i", path]
     filters = []
     if (stretch := stretch_filter(ratio, semitones)):
         filters.append(stretch)
     if abs(gain) >= 0.1:
         filters.append(f"volume={gain:.1f}dB")
-    if filters:
-        args += ["-af", ",".join(filters)]
-    args += ["-f", "s16le", "-ar", str(RATE), "-ac", "2", "pipe:1"]
+    if stems:
+        # The stems run out where the record does, or are padded to it: the
+        # record alone says how long a deck plays. Their four channels are taken
+        # by number (`channelmap`): the file calls them 4.0, and `aformat` or a
+        # `pan` to another layout mixes them into each other.
+        both = (f"[0:a:0]aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo[r];"
+                f"[1:a:0]channelmap=map=0|1|2|3:channel_layout=quad,aresample={RATE},"
+                f"aformat=sample_fmts=fltp:channel_layouts=quad,apad[s];"
+                f"[r][s]amerge=inputs=2," + ",".join([_STEM_PAN, *filters, _STEM_UNPAN]) + "[o]")
+        args += seek + ["-i", stems, "-filter_complex", both, "-map", "[o]", "-f", "s16le", "-ar", str(RATE), "pipe:1"]
+    else:
+        if filters:
+            args += ["-af", ",".join(filters)]
+        args += ["-f", "s16le", "-ar", str(RATE), "-ac", "2", "pipe:1"]
     return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL)
 
 
+def _stem_file(path: str) -> Optional[str]:
+    try:
+        from utils.audio import stems
+        return stems.audio(path)
+    except Exception as e:
+        log_debug(f"[records] stems not read: {e}")
+        return None
+
+
 FRAME_SAMPLES = RATE * FRAME_MS // 1000
+#: A voice or melody is on or off, not faded: this much of the way per frame,
+#: 60 ms, which is short of a click and shorter than a syllable.
+STEM_STEP = 1 / 3
+_FRAME_RAMP = np.arange(1, FRAME_SAMPLES + 1, dtype=np.float32) / FRAME_SAMPLES
 #: float64: the resampler adds these to a read cursor that grows all record;
 #: in float32 it loses whole samples past 2**24 (under six minutes).
 _FRAME_SAMPLE_OFFSETS = np.arange(FRAME_SAMPLES, dtype=np.float64)
@@ -301,8 +338,19 @@ class Deck:
         self._bend_pending_offset = 0
         self._loop: Optional[DeckLoop] = None
         self._roll: Optional[DeckRoll] = None
-        extra = {**({"gain": gain} if gain else {}), **({"offset": self.offset} if self.offset else {}),
+        extra: dict[str, Any] = {**({"gain": gain} if gain else {}), **({"offset": self.offset} if self.offset else {}),
                  **({"semitones": self.semitones} if self.semitones else {})}
+        # Only the real decoder can hand over a record in parts.
+        stem_file = _stem_file(record.path) if stream_factory is open_pcm else None
+        if stem_file:
+            extra["stems"] = stem_file
+        self.streams = STEM_STREAMS if stem_file else 1
+        #: (voice, melody) wanted and as heard: each 1 up, 0 off. Both up is the
+        #: record itself, untouched; anything else is its parts added up again.
+        self.stem_target = (1.0, 1.0)
+        self._stem_now: Optional[tuple[float, float]] = None
+        self.heard_anything = False
+        self._reopen = lambda: stream_factory(record.path, ratio, **{k: v for k, v in extra.items() if k != "stems"})
         self._proc = stream_factory(record.path, ratio, **extra)
         self._frames: deque[bytes] = deque()
         self._lock = threading.Lock()
@@ -317,26 +365,49 @@ class Deck:
 
     def _pump(self) -> None:
         out = getattr(self._proc, "stdout", self._proc)
-        carry = b"\x00" * (self.pad * 4)                    # s16le stereo: 4 bytes a sample
+        size = FRAME_BYTES * self.streams
+        carry = b"\x00" * (self.pad * 4 * self.streams)     # s16le stereo: 4 bytes a sample
         try:
             while not self._closed:
                 self._room.acquire()
                 if self._closed:
                     break
-                need = FRAME_BYTES - len(carry)
-                chunk = carry + (out.read(need) if need > 0 else b"")
+                need = size - len(carry)
+                data = out.read(need) if need > 0 else b""
+                if not data and self.streams > 1 and not self.heard_anything and not self._closed:
+                    # The parts would not open: the record itself, whole.
+                    log_warning(f"[records] {self.record.name}: its stems would not decode; played without them")
+                    out = self._reopen_whole()
+                    size = FRAME_BYTES
+                    carry = b"\x00" * (self.pad * 4)
+                    need = size - len(carry)
+                    data = out.read(need) if need > 0 else b""
+                self.heard_anything = True
+                chunk = carry + data
                 carry = b""
-                if len(chunk) > FRAME_BYTES:
-                    chunk, carry = chunk[:FRAME_BYTES], chunk[FRAME_BYTES:]
+                if len(chunk) > size:
+                    chunk, carry = chunk[:size], chunk[size:]
                 if not chunk:
                     break
-                if len(chunk) < FRAME_BYTES:
-                    chunk = chunk + b"\x00" * (FRAME_BYTES - len(chunk))
+                if len(chunk) < size:
+                    chunk = chunk + b"\x00" * (size - len(chunk))
                 with self._lock:
                     self._frames.append(chunk)
         except Exception as e:
             log_debug(f"[records] deck read ended: {e}")
         self._eof = True
+
+    def _reopen_whole(self):
+        """The decoder again, without the stems; its stream."""
+        from utils.audio.process_lifecycle import stop
+        old = self._proc
+        with self._lock:
+            if self._closed:
+                return getattr(old, "stdout", old)
+            self._proc = self._reopen()
+            self.streams = 1
+        stop(old, "decoder")
+        return getattr(self._proc, "stdout", self._proc)
 
     def ready(self, frames: int = 25) -> bool:
         with self._lock:
@@ -345,15 +416,40 @@ class Deck:
     def _take_live_frame(self) -> Optional[bytes]:
         """Consume one decoder frame; b"" means temporarily starved, None means EOF."""
         with self._lock:
-            if self._frames:
-                frame = self._frames.popleft()
-                self._room.release()
-                return frame
+            frame = self._frames.popleft() if self._frames else None
+        if frame is not None:
+            self._room.release()
+            return frame if self.streams == 1 else self._stemmed(frame)
         if self._eof:
             return None
         global DECKS_STARVED
         DECKS_STARVED += 1
         return b""
+
+    def _stemmed(self, raw: bytes) -> bytes:
+        """One stereo frame of a separated record, its voice and melody moved
+        toward `stem_target`: the record as it is while both are up."""
+        now = self._stem_now if self._stem_now is not None else self.stem_target
+        step = lambda n, t: n + min(STEM_STEP, max(-STEM_STEP, t - n))
+        then = (step(now[0], self.stem_target[0]), step(now[1], self.stem_target[1]))
+        self._stem_now = then
+        x = np.frombuffer(raw, dtype=np.int16).reshape(FRAME_SAMPLES, 2 * STEM_STREAMS)
+        if now == then == (1.0, 1.0):
+            return x[:, :2].tobytes()
+        ramp = _FRAME_RAMP[:, None]
+        voice, melody = (a + (b - a) * ramp for a, b in zip(now, then))
+        apart = x[:, 2:4] + melody * x[:, 4:6] + voice * x[:, 6:8]
+        # Crossfaded with the record itself where either end of the frame is it.
+        w = float(now != (1.0, 1.0)) + (float(then != (1.0, 1.0)) - float(now != (1.0, 1.0))) * ramp
+        y = x[:, :2] * (1.0 - w) + apart * w
+        return np.clip(np.rint(y), -32768, 32767).astype(np.int16).tobytes()
+
+    @property
+    def stem_levels(self) -> Optional[tuple[float, float]]:
+        """(voice, melody) as heard; None for a record not separated."""
+        if self.streams == 1:
+            return None
+        return self._stem_now if self._stem_now is not None else self.stem_target
 
     def prepare_bend(self) -> bool:
         """Allocate the fixed resampler ring off the renderer's frame lock."""
@@ -845,6 +941,9 @@ class Plan:
     where: str = ""
     #: Outgoing source-clock multiplier; mixcheck converts plan times to wall time.
     playback_rate: float = 1.0
+    #: Whose voice and melody are up when (`stems.arrange`), where the records
+    #: have been separated; without it the bands are all there is to go by.
+    voices: Any = None
 
     @property
     def done(self) -> float:
@@ -1049,6 +1148,13 @@ def plan_transition(now: float, out_ratio: float, out_grid, out_end: float, nxt:
                 fallback=fallback, playback_rate=playback_rate)
 
 
+def _apart(plan) -> tuple:
+    """(the incoming's voice is held apart from its drums, when the outgoing's
+    voice goes — None where its voice and drums are one)."""
+    v = getattr(plan, "voices", None)
+    return (False, None) if v is None else (v.in_on is not None, v.out_off)
+
+
 def _ease(x):
     """0→1 along a cosine S: slow off the mark, slow into place."""
     return 0.5 - 0.5 * np.cos(np.pi * np.clip(x, 0.0, 1.0))
@@ -1058,6 +1164,9 @@ def _ease(x):
 #: two are heard together (−9 dB), low enough that its vocal stays under the one
 #: on air. At −14 dB nothing but its hats was heard until the swap.
 MID_HOLD = 0.35
+#: …and what they are held at where its voice and melody can be kept off
+#: (`stems`): nothing is left in them but its drums, so they are let in.
+RHYTHM_HOLD = 0.85
 #: The mids change hands over this many beats, centred on the bass swap, equal
 #: power (at most `ramp`). Four, with the bass going at the same time, was a switch
 #: from one record to the other however long the blend around it.
@@ -1141,7 +1250,10 @@ def gains(plan: Plan, t: np.ndarray) -> tuple:
     h = min(MID_HANDOFF_BEATS * plan.beat, r)
     handoff = _ease((t - (swap - h / 2)) / h)
     up = np.sin(handoff * np.pi / 2)
-    in_mid = np.maximum(MID_HOLD * _ease((t - d) / r), up)
+    in_apart, out_apart = _apart(plan)
+    in_mid = np.maximum((RHYTHM_HOLD if in_apart else MID_HOLD) * _ease((t - d) / r), up)
+    if out_apart is not None:                # its mids hold until its voice has gone, then they are only drums
+        handoff = _ease((t - max(swap - h / 2, out_apart)) / h)
     out_mid = np.cos(handoff * np.pi / 2)
     gone, r2 = swap + tail(plan), min(r, tail(plan) / 2)
     out_high = 1.0 - _ease((t - (gone - r2)) / r2)
@@ -1157,8 +1269,20 @@ def presence(plan: Plan, t: np.ndarray, g: tuple) -> tuple:
     if plan.kind != "blend":
         return g[2], g[5]
     h = min(PRESENCE_HANDOFF_BEATS * plan.beat, ramp(plan))
-    handoff = _ease((t - (plan.drop + plan.length / 2 - h / 2)) / h)
-    return g[2] * (1.0 - handoff), g[5] * (PRESENCE_HOLD * (1.0 - handoff) + handoff)
+    at = plan.drop + plan.length / 2 - h / 2
+    handoff = _ease((t - at) / h)
+    in_apart, out_apart = _apart(plan)
+    leaving = handoff if out_apart is None else _ease((t - max(at, out_apart)) / h)
+    held = 1.0 if in_apart else PRESENCE_HOLD
+    return g[2] * (1.0 - leaving), g[5] * (held * (1.0 - handoff) + handoff)
+
+
+def _voices_row(plan: Plan) -> Optional[dict]:
+    v = plan.voices
+    if v is None:
+        return None
+    r = lambda x: None if x is None else round(x, 2)
+    return {"out_off": r(v.out_off), "in_on": r(v.in_on), "agree": v.agree, "hold": v.hold, "note": v.note}
 
 
 def blend_lengths(mix_beats: int, out_key: Optional[str], in_key: Optional[str]) -> list:
@@ -1427,6 +1551,9 @@ class Controls:
         self._xfader_gains = {1: 1.0, 2: 1.0}
         self._xfader_ramp: Optional[tuple[dict[int, float], dict[int, float], int]] = None
         self.master = 1.0
+        #: VOCAL and MELODY of each channel: None is Kaia's, 1 on, 0 off.
+        self.stems: dict[int, dict[str, Optional[float]]] = {1: self._no_stems(), 2: self._no_stems()}
+        self.stem_owner: dict[int, str] = {}              # the record a hand set them for
         # Browser headphones are a separate monitor bus: output level and
         # CUE↔MASTER balance never alter the program sent to Discord.
         self.phones = 0.8
@@ -1435,6 +1562,22 @@ class Controls:
     @staticmethod
     def _flat() -> dict:
         return {"trim": 0.0, "high": 1.0, "mid": 1.0, "low": 1.0, "fader": 1.0}
+
+    @staticmethod
+    def _no_stems() -> dict:
+        return {"vocal": None, "melody": None}
+
+    def stem_levels(self, slot: int, kaia: tuple) -> tuple:
+        """(voice, melody) for a channel: a hand's setting over Kaia's."""
+        mine = self.stems.get(slot)
+        if not mine:
+            return kaia
+        return tuple(k if m is None else m for m, k in zip((mine["vocal"], mine["melody"]), kaia))
+
+    def release_stems(self, slot: int) -> None:
+        """Back to Kaia's: the record a hand set them for has left the channel."""
+        self.stems[slot] = self._no_stems()
+        self.stem_owner.pop(slot, None)
 
     @staticmethod
     def _number(value: float | str | None) -> Optional[float]:
@@ -1534,6 +1677,11 @@ class Controls:
                 return False
             self.master = min(1.5, max(0.0, number))
             return True
+        if name in ("vocal", "melody"):
+            if slot is None or slot not in self.stems or isinstance(value, bool) or value not in (None, 0, 1):
+                return False
+            self.stems[slot][name] = None if value is None else float(value)
+            return True
         if slot is not None and slot in self.channels and name in self.LIMITS:
             number = self._number(value)
             if number is None:
@@ -1567,6 +1715,7 @@ class Controls:
             "xfader_curve": self.xfader_curve,
             "xfader_assignments": {str(k): v for k, v in self.xfader_assignments.items()},
             "master": self.master,
+            "stems": {str(k): dict(v) for k, v in self.stems.items()},
             "phones": self.phones,
             "phones_mix": self.phones_mix,
         }
@@ -2226,6 +2375,7 @@ class CrossfadeSource(_AudioSource):
             preview = Deck(old.record, ratio, end_own, self._factory,
                            buffer_frames=max(150, loop_frames + 5), gain=gain,
                            offset=start_own, semitones=semitones)
+            preview.stem_target = old.stem_target
             deadline = time.monotonic() + 20.0
             while len(pcm) < loop_frames and time.monotonic() < deadline:
                 if preview.ready(1):
@@ -2359,6 +2509,7 @@ class CrossfadeSource(_AudioSource):
                 buffer_frames=max(150, roll_frames + 5), gain=gain,
                 offset=start_own, semitones=semitones,
             )
+            preview.stem_target = old.stem_target
             deadline = time.monotonic() + 20.0
             while len(pcm) < roll_frames and time.monotonic() < deadline:
                 if preview.ready(1):
@@ -2741,6 +2892,11 @@ class CrossfadeSource(_AudioSource):
             ok = self.controls.set(slot, name, value)
             if not ok:
                 return False
+            if name in ("vocal", "melody"):
+                for deck in (self.current, self.incoming, self.hand):
+                    if deck is not None and deck.slot == slot:
+                        self.controls.stem_owner[slot] = deck.record.path
+                return True
             current = self.current
             at = current.at() if current is not None else 0.0
             bar_s = (
@@ -2986,6 +3142,7 @@ class CrossfadeSource(_AudioSource):
                     incoming = None
                 if incoming is None:
                     return
+                voices = self._voices(deck, incoming, plan)
                 with self._lock:
                     if (deck is not self.current or gen != self._gen or self._queued is not queued
                             or self.hand is not None or self.plan is not None):
@@ -2994,6 +3151,7 @@ class CrossfadeSource(_AudioSource):
                     incoming.grid = nxt.grid
                     incoming.slot = 3 - deck.slot
                     plan.mode = mode
+                    plan.voices = voices
                     self._queued = None
                     self._start_frame = k
                     self.incoming = incoming
@@ -3077,10 +3235,21 @@ class CrossfadeSource(_AudioSource):
                    "semitones": self.incoming.semitones if self.incoming else 0, "check": plan.check,
                    "source": nxt.source, "where": plan.where,
                    "swap": round(plan.drop + plan.length / 2, 2) if plan.kind == "blend" else None,
-                   "gone": round(plan.done, 2)}
+                   "gone": round(plan.done, 2), "voices": _voices_row(plan)}
             self._journal_row(row)
         except Exception as e:
             log_debug(f"[records] transition not journalled: {e}")
+
+    def _voices(self, deck: Deck, incoming: Deck, plan: Plan):
+        """Whose voice is up when in this blend, where the decks have their
+        records in parts (`stems.arrange`). On the planner's thread."""
+        try:
+            from utils.audio import stems
+            out_map, in_map = (stems.load(d.record.path) if d.streams > 1 else None for d in (deck, incoming))
+            return stems.arrange(plan, deck.ratio, out_map, in_map, semitones=incoming.semitones - deck.semitones)
+        except Exception as e:
+            log_warning(f"[records] voices not arranged: {e}")
+            return None
 
     def _fine(self, deck: Deck, plan: Plan) -> Optional[float]:
         from utils.audio import beatgrid
@@ -3319,6 +3488,8 @@ class CrossfadeSource(_AudioSource):
                 # stream. Slip rolls depend on both decoders consuming exactly
                 # one live frame per rendered program frame.
                 deck = self._headphones_deck
+                if self._headphones_slot is not None:
+                    deck.stem_target = self.controls.stem_levels(self._headphones_slot, (1.0, 1.0))
                 raw = deck.frame()
                 if raw is None:
                     retired, self._headphones_deck = deck, None
@@ -3382,6 +3553,7 @@ class CrossfadeSource(_AudioSource):
             return SILENCE
         k = cur.played
         t0 = cur.at(k)
+        self._aim_stems(cur, incoming, plan, t0)
         out = cur.frame()
         if self._splice is not None:
             out, cur = self._splice_frame(cur, k, out)
@@ -3484,6 +3656,20 @@ class CrossfadeSource(_AudioSource):
         self.meter.append((self.frames_sent, cur.slot, self.levels["a"], self.levels["b"], self.levels["master"]))
         self.frames_sent += 1
         return frame or SILENCE
+
+    def _aim_stems(self, cur: Deck, incoming: Optional[Deck], plan: Optional[Plan], t: float) -> None:
+        """Whose voice and melody are up now: the plan's, or the booth's where a
+        hand has set one. Takes effect on the next frame of each deck."""
+        voices = getattr(plan, "voices", None) if plan is not None else None
+        for deck, up in ((cur, voices.outgoing(t) if voices else (1.0, 1.0)),
+                         (incoming, voices.incoming(t) if voices else (1.0, 1.0))):
+            if deck is not None:
+                if self.controls.stem_owner.get(deck.slot, deck.record.path) != deck.record.path:
+                    self.controls.release_stems(deck.slot)      # set for the record that was here before
+                deck.stem_target = self.controls.stem_levels(deck.slot, up)
+        splice = self._splice
+        if splice is not None:
+            splice[0].stem_target = cur.stem_target
 
     # ── the echo-out ────────────────────────────────────────────────
 
@@ -3599,6 +3785,7 @@ class CrossfadeSource(_AudioSource):
         """Both decks open, mixed by the booth's hands: the record on air (unless
         paused) and the deck played by hand, from its frame on."""
         cur_paused = cur.slot in self.paused
+        self._aim_stems(cur, hand, None, 0.0)
         out = None if cur_paused else cur.frame()
         ended = not cur_paused and out is None
         if not self._hand_on and (cur_paused or ended or cur.played >= (self._hand_k or 0)):
@@ -3641,6 +3828,7 @@ class CrossfadeSource(_AudioSource):
         self.skill_scheduler.cancel_blend()
         self.skill_scheduler.clear_active()
         if old:
+            self.controls.release_stems(old.slot)
             old.close()
         if self.current and self._on_change:
             try:
@@ -3873,6 +4061,11 @@ class RecordsSession:
             # Audio identity can require hashing each file in the crate. Keep
             # that disk work off Discord's event loop as well as the audio
             # callback; the measuring subprocess is already separate.
+            try:
+                from utils.audio import stems
+                stems.separate_in_background(crate)
+            except Exception as e:
+                log_warning(f"[records] stems not checked: {e}")
             try:
                 if not setlist.needs_build(self.graph, crate):
                     return

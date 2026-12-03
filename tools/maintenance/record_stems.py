@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Separate each record's voice and melody from its drums, once.
+
+For every record of the library without them, writes `memory/records/stems/`
+(`utils/audio/stems.py`): the voice and the melody as audio, and when each is
+heard. Records mixed by `!music records` then change voices between lines
+instead of fading one under the other, and the booth's VOCAL and MELODY buttons
+work on them.
+
+Hybrid Demucs (torchaudio's `HDEMUCS_HIGH_MUSDB_PLUS`, about 320 MB fetched
+once from pytorch.org), on the CPU, niced; about an eighth of a record's length
+each. It waits while a set is playing, and can be stopped and run again.
+
+    venv/bin/python3 tools/maintenance/record_stems.py                 what there is to do
+    nice -19 venv/bin/python3 tools/maintenance/record_stems.py --apply
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+#: What the model was trained at, and how it is fed: long enough to hear the
+#: music, short enough to hold, each joined to the last across OVERLAP_S.
+MODEL_RATE = 44100
+CHUNK_S = 30.0
+OVERLAP_S = 2.0
+#: Longer than this is a mix, not a record: never separated.
+MAX_RECORD_S = 20 * 60.0
+
+
+def set_playing() -> bool:
+    """A record being decoded for a set: an ffmpeg of the bot's, feeding a deck."""
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            args = (proc / "cmdline").read_bytes().split(b"\0")
+            if not args or not args[0].endswith(b"ffmpeg") or b"s16le" not in args or b"48000" not in args:
+                continue
+            parent = (proc / "stat").read_text().rsplit(")", 1)[1].split()[1]
+            if b"Kaiacord.py" in (Path("/proc") / parent / "cmdline").read_bytes():
+                return True
+        except (OSError, IndexError):
+            continue
+    return False
+
+
+_PARENT = os.getppid()
+_with_parent = False
+
+
+def wait_until_quiet(say) -> None:
+    told = False
+    while set_playing():
+        _leave_with_parent()
+        if not told:
+            say("a set is playing: waiting")
+            told = True
+        time.sleep(5)
+    _leave_with_parent()
+
+
+def _leave_with_parent() -> None:
+    if _with_parent and os.getppid() != _PARENT:
+        sys.exit(143)                                       # the bot has gone
+
+
+def decode(path: str):
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", path, "-f", "f32le",
+                          "-ar", str(MODEL_RATE), "-ac", "2", "pipe:1"], capture_output=True, timeout=600).stdout
+    return np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).T.copy()
+
+
+def separate(model, x, quiet):
+    """(drums, bass, melody, voice), each 2×n, of a whole record."""
+    import numpy as np
+    import torch
+    ref = x.mean(axis=0)
+    mu, sd = float(ref.mean()), float(ref.std()) + 1e-8
+    n, step, size = x.shape[1], int((CHUNK_S - OVERLAP_S) * MODEL_RATE), int(CHUNK_S * MODEL_RATE)
+    lap = int(OVERLAP_S * MODEL_RATE)
+    out = np.zeros((4, 2, n), dtype=np.float32)
+    weight = np.zeros(n, dtype=np.float32)
+    for a in range(0, n, step):
+        quiet()
+        part = x[:, a:a + size]
+        m = part.shape[1]
+        if m < lap and a:
+            break
+        fed = np.pad(part, ((0, 0), (0, max(0, lap * 2 - m))))
+        with torch.inference_mode():
+            y = model(torch.from_numpy((fed - mu) / sd)[None])[0].numpy()[:, :, :m] * sd
+        w = np.ones(m, dtype=np.float32)
+        if a:
+            k = min(lap, m)
+            w[:k] = np.linspace(0.0, 1.0, k, dtype=np.float32) + 1e-4
+        if a + m < n:
+            k = min(lap, m)
+            w[-k:] = np.minimum(w[-k:], np.linspace(1.0, 0.0, k, dtype=np.float32) + 1e-4)
+        out[:, :, a:a + m] += y * w
+        weight[a:a + m] += w
+        if a + m >= n:
+            break
+    return out / np.maximum(weight, 1e-4)
+
+
+def curve(x, rate: int):
+    import numpy as np
+    hop = MODEL_RATE // rate
+    k = x.shape[-1] // hop
+    p = np.square(x[..., :k * hop]).mean(axis=0).reshape(k, hop).mean(axis=1)
+    return 10 * np.log10(p + 1e-10)
+
+
+#: Quieter than this for GATE_S and a voice is the model's hiss.
+GATE_DB, GATE_S = -55.0, 0.10
+
+
+def gated(voice):
+    import numpy as np
+    hop = int(GATE_S * MODEL_RATE)
+    n = voice.shape[1]
+    k = int(np.ceil(n / hop))
+    p = np.pad(voice, ((0, 0), (0, k * hop - n)))
+    level = 10 * np.log10(np.square(p).mean(axis=0).reshape(k, hop).mean(axis=1) + 1e-12)
+    up = np.convolve(np.pad((level > GATE_DB).astype(np.float32), 1, mode="edge"), np.ones(3), "valid") > 0
+    gain = np.interp(np.arange(n), (np.arange(k) + 0.5) * hop, up.astype(np.float32)).astype(np.float32)
+    return voice * gain
+
+
+def chroma(x, rate: int):
+    """Twelve pitch classes `rate` times a second, of what bass and melody play:
+    each FFT bin from 55 Hz to 2 kHz to its nearest note, square-rooted so one
+    loud note is not the whole chord."""
+    import numpy as np
+    mono = x.mean(axis=0)
+    hop, size = MODEL_RATE // rate, 16384
+    k = max(0, len(mono) // hop)
+    freqs = np.fft.rfftfreq(size, 1 / MODEL_RATE)
+    use = (freqs >= 55) & (freqs <= 2000)
+    note = np.round(12 * np.log2(freqs[use] / 440.0)).astype(int) % 12
+    out = np.zeros((k, 12), dtype=np.float32)
+    win = np.hanning(size).astype(np.float32)
+    for i in range(k):
+        seg = mono[i * hop:i * hop + size]
+        if len(seg) < size:
+            seg = np.pad(seg, (0, size - len(seg)))
+        mag = np.abs(np.fft.rfft(seg * win))[use]
+        out[i] = np.sqrt(np.bincount(note, weights=mag ** 2, minlength=12))
+    return out
+
+
+def write(flac: Path, melody, voice) -> None:
+    import numpy as np
+    flac.parent.mkdir(parents=True, exist_ok=True)
+    tmp = flac.with_name(f".{flac.stem}.{os.getpid()}.tmp.flac")
+    pcm = np.clip(np.concatenate([melody, voice]).T, -1.0, 1.0).astype(np.float32)
+    try:
+        subprocess.run(["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-f", "f32le", "-ar", str(MODEL_RATE),
+                        "-ac", "4", "-i", "pipe:0", "-sample_fmt", "s16", "-compression_level", "8", str(tmp)],
+                       input=pcm.tobytes(), check=True, timeout=600)
+        os.replace(tmp, flac)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def one(model, path: str, quiet) -> dict:
+    from utils.audio import library, stems
+    identity = library.audio_signature(path)
+    found = stems.files(path)
+    if identity is None or found is None:
+        raise ValueError("no audio identity")
+    x = decode(path)
+    if x.shape[1] < 10 * MODEL_RATE:
+        raise ValueError("too short")
+    _drums, bass, melody, voice = separate(model, x, quiet)
+    # What the model leaves where nobody sings is its own hiss: taken out of the
+    # voice, so the record keeps it and the file stays small.
+    voice = gated(voice)
+    rhythm = x - melody - voice
+    m = stems.Map(curve(x, stems.RATE), curve(voice, stems.RATE), curve(melody, stems.RATE),
+                  curve(rhythm, stems.RATE), chroma(bass + melody, stems.CHROMA_RATE))
+    if library.audio_signature(path, refresh=True) != identity:
+        raise ValueError("the file changed while it was read")
+    write(found[0], melody, voice)
+    stems.save_map(found[1], m)                             # last: it says the audio is there
+    sung = sum(b - a for a, b in m.lines())
+    return {"seconds": x.shape[1] / MODEL_RATE, "sung": sung, "bytes": found[0].stat().st_size}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--apply", action="store_true", help="separate; without it, say what there is to do")
+    ap.add_argument("--catalog", type=Path, default=Path.home() / "Music" / "music" / "dj_catalog.json")
+    ap.add_argument("--crate", type=Path, help="rows of records to use instead (the bot's own list)")
+    ap.add_argument("--only", help="records whose path contains this")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    ap.add_argument("--quiet", action="store_true", help="only the last line")
+    ap.add_argument("--with-parent", action="store_true", help=argparse.SUPPRESS)   # end when the bot does
+    args = ap.parse_args()
+    global _with_parent
+    _with_parent = args.with_parent
+    try:
+        os.nice(19)
+    except OSError:
+        pass
+    from utils.audio import library, stems
+    if args.crate:
+        paths = [r["path"] for r in json.loads(args.crate.read_text(encoding="utf-8"))]
+    else:
+        paths = [r.path for r in library.load(args.catalog)]
+    if args.only:
+        paths = [p for p in paths if args.only.lower() in p.lower()]
+    todo = sets_first([p for p in dict.fromkeys(paths) if stems.audio(p) is None])
+    print(f"{len(paths)} records, {len(paths) - len(todo)} separated, {len(todo)} to do", flush=True)
+    if not args.apply or not todo:
+        return 0
+    todo = todo[:args.limit] if args.limit else todo
+    say = (lambda s: None) if args.quiet else (lambda s: print(s, flush=True))
+    # Not a second at once (the bot's background run and one by hand).
+    import fcntl
+    from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
+    stem_dir = Path(telemetry_path(str(stems.STEM_DIR)))
+    stem_dir.mkdir(parents=True, exist_ok=True)
+    lock = open(stem_dir / ".lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("already running")
+        return 0
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""                # the GPU is the model's
+    import torch
+    from torchaudio.pipelines import HDEMUCS_HIGH_MUSDB_PLUS
+    torch.set_num_threads(args.threads)
+    model = HDEMUCS_HIGH_MUSDB_PLUS.get_model().eval()
+    done = failed = 0
+    for i, path in enumerate(todo, 1):
+        quiet = lambda: wait_until_quiet(say)
+        quiet()
+        start = time.time()
+        try:
+            seconds = _seconds(path)
+            if seconds and seconds > MAX_RECORD_S:
+                say(f"[{i}/{len(todo)}] {Path(path).stem}: {seconds / 60:.0f} min, a mix — left alone")
+                continue
+            got = one(model, path, quiet)
+            done += 1
+            say(f"[{i}/{len(todo)}] {Path(path).stem[:60]}: {got['seconds']:.0f} s in {time.time() - start:.0f} s, "
+                f"sung {got['sung']:.0f} s, {got['bytes'] / 1e6:.1f} MB")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+            failed += 1
+            say(f"[{i}/{len(todo)}] {Path(path).stem[:60]}: failed — {e}")
+    print(f"separated {done}, failed {failed}, of {len(todo)}")
+    return 1 if failed and not done else 0
+
+
+def sets_first(paths: list) -> list:
+    """The records of her sets before the rest of the library."""
+    try:
+        from utils.audio import setlist
+        played = {p for s in setlist.load().get("sets") or [] for p in s}
+    except Exception:
+        played = set()
+    return sorted(paths, key=lambda p: p not in played)
+
+
+def _seconds(path: str):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                         capture_output=True, text=True, timeout=30).stdout.strip()
+    try:
+        return float(out)
+    except ValueError:
+        return None
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -11,6 +11,8 @@ on:
       - "utils/audio/records_intent.py"
       - "utils/audio/library.py"
       - "utils/audio/songmap.py"
+      - "utils/audio/stems.py"
+      - "tools/maintenance/record_stems.py"
       - "utils/audio/mixcheck.py"
       - "utils/audio/beatgrid.py"
       - "utils/audio/steadygrid.py"
@@ -22,6 +24,8 @@ on:
       - "tools/tests/unit/test_audio_identity.py"
       - "tools/tests/unit/test_audio_cache_identity.py"
       - "tools/tests/unit/test_songmap.py"
+      - "tools/tests/unit/test_stems.py"
+      - "tools/tests/unit/test_record_stems_tool.py"
       - "tools/tests/unit/test_dj_dashboard.py"
       - "tools/tests/unit/test_dj_fx.py"
       - "tools/tests/unit/test_records.py"
@@ -46,6 +50,8 @@ on:
       - "utils/audio/records_intent.py"
       - "utils/audio/library.py"
       - "utils/audio/songmap.py"
+      - "utils/audio/stems.py"
+      - "tools/maintenance/record_stems.py"
       - "utils/audio/mixcheck.py"
       - "utils/audio/beatgrid.py"
       - "utils/audio/steadygrid.py"
@@ -57,6 +63,8 @@ on:
       - "tools/tests/unit/test_audio_identity.py"
       - "tools/tests/unit/test_audio_cache_identity.py"
       - "tools/tests/unit/test_songmap.py"
+      - "tools/tests/unit/test_stems.py"
+      - "tools/tests/unit/test_record_stems_tool.py"
       - "tools/tests/unit/test_dj_dashboard.py"
       - "tools/tests/unit/test_dj_fx.py"
       - "tools/tests/unit/test_records.py"
@@ -102,6 +110,8 @@ jobs:
           tools/tests/unit/test_audio_identity.py
           tools/tests/unit/test_audio_cache_identity.py
           tools/tests/unit/test_songmap.py
+          tools/tests/unit/test_stems.py
+          tools/tests/unit/test_record_stems_tool.py
           tools/tests/unit/test_records.py
           tools/tests/unit/test_dj_fx.py
           tools/tests/unit/test_record_cues.py

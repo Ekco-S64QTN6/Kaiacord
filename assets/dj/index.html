@@ -325,6 +325,12 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
 #collapse:hover { color: var(--text); border-color: var(--cyan); }
 .btn.cue, .btn.ph { cursor: pointer; }
 .btn.ph { min-width: 54px; padding: 8px 10px; }
+.stembank { display: flex; flex-direction: column; gap: 3px; }
+.stem { font-family: var(--disp); font-size: 8px; letter-spacing: 1px; line-height: 1; padding: 4px 7px; min-width: 56px; cursor: pointer;
+  color: var(--dim); background: rgba(0,0,0,.4); border: 1px solid var(--line); border-radius: 3px; }
+.stem.on { color: #031; background: var(--green); border-color: var(--green); }
+.stem.hand { border-color: var(--pink); box-shadow: 0 0 6px rgba(255,79,216,.55); }
+.stem:disabled { opacity: .28; cursor: default; }
 .btn.ph.lit { color: #031; background: var(--cyan); border-color: var(--cyan); box-shadow: 0 0 14px rgba(0,240,255,.7); }
 .btn.off { opacity: .35; cursor: default; }
 .ov.scrub, .jog.scrub { cursor: ew-resize; }
@@ -799,6 +805,7 @@ function buildDeck(slot) {
     </div>
     <canvas class="ov" data-c="ov"></canvas>
     <div class="transport"><div class="btn cue" data-f="cue" title="free deck: hold to hear from the cue point in the headphones; while playing, back to the cue">CUE</div><div class="btn play" data-f="play" title="play / pause — the free deck starts on the beat, synced">▶ ❙❙</div><div class="btn ph" data-f="ph" title="headphones: hear this deck in this window, not on air">PHONES</div>
+      <div class="stembank"><button class="stem" data-stem="vocal" type="button" disabled>VOCAL</button><button class="stem" data-stem="melody" type="button" disabled>MELODY</button></div>
       <canvas class="phase" data-c="phase" style="flex:1"></canvas>
       <div class="meta" data-f="meta"></div></div>
     <div class="cuebank" aria-label="memory and hot cues">
@@ -1144,6 +1151,15 @@ function updateDeck(slot) {
   cue.classList.toggle("lit", !!(free && (d.state !== "playing" || byHand)));
   cue.classList.toggle("blink", !!(d && d.state === "cued")); cue.classList.toggle("off", !free);
   q(slot, '[data-f="ph"]').classList.toggle("lit", !!phonesOn[slot]);
+  for (const name of ["vocal", "melody"]) {
+    const b = q(slot, `[data-stem="${name}"]`), has = !!(d && d.stems);
+    const held = S.controls && S.controls.stems && S.controls.stems[slot] ? S.controls.stems[slot][name] : null;
+    if (b.disabled === has) b.disabled = !has;
+    b.classList.toggle("on", has && d.stems[name] >= 0.5);
+    b.classList.toggle("hand", has && held != null);
+    setTitle(b, !has ? `${name}: this record has not been separated yet`
+      : `${name}: click to turn it ${d.stems[name] >= 0.5 ? "off" : "on"}${held != null ? ", right-click to give it back to Kaia" : " — Kaia has it in a blend"}`);
+  }
   const bank = d && d.cue_bank ? d.cue_bank : {};
   const memoryPad = q(slot, '[data-cue-kind="memory"]');
   const memoryAt = Number.isFinite(bank.memory) ? bank.memory : null;
@@ -1442,6 +1458,15 @@ function slider(el, slot, name, axis, reset) {
     else if (d.hand && (d.state === "playing" || d.state === "cued")) toast(`deck ${slot} paused — ▶ starts it again on the beat`);
     else toast(`deck ${slot} starts on the next ${d.synced ? "matching beat, synced" : "beat (tempo too far to sync)"} — bring its fader up to hear it`);
   });
+  for (const name of ["vocal", "melody"]) {
+    const b = q(slot, `[data-stem="${name}"]`);
+    b.addEventListener("click", () => {
+      const d = S && S.decks && S.decks[slot];
+      if (!d || !d.stems) return;
+      post("/control", { slot, name, value: d.stems[name] >= 0.5 ? 0 : 1 });
+    });
+    b.addEventListener("contextmenu", (e) => { e.preventDefault(); post("/control", { slot, name, value: null }); toast(`deck ${slot} ${name}: back to Kaia`); });
+  }
   const cue = q(slot, '[data-f="cue"]');
   cue.addEventListener("pointerdown", (e) => {
     if (!isFree(slot)) { toast("CUE works on the free deck — the one not on air"); return; }

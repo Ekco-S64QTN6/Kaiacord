@@ -256,6 +256,12 @@ def _record(rec) -> dict:
             "bpm": rec.bpm, "key": rec.key, "genre": rec.genre}
 
 
+def _stems(d) -> Optional[dict]:
+    """The record's voice and melody as heard, where the deck has it in parts."""
+    levels = getattr(d, "stem_levels", None)
+    return None if levels is None else {"vocal": round(levels[0], 2), "melody": round(levels[1], 2)}
+
+
 def _deck(d, state: str) -> dict:
     g = d.grid
     return {**_record(d.record), "slot": d.slot, "state": state, "ratio": round(d.ratio, 5),
@@ -265,7 +271,8 @@ def _deck(d, state: str) -> dict:
             "length": round(d.end * d.ratio, 3),
             "tempo": round(g.bpm * d.ratio * d.playback_rate, 2) if g else (round(d.record.bpm * d.ratio * d.playback_rate, 2) if d.record.bpm else None),
             "grid": _grid(g), "buffering": not d.ready(5), "key_now": d.key, "semitones": d.semitones,
-            "loop": d.loop, "roll": d.roll, "bend": d.bend}
+            "loop": d.loop, "roll": d.roll, "bend": d.bend,
+            "stems": _stems(d)}
 
 
 #: How many times the booth has been launched (`open_window`, once per

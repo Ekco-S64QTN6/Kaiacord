@@ -98,7 +98,8 @@ gesture set. These are valuable foundations, not expert musical judgment.
 The current chooser still leans on pre-measured compatibility, key/tempo, genre/family, blend
 length and technical lock results. `mixcheck` answers a narrow synchronization/clash question; it
 does not grade musical taste or the emotional result. `songmap` finds structural proxies, not
-reliable vocal stems or a complete understanding of a record's arrangement. The current hands
+a complete understanding of a record's arrangement; a separated record (`stems`) adds where it sings
+and what its melody's notes are. The current hands
 choose from a small set of predetermined gestures; the existing booth is not yet full professional
 CDJ/mixer parity. Richer musical reasoning, the composable skill library, a full set-level arc,
 and audible evidence that the choices are good are still work to build.
@@ -205,8 +206,8 @@ playlist preference rebuilds set paths without re-measuring audio edges.
 This is the first cached-profile preference layer, not a complete live
 "wait for the next phrase" execution policy. In particular, a defer label only
 reorders available measured choices; when the graph has no alternative, the
-set builder retains the least-bad measured path. There is no vocal separation
-or human-confirmed taste model here. Bounded listener-directed next-pick
+set builder retains the least-bad measured path. The records' voices
+(`stems`) are not read here, and there is no human-confirmed taste model. Bounded listener-directed next-pick
 preferences are implemented separately under [#407](https://github.com/Ekco-S64QTN6/Kaiacord/issues/407).
 Unit tests prove deterministic policy behavior on fixtures, not audible
 improvement. Real-crate full-set listening and independent assessment remain
@@ -515,6 +516,28 @@ a mix that sounded wrong:
   for a skip), counted from bar one (`Grid.bar0`), and is fitted before the outgoing's last strong
   beat (`last_strong_beat`), not the end of the file: blending into a fade swaps the bass to nothing.
   Two full records sum through a soft limiter.
+- **A voice and a melody are on or off** (`stems`, 2 Dec). Bands cannot tell a singer from a synth: with the
+  incoming's mids held at `MID_HOLD`, its singer was there at −26 to −36 dB for the whole ride, rising, and at
+  the swap two melodies met. `tools/maintenance/record_stems.py` separates each record once (Hybrid Demucs, CPU,
+  its own niced process, waiting while a set plays; the bot starts it at a set for records not done, the sets'
+  records first) into `memory/records/stems/<identity>.flac` (melody L R, voice L R; about 40 MB) and `.npz`
+  (`Map`: levels at 20 Hz, notes at 2 Hz). A deck of a separated record decodes eight channels: the record, then
+  drums and bass (the record less the other two), melody and voice, taken apart before the stretch and stretched
+  as one, in middle and side. With both up it plays the record's own channels, sample for sample; otherwise the
+  parts added up, each moving a third of the way a frame (60 ms).
+  `stems.arrange` decides it per pair, with the plan, on the planner's thread:
+  - the old voice goes at the bass swap, or at the end (or the beginning) of the line it is singing there when
+    that is within `WINDOW_BARS` (2); the new one comes in after it, on a line of its own (`WAIT_BARS`, 4), at
+    full — or earlier, over the old record, when nobody sings there and the notes agree;
+  - melodies whose notes agree (`agreement` ≥ `AGREE`, measured, with the key shift counted) hand over across 16
+    beats around the swap; two that do not are never up together: the old one goes over the last bar, the new one
+    is in on the swap;
+  - the incoming's drums ride at `RHYTHM_HOLD` (0.85) instead of `MID_HOLD`, since nothing else is in them, and
+    the old record's mids hold until its line has ended.
+  `agreement` compares the two records' notes with each note's fifth and third counted as its own: over 18
+  records moved by every interval, at 0.65 it takes unison 98%, fourth and fifth 77%, semitone 2%, tritone 0. The
+  catalog's keys often disagree with it and were not used. A record without stems is mixed by its bands as before.
+  The journal's plan rows carry `voices`.
 - **Two beats play together only when they are measured to lock** (`mixcheck`). The grids put the bars
   together to within tens of ms on the records without a fixed one — the tracker sits 22 ms early on one
   record and 38 ms late on another, and moves between sections — so a plan is only a proposal. Every planned
@@ -876,7 +899,8 @@ a summary. They are the contracts the code and tests hold.
   active, preserve the existing Strudel request behavior. Keep explicit booth track paths in
   `RecordsSession.requests` and musical intent in the separate `records_intent` slot. The
   bounded records vocabulary is more/less bass, darker/brighter, build/drop and calmer/harder;
-  vocal/acapella and percussion/drum detection are unsupported and must be declined honestly.
+  vocal/acapella and percussion/drum requests are unsupported and must be declined honestly (a deck's VOCAL and
+  MELODY are the booth's buttons).
   Requests are latest-wins, one-shot and expire after 15 minutes. A pick worker already in
   flight when a request arrives must finish with its prior choice; the new intent may only
   steer a later autonomous pick. It can reorder the baseline only with meaningful positive
@@ -921,7 +945,7 @@ a summary. They are the contracts the code and tests hold.
   The manual slip-roll, jog-bend and master-echo primitives are human-operated capabilities only;
   none is an autonomous skill yet. Do not add them to the skill catalog until phrase-aware action
   contracts, composition rules, manual ownership and safe release/hand-back are implemented.
-  Permanent pitch rides, scratches, filters, stutters, further FX, vocal/percussion separation and
+  Permanent pitch rides, scratches, filters, stutters, further FX, percussion separation and
   other absent capabilities still require real #403 primitives; never fake them or expose cosmetic controls. Until #403 adds
   the shared runtime capability registry, the catalog must validate against its conservative
   current-engine allowlist and must state that this is a bridge,

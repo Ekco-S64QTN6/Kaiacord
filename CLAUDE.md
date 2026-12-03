@@ -1022,6 +1022,10 @@ that are easy to break:
 - **One voice at a time, and a record is left where it changes**: the presence band changes hands with
   the mids (`presence`), the outgoing is gone a `tail` after the swap, and an end-of-record blend goes at
   the outro or last breakdown (`songmap`), else near the end, further back only as the last resort.
+- **A voice or a melody is on or off, never half heard** (`stems`, separated once by `record_stems.py` on the CPU): old
+  voice out between lines at the swap, then the new one at full on a line of its own; two melodies overlap only where
+  their notes agree (`stems.arrange`, per pair). A part turned off is proved by separating the deck's output: ffmpeg's
+  `aformat`/`pan` mix a four-channel file's channels silently, and "off" was 3 dB. Booth: VOCAL and MELODY per deck.
 - **Two beats play together only when `mixcheck` measures them locking**; otherwise an echo-out, never a
   bare cut. It lines up **attacks** (`attack_envelope`), never low-band energy, which sits more than 15 ms from them in a
   third of pairs; a bar with a beat in one record only is **no evidence** (`shared_needed`: both in half the bars), since

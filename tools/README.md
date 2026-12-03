@@ -72,6 +72,7 @@ nobody is talking to her.
 | `fetch_radio_assets.py` | Fetches kiwiclient for `!radio`. Run once. |
 | `audition_tracks.py` | Plays each `!music` track and measures every part; `--calibrate` writes `levels.json`. |
 | `records_graph.py` | Measures which records lock with which and walks hour-long sets through them (`memory/records/graph.json`, extended, never rebuilt). The bot runs it niced when a set starts with unmeasured records. |
+| `record_stems.py` | Separates each record's voice and melody from its drums, once (`memory/records/stems/`, CPU, about 6 h for the library; needs torch and torchaudio). The bot runs it niced when a set starts with records not done; it waits while a set plays. Dry run unless `--apply`. |
 | `record_genres.py` | Gives the records filed only as "Electronic" or "Music" their genre (title, then MusicBrainz and Deezer), in the catalog and the file's tag. Dry run unless `--apply`; `--set "WORDS=GENRE"` by hand. Rebuild the sets after. |
 | `beat_ticks.py` | Caches Essentia beat positions for each record, for the mixer's grids. |
 | `band_notebook.py` | The local scanner's ledger as a notebook, one entry per frequency; `--write` updates the git-ignored `docs/reports/reference/local_band_notebook.md`, keeping its "My notes". Runs after every watch. |

@@ -44,6 +44,7 @@ Wayland).
 | 28 Nov – 2 Dec | nothing audible at all | a lock-file refresh took `davey` to 0.2, which discord.py 2.7.1 cannot drive: every frame encrypted under a key nobody holds, nothing logged | pinned below 0.2 (CLAUDE.md §1). Import success was checked; a listener was not |
 | 2 Dec | Modest Mouse into EDM | 233 of 347 genres were "Electronic", and sets asked only whether grids lock | `library.kinds`/`clash`, genres looked up, sets held to their first record's kind |
 | 2 Dec | "terrible, waited till the very end"; "abruptly switches the bass from one song to the other" | the five below, together | rebuilt: attacks, evidence, fixed grids, tempo, blend shape |
+| 2 Dec | two singers: "you can barely hear the vocals in the background of the coming in track", worst "right on the bass swap", "not even a vocal only issue" | the new singer held at −26 to −36 dB for the whole ride, rising; both melodies up across the swap whatever their notes | stems: a voice or a melody on or off, changed between lines (`stems.arrange`); VOCAL and MELODY in the booth |
 
 ### The five things wrong on 2 December
 
@@ -188,10 +189,31 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
 - **A set's own choice of partner comes from measured locks.** 163 of 347 records had no measured partner in
   October because the check refused good pairs; a gap in the graph is more often the check than the records.
 
+## Stems: what it took
+
+- **Which model**: torchaudio's Hybrid Demucs (`HDEMUCS_HIGH_MUSDB_PLUS`) on the CPU, 7.6 times faster than real
+  time on six threads, so about six hours for the library, once. Its voice is good enough to find lines by:
+  instrumental techno reads 0% sung and −60 dB, *Closing Time* each line to the tenth of a second.
+- **FLAC, not Opus**: four channels of Opus at 256 kb/s are aligned but 19 dB down, which is heard as soon as the
+  parts are taken away rather than added up. What the model leaves where nobody sings is gated out (−55 dB).
+- **Separate the render, not the plan.** The first version said the voice was off and it was 3 dB down: ffmpeg
+  calls a four-channel file *4.0*, and `aformat` or a one-to-one `pan` to another layout **mixes the channels into
+  each other without a word**. The levels looked right (−2 dB, −11 dB). Running the separator on the deck's own
+  output found it; `channelmap` takes channels by number, and
+  `test_each_part_is_in_its_own_stream_and_in_no_other` decodes tones through the whole chain.
+- **rubberband keeps left and right together for its first pair only** (`channels=together` in eight channels):
+  parts stretched as left and right came back 1.3 dB thinner added up, as middle and side 0.8.
+- **Agreement on the notes alone** put a fifth as far apart as a semitone (72% of the order right); with the fifth
+  and third of each note counted, 98%. Camelot keys from the catalog contradict the measured notes in several pairs.
+- **What it did to a blend** (each deck separated after its gains): *Rhythm Is a Dancer* into *Lay Low*, the new
+  voice was up at −36 rising to −25 dB for twelve seconds before the swap; now nothing until the swap, then −19.
+  *Weak* into *Lay Low*: −34 to −25 under the old singer for ten seconds; now nothing, and the old line ends first.
+
 ## What is still open
 
-- **Nothing has been judged by ear since the 2 Dec rebuild.** The numbers above are what could be measured.
-- Vocals: two leads at once is avoided by band and by time, not by knowing a voice (R12, vocal stems).
+- **Nothing has been judged by ear since the 2 Dec rebuild**, and the stems not at all. The numbers above are what
+  could be measured.
+- The set builder and the live pick do not read the stems: a pair is still chosen without knowing who sings where.
 - Echo-outs are the fallback for a pair that locks nowhere; they are never a substitute for a better pair.
 - Beat This! (above) for records without a fixed tempo.
 - Musical judgment itself (#402): a lock only says it can be done, not that it should be.
