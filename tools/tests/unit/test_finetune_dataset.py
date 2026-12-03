@@ -55,6 +55,12 @@ def test_ordinary_speech_passes_unchanged():
     ("zorblax, that is the third time today and it still does not work.", "bare_name_opener"),
     ("the dynamic suggests a fundamental tension, a nuanced framework with profound implications.",
      "analytic_register"),
+    ("my retrieval systems flagged it wrong. it's a b-sides record, not a studio one.", "machine_register"),
+    ("i'm designed to keep up with that sort of thing, more or less.", "machine_register"),
+    ("the sentiment is fine, if a bit late to the party this time.", "report_register"),
+    ("there's a certain efficiency in it. cuts through the formality.", "stock_wisdom"),
+    ("it's a trap of order and chaos, the illusion of structure. you'd hate it.", "abstract_register"),
+    ("a small indulgence. a moment of respite. a welcome change from the rain.", "fragment_litany"),
 ])
 def test_the_gate_names_what_it_drops(text, reason):
     assert q.clean_target(text) == (None, reason)
@@ -383,3 +389,45 @@ def test_a_picture_named_before_it_arrives_is_unseen_context():
     assert q.needs_unseen_context(words, words, "it's nice. the light is good.")
     plain = "i painted the fence today"
     assert not q.needs_unseen_context(plain, plain, "what colour?")
+
+
+def test_a_citation_of_a_picture_is_unseen_context():
+    """"[shared image]" answered with an owl in flight taught her to see pictures nobody sent."""
+    for said in ("[shared image]", "here's a different owl kaia [shared image]", "[sticker]"):
+        assert q.needs_unseen_context(said, said, "nice. the wings are blurred.")
+    assert q.needs_unseen_context("Kaia,", "Kaia,", "it's a person merging with a tree, digital roots and all, "
+                                                    "branches like a circuit board someone left outside.")
+    assert not q.needs_unseen_context("Kaia?", "Kaia?", "yeah, still here. what broke?")
+
+
+def test_targets_carry_no_dash_and_no_name(builder, tmp_path, monkeypatch):
+    """The persona forbids the dash, and an example's turns carry no names to address anyone by."""
+    assert q.clean_target("second pot \u2014 don't judge. the grinder's fussy.")[0] == \
+        "second pot, don't judge. the grinder's fussy."
+    log = ("[2026-09-20 10:00:00] Tenno Henka: coffee?\n"
+           "[2026-09-20 10:00:00] Kaia: lunch first, tenno. the tipples can wait for the afternoon.\n"
+           "[2026-09-20 10:05:00] Tenno Henka: what did ekco say\n"
+           "[2026-09-20 10:05:00] Kaia: something about ekco and the cron job running twice.\n")
+    train, evaluation, _ = _build(builder, tmp_path, monkeypatch, {"Tenno_Henka_1/interactions_20260920.md": log})
+    assert _targets(train + evaluation) == ["lunch first. the tipples can wait for the afternoon.",
+                                            "something about ekco and the cron job running twice."]
+
+
+def test_only_the_message_she_answered_is_the_user_turn(builder, tmp_path, monkeypatch):
+    """A watched channel logs everything a person says: a question about Charles Coughlin
+    minutes before was the "message" for her answer about a planted tank."""
+    log = ("[2026-09-20 10:00:00] Ekco: what power did this coughlin hold\n"
+           "[2026-09-20 10:09:00] Ekco: so the plants,\n"
+           "[2026-09-20 10:09:40] Ekco: what should go in the tank kaia?\n"
+           "[2026-09-20 10:09:40] Kaia: cubanica up front. it carpets if you leave it alone.\n")
+    train, evaluation, _ = _build(builder, tmp_path, monkeypatch, {"Ekco_1/interactions_20260920.md": log})
+    said = [m["content"] for r in train + evaluation for m in r["messages"] if m["role"] == "user"]
+    assert said == ["so the plants,\nwhat should go in the tank kaia?"]
+
+
+def test_the_check_finds_a_target_that_addresses_someone():
+    checker = _load("ft_check_test", "01f_check_dataset.py")
+    rows = {"train": [{"messages": [{"role": "user", "content": "[shared image]"},
+                                    {"role": "assistant", "content": "lunch first, tenno. the rest can wait."}]}]}
+    found = checker.check(rows, set(), {"tenno"})
+    assert {"target_addresses_someone", "user_turn_citation"} <= set(found)

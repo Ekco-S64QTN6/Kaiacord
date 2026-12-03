@@ -974,6 +974,17 @@ class PostGenerationSafetyPipeline:
                 yield m.start(1), m.end(1), m.group(1).lower()
 
     @classmethod
+    def without_vocatives(cls, text: str, names: set) -> str:
+        """`text` without the places it addresses someone in `names`."""
+        for start, end, _ in sorted(cls._vocative_spans(text, names), reverse=True):
+            head = text[:start].rstrip()
+            if head.endswith(","):
+                text = head[:-1] + text[end:]                   # "…interesting, starkind." -> "…interesting."
+            else:
+                text = text[:start] + text[end:].lstrip(" ,")    # "starkind, it's…" -> "it's…"
+        return text
+
+    @classmethod
     def without_greeting_lines(cls, history: list) -> list:
         """Her turns as the prompt shows them, without an opening line that only
         addresses someone, and without the names she addressed people by: those
@@ -990,12 +1001,7 @@ class PostGenerationSafetyPipeline:
                     rest = text[m.end():].lstrip()
                     if len(rest) >= 20:
                         text = rest
-                for start, end, _ in sorted(cls._vocative_spans(text, names), reverse=True):
-                    head = text[:start].rstrip()
-                    if head.endswith(","):
-                        text = head[:-1] + text[end:]                   # "…interesting, starkind." -> "…interesting."
-                    else:
-                        text = text[:start] + text[end:].lstrip(" ,")    # "starkind, it's…" -> "it's…"
+                text = cls.without_vocatives(text, names)
                 if text != t.get("content"):
                     t = {**t, "content": text}
             out.append(t)

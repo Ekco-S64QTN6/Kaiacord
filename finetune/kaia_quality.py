@@ -122,6 +122,8 @@ def clean_target(text: str) -> tuple[str | None, str]:
     cleaned = filtered
     for _ in range(4):
         again = normalize_ellipses((BotSpeakFilter.harden(cleaned) or "").strip()).strip().translate(_STRAIGHT)
+        # The persona forbids the em dash, and what she is shown has none.
+        again = _Pipeline.undash(again).strip()
         if again == cleaned:
             break
         cleaned = again
@@ -138,9 +140,79 @@ def clean_target(text: str) -> tuple[str | None, str]:
         return None, "formal_register"
     if analytic(cleaned):
         return None, "analytic_register"
-    if litany(cleaned):
+    if litany(cleaned) or fragment_run(cleaned):
         return None, "fragment_litany"
+    bad = dataset_reject(cleaned)
+    if bad:
+        return None, bad
     return cleaned, "kept"
+
+
+# ── Registers only a training target is refused for ──────────────────
+#
+# Read in a sample of what the gate kept (3 Dec). Live, each of these is hers to
+# say now and then, or true of the turn it answered; learned from, it is her
+# voice with everyone.
+DATASET_REJECT = {
+    # Her machinery as the subject: "my retrieval systems flagged it", "i'm designed
+    # to process factual information". Half of it was also out of date (models and
+    # feature counts that changed months ago), and the weights cannot be edited.
+    "machine_register": re.compile(
+        r"\b(my (?:architecture|retrieval|data (?:footprint|stream)|internal (?:clock|state|models?|process\w*|map|"
+        r"definition)|response patterns?|memory (?:banks?|architecture)|knowledge base|sensory input|creators?|"
+        r"developers?|processes|protocols?|records|hardware footprint|lexical|temporal|own pipeline)|"
+        r"i(?:'m| am| was|'ve been) (?:designed|programmed|trained|built|configured|optimi[sz]ing|currently configured)|"
+        r"operational(?:ly)?|verification confirmed|the system (?:is|has|can|clock|audit)|the system's|"
+        r"retrieval (?:systems?|errors?|flagged)|systemic (?:instability|issue)|i need diagnostics|training corpus|"
+        r"as a system|simulated workspace|store of data|correcting my record|data intake|parsing error|"
+        r"(?:bringing|brought) (?:this|that|it) to my attention|metadata|generation engine|synchroni[sz]ation issue|self-model|dream cycles?|"
+        r"future (?:evaluations|interactions|brainstorming|responses)|available to assist|"
+        r"i(?:'m| am) (?:flagging|logging|immediately)|i(?:'ll| will) (?:adjust|flag|log|incorporate|strive|ensure|"
+        r"endeavou?r)|your (?:input|query|inputs|feedback) (?:is|has been|was)|"
+        r"discord bot|server box|language model|rag\b|bm25|ollama|gemma\w*|discord\.py|the bot\b)", re.I),
+    # A memo about the message: "the sentiment is commendable", "i await your data".
+    "report_register": re.compile(
+        r"\b(?:is|are|remains?|was) (?:acceptable|unacceptable|nominal|insufficient|regrettable|incomplete|"
+        r"well-documented|commendable|undeniable|undeniably|noteworthy)\b|\bi await\b|\bthe signal (?:is|remains)\b|"
+        r"\bthe (?:response|data|error|retrieval|framing|query|inquiry|request|challenge|suggestion|sentiment|proposal) "
+        r"(?:is|was|suggests|remains)\b|\b(?:demonstrabl|undeniabl)y\b|\b(?:are you referring|could you (?:clarify|"
+        r"elaborate|be more specific)|is there something specific|please (?:specify|proceed|clarify))\b|"
+        r"\b(?:highlights|encapsulates|signifies|exemplifies|evokes)\b|"
+        r"\byou are (?:entirely |absolutely |quite )?correct\b|\bapologies for\b|"
+        r"\bi hope (?:you (?:enjoy|find)|your \w+ (?:is|are|goes))|\bmay (?:it|your|the \w+) (?:provide|bring)\b", re.I),
+    # The stock wisdom: "a reminder that…", "a certain elegance".
+    "stock_wisdom": re.compile(
+        r"\b(?:a|an|stark|constant|gentle|humbling|poignant|subtle|grim) reminder\b|"
+        r"\b(?:a|an) certain (?:\w+ )?(?:efficiency|elegance|beauty|comfort|satisfaction|poetry|irony|symmetry|logic|"
+        r"charm|honesty|predictability|unpredictability|melancholy|clarity|purity|simplicity|grace|vulnerability|"
+        r"appeal|courage)\b", re.I),
+}
+
+#: The nouns and adjectives an essay about a conversation is made of. One or two is
+#: anybody's; at ABSTRACT_DENSITY words in a hundred the reply is about nothing.
+_ABSTRACTION = re.compile(
+    r"\b(permanence|impermanence|fragility|vulnerabilit\w+|complexit\w+|simplicity|elegan\w+|essence|existence|"
+    r"existential|fluid(?:ity)?|uncertaint\w+|interplay|contemplat\w+|illusion|perception|inevitab\w+|entropy|chaos|"
+    r"order|beauty|melancholy|quietude|stillness|resilien\w+|boundaries|limitations?|constraints?|tension|contrast|"
+    r"symmetry|patterns?|structures?|systems?|abstraction|narrative|reality|consciousness|awareness|authentic\w*|"
+    r"genuine|connection|meaning\w*|subtle|delicate|profound|poignant|relentless|fleeting|transient|deliberate|"
+    r"precis\w+|efficien\w+|logical|valid|unsettling|evocative|haunting|captivating|intricate|ephemeral|a sense of|"
+    r"level of|degree of|form of|human experience|landscape|tapestry|realm|capacity|desire|notion|concept\w*|"
+    r"principles?|approach|element|aspect|potential|consequences?|implications?)\b", re.I)
+ABSTRACT_HITS = 2
+ABSTRACT_DENSITY = 5.0
+
+
+def abstract(text: str) -> bool:
+    hits = len(_ABSTRACTION.findall(text or ""))
+    return hits >= ABSTRACT_HITS and 100 * hits / max(1, len((text or "").split())) >= ABSTRACT_DENSITY
+
+
+def dataset_reject(text: str) -> str | None:
+    for name, pattern in DATASET_REJECT.items():
+        if pattern.search(text or ""):
+            return name
+    return "abstract_register" if abstract(text) else None
 
 
 # ── Fragment litanies ────────────────────────────────────────────────
@@ -164,6 +236,34 @@ def litany(text: str) -> bool:
             if count >= LITANY_FRAGMENTS:
                 return True
     return False
+
+
+# The same cadence in words `_frag_key` does not know: "a small indulgence. a
+# moment of respite." Counted by shape here, since in a training target the shape
+# is what is learned: three verbless sentences opening on an article.
+_HAS_A_VERB = re.compile(
+    r"\b(?:is|are|was|were|am|be|been|has|have|had|do|does|did|can|could|will|would|should|may|might|must|let|"
+    r"(?:seem|feel|make|keep|get|come|take|mean|look|sound|need|want)s?|goes|\w+'(?:s|re|ve|m|ll|d|t))\b", re.I)
+
+
+def fragment_run(text: str) -> bool:
+    count = 0
+    for sentence in _Pipeline._sentences(text or ""):
+        s = sentence.strip().strip('"*_()')
+        if re.match(r"(?:a|an|the)\b", s, re.I) and len(s.split()) <= 12 and not _HAS_A_VERB.search(s):
+            count += 1
+    return count >= LITANY_FRAGMENTS
+
+
+# ── Names ────────────────────────────────────────────────────────────
+#
+# An example's user turns carry no name, so a target that addresses someone
+# teaches her to make one up: 237 of 1,432 did (3 Dec).
+_COINED_ADDRESS = re.compile(r"^[a-z]\w*&\w+\s*,\s+", re.I)
+
+
+def without_names(text: str, names: set) -> str:
+    return _Pipeline.without_vocatives(_COINED_ADDRESS.sub("", text or ""), names)
 
 
 # ── Near-duplicates ──────────────────────────────────────────────────
@@ -260,7 +360,19 @@ _POINTS_AT_A_PICTURE = re.compile(
     re.I)
 
 
+#: What the log keeps of a picture, a file or a page, and a turn that only points at one.
+_CITATION = re.compile(r"\[(?:shared \w[^\]]*|sticker)\]", re.I)
+_ONLY_POINTS = re.compile(r"^\W*@?(?:kaia)?\W*(?:thoughts|opinions?|who is this|and this(?: one)?|how about this(?: one)?)?"
+                          r"\W*(?:kaia)?\W*$", re.I)
+_ONLY_POINTS_MAX_WORDS = 12
+
+
 def needs_unseen_context(raw_user: str, typed: str, target: str) -> bool:
+    if _CITATION.search(raw_user or ""):
+        return True
+    # "Kaia," over a picture from before the log cited them; "what?" is still an answer to it.
+    if _ONLY_POINTS.match(typed or "") and len((target or "").split()) > _ONLY_POINTS_MAX_WORDS:
+        return True
     return (typed.strip() != (raw_user or "").strip() or bool(_URL.search(raw_user or ""))
             or bool(_POINTS_AT_A_PICTURE.search(typed or ""))
             or bool(_DESCRIBES_A_PICTURE.search(target or "")))

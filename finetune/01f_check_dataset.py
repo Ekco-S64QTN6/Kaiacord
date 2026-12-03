@@ -10,8 +10,9 @@ reach training unnoticed:
   identity answers and reviewed rewrites are trusted);
 * no target appears twice, and none appears in both train and eval;
 * every example fits the training window in real tokens;
+* no target addresses anyone by name (the example's turns carry none);
 * user turns hold what a person typed: no enricher blocks, no links, no
-  placeholder prompts.
+  placeholder prompts, and no citation of a picture the model cannot see.
 
     python finetune/01f_check_dataset.py          # report; exit 1 on any finding
     python finetune/01f_check_dataset.py --show 5 # print up to five examples of each finding
@@ -42,7 +43,7 @@ def _builder():
     return mod
 
 
-def check(rows: dict[str, list[dict]], trusted: set[str]) -> dict[str, list[str]]:
+def check(rows: dict[str, list[dict]], trusted: set[str], names: set[str] = frozenset()) -> dict[str, list[str]]:
     findings: dict[str, list[str]] = defaultdict(list)
     where: dict[str, set[str]] = defaultdict(set)
     counts: Counter = Counter()
@@ -59,12 +60,16 @@ def check(rows: dict[str, list[dict]], trusted: set[str]) -> dict[str, list[str]
                         findings["user_turn_scaffolding"].append(f"{label} {text[:80]!r}")
                     elif q._URL.search(text):
                         findings["user_turn_link"].append(f"{label} {text[:80]!r}")
+                    elif q._CITATION.search(text):
+                        findings["user_turn_citation"].append(f"{label} {text[:80]!r}")
                 elif m["role"] == "assistant":
                     key = text.strip().lower()
                     counts[key] += 1
                     where[key].add(split)
                     if text.strip() in trusted:
                         continue
+                    if q.without_names(text, set(names)) != text:
+                        findings["target_addresses_someone"].append(f"{label} {text[:80]!r}")
                     cleaned, why = q.clean_target(text)
                     if cleaned is None:
                         findings[f"target_{why}"].append(f"{label} {text[:80]!r}")
@@ -90,11 +95,12 @@ def main() -> int:
             return 1
         rows[split] = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
 
-    trusted = {a for _, a in _builder().IDENTITY}
+    builder = _builder()
+    trusted = {a for _, a in builder.IDENTITY}
     trusted |= {r["text"].strip() for r in q.load_reviews().values() if r["decision"] == "edit"}
 
     print(f"train {len(rows['train'])} examples, eval {len(rows['eval'])}")
-    findings = check(rows, trusted)
+    findings = check(rows, trusted, builder.speaker_names())
     if not findings:
         print("OK: every target passes today's rules; no duplicates, leaks or overlong examples.")
         return 0

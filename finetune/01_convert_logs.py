@@ -16,6 +16,10 @@ How an example is made:
   spans two sessions — or two people. (The previous builder slid its windows
   across the whole corpus, pairing the end of one person's day with the start
   of another's.)
+* **The message she answered.** A watched channel logs everything a person says,
+  so a run of their lines before a reply holds talk that was not to her; only
+  lines within `MERGE_GAP_S` of each other are one message. And nobody is named:
+  the example's turns carry no names, so her addressing someone is taken out.
 * **Each target once.** A session's usable exchanges are cut into consecutive,
   non-overlapping windows of up to `WINDOW` exchanges. Overlapping windows put
   one reply into several examples, and since every model turn carries loss,
@@ -65,6 +69,7 @@ OUTPUT_DIR = HERE / "dataset"
 
 WINDOW = 3
 SESSION_GAP_MIN = 30
+MERGE_GAP_S = 120        # a remark older than this was not part of the message she answered
 EVAL_SHARE = 10          # percent of sessions held out
 # Most a single person may make of the train targets. Starkind was 49% of them
 # (30 Oct): the adapter would learn the register of one person's conversations
@@ -130,7 +135,12 @@ def sessions(turns: list[Turn]) -> list[list[Turn]]:
         m: list[Turn] = []
         for t in s:
             if m and m[-1].role == t.role:
-                m[-1].content = (m[-1].content + "\n" + t.content).strip()
+                # What someone said in the channel earlier is not what she answered:
+                # only the lines just before the reply are its message.
+                stale = (t.role == "user" and t.ts and m[-1].ts
+                         and (t.ts - m[-1].ts).total_seconds() > MERGE_GAP_S)
+                m[-1].content = t.content if stale else (m[-1].content + "\n" + t.content).strip()
+                m[-1].ts = t.ts or m[-1].ts
             else:
                 m.append(Turn(t.role, t.content, t.ts))
         merged.append(m)
@@ -152,6 +162,18 @@ def log_files() -> list[Path]:
             continue
         files += sorted(p for p in d.iterdir() if re.match(r"interactions_.*\.(md|txt)$", p.name))
     return files
+
+
+def speaker_names() -> set[str]:
+    """Every name someone in the logs goes by: each speaker's, its first word, and their folder's."""
+    names: set[str] = set()
+    for path in log_files():
+        names.add(path.parent.name.rsplit("_", 1)[0].replace("_", " "))
+        for m in re.finditer(r"^\[\d{4}-\d{2}-\d{2} [\d:]{8}\] ([^:\n]{2,32}):",
+                             path.read_text(encoding="utf-8", errors="replace"), re.M):
+            names.add(m.group(1).strip())
+    names |= {n.split()[0] for n in names if len(n.split()) > 1 and len(n.split()[0]) >= 4}
+    return {n.lower() for n in names if len(n) >= 3 and n.lower() != "kaia" and not n.startswith("social ")}
 
 
 IDENTITY = [
@@ -238,6 +260,7 @@ def build(reviewed_only: bool = False) -> tuple[list[dict], list[dict], dict]:
 
     train_windows: list[tuple[str, str, list]] = []   # (person, window id, window)
     reviewed_targets: set[str] = set()
+    names = speaker_names()
 
     for path in log_files():
         person = path.parent.name.rsplit("_", 1)[0]
@@ -251,7 +274,7 @@ def build(reviewed_only: bool = False) -> tuple[list[dict], list[dict], dict]:
                     continue
                 stats["exchanges_read"] += 1
                 user = clean_user(u.content)
-                target, why = q.clean_target(a.content) if user else (None, "user_turn_empty")
+                target, why = q.clean_target(q.without_names(a.content, names)) if user else (None, "user_turn_empty")
                 if target is not None and q.echoes(user, target):
                     target, why = None, "echoes_the_message"
                 if target is not None and q.needs_unseen_context(u.content, user, target):
