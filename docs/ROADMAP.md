@@ -132,7 +132,7 @@ contains 780 file blobs (686 Python and 94 non-Python). The ledger excludes itse
 779 rows; all 779 remain `not_reviewed`. This preserves the rule that reading a file during a
 targeted investigation does not automatically count as a completed manifest-backed review.
 
-On 2 Dec the ledger covers 805 files, 92 of them reviewed at their current blob (a change sends a file back to not reviewed); the rest wait.
+On 3 Dec the ledger covers 822 files, 85 of them reviewed at their current blob (a change sends a file back to not reviewed); the rest wait.
 
 One suspected live-write-guard symlink bypass was checked and disproved: the current guard resolves
 both the checkout root and candidate path with `realpath()`, and its regression tests exercise a
