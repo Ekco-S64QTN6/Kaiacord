@@ -345,6 +345,36 @@ def _forget_store(key: int) -> None:
     _VEC_STORE_LOCKS.pop(key, None)
 
 
+def install_fast_vector_load() -> None:
+    """Read a SimpleVectorStore file without llama_index's generic decoder.
+
+    `SimpleVectorStoreData.from_dict` asks, in Python, what type each float of
+    each embedding is: eight million of them, some 40 s at every boot with the
+    interpreter held — and whatever played meanwhile broke up. The file is
+    three plain dictionaries; anything else is left to llama_index."""
+    try:
+        import json
+        import os
+        from llama_index.core.vector_stores.simple import SimpleVectorStore, SimpleVectorStoreData
+    except Exception:
+        return
+    if getattr(SimpleVectorStore, "_kaia_fast_load", False):
+        return
+    original = SimpleVectorStore.from_persist_path.__func__
+
+    def from_persist_path(cls, persist_path, fs=None):
+        if fs is None and os.path.isfile(persist_path):
+            with open(persist_path, "rb") as fh:
+                raw = json.load(fh)
+            if isinstance(raw, dict) and set(raw) == {"embedding_dict", "text_id_to_ref_doc_id", "metadata_dict"} \
+                    and all(isinstance(v, dict) for v in raw.values()):
+                return cls(SimpleVectorStoreData(**raw))
+        return original(cls, persist_path, fs=fs)
+
+    SimpleVectorStore.from_persist_path = classmethod(from_persist_path)
+    SimpleVectorStore._kaia_fast_load = True
+
+
 def install_fast_vector_query() -> None:
     """Route SimpleVectorStore's top-k queries — filtered and node-restricted
     ones included — through the cached matrix. Non-default modes keep

@@ -281,7 +281,12 @@ def snapshot(session) -> dict:
     renderer lock; they are cached and never run on the 20 ms audio path.
     """
     if session is None or session.source is None:
-        return {"live": False, "t": time.time(), "launch": _launch}
+        try:
+            from utils.audio import voice_busy
+            loading = voice_busy.loading()
+        except ImportError:
+            loading = {}
+        return {"live": False, "t": time.time(), "launch": _launch, "loading": loading}
     src = session.source
     mood = _mood()
     with src._lock:

@@ -338,6 +338,11 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
   text-shadow: 0 0 22px rgba(0,240,255,.8), 4px 0 0 rgba(255,47,209,.6); }
 #idle .sub { text-align: center; color: var(--dim); letter-spacing: 3px; margin-top: 18px; font-size: 14px; }
 #idle .sub b { color: var(--pink); }
+#loadbar { display: none; width: min(460px, 70vw); margin: 26px auto 0; }
+#loadbar.show { display: block; }
+#loadbar .rail { height: 8px; border: 1px solid var(--cyan); border-radius: 5px; overflow: hidden; }
+#loadbar .fill { height: 100%; width: 0; background: var(--cyan); transition: width .3s linear; }
+#loadbar .what { text-align: center; color: var(--cyan); letter-spacing: 2px; margin-bottom: 8px; font-size: 13px; }
 
 /* ── responsive layouts ────────────────────────────────────────────
    The default is the full desktop booth. Below these breakpoints the
@@ -456,7 +461,7 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
 <body>
 <canvas id="fxbg"></canvas><canvas id="fxtop"></canvas>
 <div id="toast"></div>
-<div id="idle"><div><div class="big">KAIA · BOOTH</div><div class="sub">NO SET RUNNING — <b>!music records</b> IN DISCORD</div></div></div>
+<div id="idle"><div><div class="big">KAIA · BOOTH</div><div class="sub">NO SET RUNNING — <b>!music records</b> IN DISCORD</div><div id="loadbar"><div class="what"></div><div class="rail"><div class="fill"></div></div></div></div></div>
 <div id="app">
   <header>
     <div class="logo">KAIA<span>//</span>BOOTH</div>
@@ -2337,10 +2342,17 @@ function loadNews() {
 setInterval(() => { if (!document.hidden) loadCrate(); }, 10000);
 
 function esc(s) { return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+// Before a set starts: what it is waiting for, and how far that has got.
+function showLoading(l) {
+  const bar = $("loadbar"); bar.classList.toggle("show", !!l.label);
+  if (!l.label) return;
+  setText(bar.querySelector(".what"), l.label.toUpperCase() + (l.total ? ` ${l.done}/${l.total}` : " …"));
+  setStyle(bar.querySelector(".fill"), "width", l.total ? `${Math.round(100 * l.done / l.total)}%` : "100%");
+}
 function updateHeader() {
   const d = new Date(); setText($("clock"), d.toTimeString().slice(0, 8));
   const live = S && S.live; $("idle").classList.toggle("show", !live); $("livedot").classList.toggle("live", !!live);
-  if (!live) return;
+  if (!live) return showLoading((S && S.loading) || {});
   setText($("chan"), "#" + (S.channel || "voice"));
   setText($("uptime"), fmt(Date.now() / 1000 - S.started));
   setText($("played"), String(S.played)); setText($("ears"), String((S.listeners || []).length));

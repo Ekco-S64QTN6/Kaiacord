@@ -678,3 +678,27 @@ def test_matches_is_not_rebuilt_under_a_moving_jog(booth):
             assert rebuilt <= 1
         finally:
             browser.close()
+
+
+def test_the_idle_booth_shows_what_the_music_is_waiting_for(monkeypatch):
+    """Before a set starts there is nothing to draw but how far the load has got."""
+    from utils.audio import voice_busy
+    monkeypatch.setattr(D, "_cfg", lambda key, default=None: 0 if key == "dj_dashboard_port" else default)
+    base = D.serve()
+    voice_busy._loading.clear()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1600, "height": 900})
+            page.goto(base)
+            page.wait_for_selector("#idle.show")
+            assert not page.locator("#loadbar").is_visible()
+            voice_busy.loading_step("indices", "loading her memory", 3, 5)
+            page.wait_for_selector("#loadbar.show", timeout=5000)
+            assert "LOADING HER MEMORY 3/5" in page.locator("#loadbar .what").inner_text()
+            assert page.evaluate("document.querySelector('#loadbar .fill').style.width") == "60%"
+            voice_busy.loading_done("indices")
+            page.wait_for_selector("#loadbar.show", state="detached", timeout=5000)
+            browser.close()
+    finally:
+        voice_busy._loading.clear()

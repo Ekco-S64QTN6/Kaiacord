@@ -132,6 +132,103 @@ def test_the_profile_writer_does_not_shadow_its_own_import():
     assert not local
 
 
+@pytest.fixture
+def nothing_loading():
+    voice_busy._loading.clear()
+    yield
+    voice_busy._loading.clear()
+
+
+def test_what_is_loading_is_known_until_it_is_done(nothing_loading, monkeypatch):
+    assert voice_busy.loading() == {}
+    voice_busy.loading_step("indices", "loading her memory", 2, 5)
+    voice_busy.loading_step("refresh", "reading")
+    assert voice_busy.loading() == {"label": "loading her memory", "done": 2, "total": 5}
+    voice_busy.loading_done("indices")
+    assert voice_busy.loading()["label"] == "reading"
+    later = voice_busy.time.monotonic() + voice_busy.LOADING_STALE_S + 1
+    monkeypatch.setattr(voice_busy.time, "monotonic", lambda: later)
+    assert voice_busy.loading() == {}                       # a loader that died holds nothing back for good
+
+
+def test_the_index_load_and_the_refresh_say_they_are_running(nothing_loading):
+    from utils.core import kaia_rag_indexer as ki
+    seen = []
+
+    @ki._says_when_loaded("indices")
+    def load(fail):
+        ki._say_loading("indices", "loading her memory", 1, 5)
+        seen.append(voice_busy.loading())
+        if fail:
+            raise ValueError("corrupt")
+
+    load(False)
+    assert seen == [{"label": "loading her memory", "done": 1, "total": 5}] and voice_busy.loading() == {}
+    with pytest.raises(ValueError):
+        load(True)
+    assert voice_busy.loading() == {}
+    src = open(ki.__file__).read()
+    assert '@_says_when_loaded("indices")\n    def _initialize_indices' in src
+    refresh = src[src.index("async def refresh_knowledge_base"):]
+    assert refresh.index('_say_loading("refresh"') < refresh.index("finally:\n            _loading_over(\"refresh\")")
+
+
+def _message():
+    from unittest.mock import AsyncMock
+    sent = types.SimpleNamespace(edit=AsyncMock())
+    return types.SimpleNamespace(channel=types.SimpleNamespace(send=AsyncMock(return_value=sent))), sent
+
+
+def test_the_music_waits_for_a_load_and_says_how_far_it_is(nothing_loading, monkeypatch):
+    from utils.commands import music_handler as mh
+    monkeypatch.setattr(mh, "_LOADING_POLL_S", 0.01)
+    monkeypatch.setattr(mh, "_BOOT_S", 0.0)
+    msg, sent = _message()
+    voice_busy.loading_step("indices", "loading her memory", 0, 5)
+
+    async def run():
+        waiting = asyncio.create_task(mh.wait_for_loading(None, msg))
+        await asyncio.sleep(0.05)
+        voice_busy.loading_step("indices", "loading her memory", 3, 5)
+        await asyncio.sleep(0.05)
+        assert not waiting.done()
+        voice_busy.loading_done("indices")
+        await asyncio.wait_for(waiting, 2)
+
+    asyncio.run(run())
+    shown = [c.kwargs["embed"].description for c in msg.channel.send.await_args_list + sent.edit.await_args_list]
+    assert "0/5" in shown[0] and any("3/5" in s for s in shown) and "loaded" in shown[-1]
+
+
+def test_the_music_waits_for_a_start_that_has_not_begun_to_load(nothing_loading, monkeypatch):
+    """She answers commands some seconds before her memory starts loading."""
+    from utils.commands import music_handler as mh
+    ctx = types.SimpleNamespace(rag=types.SimpleNamespace(_initialized=False))
+    monkeypatch.setattr(mh, "_PROCESS_STARTED", mh.time.monotonic())
+    assert mh.loading_now(ctx)["label"] == "starting up"
+    ctx.rag._initialized = True
+    assert mh.loading_now(ctx) == {}
+    ctx.rag._initialized = False                             # a load that failed never becomes true
+    monkeypatch.setattr(mh, "_PROCESS_STARTED", mh.time.monotonic() - mh._BOOT_S - 1)
+    assert mh.loading_now(ctx) == {}
+
+
+def test_nothing_loading_means_no_wait_and_no_message(nothing_loading, monkeypatch):
+    from utils.commands import music_handler as mh
+    monkeypatch.setattr(mh, "_BOOT_S", 0.0)
+    msg, _ = _message()
+    asyncio.run(asyncio.wait_for(mh.wait_for_loading(None, msg), 1))
+    msg.channel.send.assert_not_awaited()
+
+
+def test_both_ways_of_starting_music_wait_for_a_load():
+    import inspect
+    from utils.commands import music_handler as mh
+    handler, records = inspect.getsource(mh.handle_music_command), inspect.getsource(mh._records_locked)
+    assert handler.index("await wait_for_loading(") < handler.index("await start_session(")
+    assert records.index("await wait_for_loading(") < records.index("start_records(")
+
+
 def test_a_refresh_asked_for_during_records_waits_as_a_trigger(records_playing, monkeypatch):
     """The boot refresh and the news refresh ran into a set started 30 s after
     boot (24 Oct); with indices loaded, a refresh under the music is left for

@@ -69,6 +69,71 @@ def _parse(parts: list[str]) -> tuple[str, str | None, str]:
     return verb, genre, request
 
 
+#: How long a set waits for whatever is loading before it starts regardless.
+_LOADING_WAIT_S = 120.0
+_LOADING_POLL_S = 1.5
+#: Her memory not loaded counts as loading this long after the process started:
+#: commands are answered some seconds before the load begins. Past it, it failed.
+_BOOT_S = 120.0
+_PROCESS_STARTED = time.monotonic()
+
+
+def loading_now(ctx) -> dict:
+    """What a set would be played into: `voice_busy.loading`, or the start that
+    has not got as far as loading anything yet."""
+    from utils.audio import voice_busy
+    now = voice_busy.loading()
+    if now or time.monotonic() - _PROCESS_STARTED > _BOOT_S:
+        return now
+    if getattr(getattr(ctx, "rag", None), "_initialized", True) is False:
+        return {"label": "starting up", "done": 0, "total": 0}
+    return {}
+
+
+def loading_bar(now: dict) -> str:
+    """What is loading and how far it is, as a line."""
+    total, done = now.get("total", 0), now.get("done", 0)
+    if not total:
+        return f"{now['label']} …"
+    cells = 12
+    full = min(cells, int(cells * done / total))
+    return f"{now['label']} {'▰' * full}{'▱' * (cells - full)} {done}/{total}"
+
+
+async def wait_for_loading(ctx, msg) -> None:
+    """Nothing is played into a load (`voice_busy.loading`): the first minute
+    after a start, or a big read of new documents, takes the interpreter from
+    the mixer for hundreds of milliseconds at a time. Says what it is waiting
+    for and how far it has got, then goes on."""
+    now = loading_now(ctx)
+    if not now:
+        return
+    box_text = lambda s: notice(f"⏳ {s}\ni'll start the music when that's done.")
+    sent = await msg.channel.send(embed=box_text(loading_bar(now)))
+    deadline = time.monotonic() + _LOADING_WAIT_S
+    shown, quiet = loading_bar(now), 0
+    while time.monotonic() < deadline:
+        await asyncio.sleep(_LOADING_POLL_S)
+        now = loading_now(ctx)
+        if not now:
+            quiet += 1
+            if quiet >= 2:                          # one load follows another at a start
+                break
+            continue
+        quiet = 0
+        line = loading_bar(now)
+        if line != shown:
+            shown = line
+            try:
+                await sent.edit(embed=box_text(line))
+            except Exception:                       # the message was deleted, or Discord was slow
+                pass
+    try:
+        await sent.edit(embed=notice("loaded — bringing the music up."))
+    except Exception:
+        pass
+
+
 async def handle_music_command(ctx, msg, send_kaia_response):
     if not config.get("music.enabled", True):
         await msg.channel.send(embed=notice("the music engine is switched off."))
@@ -79,7 +144,7 @@ async def handle_music_command(ctx, msg, send_kaia_response):
 
     parts = msg.content.strip().split()
     if len(parts) > 1 and parts[1].lower() in _RECORDS:
-        return await _records(msg, " ".join(parts[2:]))
+        return await _records(ctx, msg, " ".join(parts[2:]))
     from utils.audio.records import get_records
     crate_session = get_records(msg.guild.id)
     if len(parts) > 1 and parts[1].lower() in _BOOTH:                 # with or without a set running
@@ -201,6 +266,11 @@ async def handle_music_command(ctx, msg, send_kaia_response):
         return
 
     _last_start[msg.guild.id] = now
+    _starting.add(msg.guild.id)
+    try:
+        await wait_for_loading(ctx, msg)
+    finally:
+        _starting.discard(msg.guild.id)
     why = ""
     if not genre:
         # Her pick: mood and the hour. The configured default is only the
@@ -264,13 +334,13 @@ def _records_status(session) -> discord.Embed:
     return e
 
 
-async def _records(msg, query: str) -> None:
+async def _records(ctx, msg, query: str) -> None:
     """Start records; automatic global rotation is one cross-guild transaction."""
     if query:
-        return await _records_locked(msg, query)
+        return await _records_locked(ctx, msg, query)
     from utils.audio import setlist
     async with setlist.rotation_transaction():
-        return await _records_locked(msg, query)
+        return await _records_locked(ctx, msg, query)
 
 
 async def _commit_records_rotation(setlist, graph, crate) -> bool:
@@ -289,7 +359,7 @@ async def _commit_records_rotation(setlist, graph, crate) -> bool:
         raise
 
 
-async def _records_locked(msg, query: str) -> None:
+async def _records_locked(ctx, msg, query: str) -> None:
     """Start a set while the caller owns the global rotation transaction."""
     from utils.audio import library, records
     voice_state = getattr(msg.author, "voice", None)
@@ -300,6 +370,12 @@ async def _records_locked(msg, query: str) -> None:
     if not (perms.connect and perms.speak):
         return await msg.channel.send(embed=notice(f"i can't speak in {channel.name}.", error=True))
 
+    if loading_now(ctx):
+        # The booth up now, with its load bar, rather than with the first record.
+        from utils.audio import dj_dashboard
+        opening = asyncio.create_task(asyncio.to_thread(dj_dashboard.open_window))
+        opening.add_done_callback(lambda t: t.cancelled() or t.exception())
+        await wait_for_loading(ctx, msg)
     crate = await asyncio.to_thread(library.load, config.get("music.library_catalog", "") or "")
     if not crate:
         return await msg.channel.send(embed=notice(

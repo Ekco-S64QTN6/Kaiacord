@@ -7,8 +7,43 @@ of it: each reflection it writes is indexed and the index persisted, and on
 5 Oct a records set ran into it and the voice thread came back 60–170 ms late
 fifteen times in five minutes. Background work that can wait asks this first
 and waits.
+
+The other way round, music waits for what cannot (`loading`): a set started into
+the boot's index load opened on 674 dropped buffers. Whatever holds the
+interpreter says so here, and a set is not started until it is done.
 """
 from __future__ import annotations
+
+import threading
+import time
+
+_loading: dict[str, dict] = {}
+_loading_lock = threading.Lock()
+#: A loader that died without saying so holds the music back no longer than this.
+LOADING_STALE_S = 180.0
+
+
+def loading_step(key: str, label: str, done: int = 0, total: int = 0) -> None:
+    """Something heavy is running: `label` to show, `done` of `total` parts of
+    it (0 of 0: no telling)."""
+    with _loading_lock:
+        _loading[key] = {"label": label, "done": int(done), "total": int(total), "at": time.monotonic()}
+
+
+def loading_done(key: str) -> None:
+    with _loading_lock:
+        _loading.pop(key, None)
+
+
+def loading() -> dict:
+    """What is loading now ({"label", "done", "total"}), or {} when nothing is."""
+    now = time.monotonic()
+    with _loading_lock:
+        for key in [k for k, v in _loading.items() if now - v["at"] > LOADING_STALE_S]:
+            _loading.pop(key)
+        for v in _loading.values():
+            return {"label": v["label"], "done": v["done"], "total": v["total"]}
+    return {}
 
 
 def playing() -> str:
@@ -18,6 +53,8 @@ def playing() -> str:
         for s in list(records._sessions.values()):
             if not getattr(s, "_closing", False):
                 return f"records in {s.channel_name}"
+        if records._starting:
+            return "a records set about to start"
     except Exception:
         pass
     try:

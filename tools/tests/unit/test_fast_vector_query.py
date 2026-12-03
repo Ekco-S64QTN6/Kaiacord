@@ -224,3 +224,32 @@ def test_vector_store_delete_waits_for_a_query_snapshot(monkeypatch):
     monkeypatch.setattr(kr, "_store_matrix", original_matrix)
     got = store.query(VectorStoreQuery(query_embedding=[1.0] * 16, similarity_top_k=20))
     assert "id0" not in got.ids
+
+
+def test_a_saved_store_loads_the_same_without_the_generic_decoder(tmp_path, monkeypatch):
+    """It asked what type each float was, in Python: 40 s of every boot, with the
+    interpreter held and whatever was playing broken up."""
+    from llama_index.core.vector_stores import simple
+    kr.install_fast_vector_load()
+    store, _ = _store(40)
+    path = str(tmp_path / "default__vector_store.json")
+    store.persist(path)
+    plain = simple.SimpleVectorStoreData.from_dict(__import__("json").load(open(path)))
+
+    def refused(*_a, **_k):
+        raise AssertionError("the generic decoder ran")
+
+    monkeypatch.setattr(simple.SimpleVectorStoreData, "from_dict", refused)
+    data = simple.SimpleVectorStore.from_persist_path(path).data
+    assert data.embedding_dict == plain.embedding_dict and data.metadata_dict == plain.metadata_dict
+    assert data.text_id_to_ref_doc_id == plain.text_id_to_ref_doc_id
+    assert isinstance(next(iter(data.embedding_dict.values()))[0], float)
+
+
+def test_a_store_file_of_another_shape_is_left_to_llama_index(tmp_path):
+    from llama_index.core.vector_stores import simple
+    kr.install_fast_vector_load()
+    path = tmp_path / "default__vector_store.json"
+    path.write_text('{"embedding_dict": {"a": [1.0, 2.0]}}')
+    data = simple.SimpleVectorStore.from_persist_path(str(path)).data
+    assert data.embedding_dict == {"a": [1.0, 2.0]} and data.metadata_dict == {}

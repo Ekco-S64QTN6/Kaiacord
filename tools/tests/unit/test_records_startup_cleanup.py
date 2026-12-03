@@ -195,7 +195,7 @@ def test_failed_records_voice_start_does_not_consume_the_set_rotation(monkeypatc
         raise RuntimeError("voice player failed")
 
     handler, msg, calls, chosen = _records_command_fixture(monkeypatch, fail, tmp_path)
-    asyncio.run(handler._records(msg, ""))
+    asyncio.run(handler._records(None, msg, ""))
 
     assert calls == ["start"]
     assert msg.channel.send.await_count == 1
@@ -206,7 +206,7 @@ def test_successful_records_start_commits_rotation_after_session_start(monkeypat
         return object()
 
     handler, msg, calls, chosen = _records_command_fixture(monkeypatch, succeed, tmp_path)
-    asyncio.run(handler._records(msg, ""))
+    asyncio.run(handler._records(None, msg, ""))
 
     assert calls == ["start", "advance"]
     msg.channel.send.assert_awaited_once()
@@ -291,9 +291,9 @@ def test_two_guilds_reserve_different_global_set_slots(monkeypatch, tmp_path):
         )
 
     async def run():
-        first = asyncio.create_task(handler._records(message(101), ""))
+        first = asyncio.create_task(handler._records(None, message(101), ""))
         await first_started.wait()
-        second = asyncio.create_task(handler._records(message(202), ""))
+        second = asyncio.create_task(handler._records(None, message(202), ""))
         # Confirm the second command reached the lock boundary, then prove it
         # cannot enter the selection/start phase before the first commit.
         await second_waiting.wait()
@@ -372,12 +372,12 @@ def test_cancelled_voice_command_drains_rotation_commit_before_unlocking(monkeyp
         )
 
     async def run():
-        first = asyncio.create_task(handler._records(message(101), ""))
+        first = asyncio.create_task(handler._records(None, message(101), ""))
         assert await asyncio.to_thread(commit_entered.wait, 2.0)
 
         # The records session is live and its rotation commit is in a worker.
         first.cancel()
-        second = asyncio.create_task(handler._records(message(202), ""))
+        second = asyncio.create_task(handler._records(None, message(202), ""))
         await asyncio.sleep(0.05)
         assert starts == [graph["sets"][0]]
 

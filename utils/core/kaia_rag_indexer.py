@@ -18,6 +18,7 @@ Contains all document-related operations for KaiaRAG:
 import os
 import re
 import asyncio
+import functools
 import json
 import traceback
 from datetime import datetime
@@ -81,6 +82,36 @@ async def _await_thread_and_drain(func, *args, **kwargs):
         raise asyncio.CancelledError
 
     return worker.result()
+
+
+def _say_loading(key: str, label: str, done: int = 0, total: int = 0) -> None:
+    """Tell the music what is running: a set is not started into it."""
+    try:
+        from utils.audio import voice_busy
+        voice_busy.loading_step(key, label, done, total)
+    except Exception:
+        pass
+
+
+def _loading_over(key: str) -> None:
+    try:
+        from utils.audio import voice_busy
+        voice_busy.loading_done(key)
+    except Exception:
+        pass
+
+
+def _says_when_loaded(key: str):
+    """The step `key` is over when the function returns, however it does."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def call(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                _loading_over(key)
+        return call
+    return wrap
 
 
 def _restore_last_good_index(itype_dir: str, old_dir: str, itype: str):
@@ -335,6 +366,7 @@ class RAGIndexerMixin:
         }
 
 
+    @_says_when_loaded("indices")
     def _initialize_indices(self):
         """Initialize hierarchical indices from storage or create new ones."""
         with self._data_lock:
@@ -346,7 +378,8 @@ class RAGIndexerMixin:
                 # between our manifest read and index initialization.
                 self._load_indexed_files()
                 index_types = ['persona', 'user_profiles', 'knowledge', 'logs', 'dreams']
-                for itype in index_types:
+                for position, itype in enumerate(index_types):
+                    _say_loading("indices", "loading her memory", position, len(index_types))
                     itype_dir = os.path.join(self.persist_dir, itype)
                     # An interrupted directory swap can leave the live path missing,
                     # empty, or corrupt while the last-good copy remains in _old.
@@ -1521,6 +1554,7 @@ class RAGIndexerMixin:
 
         refresh_ok = True
         try:
+            _say_loading("refresh", "reading what is new in her library")
             self._indexing_in_progress = True
             self._refresh_pending = False
             
@@ -1554,12 +1588,15 @@ class RAGIndexerMixin:
                 log_debug("No new documents to index.")
             else:
                 log_action(f"Found {len(new_file_paths)} new/modified documents. Processing concurrently...")
+                read = 0
+                _say_loading("refresh", "reading what is new in her library", 0, len(new_file_paths))
                 
                 # Semaphore to avoid overloading CPU/GPU
                 semaphore = asyncio.Semaphore(max_concurrent_files)
                 result_itypes = set()
 
                 async def process_file(file_info):
+                    nonlocal read
                     # Abort if shutdown started mid-refresh
                     try:
                         if shutdown_manager.shutting_down:
@@ -1587,6 +1624,9 @@ class RAGIndexerMixin:
                                 return itype
                         except Exception as e:
                             log_error(f"Error indexing {file_path}: {e}")
+                        finally:
+                            read += 1
+                            _say_loading("refresh", "reading what is new in her library", read, len(new_file_paths))
                         return False
 
                 tasks = [process_file(finfo) for finfo in new_file_paths]
@@ -1639,6 +1679,7 @@ class RAGIndexerMixin:
             log_error(f"Error in parallel RAG refresh: {e}")
             log_debug(traceback.format_exc())
         finally:
+            _loading_over("refresh")
             self._indexing_in_progress = False
             self._index_lock.release()
             if self._refresh_pending:
