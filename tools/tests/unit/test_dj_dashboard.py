@@ -544,7 +544,7 @@ def test_the_booth_reflows_in_compact_and_short_viewports():
     page = D.PAGE.read_text(encoding="utf-8")
     assert "@media (max-width: 1050px)" in page
     assert "@media (max-width: 650px)" in page
-    assert '@media (max-height: 720px) and (min-width: 1051px)' in page
+    assert '@media (max-height: 880px) and (min-width: 1051px)' in page
     assert 'grid-template-areas: "deck1 deck2" "mixer mixer"' in page
     assert "overflow-y: auto" in page
     assert "@media (prefers-reduced-motion: reduce)" in page
@@ -967,3 +967,87 @@ def test_dj_booth_stops_background_catalog_and_event_polling():
     assert "if (setsOn && !document.hidden) loadSets();" in page
     assert "if (!document.hidden) loadCrate();" in page
     assert "releaseAllRolls(); releaseAllBends();" in page
+
+
+def test_answers_on_a_kept_connection_are_not_held_for_an_acknowledgement(session, monkeypatch):
+    """A reply's head and body are two writes: with Nagle's algorithm the second
+    waited some 40 ms on every request after the first few."""
+    import http.client
+    monkeypatch.setattr(D, "_cfg", lambda key, default=None: 0 if key == "dj_dashboard_port" else default)
+    D.serve()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", D._port, timeout=5)
+        took = []
+        for _ in range(30):
+            start = time.perf_counter()
+            conn.request("GET", "/state")
+            conn.getresponse().read()
+            took.append(time.perf_counter() - start)
+            time.sleep(0.01)
+        assert sorted(took)[len(took) // 2] < 0.03
+        conn.close()
+    finally:
+        server, D._server = D._server, None
+        if server:
+            server.shutdown()
+            server.server_close()
+
+
+def test_the_desktop_window_is_drawn_by_the_gpu_and_falls_back_once(monkeypatch):
+    """Software drawing repaints the whole page on its main thread: the booth ran
+    at 7 frames a second in it. It is what happens when the GPU window fails at
+    once, not what the window opens with."""
+    from utils.infrastructure.system import app_window as W
+    monkeypatch.delenv(W.SOFTWARE_ENV, raising=False)
+    clock = [0.0]
+    monkeypatch.setattr(W.time, "monotonic", lambda: clock[0])
+
+    def opened(*codes, lasted=1.0):
+        envs, left = [], list(codes)
+
+        def run(env):
+            envs.append(env.get(W.SOFTWARE_ENV))
+            clock[0] += lasted
+            return left.pop(0)
+        return W._supervise(["--url", "http://127.0.0.1:1/"], run=run), envs
+
+    assert opened(0) == (0, [None])                         # drawn by the GPU, closed by its user
+    assert opened(1, 0) == (0, [None, "1"])                 # it died at once: again, in software
+    assert opened(1, 1) == (1, [None, "1"])                 # and only once
+    assert opened(1, lasted=600.0) == (1, [None])           # a crash in use is not a failure to draw
+    monkeypatch.setenv(W.SOFTWARE_ENV, "1")
+    assert opened(1) == (1, ["1"])                          # already chosen: kept, not repeated
+
+
+def test_the_desktop_window_process_ends_with_the_one_that_opened_it(tmp_path, monkeypatch):
+    """`close_window` terminates what `launch` started; the window is its child."""
+    import os, signal, subprocess, sys
+    from utils.infrastructure.system import app_window as W
+    source = Path(W.__file__).read_text(encoding="utf-8")
+    start = source.index("def _window(a)")
+    stand_in = source[:start] + (
+        "def _window(a):\n    _die_with_parent()\n"
+        f"    open({str(tmp_path / 'pid')!r}, 'w').write(str(os.getpid()))\n    time.sleep(60)\n    return 0\n\n\n"
+    ) + source[source.index("def _main()"):]
+    script = tmp_path / "window.py"
+    script.write_text(stand_in, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != W.SOFTWARE_ENV}
+
+    def running(pid):
+        try:
+            return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        (tmp_path / "pid").unlink(missing_ok=True)
+        proc = subprocess.Popen([sys.executable, str(script), "--url", "http://127.0.0.1:1/"], env=env)
+        deadline = time.time() + 10
+        while time.time() < deadline and not ((tmp_path / "pid").exists() and (tmp_path / "pid").read_text()):
+            time.sleep(0.02)
+        child = int((tmp_path / "pid").read_text())
+        proc.send_signal(sig)
+        proc.wait(timeout=10)
+        while time.time() < deadline and running(child):
+            time.sleep(0.02)
+        assert not running(child)

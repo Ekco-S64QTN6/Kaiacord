@@ -350,10 +350,13 @@ def test_real_browser_jog_platter_bends_live_playback_and_returns_to_neutral(boo
             assert bend_response.value.status == 204
             deck = source.current
             assert deck is not None
-            target_rate = deck.bend["target"]
-            # Real pointer events sample the chord at browser-pixel positions;
-            # assert a clear clockwise speed-up, not an exact geometric quarter-turn.
-            assert 1.01 < target_rate <= 1.08
+            # The first value goes out at once and the newest follows it. Real
+            # pointer events sample the chord at browser-pixel positions: a clear
+            # clockwise speed-up, not an exact geometric quarter-turn.
+            deadline = time.monotonic() + 3.0
+            while deck.bend["target"] <= 1.03 and time.monotonic() < deadline:
+                page.wait_for_timeout(20)
+            assert 1.03 < deck.bend["target"] <= 1.08
 
             start_samples = deck._source_samples
             for _ in range(20):
@@ -545,4 +548,133 @@ def test_real_browser_gaze_and_lanes_follow_the_deck_the_stream_names(booth):
             assert rate == pytest.approx(1.06, abs=1e-3)
         finally:
             page.close()
+            browser.close()
+
+
+def _open_booth(playwright, base, *, fx="0", init="", size=(1600, 1000)):
+    browser = playwright.chromium.launch(headless=True)
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    page.add_init_script(f"localStorage.setItem('kaia.fx', '{fx}');" + init)
+    response = page.goto(base, wait_until="domcontentloaded", timeout=15000)
+    assert response is not None and response.ok
+    _wait_for_ui_state(page, "#deck1 [data-f=state]", "ON AIR")
+    return browser, page
+
+
+def test_a_knob_is_heard_while_it_is_still_being_turned(booth):
+    """Sends were held back until the hand paused: a steady turn sent nothing at all."""
+    _session, source, _record, base = booth
+    with sync_playwright() as playwright:
+        browser, page = _open_booth(playwright, base)
+        try:
+            sent = []
+            page.on("request", lambda r: sent.append(json.loads(r.post_data or "{}"))
+                    if r.url.endswith("/control") else None)
+            box = page.locator('#strip1 [data-k="low"]').bounding_box()
+            assert box is not None
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            for step in range(30):                  # a real turn: a move every ~10 ms, never pausing
+                page.mouse.move(x, y + 2 * step)
+                page.wait_for_timeout(10)
+            while_turning = len(sent)
+            page.mouse.up()
+            assert while_turning >= 4
+            assert while_turning < 30                # and not one request per pointer event
+            deadline = time.monotonic() + 3.0
+            want = None
+            while time.monotonic() < deadline:
+                want = page.evaluate("ctl(1, 'low')")
+                if want is not None and abs(source.controls.channels[1]["low"] - want) < 1e-6:
+                    break
+                page.wait_for_timeout(20)
+            assert source.controls.channels[1]["low"] == pytest.approx(want)   # the newest value lands
+            assert want < 1.0
+        finally:
+            page.mouse.up()
+            browser.close()
+
+
+def test_the_booth_does_not_blur_every_frame(booth):
+    """A canvas shadow is a blur, and some two hundred a frame held the whole
+    booth at 30 frames a second; what glows is drawn once and stamped."""
+    _session, source, _record, base = booth
+    count = """
+      window.__blurs = 0;
+      const C = CanvasRenderingContext2D.prototype;
+      for (const name of ['stroke', 'fill', 'fillRect', 'fillText', 'drawImage']) {
+        const draw = C[name];
+        C[name] = function (...a) { if (this.shadowBlur > 0) window.__blurs++; return draw.apply(this, a); };
+      }
+    """
+    with sync_playwright() as playwright:
+        browser, page = _open_booth(playwright, base, fx="1", init=count)
+        try:
+            page.wait_for_timeout(2500)             # every layer drawn once
+            page.evaluate("window.__blurs = 0")
+            page.wait_for_timeout(1000)
+            assert page.evaluate("window.__blurs") < 60
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("size", [(1600, 1000), (1920, 1040), (1366, 900), (1600, 720)])
+def test_every_control_is_visible_in_the_booth_window(booth, size):
+    """Rows added to the mixer and decks pushed the LOW knob out of the strip
+    and the readouts over the waveform, at the size the window opens at."""
+    _session, _source, _record, base = booth
+    with sync_playwright() as playwright:
+        browser, page = _open_booth(playwright, base, fx="1", size=size)
+        try:
+            look = """() => {
+              const out = [], box = (e) => e.getBoundingClientRect(), one = (s) => document.querySelector(s);
+              const strips = box(one('.strips')), mixer = box(one('.mixer'));
+              for (const slot of [1, 2]) {
+                for (const k of document.querySelectorAll(`#strip${slot} .knob`))
+                  if (box(k).bottom > strips.bottom + 1) out.push(`knob ${slot} ${k.dataset.n}`);
+                const deck = box(one('#deck' + slot)), ov = box(one(`#deck${slot} .ov`)), title = box(one(`#deck${slot} .dtitle`));
+                for (const r of document.querySelectorAll(`#deck${slot} .ro`))
+                  if (box(r).bottom > ov.top + 1 || box(r).top < title.bottom - 1) out.push(`readout ${slot}`);
+                if (box(one(`#deck${slot} .loopbank`)).bottom > deck.bottom) out.push(`loops ${slot}`);
+                if (box(one(`#deck${slot} .jog`)).height < 180) out.push(`jog ${slot} ${box(one(`#deck${slot} .jog`)).height}`);
+              }
+              if (box(one('.btns')).bottom > mixer.bottom) out.push('buttons');
+              return out;
+            }"""
+            page.evaluate("document.fonts.ready.then(() => 0)")
+            deadline = time.monotonic() + 3.0
+            while page.evaluate(look) and time.monotonic() < deadline:     # fonts and panels settle
+                page.wait_for_timeout(50)
+            assert page.evaluate(look) == []
+        finally:
+            browser.close()
+
+
+def test_matches_is_not_rebuilt_under_a_moving_jog(booth):
+    """A bend moves the tempo every frame, and each move sorted and rebuilt the
+    whole crate under the hand on the platter."""
+    session, _source, record, base = booth
+    session.crate = [record] + [
+        library.Record(path=f"/virtual/{i}.wav", artist="Crate", title=f"Track {i}", bpm=118 + i, key="8A", genre="House")
+        for i in range(6)]
+    with sync_playwright() as playwright:
+        browser, page = _open_booth(playwright, base)
+        try:
+            page.evaluate("loadCrate()")
+            page.locator('.tab[data-tab="match"]').click()
+            page.wait_for_function("() => document.querySelectorAll('#cratepane .trk').length === 6", timeout=5000)
+            page.wait_for_timeout(300)
+            rebuilt = page.evaluate("""async () => {
+              let n = 0; const seen = new MutationObserver(() => { n++; });
+              seen.observe(document.getElementById('cratepane'), { childList: true });
+              const deck = S.decks[S.on_air], wait = (ms) => new Promise((r) => setTimeout(r, ms));
+              for (let i = 0; i < 20; i++) {          // the stream, with a hand on the platter
+                const d = S.decks[S.on_air]; d.bend = { ...d.bend, active: true }; d.tempo = 120 * (1 + 0.004 * i);
+                await wait(0); renderCrate(); await wait(20);
+              }
+              seen.disconnect(); return n;
+            }""")
+            assert rebuilt <= 1
+        finally:
             browser.close()

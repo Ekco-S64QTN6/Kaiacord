@@ -467,6 +467,9 @@ def _session():
 class _Handler(BaseHTTPRequestHandler):
     server_version = "KaiaBooth/1"
     protocol_version = "HTTP/1.1"
+    # A reply's head and body are two writes; on a kept-alive connection the
+    # second waited some 40 ms for the first to be acknowledged.
+    disable_nagle_algorithm = True
 
     def log_message(self, *a, **k):          # every request would land in the bot's stderr
         pass

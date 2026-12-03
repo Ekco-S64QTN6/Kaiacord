@@ -1032,6 +1032,9 @@ that are easy to break:
 - **Check a mix change on click tracks through the real `CrossfadeSource`**, and a booth change by driving
   it headless (Playwright) against a real session — not by reading the HTML.
 - **The booth shows only the mixer's own state.** If the mix did not do it, the screen does not show it.
+- **The booth draws on one thread, and a hand on the platter waits behind every frame.** No canvas blur per frame
+  (`layer`/`stamp`), no DOM write without a change, sends throttled while a control moves, never debounced; the window
+  (`app_window`) draws on the GPU, software only as its fallback — software was 7 fps and 130 ms a click.
 - **Musical judgment sits on measured feasibility, never in place of it.** Phrase profiles (`songmap`)
   are evidence, not labels, and claim no phrase without a counted bar one; `musical_plan` reorders
   measured locks and never invents an edge; a listener's direction (`records_intent`: more/less bass,

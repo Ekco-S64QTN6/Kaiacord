@@ -17,12 +17,22 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from typing import Optional
 
 SYSTEM_PYTHON = "/usr/bin/python3"
 _available: Optional[bool] = None
+
+#: Draws WebKit's pages in software when set. The page is then repainted whole on
+#: its main thread for every frame: the DJ booth ran at 7 frames a second, with
+#: every click and drag waiting behind one.
+SOFTWARE_ENV = "WEBKIT_DISABLE_DMABUF_RENDERER"
+#: A window that fails this soon after opening failed to draw, rather than
+#: being closed or crashing in use.
+EARLY_FAILURE_S = 15.0
 
 
 def available() -> bool:
@@ -62,20 +72,52 @@ def launch(url: str, title: str, wm_class: str, size: str = "1600x1000", icon: s
         return None
 
 
-def _main() -> int:
-    import argparse
-    ap = argparse.ArgumentParser(description="Open a local dashboard in its own window.")
-    ap.add_argument("--url", required=True)
-    ap.add_argument("--title", default="Kaia")
-    ap.add_argument("--class", dest="wm_class", default="Kaia")
-    ap.add_argument("--size", default="1600x1000")
-    ap.add_argument("--icon", default="")
-    a = ap.parse_args()
+def _supervise(argv: list[str], run=None) -> int:
+    """Open the window drawn by the GPU, and again in software if that fails at once.
 
-    # WebKitGTK's DMA-BUF renderer fails on this machine's NVIDIA driver under
-    # Wayland ("Error 71 (Protocol error) dispatching to Wayland display") and
-    # the window closes at once; without it the page is still composited.
-    os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    With some NVIDIA drivers the GPU path dies under Wayland ("Error 71 (Protocol
+    error) dispatching to Wayland display") and takes the process with it, so it
+    runs in a child: what cannot be caught can still be replaced. Anyone who has
+    chosen software drawing already (`SOFTWARE_ENV` set) keeps it."""
+    child: Optional[subprocess.Popen] = None
+    stopping = False
+
+    def stop(*_args):
+        nonlocal stopping
+        stopping = True
+        if child is not None and child.poll() is None:
+            child.terminate()
+
+    if run is None:
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+
+        def run(env: dict) -> int:
+            nonlocal child
+            child = subprocess.Popen([sys.executable, os.path.abspath(__file__), *argv, "--window"], env=env)
+            if stopping:
+                child.terminate()
+            return child.wait()
+
+    env = {**os.environ}
+    started = time.monotonic()
+    code = run(env)
+    if code and not stopping and SOFTWARE_ENV not in env and time.monotonic() - started < EARLY_FAILURE_S:
+        code = run({**env, SOFTWARE_ENV: "1"})
+    return 0 if stopping else code
+
+
+def _die_with_parent() -> None:
+    """Close the window if the process that opened it is killed (Linux)."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM, 0, 0, 0)
+    except (OSError, AttributeError):
+        pass
+
+
+def _window(a) -> int:
+    _die_with_parent()
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
@@ -97,13 +139,38 @@ def _main() -> int:
     s.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.ALWAYS)
     s.set_enable_smooth_scrolling(True)
     view.connect("context-menu", lambda *args: True)      # no browser menu on right-click
+
+    started, code = time.monotonic(), 0
+
+    def web_process_gone(_view, _reason):
+        nonlocal code
+        if time.monotonic() - started < EARLY_FAILURE_S:
+            code = 3                                      # it cannot draw here: try without the GPU
+            Gtk.main_quit()
+        else:
+            view.load_uri(a.url)
+
+    view.connect("web-process-terminated", web_process_gone)
     view.load_uri(a.url)
 
     win.add(view)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
     Gtk.main()
-    return 0
+    return code
+
+
+def _main() -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description="Open a local dashboard in its own window.")
+    ap.add_argument("--url", required=True)
+    ap.add_argument("--title", default="Kaia")
+    ap.add_argument("--class", dest="wm_class", default="Kaia")
+    ap.add_argument("--size", default="1600x1000")
+    ap.add_argument("--icon", default="")
+    ap.add_argument("--window", action="store_true", help=argparse.SUPPRESS)
+    a = ap.parse_args()
+    return _window(a) if a.window else _supervise([x for x in sys.argv[1:] if x != "--window"])
 
 
 if __name__ == "__main__":

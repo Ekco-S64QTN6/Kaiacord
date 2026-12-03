@@ -24,7 +24,8 @@ body::before { /* the grid floor */
 }
 body::after { /* scanlines */
   content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 50;
-  background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); mix-blend-mode: multiply;
+  /* One three-pixel tile, repeated: a gradient over the whole window was drawn again for every frame. */
+  background: linear-gradient(rgba(0,0,0,.18) 1px, transparent 1px) 0 0 / 64px 3px;
 }
 /* ── FX: the stage behind the decks and the feedback in front of them ── */
 #fxbg { position: fixed; inset: 0; z-index: 0; pointer-events: none; display: none; }
@@ -40,7 +41,8 @@ body.fx.shake #app { animation: fxshake .28s linear; }
 #fxbtn { cursor: pointer; user-select: none; }
 #fxbtn.on b { color: var(--pink); text-shadow: 0 0 8px var(--pink); }
 #app { position: relative; z-index: 1; display: grid; height: 100%; padding: 10px 12px 12px; gap: 10px;
-  grid-template-rows: 44px minmax(130px, 19vh) 1fr minmax(210px, 28vh); }
+  /* The decks and mixer need about 470px to show every control: the rows above and below them give way first. */
+  grid-template-rows: 44px minmax(116px, 15vh) minmax(0, 1fr) minmax(186px, 22vh); }
 
 /* ── header ── */
 header { display: flex; align-items: center; gap: 18px; padding: 0 6px; }
@@ -95,7 +97,7 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
 .readouts { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(4px, 0.6vh, 8px); align-content: center; min-height: 0; }
 /* A short window: four rows of readouts were taller than the deck's middle, and
    spilled over the title above and the overview below. */
-@media (max-height: 1000px) {
+@media (max-height: 1080px) {
   .readouts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ro { padding: 2px 6px !important; }
   .ro .k { font-size: 8px; }
@@ -342,7 +344,7 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
    panels reflow instead of letting the fixed-height grid clip controls.
 */
 @media (max-width: 1280px) {
-  #app { padding: 8px; gap: 8px; grid-template-rows: 40px minmax(130px, 18vh) 1fr minmax(200px, 26vh); }
+  #app { padding: 8px; gap: 8px; grid-template-rows: 40px minmax(116px, 15vh) minmax(0, 1fr) minmax(186px, 22vh); }
   #mid { grid-template-columns: minmax(0, 1fr) minmax(290px, 30%) minmax(0, 1fr); gap: 8px; }
   #bottom { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .9fr); gap: 8px; }
   header { gap: 10px; }
@@ -382,8 +384,8 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
   }
   .deck[data-slot="1"] { grid-area: deck1; }
   .deck[data-slot="2"] { grid-area: deck2; }
-  .mixer { grid-area: mixer; min-height: 400px; }
-  .deck { min-height: 340px; }
+  .mixer { grid-area: mixer; min-height: 470px; }
+  .deck { min-height: 420px; }
   #bottom {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas: "crate crate" "next kaia";
@@ -405,8 +407,8 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "deck1" "deck2" "mixer";
   }
-  .deck { min-height: 320px; }
-  .mixer { min-height: 420px; }
+  .deck { min-height: 420px; }
+  .mixer { min-height: 490px; }
   .dbody { grid-template-columns: minmax(90px, 36%) minmax(0, 1fr); }
   .jogwrap { min-height: 0; max-height: 180px; }
   .transport { gap: 4px; }
@@ -428,11 +430,16 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
   .trk { grid-template-columns: minmax(0, 1fr) 38px 32px 44px; gap: 3px; font-size: 11px; }
 }
 
-@media (max-height: 720px) and (min-width: 1051px) {
+@media (max-height: 960px) and (min-width: 1051px) {
+  #app { grid-template-rows: 42px 116px minmax(0, 1fr) 186px; }
+  body.fx #app { padding: 10px 18px 12px; gap: 10px; }
+  body.fx #bottom, body.fx #mid { gap: 10px; }
+  .knob canvas { width: 22px; height: 22px; }
+}
+
+@media (max-height: 880px) and (min-width: 1051px) {
   html, body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
-  #app { height: auto; min-height: 100vh; min-height: 100svh; grid-template-rows: 44px 140px minmax(340px, 1fr) 220px; }
-  .deck { min-height: 340px; }
-  .mixer { min-height: 360px; }
+  #app { height: auto; min-height: 100vh; min-height: 100svh; grid-template-rows: 44px 120px minmax(470px, 1fr) 190px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -714,8 +721,55 @@ function fit(cv) {
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   return [g, sz.w, sz.h];
 }
+// What a canvas shows that rarely changes is drawn once, on a canvas of its own,
+// and stamped each frame. Glows above all: a canvas shadow is a blur, and some
+// two hundred of them a frame held the whole booth at 30 frames a second (7 where
+// the page is drawn in software), every click and drag waiting behind one.
+// `glow` belongs inside a layer, or in a canvas redrawn only when it changes.
 function glow(g, color, blur) { g.shadowColor = color; g.shadowBlur = blur; }
 function noGlow(g) { g.shadowBlur = 0; }
+// A stroke that glows without a blur: the path again, wider and fainter, under itself.
+function neon(g, color, reach) {
+  const w = g.lineWidth, a = g.globalAlpha; g.strokeStyle = color;
+  g.globalAlpha = a * 0.14; g.lineWidth = w + reach * 1.3; g.stroke();
+  g.globalAlpha = a * 0.26; g.lineWidth = w + reach * 0.55; g.stroke();
+  g.globalAlpha = a; g.lineWidth = w; g.stroke();
+}
+const LAYERS = new WeakMap();
+let fontEpoch = 0;                 // a face arriving late redraws what was drawn without it
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { fontEpoch++; });
+function layer(owner, name, key, w, h, draw) {
+  const dpr = window.devicePixelRatio || 1;
+  let all = LAYERS.get(owner); if (!all) LAYERS.set(owner, all = {});
+  let l = all[name]; if (!l) l = all[name] = { cv: document.createElement("canvas"), key: null, w: 0, h: 0 };
+  const W = Math.max(1, Math.ceil(w * dpr)), H = Math.max(1, Math.ceil(h * dpr)), k = `${key}|${W}x${H}|${fontEpoch}`;
+  if (l.key !== k) {
+    l.key = k; l.cv.width = W; l.cv.height = H; l.w = W / dpr; l.h = H / dpr;
+    const g = l.cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw(g, w, h);
+  }
+  return l;
+}
+function stamp(g, l, x, y) { g.drawImage(l.cv, x, y, l.w, l.h); }
+// A canvas that needs drawing only when what it shows has changed.
+function unchanged(cv, key) {
+  const sz = SIZES.get(cv), k = key + "|" + (sz ? `${sz.w}x${sz.h}` : "") + "@" + (window.devicePixelRatio || 1) + "|" + fontEpoch;
+  if (sz && cv._drawn === k) return true;
+  cv._drawn = k; return false;
+}
+// The page is written to only where it changes: the same text or markup set
+// again thirty times a second is a layout each time.
+const SHOWN = new WeakMap();
+function shownAs(el, kind, v) {
+  let m = SHOWN.get(el); if (!m) SHOWN.set(el, m = {});
+  if (m[kind] === v) return true;
+  m[kind] = v; return false;
+}
+function setText(el, v) { if (!shownAs(el, "text", v)) el.textContent = v; }
+function setHTML(el, v) { if (!shownAs(el, "html", v)) el.innerHTML = v; }
+function setClass(el, v) { if (!shownAs(el, "class", v)) el.className = v; }
+function setTitle(el, v) { if (!shownAs(el, "title", v)) el.title = v; }
+function setStyle(el, name, v) { if (!shownAs(el, name, v)) el.style.setProperty(name, v); }
 
 // ── build the deck and strip DOM once ────────────────────────────
 function buildDeck(slot) {
@@ -774,14 +828,66 @@ function buildStrip(slot) {
     <div class="fadebox"><canvas class="vu" data-k="vu"></canvas><canvas class="fader" data-k="fader"></canvas></div>`;
 }
 [1, 2].forEach((s) => { buildDeck(s); buildStrip(s); });
-const q = (slot, sel) => $("deck" + slot).querySelector(sel);
-const qs = (slot, sel) => $("strip" + slot).querySelector(sel);
+// The decks and strips are built once, so what is found in them is kept.
+const FOUND = new Map();
+function found(root, sel) {
+  const key = root + " " + sel; let el = FOUND.get(key);
+  if (!el) { el = $(root).querySelector(sel); if (el) FOUND.set(key, el); }
+  return el;
+}
+const q = (slot, sel) => found("deck" + slot, sel);
+const qs = (slot, sel) => found("strip" + slot, sel);
+const PADS = new Map();
+function pads(slot, sel) {
+  const key = slot + sel; let all = PADS.get(key);
+  if (!all) PADS.set(key, all = [...$("deck" + slot).querySelectorAll(sel)]);
+  return all;
+}
 
 let skipLock = 0;
 $("skip").onclick = () => { skipLock = performance.now() + 900; fetch("/skip", { method: "POST" }).catch(() => {}); };
 
 // ── the parallel waveform ────────────────────────────────────────
 const WINDOW_S = 7;   // played seconds either side of the playhead
+// A deck's waveform at the lanes' scale, three windows wide and drawn again
+// when the playhead nears its edge — the low band the deck's colour, mid
+// brighter, highs white; ahead of the playhead above, the dimmer played one below. Drawn at the record's own stretch; what a jog or the
+// pitch fader adds is the stamp's scale, so a bend never redraws it.
+const strips = {};
+function laneStrip(slot, d, w, pos, W, laneH, pps) {
+  const base = d.ratio || 1, scale = pps / base, reach = W / 2 / scale;
+  let s = strips[slot];
+  if (!s || s.id !== d.id || s.n !== w.n || s.W !== W || s.laneH !== laneH || Math.abs(s.pps / scale - 1) > 1e-6
+      || pos - 1.1 * reach < s.t0 || pos + 1.1 * reach > s.t1) {
+    const t0 = pos - 3 * reach, t1 = pos + 3 * reach, [r, gg, b] = RGB[slot];
+    s = strips[slot] = { id: d.id, n: w.n, W, laneH, pps: scale, t0, t1,
+      l: layer($("lanes"), "wave" + slot, `${d.id}|${w.n}|${t0}|${scale}`, 3 * W, laneH * 2, (g, lw) => {
+        const mid = laneH / 2, amp = laneH / 2 - 6, per = Math.max(1, Math.round(w.cps * 2 / scale));
+        const cols = [];
+        for (let x = 0; x < lw; x += 2) {
+          const c = Math.floor((t0 + x / scale) * w.cps);
+          if (c < 0 || c >= w.n) continue;
+          let lo = 0, mi = 0, hi = 0;
+          for (let k = c, e = Math.min(w.n, c + per); k < e; k++) { lo = Math.max(lo, w.data[k * 3]); mi = Math.max(mi, w.data[k * 3 + 1]); hi = Math.max(hi, w.data[k * 3 + 2]); }
+          cols.push([x, lo / 255 * amp, mi / 255 * amp * 0.75, hi / 255 * amp * 0.5]);
+        }
+        for (const [y, dim] of [[mid, 1], [mid + laneH, 0.45]])
+          for (const [k, colour, a] of [[1, `${r * 0.55 | 0},${gg * 0.35 | 0},${b | 0}`, 0.75], [2, `${r},${gg},${b}`, 0.85], [3, "235,250,255", 0.9]]) {
+            g.fillStyle = `rgba(${colour},${a * dim})`;
+            for (const c of cols) g.fillRect(c[0], y - c[k], 2, c[k] * 2);
+          }
+      }) };
+  }
+  return s;
+}
+// A vertical line of light, for the playhead and the moments of a mix.
+function beam(g, color, blur, x, y, h) {
+  const pad = blur + 2, l = layer($("lanes"), "beam" + color, `${blur}`, pad * 2, h, (b) => {
+    b.strokeStyle = color; b.lineWidth = 2; glow(b, color, blur);
+    b.beginPath(); b.moveTo(pad, 0); b.lineTo(pad, h); b.stroke();
+  });
+  stamp(g, l, x - pad, y);
+}
 function drawLanes() {
   const [g, W, H] = fit($("lanes"));
   g.clearRect(0, 0, W, H);
@@ -807,30 +913,24 @@ function drawLanes() {
         g.fillStyle = grd; g.fillRect(x1, y0 + 2, x2 - x1, laneH - 4);
         g.strokeStyle = "rgba(255,228,92,.8)"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xs, y0 + 2); g.lineTo(xs, y0 + laneH - 2); g.stroke(); g.setLineDash([]);
         if (i === 0) { g.fillStyle = COL.yellow; g.font = "600 9px JetBrains Mono"; g.fillText("BASS SWAP", xs + 4, y0 + 12); }
-        g.strokeStyle = COL.green; g.lineWidth = 2; glow(g, COL.green, 8);
-        g.beginPath(); g.moveTo(x1, y0 + 2); g.lineTo(x1, y0 + laneH - 2); g.stroke(); noGlow(g); g.lineWidth = 1;
+        beam(g, COL.green, 8, x1, y0 + 2, laneH - 4);
         if (i === 0) { g.fillStyle = COL.green; g.font = "700 9px JetBrains Mono"; g.fillText("DROP", x1 + 4, y0 + 12); }
       } else {
         const x1 = toX(mix.drop);
-        g.strokeStyle = COL.yellow; g.lineWidth = 2; glow(g, COL.yellow, 8); g.beginPath(); g.moveTo(x1, y0 + 2); g.lineTo(x1, y0 + laneH - 2); g.stroke(); noGlow(g); g.lineWidth = 1;
+        beam(g, COL.yellow, 8, x1, y0 + 2, laneH - 4);
         if (i === 0) { g.fillStyle = COL.yellow; g.font = "700 9px JetBrains Mono"; g.fillText("CUT", x1 + 4, y0 + 12); }
       }
     }
-    // the waveform, three bands: low the deck's colour, mid brighter, highs white
+    // the waveform, stamped from a strip drawn a few windows at a time: the
+    // played half dimmer, left of the playhead
     if (w && w !== "pending") {
-      for (let x = 0; x < W; x += 2) {
-        const t = pos + (x - cx) / pps * ratio;
-        const c = Math.floor(t * w.cps);
-        if (c < 0 || c >= w.n) continue;
-        let lo = 0, mi = 0, hi = 0;
-        const c2 = Math.min(w.n, c + Math.max(1, Math.round(w.cps * 2 * ratio / pps)));
-        for (let k = c; k < c2; k++) { lo = Math.max(lo, w.data[k * 3]); mi = Math.max(mi, w.data[k * 3 + 1]); hi = Math.max(hi, w.data[k * 3 + 2]); }
-        const played = x < cx;
-        const a = played ? 0.45 : 1;
-        const hl = lo / 255 * amp, hm = mi / 255 * amp * 0.75, hh = hi / 255 * amp * 0.5;
-        g.fillStyle = `rgba(${r * 0.55 | 0},${gg * 0.35 | 0},${b | 0},${0.75 * a})`; g.fillRect(x, mid - hl, 2, hl * 2);
-        g.fillStyle = `rgba(${r},${gg},${b},${0.85 * a})`; g.fillRect(x, mid - hm, 2, hm * 2);
-        g.fillStyle = `rgba(235,250,255,${0.9 * a})`; g.fillRect(x, mid - hh, 2, hh * 2);
+      const strip = laneStrip(slot, d, w, pos, W, laneH, pps), px = pps / ratio;      // pixels per second of the record
+      const shiftX = cx + (strip.t0 - pos) * px, scale = px / strip.pps;
+      for (const [x0, x1, row] of [[0, cx, 1], [cx, W, 0]]) {
+        const a = Math.max(x0, shiftX), b = Math.min(x1, shiftX + strip.l.w * scale);
+        if (b <= a) continue;
+        const k = strip.l.cv.width / strip.l.w, h = strip.l.cv.height / 2;
+        g.drawImage(strip.l.cv, (a - shiftX) / scale * k, row * h, (b - a) / scale * k, h, a, y0, b - a, strip.l.h / 2);
       }
     } else {
       g.fillStyle = COL.dim; g.font = "600 11px JetBrains Mono"; g.fillText("ANALYSING WAVEFORM…", cx + 14, mid + 4);
@@ -856,8 +956,7 @@ function drawLanes() {
     g.fillText(`DECK ${slot}  ${d.tempo ? d.tempo.toFixed(1) : "--.-"}`, 14, y0 + 20);
   });
   // playhead
-  g.strokeStyle = "#fff"; g.lineWidth = 2; glow(g, "#fff", 12);
-  g.beginPath(); g.moveTo(cx, top); g.lineTo(cx, H - 4); g.stroke(); noGlow(g);
+  beam(g, "#fff", 12, cx, top, H - 4 - top);
   g.fillStyle = "#fff"; g.beginPath(); g.moveTo(cx - 6, top - 2); g.lineTo(cx + 6, top - 2); g.lineTo(cx, top + 6); g.fill();
 }
 
@@ -867,56 +966,70 @@ function drawJog(slot, d) {
   const R = Math.min(W, H) / 2 - 4, cx = W / 2, cy = H / 2, col = DECK[slot];
   g.clearRect(0, 0, W, H);
   const pos = d ? posOf(d) : 0, len = d ? d.length : 1, frac = d ? Math.min(1, pos / Math.max(1, len)) : 0;
-  const playing = d && d.state === "playing";
-  // position ring: 60 segments
-  for (let i = 0; i < 60; i++) {
-    const a0 = -Math.PI / 2 + i / 60 * Math.PI * 2 + 0.012, a1 = a0 + Math.PI * 2 / 60 - 0.024;
-    const lit = i / 60 < frac;
-    const nearEnd = d && (len - pos) / (d.ratio || 1) < 30 && playing;
-    g.strokeStyle = lit ? (nearEnd ? COL.red : col) : "rgba(42,53,84,.7)";
-    g.lineWidth = 7; if (lit) glow(g, nearEnd ? COL.red : col, 10);
-    g.beginPath(); g.arc(cx, cy, R - 4, a0, a1); g.stroke(); noGlow(g);
-  }
-  // platter
-  const pr = R - 14;
-  const grad = g.createRadialGradient(cx, cy, pr * 0.2, cx, cy, pr);
-  grad.addColorStop(0, "#111a2c"); grad.addColorStop(1, "#060a13");
-  g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, pr, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = "rgba(214,226,255,.06)";
-  for (let rr = pr * 0.45; rr < pr; rr += 5) { g.beginPath(); g.arc(cx, cy, rr, 0, Math.PI * 2); g.stroke(); }
+  const playing = !!(d && d.state === "playing"), pr = R - 14;
+  // position ring: 60 segments round a still platter
+  const nearEnd = !!(d && playing && (len - pos) / (d.ratio || 1) < 30);
+  const lit = Math.min(60, Math.ceil(frac * 60 - 1e-9)), litCol = nearEnd ? COL.red : col;
+  const segs = (c, from, to) => {
+    c.beginPath();                                   // one path: one stroke, and one blur
+    for (let i = from; i < to; i++) {
+      const a0 = -Math.PI / 2 + i / 60 * Math.PI * 2 + 0.012, a1 = a0 + Math.PI * 2 / 60 - 0.024;
+      c.moveTo(cx + Math.cos(a0) * (R - 4), cy + Math.sin(a0) * (R - 4)); c.arc(cx, cy, R - 4, a0, a1);
+    }
+    c.stroke();
+  };
+  stamp(g, layer(cv, "still", `${lit}|${litCol}`, W, H, (c) => {
+    c.lineWidth = 7;
+    c.strokeStyle = "rgba(42,53,84,.7)"; segs(c, lit, 60);
+    c.strokeStyle = litCol; glow(c, litCol, 10); segs(c, 0, lit); noGlow(c);
+    const grad = c.createRadialGradient(cx, cy, pr * 0.2, cx, cy, pr);
+    grad.addColorStop(0, "#111a2c"); grad.addColorStop(1, "#060a13");
+    c.fillStyle = grad; c.beginPath(); c.arc(cx, cy, pr, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = "rgba(214,226,255,.06)"; c.lineWidth = 1;
+    for (let rr = pr * 0.45; rr < pr; rr += 5) { c.beginPath(); c.arc(cx, cy, rr, 0, Math.PI * 2); c.stroke(); }
+  }), 0, 0);
+  // what turns with the record: spokes, the marker and the label
+  const half = pr + 12, label = d ? (d.artist || d.title || "?").slice(0, 10).toUpperCase() : "";
+  const turning = layer(cv, "turning", `${playing}|${d ? d.name : ""}|${label}|${d ? d.key : ""}`, half * 2, half * 2, (c) => {
+    c.translate(half, half);
+    for (let i = 0; i < 4; i++) { c.rotate(Math.PI / 2); c.fillStyle = "rgba(214,226,255,.08)"; c.fillRect(pr * 0.5, -1, pr * 0.45, 2); }
+    c.strokeStyle = playing ? col : COL.dim; c.lineWidth = 3; if (playing) glow(c, col, 10);
+    c.beginPath(); c.moveTo(0, -pr * 0.42); c.lineTo(0, -pr + 3); c.stroke(); noGlow(c);
+    const hue = d ? hashHue(d.name) : 220;
+    const lg = c.createRadialGradient(0, 0, 2, 0, 0, pr * 0.4);
+    lg.addColorStop(0, `hsl(${hue} 90% 60%)`); lg.addColorStop(1, `hsl(${(hue + 60) % 360} 80% 22%)`);
+    c.fillStyle = d ? lg : "#0b1120"; c.beginPath(); c.arc(0, 0, pr * 0.38, 0, Math.PI * 2); c.fill();
+    c.fillStyle = "rgba(255,255,255,.85)"; c.font = `800 ${Math.round(pr * 0.13)}px Orbitron, JetBrains Mono`; c.textAlign = "center";
+    c.fillText(label, 0, -pr * 0.08);
+    c.font = `600 ${Math.round(pr * 0.09)}px JetBrains Mono`; c.fillText(d && d.key ? d.key : "", 0, pr * 0.16);
+    c.fillStyle = "#04060c"; c.beginPath(); c.arc(0, 0, 4, 0, Math.PI * 2); c.fill();
+  });
   // rotation: 33⅓ rpm of played time
   const ang = d ? (pos / (d.ratio || 1)) * (33.333 / 60) * Math.PI * 2 : 0;
-  g.save(); g.translate(cx, cy); g.rotate(ang);
-  for (let i = 0; i < 4; i++) { g.rotate(Math.PI / 2); g.fillStyle = "rgba(214,226,255,.08)"; g.fillRect(pr * 0.5, -1, pr * 0.45, 2); }
-  g.strokeStyle = playing ? col : COL.dim; g.lineWidth = 3; if (playing) glow(g, col, 10);
-  g.beginPath(); g.moveTo(0, -pr * 0.42); g.lineTo(0, -pr + 3); g.stroke(); noGlow(g);
-  // label
-  const hue = d ? hashHue(d.name) : 220;
-  const lg = g.createRadialGradient(0, 0, 2, 0, 0, pr * 0.4);
-  lg.addColorStop(0, `hsl(${hue} 90% 60%)`); lg.addColorStop(1, `hsl(${(hue + 60) % 360} 80% 22%)`);
-  g.fillStyle = d ? lg : "#0b1120"; g.beginPath(); g.arc(0, 0, pr * 0.38, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "rgba(255,255,255,.85)"; g.font = `800 ${Math.round(pr * 0.13)}px Orbitron, JetBrains Mono`; g.textAlign = "center";
-  g.fillText(d ? (d.artist || d.title || "?").slice(0, 10).toUpperCase() : "", 0, -pr * 0.08);
-  g.font = `600 ${Math.round(pr * 0.09)}px JetBrains Mono`; g.fillText(d && d.key ? d.key : "", 0, pr * 0.16);
-  g.fillStyle = "#04060c"; g.beginPath(); g.arc(0, 0, 4, 0, Math.PI * 2); g.fill();
-  g.restore(); g.textAlign = "left";
+  g.save(); g.translate(cx, cy); g.rotate(ang); stamp(g, turning, -half, -half); g.restore();
 }
 function drawOverview(slot, d) {
-  const [g, W, H] = fit(q(slot, '[data-c="ov"]')); g.clearRect(0, 0, W, H);
+  const cv = q(slot, '[data-c="ov"]'), [g, W, H] = fit(cv); g.clearRect(0, 0, W, H);
   if (!d) return;
   const w = waves[d.id], len = Math.max(1, d.length), pos = posOf(d), [r, gg, b] = RGB[slot], mid = H / 2;
   if (w && w !== "pending") {
-    const per = w.n / W;
-    for (let x = 0; x < W; x++) {
-      let lo = 0, mi = 0, hi = 0;
-      for (let k = Math.floor(x * per); k < Math.min(w.n, Math.floor((x + 1) * per)); k++) {
-        lo = Math.max(lo, w.data[k * 3]); mi = Math.max(mi, w.data[k * 3 + 1]); hi = Math.max(hi, w.data[k * 3 + 2]);
+    const whole = layer(cv, "wave", `${d.id}|${w.n}`, W, H * 2, (c) => {
+      const per = w.n / W, amp = mid - 3;
+      for (let x = 0; x < W; x++) {
+        let lo = 0, mi = 0, hi = 0;
+        for (let k = Math.floor(x * per); k < Math.min(w.n, Math.floor((x + 1) * per)); k++) {
+          lo = Math.max(lo, w.data[k * 3]); mi = Math.max(mi, w.data[k * 3 + 1]); hi = Math.max(hi, w.data[k * 3 + 2]);
+        }
+        for (const [y, a] of [[mid, 0.95], [mid + H, 0.35]]) {                          // ahead above, played below
+          c.fillStyle = `rgba(${r * .5 | 0},${gg * .3 | 0},${b},${a * .8})`; c.fillRect(x, y - lo / 255 * amp, 1, lo / 255 * amp * 2);
+          c.fillStyle = `rgba(${r},${gg},${b},${a})`; c.fillRect(x, y - mi / 255 * amp * .7, 1, mi / 255 * amp * 1.4);
+          c.fillStyle = `rgba(235,250,255,${a})`; c.fillRect(x, y - hi / 255 * amp * .4, 1, hi / 255 * amp * .8);
+        }
       }
-      const played = x / W < pos / len, a = played ? 0.35 : 0.95, amp = mid - 3;
-      g.fillStyle = `rgba(${r * .5 | 0},${gg * .3 | 0},${b},${a * .8})`; g.fillRect(x, mid - lo / 255 * amp, 1, lo / 255 * amp * 2);
-      g.fillStyle = `rgba(${r},${gg},${b},${a})`; g.fillRect(x, mid - mi / 255 * amp * .7, 1, mi / 255 * amp * 1.4);
-      g.fillStyle = `rgba(235,250,255,${a})`; g.fillRect(x, mid - hi / 255 * amp * .4, 1, hi / 255 * amp * .8);
-    }
+    });
+    const xp = Math.max(0, Math.min(W, pos / len * W)), k = whole.cv.width / whole.w, h = whole.cv.height / 2;
+    for (const [x0, x1, row] of [[0, xp, 1], [xp, W, 0]])
+      if (x1 - x0 > 0.01) g.drawImage(whole.cv, x0 * k, row * h, (x1 - x0) * k, h, x0, 0, x1 - x0, whole.h / 2);
   }
   // transition points on this deck's own timeline
   const mix = S.mix;
@@ -930,18 +1043,20 @@ function drawOverview(slot, d) {
   }
   if (isFree(slot) && d.cue != null) {
     const c = dragged(slot) ?? d.cue, xc = c / len * W;
-    g.fillStyle = COL.yellow; glow(g, COL.yellow, 8);
-    g.beginPath(); g.moveTo(xc - 5, 0); g.lineTo(xc + 5, 0); g.lineTo(xc, 7); g.fill(); g.fillRect(xc - 0.5, 0, 1, H); noGlow(g);
+    stamp(g, layer(cv, "cue", "", 30, H, (k) => {
+      k.fillStyle = COL.yellow; glow(k, COL.yellow, 8);
+      k.beginPath(); k.moveTo(10, 0); k.lineTo(20, 0); k.lineTo(15, 7); k.fill(); k.fillRect(14.5, 0, 1, H);
+    }), xc - 15, 0);
   }
   const xp = pos / len * W;
-  g.fillStyle = "#fff"; glow(g, "#fff", 8); g.fillRect(xp - 1, 0, 2, H); noGlow(g);
+  stamp(g, layer(cv, "head", "", 22, H, (k) => { k.fillStyle = "#fff"; glow(k, "#fff", 8); k.fillRect(10, 0, 2, H); }), xp - 11, 0);
   if (canScrub(slot) && d.state !== "playing") {
     g.fillStyle = "rgba(255,228,92,.8)"; g.font = "600 9px JetBrains Mono"; g.fillText("DRAG TO CUE", W - 78, H - 5);
   }
 }
 function drawPhase(slot, d) {
-  const [g, W, H] = fit(q(slot, '[data-c="phase"]')); g.clearRect(0, 0, W, H);
-  const n = 4, gap = 4, bw = (W - gap * (n - 1)) / n;
+  const cv = q(slot, '[data-c="phase"]');
+  const n = 4, gap = 4;
   let lit = -1, off = 0;
   if (d && d.grid) {
     const bt = beatAt(d, posOf(d));
@@ -952,6 +1067,8 @@ function drawPhase(slot, d) {
       const ob = beatAt(o, posOf(o)); off = ((bt - ob) % 1 + 1.5) % 1 - 0.5;
     }
   }
+  if (unchanged(cv, `${lit}|${off.toFixed(3)}`)) return;
+  const [g, W, H] = fit(cv), bw = (W - gap * (n - 1)) / n; g.clearRect(0, 0, W, H);
   for (let i = 0; i < n; i++) {
     const on = i === lit; g.fillStyle = on ? (i === 0 ? COL.yellow : DECK[slot]) : "rgba(42,53,84,.8)";
     if (on) glow(g, g.fillStyle, 8); g.fillRect(i * (bw + gap), 2, bw, H - 4); noGlow(g);
@@ -960,7 +1077,7 @@ function drawPhase(slot, d) {
 }
 function setBadge(slot, name, on, text, color, blink) {
   const el = q(slot, `[data-b="${name}"]`); el.classList.toggle("on", !!on); el.classList.toggle("blink", !!blink);
-  if (text !== undefined) el.textContent = text; el.style.setProperty("--bc", color || "");
+  if (text !== undefined) setText(el, text); setStyle(el, "--bc", color || "");
 }
 function updateDeck(slot) {
   const d = S.decks && S.decks[slot];
@@ -972,46 +1089,46 @@ function updateDeck(slot) {
   if (byHand) [label, color] = d.state === "playing" ? ["HAND ▶", COL.pink] : ["ON THE BEAT…", COL.yellow];
   else if (d && slot === S.on_air) label = (S.paused || []).includes(slot) ? "PAUSED" : "ON AIR";
   if (S.loading && slot === S.free) [label, color] = ["LOADING…", COL.yellow];
-  st.textContent = d && d.buffering ? "LOADING" : label; st.style.color = color; st.style.textShadow = `0 0 10px ${color}`;
-  q(slot, '[data-f="title"]').textContent = d ? (d.title || d.name) : "—";
-  q(slot, '[data-f="artist"]').textContent = d && d.artist ? d.artist : "\u00a0";
-  q(slot, '[data-f="genre"]').textContent = d ? [d.genre, d.bpm ? `${d.bpm} BPM ORIG` : ""].filter(Boolean).join(" · ").toUpperCase() || "\u00a0" : "\u00a0";
+  setText(st, d && d.buffering ? "LOADING" : label); setStyle(st, "color", color); setStyle(st, "text-shadow", `0 0 10px ${color}`);
+  setText(q(slot, '[data-f="title"]'), d ? (d.title || d.name) : "—");
+  setText(q(slot, '[data-f="artist"]'), d && d.artist ? d.artist : "\u00a0");
+  setText(q(slot, '[data-f="genre"]'), d ? [d.genre, d.bpm ? `${d.bpm} BPM ORIG` : ""].filter(Boolean).join(" · ").toUpperCase() || "\u00a0" : "\u00a0");
   const master = d && slot === S.on_air;
   setBadge(slot, "master", master);
   setBadge(slot, "sync", d && ((mix && mix.kind === "blend" && String(slot) === mix.in_slot) || (isFree(slot) && !mix && d.synced)), "SYNC", COL.green);
   const kn = d && (d.key_now || d.key);
   setBadge(slot, "key", kn, kn ? `KEY ${kn}${d.semitones ? ` ${d.semitones > 0 ? "+" : "−"}${Math.abs(d.semitones)}ST` : ""}` : "KEY", d ? keyColor(kn) : "");
-  q(slot, '[data-b="key"]').title = d && d.semitones ? `key sync: ${d.key} shifted ${d.semitones > 0 ? "up" : "down"} a semitone to sit with the other deck` : "";
+  setTitle(q(slot, '[data-b="key"]'), d && d.semitones ? `key sync: ${d.key} shifted ${d.semitones > 0 ? "up" : "down"} a semitone to sit with the other deck` : "");
   setBadge(slot, "grid", d && d.grid, d && d.grid ? (d.grid.bar_known ? `BAR LOCK ${d.grid.contrast.toFixed(1)}` : `BEAT ${d.grid.contrast.toFixed(1)}`) : "GRID", d && d.grid ? (d.grid.bar_known && d.grid.contrast >= 4 ? COL.green : COL.yellow) : "");
   setBadge(slot, "gain", d && d.gain_db, d && d.gain_db ? `GAIN ${d.gain_db > 0 ? "+" : ""}${d.gain_db.toFixed(1)}dB` : "GAIN", COL.purple);
   const pos = d ? posOf(d) : 0, ratio = d ? d.ratio || 1 : 1;
-  q(slot, '[data-f="bpm"]').textContent = d && d.tempo ? d.tempo.toFixed(1) : "--.-";
+  setText(q(slot, '[data-f="bpm"]'), d && d.tempo ? d.tempo.toFixed(1) : "--.-");
   const p = d ? d.pitch : 0;
-  q(slot, '[data-f="pitch"]').innerHTML = `${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(2)}<small>%</small>`;
+  setHTML(q(slot, '[data-f="pitch"]'), `${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(2)}<small>%</small>`);
   const pitchSlider = q(slot, '[data-f="pitch-slider"]');
   const pitchValue = q(slot, '[data-f="pitch-value"]');
   const pitchTarget = d && d.pitch_control ? d.pitch_control.target : 1.0;
-  if (document.activeElement !== pitchSlider) pitchSlider.value = String(pitchTarget * 100);
-  pitchValue.textContent = `${(pitchTarget - 1) >= 0 ? "+" : "−"}${Math.abs((pitchTarget - 1) * 100).toFixed(1)}%`;
+  if (document.activeElement !== pitchSlider && pitchSlider.value !== String(pitchTarget * 100)) pitchSlider.value = String(pitchTarget * 100);
+  setText(pitchValue, `${(pitchTarget - 1) >= 0 ? "+" : "−"}${Math.abs((pitchTarget - 1) * 100).toFixed(1)}%`);
   pitchSlider.disabled = !canPitch(slot);
   const echo = S && S.fx && S.fx.echo;
-  pitchSlider.title = canPitch(slot)
+  setTitle(pitchSlider, canPitch(slot)
     ? "Persistent pitch fader: ±8%; the platter jog temporarily bends around this setting"
     : (echo && (echo.enabled || echo.tail)
       ? "Pitch fader is locked while the tempo-synced echo or its tail is active"
-      : "Pitch fader is available on the playing on-air deck when no transition, loop, roll, jog or pause owns it");
+      : "Pitch fader is available on the playing on-air deck when no transition, loop, roll, jog or pause owns it"));
   const effectiveRate = ratio * (d && d.playback_rate ? d.playback_rate : (d && d.bend && d.bend.rate ? d.bend.rate : 1));
-  q(slot, '[data-f="el"]').textContent = d ? fmt(pos / effectiveRate) : "--:--";
+  setText(q(slot, '[data-f="el"]'), d ? fmt(pos / effectiveRate) : "--:--");
   const rem = d ? (d.length - pos) / effectiveRate : NaN;
-  q(slot, '[data-f="rem"]').textContent = d ? "−" + fmt(rem) : "--:--";
+  setText(q(slot, '[data-f="rem"]'), d ? "−" + fmt(rem) : "--:--");
   q(slot, '[data-r="remain"]').classList.toggle("warn", !!(d && d.state === "playing" && rem < 30));
   const bt = d ? beatAt(d, pos) : null;
   const beats = q(slot, '[data-f="beats"]').children;
   if (bt !== null && bt >= 0) {
-    const k = Math.floor(bt); q(slot, '[data-f="bar"]').textContent = `${Math.floor(k / 4) + 1}.${k % 4 + 1}`;
+    const k = Math.floor(bt); setText(q(slot, '[data-f="bar"]'), `${Math.floor(k / 4) + 1}.${k % 4 + 1}`);
     for (let i = 0; i < 4; i++) { beats[i].classList.toggle("on", i === k % 4); beats[i].classList.toggle("one", i === 0); }
   } else {
-    q(slot, '[data-f="bar"]').textContent = bt !== null ? `−${Math.ceil(-bt)} BEATS` : "--";
+    setText(q(slot, '[data-f="bar"]'), bt !== null ? `−${Math.ceil(-bt)} BEATS` : "--");
     for (const b of beats) b.classList.remove("on");
   }
   const paused = (S.paused || []).includes(slot);
@@ -1027,38 +1144,38 @@ function updateDeck(slot) {
   const memoryAt = Number.isFinite(bank.memory) ? bank.memory : null;
   memoryPad.disabled = !d;
   memoryPad.classList.toggle("filled", memoryAt !== null);
-  memoryPad.title = memoryAt === null
+  setTitle(memoryPad, memoryAt === null
     ? "memory cue: click to store; Shift-click to overwrite; right-click to clear"
-    : `memory cue at ${fmt(memoryAt)} — click to jump; Shift-click to overwrite; right-click to clear`;
-  for (const pad of q(slot, ".cuebank").querySelectorAll('[data-cue-kind="hot"]')) {
+    : `memory cue at ${fmt(memoryAt)} — click to jump; Shift-click to overwrite; right-click to clear`);
+  for (const pad of pads(slot, '.cuebank [data-cue-kind="hot"]')) {
     const index = Number(pad.dataset.cueIndex);
     const at = Array.isArray(bank.hot) && Number.isFinite(bank.hot[index]) ? bank.hot[index] : null;
     pad.disabled = !d;
     pad.classList.toggle("filled", at !== null);
-    pad.title = at === null
+    setTitle(pad, at === null
       ? `hot cue ${index + 1}: click to store; Shift-click to overwrite; right-click to clear`
-      : `hot cue ${index + 1} at ${fmt(at)} — click to jump; Shift-click to overwrite; right-click to clear`;
+      : `hot cue ${index + 1} at ${fmt(at)} — click to jump; Shift-click to overwrite; right-click to clear`);
   }
   const loop = d && d.loop ? d.loop : null;
   const roll = d && d.roll ? d.roll : null;
   const bend = d && d.bend ? d.bend : { active: false, percent: 0, target_percent: 0 };
   const canLoop = !!(d && d.on_air && d.state === "playing" && !bend.active
     && !(d.pitch_control && d.pitch_control.active));
-  for (const pad of q(slot, ".loopbank").querySelectorAll("[data-loop-beats]")) {
+  for (const pad of pads(slot, ".loopbank [data-loop-beats]")) {
     const beats = Number(pad.dataset.loopBeats);
     pad.disabled = !canLoop || !!loop || !!roll;
     pad.classList.toggle("active", !!loop && loop.beats === beats);
   }
-  for (const pad of q(slot, ".loopbank").querySelectorAll("[data-roll-beats]")) {
+  for (const pad of pads(slot, ".loopbank [data-roll-beats]")) {
     const beats = Number(pad.dataset.rollBeats);
     pad.disabled = !canLoop || !!loop || (!!roll && roll.beats !== beats);
     pad.classList.toggle("active", !!roll && roll.beats === beats);
   }
   const loopExit = q(slot, "[data-loop-exit]");
   loopExit.disabled = !loop;
-  q(slot, "[data-loop-status]").textContent = roll
+  setText(q(slot, "[data-loop-status]"), roll
     ? roll.releasing ? "SLIP OUT" : roll.armed ? `ARM ROLL ${roll.beats}` : `SLIP ${roll.beats}`
-    : loop ? (loop.active ? `LOOP ${loop.beats}` : `ARM ${loop.beats}`) : "OFF";
+    : loop ? (loop.active ? `LOOP ${loop.beats}` : `ARM ${loop.beats}`) : "OFF");
   q(slot, '[data-f="play"]').classList.toggle("off", !d || (free && blendOn()));
   q(slot, '[data-c="ov"]').classList.toggle("scrub", canScrub(slot));
   const jog = q(slot, '[data-c="jog"]');
@@ -1066,48 +1183,43 @@ function updateDeck(slot) {
   const acknowledgeBend = !!(d && d.on_air && bend.expired);
   jog.classList.toggle("bendable", canBend(slot) || acknowledgeBend);
   jog.classList.toggle("bending", !!bend.active && !bend.expired);
-  jog.title = acknowledgeBend
+  setTitle(jog, acknowledgeBend
     ? "jog safety release is latched — tap the platter to acknowledge and re-arm"
     : canBend(slot)
       ? "live jog: drag around the platter to bend tempo ±8%; release returns smoothly to the set tempo"
-      : canScrub(slot) ? "free deck: rotate the jog to move the cue point" : "jog unavailable while a transition, loop or roll owns the deck";
+      : canScrub(slot) ? "free deck: rotate the jog to move the cue point" : "jog unavailable while a transition, loop or roll owns the deck");
   const bendText = bend.expired
     ? "JOG <b>RELEASE</b>"
     : bend.active
       ? `JOG <b>${bend.percent >= 0 ? "+" : ""}${bend.percent.toFixed(1)}%</b>`
       : canBend(slot) ? "JOG <b>READY</b>" : "";
-  q(slot, '[data-f="meta"]').innerHTML = d
+  setHTML(q(slot, '[data-f="meta"]'), d
     ? `${bendText ? bendText + "<br>" : ""}STRETCH <b>×${ratio.toFixed(4)}</b><br>LEN <b>${fmt(d.length / ratio)}</b>`
-    : "";
-  drawJog(slot, d); drawOverview(slot, d); drawPhase(slot, d);
+    : "");
+  drawOverview(slot, d); drawPhase(slot, d);
 }
 
 // ── the mixer ────────────────────────────────────────────────────
-function drawKnob(cv, value, color, bipolar, label) {
-  const [g, W, H] = fit(cv); g.clearRect(0, 0, W, H);
-  const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 4;
-  const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
-  g.lineWidth = 4; g.strokeStyle = "rgba(42,53,84,.9)"; g.beginPath(); g.arc(cx, cy, R, a0, a1); g.stroke();
-  const v = Math.max(0, Math.min(1, value)), av = a0 + (a1 - a0) * v, from = bipolar ? (a0 + a1) / 2 : a0;
-  g.strokeStyle = color; glow(g, color, 8); g.beginPath(); g.arc(cx, cy, R, Math.min(from, av), Math.max(from, av)); g.stroke(); noGlow(g);
-  g.fillStyle = "#0d1322"; g.beginPath(); g.arc(cx, cy, R - 6, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = "#e8f3ff"; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(av) * (R - 7), cy + Math.sin(av) * (R - 7)); g.stroke();
-}
 function drawVU(cv, db, peakKey) {
   const [g, W, H] = fit(cv); g.clearRect(0, 0, W, H);
   const n = 18, gap = 2, sh = (H - gap * (n - 1)) / n;
   const level = Math.max(0, Math.min(1, (db + 48) / 48));
   peaks[peakKey] = Math.max(db, peaks[peakKey] - 0.6);
   const peak = Math.max(0, Math.min(1, (peaks[peakKey] + 48) / 48));
-  for (let i = 0; i < n; i++) {
-    const f = (i + 1) / n, y = H - (i + 1) * (sh + gap) + gap;
-    const col = f > 0.89 ? COL.red : f > 0.72 ? COL.yellow : COL.green;
-    const on = f <= level + 1e-6, isPeak = Math.abs(f - Math.ceil(peak * n) / n) < 1e-6 && peak > 0.02;
-    g.fillStyle = on || isPeak ? col : "rgba(42,53,84,.55)";
-    if (on) glow(g, col, 6); g.fillRect(0, y, W, sh); noGlow(g);
+  const segY = (i) => H - (i + 1) * (sh + gap) + gap, at = (i) => (i + 1) / n;
+  const colour = (f) => f > 0.89 ? COL.red : f > 0.72 ? COL.yellow : COL.green;
+  let lit = 0; while (lit < n && at(lit) <= level + 1e-6) lit++;
+  stamp(g, layer(cv, "off", "", W, H, (c) => { c.fillStyle = "rgba(42,53,84,.55)"; for (let i = 0; i < n; i++) c.fillRect(0, segY(i), W, sh); }), 0, 0);
+  if (lit) {
+    const on = layer(cv, "on", "", W, H, (c) => { for (let i = 0; i < n; i++) { const col = colour(at(i)); c.fillStyle = col; glow(c, col, 6); c.fillRect(0, segY(i), W, sh); } });
+    const y = Math.max(0, segY(lit - 1) - gap), k = on.cv.height / on.h;
+    g.drawImage(on.cv, 0, y * k, on.cv.width, (on.h - y) * k, 0, y, on.w, on.h - y);
   }
+  const top = peak > 0.02 ? Math.ceil(peak * n) - 1 : -1;
+  if (top >= lit) { g.fillStyle = colour(at(top)); g.fillRect(0, segY(top), W, sh); }
 }
 function drawFader(cv, v, color) {
+  if (unchanged(cv, `${v.toFixed(3)}|${color}`)) return;
   const [g, W, H] = fit(cv); g.clearRect(0, 0, W, H);
   g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(W / 2 - 2, 6, 4, H - 12);
   for (let i = 0; i <= 10; i++) { const y = 6 + (H - 12) * i / 10; g.fillStyle = COL.faint; g.fillRect(2, y, 5, 1); g.fillRect(W - 7, y, 5, 1); }
@@ -1134,6 +1246,26 @@ function post(path, body) {
   });
 }
 
+// What a hand is moving is sent as it moves: the newest value, at most every
+// `every` ms and one request at a time. Waiting for the hand to pause (a
+// debounce) left a knob silent until it stopped; queueing every value behind
+// the last left a fast jog playing catch-up.
+function sender(send, every = 35) {
+  let latest, dirty = false, timer = 0, busy = null, sentAt = -Infinity;
+  const pump = () => {
+    timer = 0;
+    if (!dirty || busy) return;
+    dirty = false; sentAt = performance.now();
+    busy = Promise.resolve(send(latest)).finally(() => { busy = null; schedule(); });
+  };
+  const schedule = () => { if (dirty && !busy && !timer) timer = setTimeout(pump, Math.max(0, every - (performance.now() - sentAt))); };
+  return {
+    push(value) { latest = value; dirty = true; schedule(); },
+    // Nothing more is sent; resolves when what is on its way has landed.
+    stop() { clearTimeout(timer); timer = 0; dirty = false; return busy || Promise.resolve(); },
+  };
+}
+
 // Slip rolls are pointer-held controls. A missing pointer-up is also bounded
 // by the engine's 12-second auto-release, but release on blur/page hiding too.
 const heldRolls = new Map();
@@ -1141,26 +1273,18 @@ const heldBends = new Map();
 function queueBend(state, rate) {
   if (!state || state.releasing) return;
   state.latest = rate;
-  if (state.timer) return;
-  state.timer = setTimeout(() => {
-    state.timer = 0;
-    const value = state.latest;
-    state.queue = state.queue.then(() =>
-      post("/bend", { slot: state.slot, action: "set", rate: value })
-    );
-  }, 35);
+  state.sender.push(rate);
 }
 function releaseBend(slot, pointerId = null) {
   const state = heldBends.get(slot);
   if (!state || state.releasing || (pointerId !== null && state.pointerId !== pointerId)) return;
   state.releasing = true;
-  clearTimeout(state.timer);
   clearTimeout(state.timeout);
   state.jog.classList.remove("bending");
   if (state.onRelease) state.onRelease();
   // Keep the slot owned until the final neutral release reaches the engine;
   // an immediate second gesture must not race this gesture's HTTP hand-back.
-  state.queue = state.queue.then(() =>
+  state.sender.stop().then(() =>
     post("/bend", { slot, action: "set", rate: state.latest })
   ).then(() => post("/bend", { slot, action: "release" })).finally(() => {
     if (heldBends.get(slot) === state) heldBends.delete(slot);
@@ -1229,13 +1353,14 @@ function ctl(slot, name) {
   if (name === "master") return c.master;
   return (c.channels[slot] || FLAT)[name];
 }
-let sendTimer = {};
+const controlSenders = {};
 function setCtl(slot, name, v) {
   const [lo, hi] = RANGE[name];
   if (v !== null) v = Math.max(lo, Math.min(hi, v));
   local[`${slot}:${name}`] = { v, until: performance.now() + 1500 };
-  clearTimeout(sendTimer[`${slot}:${name}`]);
-  sendTimer[`${slot}:${name}`] = setTimeout(() => post("/control", { slot: slot || null, name, value: v }), 40);
+  const key = `${slot}:${name}`;
+  if (!controlSenders[key]) controlSenders[key] = sender((value) => post("/control", { slot: slot || null, name, value }));
+  controlSenders[key].push(v);
 }
 // Knobs turn the way DJ software's do: press and drag — up turns it up, down
 // turns it down, Shift for fine — or use the wheel; double-click resets. The
@@ -1285,24 +1410,17 @@ function slider(el, slot, name, axis, reset) {
 }
 [1, 2].forEach((slot) => {
   const pitchSlider = q(slot, '[data-f="pitch-slider"]');
-  const pitchState = { timer: 0, latest: 1.0, queue: Promise.resolve() };
+  const pitchState = { latest: 1.0, sender: sender(async (rate) => {
+    if (await post("/pitch", { slot, rate })) return;
+    const target = S && S.decks && S.decks[slot] && S.decks[slot].pitch_control
+      ? S.decks[slot].pitch_control.target : 1.0;
+    pitchSlider.value = String(target * 100);
+    toast("pitch fader unavailable while the deck is locked");
+  }) };
   pitchSlider.addEventListener("input", () => {
     pitchState.latest = Number(pitchSlider.value) / 100;
-    q(slot, '[data-f="pitch-value"]').textContent = `${(pitchState.latest - 1) >= 0 ? "+" : "−"}${Math.abs((pitchState.latest - 1) * 100).toFixed(1)}%`;
-    clearTimeout(pitchState.timer);
-    pitchState.timer = setTimeout(() => {
-      pitchState.timer = 0;
-      const rate = pitchState.latest;
-      pitchState.queue = pitchState.queue.then(async () => {
-        const response = await post("/pitch", { slot, rate });
-        if (!response) {
-          const target = S && S.decks && S.decks[slot] && S.decks[slot].pitch_control
-            ? S.decks[slot].pitch_control.target : 1.0;
-          pitchSlider.value = String(target * 100);
-          toast("pitch fader unavailable while the deck is locked");
-        }
-      });
-    }, 35);
+    setText(q(slot, '[data-f="pitch-value"]'), `${(pitchState.latest - 1) >= 0 ? "+" : "−"}${Math.abs((pitchState.latest - 1) * 100).toFixed(1)}%`);
+    pitchState.sender.push(pitchState.latest);
   });
   pitchSlider.addEventListener("dblclick", () => {
     pitchSlider.value = "100";
@@ -1595,7 +1713,8 @@ function scrubbing(slot) {
       bendHold = { angle: ang, turns: 0 };
       const state = {
         slot, pointerId: e.pointerId, jog, latest: 1.0,
-        timer: 0, timeout: 0, releasing: false, queue: Promise.resolve(),
+        timeout: 0, releasing: false,
+        sender: sender((value) => post("/bend", { slot, action: "set", rate: value })),
         onRelease: () => { if (held === "bend") held = null; bendHold = null; },
       };
       heldBends.set(slot, state);
@@ -1658,19 +1777,18 @@ function drawKnobV(cv, frac, color, flatFrac, autoFrac, kaia) {
   // automix, so her moves turn the knob; flatFrac: where "no change" sits;
   // autoFrac: where the hand alone has it, as a dot (null: the same)
   // Redrawn only when something it shows has changed.
-  const key = [frac.toFixed(3), color, flatFrac, autoFrac == null ? "" : autoFrac.toFixed(3), kaia == null ? "" : kaia.toFixed(3)].join("|");
-  if (cv._drawn === key && SIZES.get(cv) && cv._w === SIZES.get(cv).w) return;
-  cv._drawn = key;
-  const [g, W, H] = fit(cv); cv._w = W; g.clearRect(0, 0, W, H);
+  const key = [frac.toFixed(3), color, flatFrac, autoFrac == null ? "" : autoFrac.toFixed(3), kaia == null ? "" : kaia.toFixed(2)].join("|");
+  if (unchanged(cv, key)) return;
+  const [g, W, H] = fit(cv); g.clearRect(0, 0, W, H);
   const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 4, a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
   const at = (f) => a0 + (a1 - a0) * Math.max(0, Math.min(1, f));
   g.lineWidth = 4; g.strokeStyle = "rgba(42,53,84,.9)"; g.beginPath(); g.arc(cx, cy, R, a0, a1); g.stroke();
   const af = at(flatFrac), av = at(frac);
-  g.strokeStyle = color; glow(g, color, 8); g.beginPath(); g.arc(cx, cy, R, Math.min(af, av), Math.max(af, av) + 0.0001); g.stroke(); noGlow(g);
+  g.beginPath(); g.arc(cx, cy, R, Math.min(af, av), Math.max(af, av) + 0.0001); neon(g, color, 6);
   g.fillStyle = "#0d1322"; g.beginPath(); g.arc(cx, cy, R - 6, 0, Math.PI * 2); g.fill();
   if (autoFrac != null && Math.abs(autoFrac - frac) > 0.01) {     // the hand's own setting, as a dot
-    const aa = at(autoFrac); g.fillStyle = COL.yellow; glow(g, COL.yellow, 6);
-    g.beginPath(); g.arc(cx + Math.cos(aa) * (R - 9), cy + Math.sin(aa) * (R - 9), 2.2, 0, Math.PI * 2); g.fill(); noGlow(g);
+    const aa = at(autoFrac); const dx = cx + Math.cos(aa) * (R - 9), dy = cy + Math.sin(aa) * (R - 9);
+    for (const [rr, al] of [[4.5, 0.25], [2.2, 1]]) { g.globalAlpha = al; g.fillStyle = COL.yellow; g.beginPath(); g.arc(dx, dy, rr, 0, Math.PI * 2); g.fill(); }
   }
   // Kaia's own hand: a pink arc on the outer ring from where the knob would
   // be without her to where she has it, and a pink pointer while she holds it.
@@ -1679,16 +1797,17 @@ function drawKnobV(cv, frac, color, flatFrac, autoFrac, kaia) {
     const without = at(frac / Math.max(kaia, 0.001)), lo = Math.min(without, av), hi = Math.max(without, av);
     g.strokeStyle = "rgba(255,47,209,.28)"; g.lineWidth = 1.5;               // her hand is on it
     g.beginPath(); g.arc(cx, cy, R + 2.5, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = COL.pink; g.lineWidth = 4; glow(g, COL.pink, 14);        // and this is how far
-    g.beginPath(); g.arc(cx, cy, R + 2, lo, Math.max(hi, lo + 0.12)); g.stroke(); noGlow(g);
+    g.lineWidth = 4;                                                         // and this is how far
+    g.beginPath(); g.arc(cx, cy, R + 2, lo, Math.max(hi, lo + 0.12)); neon(g, COL.pink, 9);
   }
-  g.strokeStyle = her ? COL.pink : "#e8f3ff"; g.lineWidth = her ? 2.5 : 2; if (her) glow(g, COL.pink, 8);
-  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(av) * (R - 7), cy + Math.sin(av) * (R - 7)); g.stroke(); noGlow(g);
+  g.lineWidth = her ? 2.5 : 2;
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(av) * (R - 7), cy + Math.sin(av) * (R - 7));
+  if (her) neon(g, COL.pink, 6); else { g.strokeStyle = "#e8f3ff"; g.stroke(); }
 }
 function kaiaBadge(slot, band, k) {
   const el = qs(slot, `[data-kb="${band}"]`), knobEl = qs(slot, `[data-n="${band}"]`);
   const on = k != null && Math.abs(k - 1) > 0.015;
-  if (el) { el.classList.toggle("on", on); if (on) el.textContent = k < 0.02 ? "K·KILL" : `K${(20 * Math.log10(k)).toFixed(1)}`; }
+  if (el) { el.classList.toggle("on", on); if (on) setText(el, k < 0.02 ? "K·KILL" : `K${(20 * Math.log10(k)).toFixed(1)}`); }
   if (knobEl) knobEl.classList.toggle("herhand", on);
 }
 // The meters draw every animation frame (60 fps) on their own: they are four
@@ -1702,6 +1821,7 @@ function meterTick() {
   }
   drawVU($("mvuL"), m.m, "mL"); drawVU($("mvuR"), m.m - 0.4, "mR");
 }
+const BLEND_BUTTONS = [...document.querySelectorAll("#blendsel [data-beats]")];
 function updateMixer() {
   const ch = S.channels || {};
   [1, 2].forEach((slot) => {
@@ -1721,7 +1841,7 @@ function updateMixer() {
     kaiaBadge(slot, "high", sh.kh); kaiaBadge(slot, "mid", sh.km); kaiaBadge(slot, "low", sh.kl);
     const kill = (sh.low < 0.05 || lo < 0.05) && d && d.state === "playing";
     drawKnobV(qs(slot, '[data-k="low"]'), lo * sh.low / 1.5, kill ? COL.red : col, 2 / 3, lo / 1.5, sh.kl);
-    const ll = qs(slot, '[data-k="lowlbl"]'); ll.textContent = kill ? "KILL" : "LOW"; ll.style.color = kill ? COL.red : "";
+    const ll = qs(slot, '[data-k="lowlbl"]'); setText(ll, kill ? "KILL" : "LOW"); setStyle(ll, "color", kill ? COL.red : "");
     for (const n of ["trim", "high", "mid", "low"]) qs(slot, `[data-n="${n}"]`).classList.toggle("touched", ctl(slot, n) !== FLAT[n]);
     drawFader(qs(slot, '[data-k="fader"]'), fd, fd < 1 ? COL.yellow : col);
   });
@@ -1742,7 +1862,7 @@ function updateMixer() {
   const echo = S.fx && S.fx.echo ? S.fx.echo : {};
   const echoToggle = $("echoToggle"), echoBeats = $("echoBeats");
   if (echoToggle) {
-    echoToggle.textContent = echo.enabled ? "ECHO ON" : echo.tail ? "ECHO TAIL" : "ECHO OFF";
+    setText(echoToggle, echo.enabled ? "ECHO ON" : echo.tail ? "ECHO TAIL" : "ECHO OFF");
     echoToggle.classList.toggle("on", !!(echo.enabled || echo.tail));
     echoToggle.disabled = !echo.enabled && !!echo.tail;
   }
@@ -1758,48 +1878,52 @@ function updateMixer() {
   if (echoFeedback) echoFeedback.disabled = !!echo.tail;
   if (echoWet) echoWet.disabled = !!echo.tail;
   const echoStatus = $("echoStatus");
-  if (echoStatus) echoStatus.textContent = echo.enabled
+  if (echoStatus) setText(echoStatus, echo.enabled
     ? `${echo.bpm || "—"} BPM · ${echo.delay_s || 0}s · MASTER`
-    : echo.tail ? `TAIL · ${echo.tail_remaining_s || 0}s` : "READY · MASTER";
+    : echo.tail ? `TAIL · ${echo.tail_remaining_s || 0}s` : "READY · MASTER");
   // crossfader: the hand's position if it has one, else where the automix sits
   const hand = ctl(0, "xfader");
   const g1 = Math.max(shown[1].low, shown[1].high), g2 = Math.max(shown[2].low, shown[2].high);
   const autoX = g1 + g2 > 0.01 ? g2 / (g1 + g2) : 0.5;
   const xv = hand === null || hand === undefined ? autoX : hand;
-  const [g, W, H] = fit($("xf")); g.clearRect(0, 0, W, H);
-  g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(10, H / 2 - 2, W - 20, 4);
-  const grd = g.createLinearGradient(10, 0, W - 10, 0); grd.addColorStop(0, COL.cyan); grd.addColorStop(1, COL.pink);
-  g.fillStyle = grd; g.globalAlpha = .35; g.fillRect(10, H / 2 - 1, W - 20, 2); g.globalAlpha = 1;
-  const x = 10 + (W - 20) * xv;
-  g.fillStyle = hand === null || hand === undefined ? "#1a2440" : "#2a1f10"; g.fillRect(x - 14, 4, 28, H - 8);
-  const xc = hand === null || hand === undefined ? (xv < 0.5 ? COL.cyan : COL.pink) : COL.yellow;
-  g.fillStyle = xc; glow(g, xc, 12); g.fillRect(x - 1, 6, 2, H - 12); noGlow(g);
-  if (hand !== null && hand !== undefined) { g.fillStyle = COL.yellow; g.font = "600 8px JetBrains Mono"; g.fillText("HAND", x > W - 60 ? x - 42 : x + 16, 12); }
+  if (!unchanged($("xf"), `${xv.toFixed(3)}|${hand === null || hand === undefined}`)) {
+    const [g, W, H] = fit($("xf")); g.clearRect(0, 0, W, H);
+    g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(10, H / 2 - 2, W - 20, 4);
+    const grd = g.createLinearGradient(10, 0, W - 10, 0); grd.addColorStop(0, COL.cyan); grd.addColorStop(1, COL.pink);
+    g.fillStyle = grd; g.globalAlpha = .35; g.fillRect(10, H / 2 - 1, W - 20, 2); g.globalAlpha = 1;
+    const x = 10 + (W - 20) * xv;
+    g.fillStyle = hand === null || hand === undefined ? "#1a2440" : "#2a1f10"; g.fillRect(x - 14, 4, 28, H - 8);
+    const xc = hand === null || hand === undefined ? (xv < 0.5 ? COL.cyan : COL.pink) : COL.yellow;
+    g.fillStyle = xc; glow(g, xc, 12); g.fillRect(x - 1, 6, 2, H - 12); noGlow(g);
+    if (hand !== null && hand !== undefined) { g.fillStyle = COL.yellow; g.font = "600 8px JetBrains Mono"; g.fillText("HAND", x > W - 60 ? x - 42 : x + 16, 12); }
+  }
   const c = S.controls;
   const touched = c && (c.xfader !== null || c.master !== 1 || Object.values(c.channels).some((v) => Object.keys(FLAT).some((k) => v[k] !== FLAT[k]))) || (S.paused || []).length;
   $("auto").classList.toggle("hot", !!touched);
   // the transition
   const mix = S.mix, kind = $("fxkind"), count = $("fxcount"), why = $("fxwhy");
-  const [pg, PW, PH] = fit($("prog")); pg.clearRect(0, 0, PW, PH);
+  const prog = $("prog");
+  if (!mix && !unchanged(prog, "")) { const [pg, PW, PH] = fit(prog); pg.clearRect(0, 0, PW, PH); }
   if (mix) {
     const t = mixNow(), bar = 4 * mix.beat;
-    kind.textContent = mix.kind === "cut" ? "SWITCH" : mix.kind === "echo" ? "ECHO-OUT" : mix.kind.toUpperCase(); kind.className = "kind " + mix.kind;
+    setText(kind, mix.kind === "cut" ? "SWITCH" : mix.kind === "echo" ? "ECHO-OUT" : mix.kind.toUpperCase()); kind.className = "kind " + mix.kind;
     const r = mix.ramp || mix.length / 4, swap = mix.drop + mix.length / 2;
     const rideAt = mix.drop + 2 * r, outAt = mix.done - 2 * r, highsOut = mix.done - r;
     const bars = (x) => `${((x - t) / bar).toFixed(1)} BARS`;
-    if (mix.kind === "out") count.textContent = t < mix.drop ? `FADE-OUT IN ${bars(mix.drop)}` : `FINISHING · ${bars(mix.done)}`;
-    else if (t < mix.drop) count.textContent = `${mix.kind === "blend" ? "DROP" : mix.kind === "fade" ? "FADE" : mix.kind === "echo" ? "ECHO-OUT" : "SWITCH"} IN ${bars(mix.drop)}`;
-    else if (mix.kind === "fade" && t < mix.done) count.textContent = `CROSSFADING · ${bars(mix.done)}`;
-    else if (mix.kind === "blend" && t < rideAt) count.textContent = `COMING IN · RIDE IN ${bars(rideAt)}`;
-    else if (mix.kind === "blend" && t < swap) count.textContent = `RIDING · BASS SWAP IN ${bars(swap)}`;
-    else if (mix.kind === "blend" && t < outAt) count.textContent = `RIDING · OUT IN ${bars(outAt)}`;
-    else if (mix.kind === "blend" && t < mix.done) count.textContent = `GOING OUT · ${bars(mix.done)}`;
-    else count.textContent = "HANDING OVER";
-    why.textContent = mix.kind === "blend"
+    if (mix.kind === "out") setText(count, t < mix.drop ? `FADE-OUT IN ${bars(mix.drop)}` : `FINISHING · ${bars(mix.done)}`);
+    else if (t < mix.drop) setText(count, `${mix.kind === "blend" ? "DROP" : mix.kind === "fade" ? "FADE" : mix.kind === "echo" ? "ECHO-OUT" : "SWITCH"} IN ${bars(mix.drop)}`);
+    else if (mix.kind === "fade" && t < mix.done) setText(count, `CROSSFADING · ${bars(mix.done)}`);
+    else if (mix.kind === "blend" && t < rideAt) setText(count, `COMING IN · RIDE IN ${bars(rideAt)}`);
+    else if (mix.kind === "blend" && t < swap) setText(count, `RIDING · BASS SWAP IN ${bars(swap)}`);
+    else if (mix.kind === "blend" && t < outAt) setText(count, `RIDING · OUT IN ${bars(outAt)}`);
+    else if (mix.kind === "blend" && t < mix.done) setText(count, `GOING OUT · ${bars(mix.done)}`);
+    else setText(count, "HANDING OVER");
+    setText(why, mix.kind === "blend"
       ? `${mix.mode === "skip" ? "skip" : mix.where === "outro" ? "swap at its outro" : mix.where === "break" ? "swap at its last breakdown" : "end of record"} · ${Math.round(mix.length / mix.beat)} beats · stretch ×${mix.ratio.toFixed(4)} · ch ${mix.out_slot} → ch ${mix.in_slot}`
       : mix.kind === "echo"
       ? `${mix.mode === "skip" ? "skip" : "end of record"} · echo-out on the bar · ${mix.why || "no common beat"}`
-      : `${mix.mode === "skip" ? "skip" : "end of record"} · ${Math.round(mix.length / mix.beat)} beats · ${mix.why || "clean cut on the bar"}`;
+      : `${mix.mode === "skip" ? "skip" : "end of record"} · ${Math.round(mix.length / mix.beat)} beats · ${mix.why || "clean cut on the bar"}`);
+    const [pg, PW, PH] = fit(prog);
     const t0 = mix.start, t3 = mix.done, span = Math.max(0.01, t3 - t0), X = (v) => (v - t0) / span * PW;
     const segs = mix.kind === "blend"
       ? [[t0, mix.drop, COL.faint, ""], [mix.drop, rideAt, COL.cyan, "IN"], [rideAt, swap, COL.green, "RIDE"],
@@ -1811,28 +1935,30 @@ function updateMixer() {
       : mix.kind === "echo"
       ? [[t0, mix.drop, COL.faint, ""], [mix.drop, mix.done + 0.001, COL.purple, "ECHO-OUT"]]
       : [[t0, mix.drop, COL.yellow, "CUT"]];
-    pg.font = "600 8px JetBrains Mono";
-    for (const [a, b, col, lbl] of segs) {
-      pg.fillStyle = "rgba(42,53,84,.6)"; pg.fillRect(X(a) + 1, 4, X(b) - X(a) - 2, PH - 8);
-      const fill = Math.max(0, Math.min(1, (t - a) / Math.max(0.001, b - a)));
-      pg.fillStyle = col; glow(pg, col, 6); pg.fillRect(X(a) + 1, 4, (X(b) - X(a) - 2) * fill, PH - 8); noGlow(pg);
-      pg.fillStyle = "#e8f3ff"; pg.fillText(lbl, X(a) + 5, PH / 2 + 3);
+    const fills = segs.map(([a, b]) => Math.max(0, Math.min(1, (t - a) / Math.max(0.001, b - a))));
+    if (!unchanged(prog, `${mix.kind}|${t0}|${span}|${mix.drop}|${r}|${PW ? fills.map((f, i) => Math.round(f * (segs[i][1] - segs[i][0]) / span * PW * 2)).join() : ""}`)) {
+      pg.clearRect(0, 0, PW, PH); pg.font = "600 8px JetBrains Mono";
+      segs.forEach(([a, b, col, lbl], i) => {
+        pg.fillStyle = "rgba(42,53,84,.6)"; pg.fillRect(X(a) + 1, 4, X(b) - X(a) - 2, PH - 8);
+        pg.fillStyle = col; glow(pg, col, 6); pg.fillRect(X(a) + 1, 4, (X(b) - X(a) - 2) * fills[i], PH - 8); noGlow(pg);
+        pg.fillStyle = "#e8f3ff"; pg.fillText(lbl, X(a) + 5, PH / 2 + 3);
+      });
     }
   } else if (handDeck()) {
     const h = handDeck(), air = S.on_air;
-    kind.textContent = "HANDS"; kind.className = "kind cut";
-    count.textContent = h.state === "cued" ? "STARTING ON THE BEAT" : S.handover > 0 ? `HANDOVER IN ${Math.max(0, 2 - S.handover).toFixed(1)} s` : "BOTH DECKS OPEN";
-    why.textContent = `deck ${h.slot} ${h.synced ? "synced" : "unsynced"} · ch ${air} down to hand over`;
-    why.title = `pull channel ${air}'s fader down, or the crossfader across, and deck ${h.slot} takes over after 2 s — or press the button and kaia finishes the mix`;
+    setText(kind, "HANDS"); setClass(kind, "kind cut");
+    setText(count, h.state === "cued" ? "STARTING ON THE BEAT" : S.handover > 0 ? `HANDOVER IN ${Math.max(0, 2 - S.handover).toFixed(1)} s` : "BOTH DECKS OPEN");
+    setText(why, `deck ${h.slot} ${h.synced ? "synced" : "unsynced"} · ch ${air} down to hand over`);
+    setTitle(why, `pull channel ${air}'s fader down, or the crossfader across, and deck ${h.slot} takes over after 2 s — or press the button and kaia finishes the mix`);
   } else if (S.planning) {
-    kind.textContent = "SYNCING"; kind.className = "kind plan"; count.textContent = ""; why.textContent = `finding the bar · ${S.planning}`;
+    setText(kind, "SYNCING"); setClass(kind, "kind plan"); setText(count, ""); setText(why, `finding the bar · ${S.planning}`);
   } else {
-    kind.textContent = "—"; kind.className = "kind"; count.textContent = ""; why.textContent = "no transition planned";
+    setText(kind, "—"); setClass(kind, "kind"); setText(count, ""); setText(why, "no transition planned");
   }
   const lb = local["0:blend"], beats = lb && performance.now() < lb.until ? lb.v : S.mix_beats;
-  document.querySelectorAll("#blendsel [data-beats]").forEach((x) => x.classList.toggle("on", +x.dataset.beats === beats));
+  BLEND_BUTTONS.forEach((x) => x.classList.toggle("on", +x.dataset.beats === beats));
   const lr = local["0:rides"]; $("rides").classList.toggle("on", lr && performance.now() < lr.until ? lr.v : !!S.rides);
-  const md = masterDeck(); $("blendsec").textContent = md && md.tempo ? `≈ ${Math.round(beats * 60 / md.tempo)} s` : "";
+  const md = masterDeck(); setText($("blendsec"), md && md.tempo ? `≈ ${Math.round(beats * 60 / md.tempo)} s` : "");
   // One button, one name; the line under it says what pressing it does now.
   const fd = S.decks && S.decks[S.free];
   const title = (d) => (d && (d.title || d.name)) || "the next record";
@@ -1866,10 +1992,10 @@ function updateBottom() {
   // next: the deck not playing out
   const mix = S.mix, cur = S.decks && S.decks[S.on_air];
   const nxt = S.decks && S.decks[S.free];
-  $("nxt-title").textContent = S.loading ? "LOADING " + S.loading.toUpperCase() : !nxt ? "CHOOSING THE NEXT RECORD" : mix ? "MIXING IN"
-    : handDeck() ? `DECK ${S.free} · PLAYING BY HAND` : nxt.hand ? `DECK ${S.free} · LOADED BY HAND` : nxt.state === "planning" ? "LINING UP" : "NEXT IN THE CRATE";
+  setText($("nxt-title"), S.loading ? "LOADING " + S.loading.toUpperCase() : !nxt ? "CHOOSING THE NEXT RECORD" : mix ? "MIXING IN"
+    : handDeck() ? `DECK ${S.free} · PLAYING BY HAND` : nxt.hand ? `DECK ${S.free} · LOADED BY HAND` : nxt.state === "planning" ? "LINING UP" : "NEXT IN THE CRATE");
   if (nxt) {
-    $("nxt-t").textContent = nxt.title || nxt.name; $("nxt-a").textContent = nxt.artist || "";
+    setText($("nxt-t"), nxt.title || nxt.name); setText($("nxt-a"), nxt.artist || "");
     const chips = [];
     if (cur) { const ck = cur.key_now || cur.key, nk = nxt.key_now || nxt.key, [kr, cls] = keyRelation(ck, nk);
       chips.push(`<span class="chip ${cls}"><i>KEY</i>${esc(ck || "?")} → ${esc(nk || "?")} · ${esc(kr)}${nxt.semitones ? " (synced)" : ""}</span>`); }
@@ -1878,14 +2004,14 @@ function updateBottom() {
     if (nxt.bass_in != null && nxt.grid) chips.push(`<span class="chip"><i>BASS IN</i>bar ${Math.round((nxt.bass_in - nxt.grid.downbeat) / (240 / nxt.grid.bpm)) + 1} · ${fmt(nxt.bass_in)}</span>`);
     if (nxt.genre) chips.push(`<span class="chip"><i>GENRE</i>${esc(nxt.genre)}</span>`);
     chips.push(`<span class="chip"><i>LENGTH</i>${fmt(nxt.length)}</span>`);
-    $("nxt-chips").innerHTML = chips.join("");
-  } else { $("nxt-t").textContent = "choosing…"; $("nxt-a").textContent = ""; $("nxt-chips").innerHTML = ""; }
+    setHTML($("nxt-chips"), chips.join(""));
+  } else { setText($("nxt-t"), "choosing…"); setText($("nxt-a"), ""); setHTML($("nxt-chips"), ""); }
   // kaia
   const m = S.mood || {};
   const rows = [["AROUSAL", m.arousal, COL.pink], ["ENERGY", m.energy, COL.green], ["VALENCE", m.valence != null ? (m.valence + 1) / 2 : null, COL.cyan]];
-  $("mood").innerHTML = rows.map(([k, v, c]) => `<span>${k}</span><div class="bar"><i style="width:${v == null ? 0 : Math.round(Math.max(0, Math.min(1, v)) * 100)}%;background:${c};box-shadow:0 0 8px ${c}"></i></div><span class="val">${v == null ? "—" : v.toFixed(2)}</span>`).join("");
+  setHTML($("mood"), rows.map(([k, v, c]) => `<span>${k}</span><div class="bar"><i style="width:${v == null ? 0 : Math.round(Math.max(0, Math.min(1, v)) * 100)}%;background:${c};box-shadow:0 0 8px ${c}"></i></div><span class="val">${v == null ? "—" : v.toFixed(2)}</span>`).join(""));
   const last = hist[hist.length - 1];
-  $("say").textContent = mix ? (mix.kind === "blend" ? `bringing ${S.decks[mix.in_slot] ? (S.decks[mix.in_slot].title || "the next one") : "the next one"} in on the bar, bass swap halfway.` : mix.kind === "fade" ? `fading the next one in over ${Math.round(mix.length / mix.beat / 4)} bars — ${mix.why || "the beats won't lock"}.` : mix.kind === "echo" ? `echoing this one out on the bar, the next one in under the repeats — ${mix.why || "the beats won't lock"}.` : `switching to the next one on the bar, no overlap — ${mix.why || "the beats won't lock"}.`)
+  const doing = mix ? (mix.kind === "blend" ? `bringing ${S.decks[mix.in_slot] ? (S.decks[mix.in_slot].title || "the next one") : "the next one"} in on the bar, bass swap halfway.` : mix.kind === "fade" ? `fading the next one in over ${Math.round(mix.length / mix.beat / 4)} bars — ${mix.why || "the beats won't lock"}.` : mix.kind === "echo" ? `echoing this one out on the bar, the next one in under the repeats — ${mix.why || "the beats won't lock"}.` : `switching to the next one on the bar, no overlap — ${mix.why || "the beats won't lock"}.`)
     : last ? `last move: ${last.kind} into ${last.to}${last.why ? " (" + last.why + ")" : ""}.` : `opened the set for ${S.by || "the room"}.`;
   const skill = S.skills && S.skills.active;
   const parameterText = skill && skill.parameters
@@ -1902,8 +2028,8 @@ function updateBottom() {
   const skillLabel = skill && skill.label
     ? `${skill.name}: ${skill.label}${skillDetails ? " · " + skillDetails : ""}`
     : S.gesture;
-  if (skillLabel) $("say").textContent = skillLabel + (mix ? " · " + $("say").textContent : "");
-  $("earlist").textContent = (S.listeners || []).length ? "in the room: " + S.listeners.join(", ") : "nobody in the room";
+  setText($("say"), skillLabel ? skillLabel + (mix ? " · " + doing : "") : doing);
+  setText($("earlist"), (S.listeners || []).length ? "in the room: " + S.listeners.join(", ") : "nobody in the room");
   renderFeed();
   kaiaAvatar(m, mix);
 }
@@ -1974,7 +2100,7 @@ function renderFeed() {
   }).join("");
 }
 // ── the crate ────────────────────────────────────────────────────
-let crateData = null, crateShut = new Set(), crateSig = "", crateStatusSig = "", crateMode = "crate";
+let crateCount = "", crateData = null, crateShut = new Set(), crateSig = "", crateStatusSig = "", crateMode = "crate";
 const MATCH_GROUPS = ["BLENDS · IN KEY", "BLENDS · KEY CHANGE", "SWITCH ONLY · TEMPO TOO FAR", "NO TEMPO KNOWN"];
 const KEY_WEIGHT = [1, 0.9, 0.9, 0.6, 0.3];        // same, ±1, relative, ±2 (energy), anything else
 function relation(a, b) {
@@ -2025,11 +2151,22 @@ function statusOf(r, ids) {
   if (r.played) return ["PLAYED", "played"];
   return ["", ""];
 }
+// What MATCHES is scored against: the record on air at the tempo it has settled
+// at. A jog bend moves that tempo every frame, and the pitch fader every step;
+// each move sorted and rebuilt the whole crate under the hand that was moving it.
+let matchHeld = null;
+function matchDeck() {
+  const md = masterDeck();
+  if (!md) return matchHeld = null;
+  const t = performance.now(), same = matchHeld && matchHeld.id === md.id && matchHeld.key === md.key;
+  if (same && ((md.bend && md.bend.active) || t - matchHeld.at < 1500)) return matchHeld;
+  return matchHeld = { ...md, at: t };
+}
 function renderCrate() {
   if (!crateData || !crateData.genres) return;
   const qv = $("search").value.trim().toLowerCase();
   const ids = crateIds();
-  const md = masterDeck();
+  const md = crateMode === "match" ? matchDeck() : masterDeck();
   // The list is rebuilt only when what it holds or its order changes (and a
   // rebuild keeps its scroll); a record starting, loading or finishing only
   // changes its row.
@@ -2078,7 +2215,8 @@ function renderCrate() {
   }
   $("cratepane").innerHTML = html || `<div style="color:var(--dim);font-size:12px;padding:8px">nothing matches</div>`;
   $("cratepane").scrollTop = keepScroll;
-  $("cratecount").textContent = `${shown} / ${crateData.count}`;
+  crateCount = `${shown} / ${crateData.count}`;
+  if (!setsOn) setText($("cratecount"), crateCount);
   $("collapse").textContent = document.querySelector("#cratepane .genre:not(.shut)") ? "FOLD ALL" : "OPEN ALL";
 }
 function markCrate(ids) {
@@ -2114,12 +2252,13 @@ $("search").addEventListener("input", () => renderCrate());
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
   document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("on", x === t));
   const tab = t.dataset.tab, crate = tab === "crate" || tab === "match";
-  if (crate) { crateMode = tab; crateSig = ""; renderCrate(); }
+  if (crate) { crateMode = tab; renderCrate(); }
   $("cratepane").style.display = crate ? "" : "none"; $("search").style.display = crate ? "" : "none";
   $("setpane").style.display = tab === "set" ? "block" : "none";
   $("setspane").style.display = tab === "sets" ? "block" : "none";
   $("collapse").style.display = crate ? "" : "none";
-  setsOn = tab === "sets"; if (setsOn) loadSets();
+  setsOn = tab === "sets";
+  if (setsOn) { renderSets(); loadSets(); } else setText($("cratecount"), crateCount);
 }));
 // ── SETS: Kaia's pre-measured sets ────────────────────────────────────
 let setsOn = false, setsData = null, setsSig = "", setsOpen = new Set();
@@ -2129,6 +2268,7 @@ function loadSets() {
 function renderSets() {
   const d = setsData; if (!d) return;
   const sig = JSON.stringify(d.sets.map((x) => [x.playing, x.tracks.map((t) => +t.played + 2 * t.on_air)])) + d.next + [...setsOpen].join();
+  if (setsOn) setText($("cratecount"), d.sets.length ? `${d.sets.length} sets` : "");
   if (sig === setsSig) return;
   setsSig = sig;
   const keep = $("setspane").scrollTop;
@@ -2136,7 +2276,7 @@ function renderSets() {
     $("setspane").innerHTML = `<div style="color:var(--dim);font-size:12px;padding:8px">${d.building
       ? "measuring which records lock with which — the sets appear when it's done"
       : "no sets yet — they're built from records measured to lock together"}</div>`;
-    $("cratecount").textContent = ""; return;
+    return;
   }
   $("setspane").innerHTML = d.sets.map((x) => {
     const open = setsOpen.has(x.i) || (x.playing && !setsOpen.has(-1 - x.i));
@@ -2156,7 +2296,6 @@ function renderSets() {
       }).join("") + `</div></div>`;
   }).join("");
   $("setspane").scrollTop = keep;
-  $("cratecount").textContent = `${d.sets.length} sets`;
 }
 $("setspane").addEventListener("click", (e) => {
   const play = e.target.closest("[data-play]");
@@ -2199,22 +2338,23 @@ setInterval(() => { if (!document.hidden) loadCrate(); }, 10000);
 
 function esc(s) { return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function updateHeader() {
-  const d = new Date(); $("clock").textContent = d.toTimeString().slice(0, 8);
+  const d = new Date(); setText($("clock"), d.toTimeString().slice(0, 8));
   const live = S && S.live; $("idle").classList.toggle("show", !live); $("livedot").classList.toggle("live", !!live);
   if (!live) return;
-  $("chan").textContent = "#" + (S.channel || "voice");
-  $("uptime").textContent = fmt(Date.now() / 1000 - S.started);
-  $("played").textContent = S.played; $("ears").textContent = (S.listeners || []).length;
+  setText($("chan"), "#" + (S.channel || "voice"));
+  setText($("uptime"), fmt(Date.now() / 1000 - S.started));
+  setText($("played"), String(S.played)); setText($("ears"), String((S.listeners || []).length));
   const late = S.late || { count: 0 };
-  $("voice").textContent = late.count ? `LATE ×${late.count} · ${late.worst_ms}ms` : "CLEAN";
-  $("voice").style.color = late.count ? COL.yellow : COL.green;
+  setText($("voice"), late.count ? `LATE ×${late.count} · ${late.worst_ms}ms` : "CLEAN");
+  setStyle($("voice"), "color", late.count ? COL.yellow : COL.green);
 }
 
 // 30 frames a second: the mixer's state arrives at 20, and every frame
 // redraws some thirty canvases — at 60 the compositor alone took a core.
 // What moves across the screen is drawn at the display's rate instead: the
-// meters and the two scrolling lanes (one canvas, ~1 ms). At 30 the lanes
-// stepped two pixels at a time and the whole booth read as slow.
+// meters, the two scrolling lanes and the platters, each stamped from layers.
+// At 30 the lanes stepped two pixels at a time and the whole booth read as
+// slow; a platter drawn at 30 trails the hand turning it.
 const FRAME_MS = 1000 / 30;
 let lastFrame = 0;
 function showDelay() { $("mdelay").textContent = `SYNC +${meterDelay} ms`; }
@@ -2225,9 +2365,12 @@ $("mdelay").addEventListener("click", () => {
 });
 showDelay();
 function frame(ts) {
-  try { meterTick(); if (S && S.live) drawLanes(); } catch (e) { console.error(e); }
+  try {
+    meterTick();
+    if (S && S.live) { drawLanes(); for (const slot of [1, 2]) drawJog(slot, S.decks && S.decks[slot]); }
+  } catch (e) { console.error(e); }
   if (ts - lastFrame < FRAME_MS - 2) { requestAnimationFrame(frame); return; }
-  lastFrame = ts;
+  lastFrame = Math.max(ts - FRAME_MS, lastFrame + FRAME_MS);      // a late frame does not slow the ones after it
   try {
     updateHeader();
     if (S && S.live) { updateDeck(1); updateDeck(2); updateMixer(); updateBottom(); renderCrate(); loadNews(); syncPhones(); }
@@ -2237,6 +2380,7 @@ function frame(ts) {
 }
 connect();
 loadCrate();
+loadSets();                      // ready before the SETS tab is opened
 requestAnimationFrame(frame);
 
 // ── FX ─────────────────────────────────────────────────────────────────
@@ -2347,12 +2491,20 @@ const FX = (() => {
   let sceneAlpha = 1;
   const sunCv = document.createElement("canvas");
   function sun(g, sc, cx, cy, r, c0, c1, bands) {
-    // The striped synthwave sun: a gradient disc with bands cut out of its lower half.
-    const size = Math.ceil(r * 2 + 4);
+    // The striped synthwave sun: a gradient disc with bands cut out of its lower
+    // half, at one size and stamped at the beat's — over a halo drawn once.
+    const halo = layer(bg, "halo" + c1, "", 256, 256, (h) => {
+      const gr = h.createRadialGradient(128, 128, 0, 128, 128, 128);
+      gr.addColorStop(0, rgba(c1, 0.6)); gr.addColorStop(0.68, rgba(c1, 0.5)); gr.addColorStop(0.84, rgba(c1, 0.16)); gr.addColorStop(1, rgba(c1, 0));
+      h.fillStyle = gr; h.fillRect(0, 0, 256, 256);
+    });
+    const hr = r + 40 + 40 * sc.kick;
+    g.drawImage(halo.cv, cx - hr, cy - hr, hr * 2, hr * 2);
+    const R0 = Math.max(8, Math.ceil(sc.H * 0.2)), size = R0 * 2 + 4;
     if (sunCv.width !== size) { sunCv.width = size; sunCv.height = size; }
     const s2 = sunCv.getContext("2d"); s2.clearRect(0, 0, size, size);
     const gr = s2.createLinearGradient(0, 0, 0, size); gr.addColorStop(0, c0); gr.addColorStop(1, c1);
-    s2.fillStyle = gr; s2.beginPath(); s2.arc(size / 2, size / 2, r, 0, Math.PI * 2); s2.fill();
+    s2.fillStyle = gr; s2.beginPath(); s2.arc(size / 2, size / 2, R0, 0, Math.PI * 2); s2.fill();
     if (bands) {
       s2.globalCompositeOperation = "destination-out";
       const drift = (sc.t * 6) % 14;
@@ -2362,9 +2514,8 @@ const FX = (() => {
       }
       s2.globalCompositeOperation = "source-over";
     }
-    g.save(); g.shadowColor = c1; g.shadowBlur = 40 + 40 * sc.kick;
-    g.drawImage(sunCv, cx - size / 2, cy - size / 2); g.restore();
-    g.globalAlpha = sceneAlpha;
+    const half = r * size / (R0 * 2);
+    g.drawImage(sunCv, cx - half, cy - half, half * 2, half * 2);
   }
   function grid(g, sc, color, cols, rows) {
     // the floor, rushing in: a line per unit of depth, travelling toward the viewer
@@ -2552,8 +2703,8 @@ const FX = (() => {
     }
   }
   // in front: Kaia's hands as reticles, sparks, the aura, popups, red
+  let frontClear = false;
   function front(t) {
-    const g = top.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
     const now = performance.now() / 1000;
     // reticles on the knobs her hand is on
     const held = new Set();
@@ -2573,38 +2724,48 @@ const FX = (() => {
           vx: -Math.sin(a0) * sp, vy: Math.cos(a0) * sp, t: now, life: 0.5 + Math.random() * 0.4 });
       }
     }
+    // Nothing in front: the canvas over the whole page is left alone.
+    const edge = 0.15 + 0.6 * aura + 0.4 * flash;
+    const idle = !reticles.size && !parts.length && !pops.length && edge <= 0.16 && red <= 0.03 && combo <= 0;
+    if (idle && frontClear) return;
+    frontClear = idle;
+    const g = top.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
     for (const [id, st] of reticles) {
       if (!held.has(id) && !st.off) st.off = now;
       const k = st.off ? Math.min(1, (now - st.off) / 0.35) : 0;
       if (k >= 1) { reticles.delete(id); continue; }
       const zin = 1 + 1.8 * Math.exp(-(now - st.t0) * 7), sc = (zin + k * 1.5), alpha = 1 - k;
       const R = st.r * 2.0 * sc, spin = (now - st.t0) * (st.down ? -2.2 : 2.2), pulse = 1 + 0.08 * Math.sin(now * 14);
-      g.save(); g.translate(st.x, st.y); g.globalAlpha = alpha;
-      g.strokeStyle = COL.pink; g.lineWidth = 2.6; g.shadowColor = COL.pink; g.shadowBlur = 16;
-      for (let q4 = 0; q4 < 4; q4++) {                         // four brackets, turning
-        const a = spin + q4 * Math.PI / 2;
-        g.beginPath(); g.arc(0, 0, R * pulse, a - 0.42, a + 0.42); g.stroke();
-      }
-      g.lineWidth = 1; g.globalAlpha = alpha * 0.6;
-      g.beginPath(); g.arc(0, 0, R * 1.32, 0, Math.PI * 2); g.setLineDash([3, 5]); g.lineDashOffset = -now * 30; g.stroke(); g.setLineDash([]);
-      for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {   // crosshair ticks
-        g.beginPath(); g.moveTo(Math.cos(a) * R * 1.12, Math.sin(a) * R * 1.12); g.lineTo(Math.cos(a) * R * 1.5, Math.sin(a) * R * 1.5); g.stroke();
+      // Her reticle, drawn once for a knob's size and turned, scaled and faded from there.
+      const R0 = st.r * 2, half = R0 * 1.5 + 22, size = Math.round(st.r * 4) / 4, k0 = R / R0;
+      const art = (name, draw) => layer(top, name, size, half * 2, half * 2, (c) => {
+        c.translate(half, half); c.strokeStyle = COL.pink; c.shadowColor = COL.pink; c.shadowBlur = 16; draw(c); });
+      const brackets = art("brackets", (c) => { c.lineWidth = 2.6; c.beginPath();
+        for (let q4 = 0; q4 < 4; q4++) { const a = q4 * Math.PI / 2; c.moveTo(Math.cos(a - 0.42) * R0, Math.sin(a - 0.42) * R0); c.arc(0, 0, R0, a - 0.42, a + 0.42); }
+        c.stroke(); });
+      const ring = art("ring", (c) => { c.lineWidth = 1; c.beginPath(); c.arc(0, 0, R0 * 1.32, 0, Math.PI * 2); c.setLineDash([3, 5]); c.stroke(); });
+      const ticks = art("ticks", (c) => { c.lineWidth = 1; c.beginPath();      // crosshair
+        for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) { c.moveTo(Math.cos(a) * R0 * 1.12, Math.sin(a) * R0 * 1.12); c.lineTo(Math.cos(a) * R0 * 1.5, Math.sin(a) * R0 * 1.5); }
+        c.stroke(); });
+      g.save(); g.translate(st.x, st.y);
+      for (const [art1, turn, grow, fade] of [[brackets, spin, pulse, 1], [ring, now * 30 / (R0 * 1.32), 1, 0.6], [ticks, 0, 1, 0.6]]) {
+        g.save(); g.rotate(turn); g.scale(k0 * grow, k0 * grow); g.globalAlpha = alpha * fade; stamp(g, art1, -half, -half); g.restore();
       }
       if (now - st.t0 < 0.6 && !st.off) { g.globalAlpha = (0.6 - (now - st.t0)) / 0.6; g.font = "700 9px Orbitron, monospace"; g.fillStyle = COL.pink;
         g.fillText("KAIA", R * 0.9, -R * 0.9); }
       g.restore();
     }
-    // sparks
+    // sparks: one, drawn with its glow and stamped
+    const spark = layer(top, "spark", "", 28, 28, (c) => { c.fillStyle = COL.pink; c.shadowColor = COL.pink; c.shadowBlur = 8; c.fillRect(12, 12, 4, 4); });
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i], age = now - p.t; if (age > p.life) { parts.splice(i, 1); continue; }
       const dt = 1 / 60; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy *= 0.96;
-      g.globalAlpha = 1 - age / p.life; g.fillStyle = COL.pink; g.shadowColor = COL.pink; g.shadowBlur = 8;
-      const ps = 2.4 + 2.6 * heat; g.fillRect(p.x - ps / 2, p.y - ps / 2, ps, ps);
+      const ps = (2.4 + 2.6 * heat) / 4 * 14;
+      g.globalAlpha = 1 - age / p.life; g.drawImage(spark.cv, p.x - ps, p.y - ps, ps * 2, ps * 2);
     }
     if (parts.length > 400) parts.splice(0, parts.length - 400);
-    g.shadowBlur = 0; g.globalAlpha = 1;
+    g.globalAlpha = 1;
     // the aura round the booth: builds through locked blends
-    const edge = 0.15 + 0.6 * aura + 0.4 * flash;
     if (edge > 0.16) {
       const col = aura > 0.5 || flash > 0.3 ? COL.green : COL.cyan;
       for (const [x0, y0, x1, y1, w] of [[0, 0, 0, H, 1], [W, 0, W, H, -1]]) {
@@ -2622,15 +2783,22 @@ const FX = (() => {
     // popups and the combo
     for (let i = pops.length - 1; i >= 0; i--) if (now - pops[i].t > 1.8) pops.splice(i, 1);
     pops.forEach((p, i) => {                                   // newest on top, the older ones stacked under it
-      const age = now - p.t, k = age / 1.8, sz = (p.big ? 34 : 22) * (1 + 0.25 * Math.exp(-age * 10));
-      const row = pops.length - 1 - i;
-      g.globalAlpha = 1 - k * k; g.font = `900 ${sz}px Orbitron, monospace`; g.textAlign = "center";
-      g.fillStyle = p.color; g.shadowColor = p.color; g.shadowBlur = 20; g.fillText(p.text, W / 2, H * 0.34 - age * 30 + row * 46);
+      const age = now - p.t, k = age / 1.8, sz = p.big ? 34 : 22, grow = 1 + 0.25 * Math.exp(-age * 10);
+      const row = pops.length - 1 - i, font = `900 ${sz}px Orbitron, monospace`;
+      if (!p.w) { g.font = font; p.w = Math.ceil(g.measureText(p.text).width * 1.1) + 60; }
+      const text = layer(p, "text", "", p.w, sz * 2 + 40, (c, w, h) => {
+        c.font = font; c.textAlign = "center"; c.fillStyle = p.color; c.shadowColor = p.color; c.shadowBlur = 20; c.fillText(p.text, w / 2, h / 2); });
+      const pw = text.w * grow, ph = text.h * grow;
+      g.globalAlpha = Math.max(0, 1 - k * k);
+      g.drawImage(text.cv, W / 2 - pw / 2, H * 0.34 - age * 30 + row * 46 - ph / 2, pw, ph);
     });
-    g.shadowBlur = 0; g.globalAlpha = 1; g.textAlign = "left";
+    g.globalAlpha = 1; g.textAlign = "left";
     if (combo > 0) {
-      g.font = `900 ${13 + Math.round(7 * heat)}px Orbitron, monospace`; g.fillStyle = COL.green; g.shadowColor = COL.green; g.shadowBlur = 10 + 10 * heat;
-      g.fillText(`COMBO ×${combo}`, W - 170, 74); g.shadowBlur = 0;
+      const h7 = Math.round(7 * heat);
+      const tag = layer(top, "combo", `${combo}|${h7}`, 240, 60, (c) => {
+        c.font = `900 ${13 + h7}px Orbitron, monospace`; c.fillStyle = COL.green; c.shadowColor = COL.green; c.shadowBlur = 10 + 10 * heat;
+        c.fillText(`COMBO ×${combo}`, 30, 38); });
+      stamp(g, tag, W - 200, 36);
       g.fillStyle = "rgba(42,53,84,.9)"; g.fillRect(W - 170, 82, 140, 3);                    // the heat bar
       g.fillStyle = COL.green; g.fillRect(W - 170, 82, 140 * heat, 3);
     }
@@ -2642,7 +2810,7 @@ const FX = (() => {
   let lastFx = 0;
   function loop(ts) {
     if (ts - lastFx >= FRAME_MS - 2) {
-      lastFx = ts;
+      lastFx = Math.max(ts - FRAME_MS, lastFx + FRAME_MS);
       try { if (on) { const t = ts / 1000; events(); stage(t); front(t); } else events(); } catch (e) { console.error(e); }
     }
     requestAnimationFrame(loop);

@@ -720,6 +720,29 @@ PERFECT BLEND and red moments reach her through `window.KaiaBooth.react`. Write-
 `docs/reports/investigations/2026-10-10-kaia-avatar-rx-and-booth.md` (local, git-ignored). The page draws at 30 fps from
 cached canvas sizes (`ResizeObserver`): a `getBoundingClientRect` per canvas per frame after DOM writes forced a
 layout each and was over half the booth's CPU.
+
+**What it costs to draw is what the booth feels like to use**: the page has one thread, and a click or a hand on
+the platter waits behind whatever frame is being drawn. Measured 2 Dec with WebKit (both decks late, mid-blend,
+Kaia on the knobs): 30 → 60 fps, web process 99% → 45%, input lag median 21 → 4 ms. The rules that hold it there:
+
+- **No canvas blur per frame.** `shadowBlur` is a blur for every call, and there were some two hundred a frame.
+  What glows is drawn once into a `layer(owner, name, key, w, h, draw)` and stamped (`stamp`, `beam`, `neon`);
+  the key names everything the drawing depends on, and a late web font starts every layer again (`fontEpoch`).
+  `test_the_booth_does_not_blur_every_frame` counts them in Chromium.
+- **Draw and write only on change.** Knobs, faders, the phase and progress strips skip a frame that would look the
+  same (`unchanged`), and every label goes through `setText`/`setHTML`/`setClass`/`setTitle`/`setStyle`.
+- **No `mix-blend-mode` over the window**: it makes the whole page one surface, redrawn whole.
+- **A control is sent while it moves** (`sender`): the first value at once, then the newest at most every 35 ms with
+  one request in flight. The debounces before it sent nothing until the hand paused, and jog bends queued one
+  behind another.
+- **MATCHES holds its tempo under a hand** (`matchDeck`): a bend moves the tempo every frame, and each move rebuilt
+  the whole crate.
+- **Replies set `TCP_NODELAY`** (`disable_nagle_algorithm`): head and body are two writes, and the second waited
+  43 ms for an acknowledgement on every kept-alive request.
+- **Every control is visible at the size the window opens at** (1600×1000): the lanes and the bottom row give way
+  first, and under 880 px the page scrolls. Rows added in November had pushed the LOW knob out of its strip and the
+  readouts over the waveform (`test_every_control_is_visible_in_the_booth_window`).
+
 Knobs drag with pointer capture, never pointer lock (the browser announced "press Esc" on every turn),
 and neither page can be zoomed: a pinch cut the mixer in half. No grid column may be widened by its
 contents (`min-width: 0`, long labels ellipsised).
@@ -729,12 +752,15 @@ not by reading the HTML.
 **Both dashboards open as desktop windows where they can play sound** (`utils/infrastructure/system/app_window.py`): a GTK
 window around a WebKitGTK view, run by the *system* Python (it has `gi`; the venv does not), its own
 title and window class, no browser around it. Chrome's app mode is the fallback where WebKitGTK is
-missing. WebKit's DMA-BUF renderer is off (`WEBKIT_DISABLE_DMABUF_RENDERER`): on this NVIDIA driver
-under Wayland it closed the window at once with a protocol error. WebKitGTK plays every sound through a
-GStreamer audio sink from `gst-plugins-good`; without it the window opened and played nothing (the
-receiver's monitor, the booth's PHONES), so `available()` also requires `autoaudiosink` and a browser is
-used otherwise. **On Ekco's machine `gst-plugins-good` is not installed (31 Oct), so both dashboards open in
-the browser fallback.** The booth's fallback (`dj_dashboard._browser`) tries Chromium, then Brave, then
+missing. **The page is drawn by the GPU, and in software only when that fails at once** (`_supervise`): the window
+runs in a child process, and one that dies within 15 s of opening, or whose web process does, is opened again with
+`WEBKIT_DISABLE_DMABUF_RENDERER=1`. That variable used to be set always, for a Wayland protocol error an older
+NVIDIA driver answered the GPU path with; it makes WebKit repaint the whole page on its main thread, and the booth
+ran at 7 fps with 130 ms between a click and anything happening. It went unnoticed until `gst-plugins-good` was
+installed (31 Oct), because until then both dashboards opened in Chromium. Set the variable yourself to keep
+software drawing. WebKitGTK plays every sound through a GStreamer audio sink from `gst-plugins-good`; without it the
+window opened and played nothing (the receiver's monitor, the booth's PHONES), so `available()` also requires
+`autoaudiosink` and a browser is used otherwise. The booth's fallback (`dj_dashboard._browser`) tries Chromium, then Brave, then
 Google Chrome: Chrome came first, and a Chrome flatpak with wrappers in `~/.local/bin` was opened in place
 of the system Chromium Ekco uses. The monitor plays through Web Audio and falls back to an endless WAV (`/monitor.wav`).
 
