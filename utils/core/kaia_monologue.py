@@ -224,6 +224,8 @@ class InnerMonologue:
             # which is why this log read "bradzax\u2019s".
             from utils.core.sanitizer import to_plain_english
             raw = to_plain_english(raw)
+            from utils.core import pronouns as _pronouns
+            raw = _pronouns.settle(raw, {t.split(":", 1)[0] for t in window if ":" in t})
 
             if raw and len(raw) > 10:
                 thought = Thought(text=raw, timestamp=now, source="channel_observation")

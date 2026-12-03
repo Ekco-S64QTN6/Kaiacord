@@ -122,6 +122,7 @@ def _needs_refresh(user_id: str, events: List[rm.RelationshipEvent], now: float)
 
 async def refresh_all(ctx) -> int:
     """Rewrite the impressions that are out of date. Returns how many were written."""
+    from utils.core import pronouns
     from utils.infrastructure.gpu.gpu_manager import GPUTaskPriority, chat_options, gpu_memory_manager, voice_sampling
     bot_state, model = ctx.bot_state, ctx.config.chat_model
     now = time.time()
@@ -167,6 +168,7 @@ async def refresh_all(ctx) -> int:
         except Exception as e:
             log_warning(f"Relationship impression for {name} failed: {type(e).__name__}: {e}")
             continue
+        text = pronouns.settle(text, about=name)
         if len(text) < 20 or _PREAMBLE.search(text):
             log_warning(f"Relationship impression for {name} discarded: {text[:80]}")
             continue

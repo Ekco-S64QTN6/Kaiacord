@@ -424,11 +424,7 @@ async def mock_external_mention(on_message_func, content: str, author_name: str,
 from utils.social.social_response_generator import (           # noqa: F401
     get_random_memories,
     get_random_dream_reflection,
-    get_recent_events_for_reflection,
     clean_quip,
-    is_interesting_post,
-    is_too_vague,
-    _split_into_thread_posts,
     generate_social_thread,
     generate_quip,
 )

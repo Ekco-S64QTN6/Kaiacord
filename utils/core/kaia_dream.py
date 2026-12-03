@@ -932,16 +932,19 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         if self.REPORTED_VIEW.match(position):
             log_info(f"🧠 Belief not taken: '{topic}' reports someone else's view ({position[:60]!r})")
             return
+        from utils.core import beliefs_store
+        if beliefs_store.about_a_person(position):
+            log_info(f"🧠 Belief not taken: '{topic}' is about somebody ({position[:60]!r})")
+            return
         # Aliases: related search terms for smarter matching at inference time
         aliases = [a.lower().strip() for a in belief.get('aliases', []) if isinstance(a, str) and a.strip()]
 
         if not topic or not position:
             return
 
-        from utils.core import beliefs_store
-
         def _apply(beliefs):
             """Update or append under the store's lock; returns (updated, old_position)."""
+            beliefs[:] = [b for b in beliefs if not beliefs_store.about_a_person(str(b.get('position', '')))]
             for b in beliefs:
                 if b.get('topic', '').lower() == topic:
                     old = b.get('position', '')

@@ -92,3 +92,24 @@ def pytest_terminal_summary(terminalreporter):
         terminalreporter.section("writes to live data")
         for path, test in sorted(live_write_guard.offences.items()):
             terminalreporter.line(f"{path}  <-  {test}")
+
+
+@pytest.fixture
+def feeds_on():
+    """The radio and sky features as they ship: on. A deployment that has switched
+    them off in its config is not what these tests are about."""
+    from utils.infrastructure.system.yaml_config import config
+    radio, sky = config._data.setdefault("radio", {}), config._data.setdefault("sky", {})
+    before = [(d, k, d.get(k, _UNSET)) for d, k in ((radio, "enabled"), (radio, "listen"), (radio, "uvb76_samples"),
+                                                (sky, "enabled"))]
+    for d, k, _ in before:
+        d[k] = True
+    yield
+    for d, k, was in before:
+        if was is _UNSET:
+            d.pop(k, None)
+        else:
+            d[k] = was
+
+
+_UNSET = object()

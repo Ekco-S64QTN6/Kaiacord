@@ -1347,3 +1347,21 @@ def test_a_bare_grade_is_the_same_preamble_as_a_verdict():
                   "a cat in a pot. he looks pleased.", "a quartz crystal, yes. it sets the clock.",
                   "the crucial refinement. it changes the argument."):
         assert P._opener_key(named) != P.VERDICT_KEY, named
+
+
+def test_an_ellipsis_after_felt_joins_the_clause():
+    """Sent on 3 Dec: "it felt. different then."."""
+    from utils.core.response_filter import EmergencyContaminationFilter as E
+    assert E.defuse_ellipsis_affect("it felt… different then.") == "it felt different then."
+    assert E.repair_cut_ellipsis("the brief is.dense. the file felt.heavy, see notes.is/x and was.com/a") == \
+        "the brief is dense. the file felt heavy, see notes.is/x and was.com/a"
+
+
+def test_a_reflection_is_repaired_and_the_fragment_she_read_is_not(tmp_path, monkeypatch):
+    from tools.maintenance import clean_kaia_turns as tool
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+    doc = tmp_path / "knowledge_base" / "kaia_dreams" / "other" / "dream_1.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_text("## Original Fragment\n> it is.what it is\n\n## Kaia's Reflection\nThe brief is.dense.\n")
+    assert tool.clean_dreams(lambda p: None, lambda *a: None, apply=True) == 1
+    assert doc.read_text() == "## Original Fragment\n> it is.what it is\n\n## Kaia's Reflection\nThe brief is dense.\n"

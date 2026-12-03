@@ -30,6 +30,8 @@ PAGE = {"data": [
          rec=("https://eamwatch-production.s3.amazonaws.com/recordings/x",)),
 ], "meta": {"last_page": 2400}}
 
+pytestmark = pytest.mark.usefixtures("feeds_on")
+
 
 @pytest.fixture(autouse=True)
 def _clean_cache():

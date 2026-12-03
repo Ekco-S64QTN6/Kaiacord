@@ -45,9 +45,10 @@ flowchart TD
    or something she read. The persona is not retrieved; it goes into every prompt whole.
 3. **Context** is budgeted once, by `optimize_context`: a system reserve and the reply are set
    aside, and what remains is split between retrieval and conversation history.
-   A turn is also read for how much it asks of her: a passing remark or a quick question carries a
-   note beside the message to answer at that size, and a turn that offers room carries none. Her
-   beliefs reach the prompt only when the speaker's own words are about them.
+   A turn is also read for how much it asks of her: a passing remark carries a note
+   beside the message to answer at that size, and a question, something shared or a turn that
+   offers room carries none. Her beliefs reach the prompt only when the speaker's own words are
+   about them.
 4. **Generation** uses two temperatures: 0.70 for conversation and 0.35 for answers grounded in
    documents. A reply the guards reject is regenerated; if every attempt is rejected, the best one
    is repaired and must pass the full pipeline on its own before it is used.
@@ -58,7 +59,8 @@ flowchart TD
   vocabulary, how often she reacts, and the status line under her name.
 - **Relationships.** Per-person event logs across five familiarity stages, from stranger to
   inner circle.
-- **Beliefs.** A store of up to 100 positions with confidence, formed and revised overnight.
+- **Beliefs.** A store of up to 100 positions with confidence, formed and revised overnight. They
+  are about things: what she makes of a person stays in her notes on them.
 - **Memory anchors.** Up to 100 weighted episodic memories. The ones she keeps recalling are kept
   as they age, and one that has faded comes back as a fragment ("something about a boat — I've
   lost the rest") rather than a reconstruction.
@@ -90,7 +92,10 @@ one set of posting hours. A post held only by that spacing waits in a queue and 
 rather than being dropped. Each post carries a short label that fits it (*Unspooling* when she revisits
 an earlier view, *Down the rabbit hole* for something she read), and you choose which kinds also
 go to her Bluesky feed. A dream or a passing thought about someone can become how she opens a
-conversation with them — once a day at most, and only while they're around.
+conversation with them — once a day at most, and only while they're around — and says who it is for.
+Whoever reads a post has none of what prompted it, so she is asked to name what she is talking about,
+and a thought that was hers is credited to nobody. Her idle posts start from one of her reflections or
+from something she has said that stands on its own.
 
 ### Broadcast deduplication and observation quotes
 

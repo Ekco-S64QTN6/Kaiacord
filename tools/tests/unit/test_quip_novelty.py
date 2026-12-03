@@ -59,35 +59,32 @@ async def test_generate_quip_unbound_local_error_fix():
                 mock_memories.return_value = []
                 rag_instance.get_recent_highlights = AsyncMock(return_value=[])
                 
-                with patch('utils.social.kaia_social_responder.is_interesting_post', return_value=True), \
-                     patch('utils.social.kaia_social_responder.is_too_vague', return_value=False):
-                    
-                    class MockCtx:
-                        def __init__(self):
-                            self.bot = bot
-                            self.ollama_client = ollama_client
-                            self.rag = rag_instance
-                            self.bot_state = mock_state
-                            self.config = mock_config
-                    
-                    ctx = MockCtx()
-                    ctx.message_processor = AsyncMock()
+                class MockCtx:
+                    def __init__(self):
+                        self.bot = bot
+                        self.ollama_client = ollama_client
+                        self.rag = rag_instance
+                        self.bot_state = mock_state
+                        self.config = mock_config
+                
+                ctx = MockCtx()
+                ctx.message_processor = AsyncMock()
 
-                    # The quip path no longer calls ollama itself. It hands the
-                    # content to `process_external_mention`, which is the same
-                    # pipeline Discord and the forum use — so that is what the
-                    # test stands in for. Asserting `ollama_client.chat.called`
-                    # here asserted the old architecture: a second persona
-                    # load, a hand-built prompt and a direct chat call.
-                    with patch(
-                        "utils.infrastructure.system.external_mention.process_external_mention",
-                        new_callable=AsyncMock,
-                    ) as mock_pipeline:
-                        mock_pipeline.return_value = "the fallback held."
+                # The quip path no longer calls ollama itself. It hands the
+                # content to `process_external_mention`, which is the same
+                # pipeline Discord and the forum use — so that is what the
+                # test stands in for. Asserting `ollama_client.chat.called`
+                # here asserted the old architecture: a second persona
+                # load, a hand-built prompt and a direct chat call.
+                with patch(
+                    "utils.infrastructure.system.external_mention.process_external_mention",
+                    new_callable=AsyncMock,
+                ) as mock_pipeline:
+                    mock_pipeline.return_value = "the fallback held."
 
-                        # Execution
-                        # This should NOT raise UnboundLocalError
-                        await generate_quip(ctx, is_manual=True, target_channel=channel)
+                    # Execution
+                    # This should NOT raise UnboundLocalError
+                    await generate_quip(ctx, is_manual=True, target_channel=channel)
 
                 # Verification: it went through the pipeline, not around it.
                 assert mock_pipeline.called, "quip bypassed the message pipeline"
@@ -148,9 +145,9 @@ async def test_a_generation_failure_string_is_never_posted_publicly():
         new_callable=AsyncMock,
     ) as mock_pipeline:
         mock_pipeline.return_value = "i'm drawing a blank on that one"
-        posts = await generate_social_thread(ctx, "anything", "dream")
+        post = await generate_social_thread(ctx, "anything", "dream")
 
-    assert posts == [], "a generation-failure string would have been posted"
+    assert post == "", "a generation-failure string would have been posted"
 
 
 def test_the_quip_novelty_guard_unpacks_its_verdict():

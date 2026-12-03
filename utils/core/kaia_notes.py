@@ -40,7 +40,8 @@ _KEEPING = re.compile(
     r"stor(?:e|ing|ed)|keep(?:ing)?|jot(?:ting)?)\b[^.!?\n]{0,60}?\b(?:notes?|file|saved|under|as)\b",
     re.IGNORECASE)
 _NOTES_NO_NAME = re.compile(
-    r"\b(?:i['’]?m|i am|i['’]ll|i will)\s+(?:adding|saving|putting|filing|jotting)\s+"
+    r"\b(?:(?:i['’]?m|i am|i['’]ll be|i will be)\s+(?:just\s+)?(?:adding|saving|putting|filing|jotting)|"
+    r"(?:i['’]ll|i will)\s+(?:just\s+)?(?:add|save|put|file|jot))\s+"
     r"(?:this|that|it|your [a-z ]{1,30}?|the [a-z ]{1,30}?)\s+(?:down\s+)?(?:to|in|into)\s+my\s+notes\b",
     re.IGNORECASE)
 _NOTES_WORD = re.compile(r"\bnotes?\b", re.IGNORECASE)

@@ -211,7 +211,7 @@ set builder retains the least-bad measured path. The records' voices
 preferences are implemented separately under [#407](https://github.com/Ekco-S64QTN6/Kaiacord/issues/407).
 Unit tests prove deterministic policy behavior on fixtures, not audible
 improvement. Real-crate full-set listening and independent assessment remain
-mandatory under [#402](https://github.com/Ekco-S64QTN6/Kaiacord/issues/402).
+mandatory ([the roadmap](../ROADMAP.md#records-music-records)).
 
 ### Records-mode listener direction (#407)
 
@@ -257,8 +257,8 @@ tempo requests are also declined because this request path does not implement
 a tempo change. Missing profiles are neutral, a preference can remain pending
 until a later candidate or expire unused, and unsupported requests never fall
 through to Strudel while records mode is active. These tests validate routing
-and decision bookkeeping, not audible improvement; [#402](https://github.com/Ekco-S64QTN6/Kaiacord/issues/402)
-still requires real-crate listening and independent assessment.
+and decision bookkeeping, not audible improvement; [the roadmap](../ROADMAP.md#records-music-records)
+still asks for real-crate listening and independent assessment.
 
 
 
@@ -316,16 +316,16 @@ while blend and echo skills report their measured transition window. The booth
 renders these values from scheduler state rather than inferring them from labels.
 
 This is a limited first execution layer, not the full skill repertoire in #402.
-Because #403 remains open and has not supplied a shared runtime capability registry,
+No shared runtime capability registry exists yet (see [the roadmap](../ROADMAP.md#records-music-records)), so
 `dj_skills.py` uses a conservative current-engine allowlist and rejects any catalog
 entry that asks for a capability outside it. The manual `fx.echo` engine capability
 is registered, but no autonomous skill currently owns or schedules it; the operator
-alone controls the master echo in the booth. This is an explicit bridge, not a claim
-that the future #403 capability model is already integrated. The manual slip-roll primitive
+alone controls the master echo in the booth. This is an explicit bridge, not a
+capability model. The manual slip-roll primitive
 and master echo are real operator controls, but neither is currently an autonomous skill. Do not
 advertise roll/beat-juggle compositions, manual jog bends, scratches, filters, stutters or effects
 beyond the manual echo as selectable skills or cosmetic controls. Human audition on real records
-and independent/blind assessment remain mandatory under #402.
+and independent/blind assessment remain mandatory.
 
 ### Crossfader curves and deck assignment (#403, first slice)
 
@@ -621,7 +621,7 @@ a mix that sounded wrong:
   peaks are spaced and a breathing space after a peak is preferred. A crowded pair is deferred when another
   measured edge exists, not deleted from the graph. Missing profiles are neutral. The `set_plans` record
   separates measured lock facts from musical proxy observations and contextual reasons. This is not yet a
-  live phrase-wait policy, vocal detector or proof of taste; [#402](https://github.com/Ekco-S64QTN6/Kaiacord/issues/402)
+  live phrase-wait policy, vocal detector or proof of taste; [the roadmap](../ROADMAP.md#records-music-records)
   still requires real-crate listening and independent assessment. `SET_METHOD` versions these preference
   changes separately from `METHOD`, so set paths rebuild without re-measuring audio edges.
 - **She picks partners that lock** (`setlist`). `memory/records/graph.json` holds every tempo-compatible
@@ -928,7 +928,7 @@ a summary. They are the contracts the code and tests hold.
   test the transfer functions and HTTP/UI control routes. PFL, cue banks, beat loops, manual
   slip rolls, live jog bend, the persistent pitch fader and the master echo have real paths. Do not
   claim an autonomous pitch ride, scratches, further FX, physical headphone/device acceptance or complete
-  #403 parity without those separate paths/evidence.
+  booth parity without those separate paths/evidence.
 
 - **Treat DJ skills as real musical operations, not labels or UI promises.** Every skill needs a
   purpose, preconditions, timing/phrase rules, bounded parameters, explanation, owned lanes,
@@ -946,17 +946,16 @@ a summary. They are the contracts the code and tests hold.
   none is an autonomous skill yet. Do not add them to the skill catalog until phrase-aware action
   contracts, composition rules, manual ownership and safe release/hand-back are implemented.
   Permanent pitch rides, scratches, filters, stutters, further FX, percussion separation and
-  other absent capabilities still require real #403 primitives; never fake them or expose cosmetic controls. Until #403 adds
-  the shared runtime capability registry, the catalog must validate against its conservative
-  current-engine allowlist and must state that this is a bridge,
-  not a dynamic #403 capability model. No implementation or unit test proves musical taste: #402
+  other absent capabilities still require real engine primitives; never fake them or expose cosmetic controls. Until
+  a shared runtime capability registry exists, the catalog must validate against its conservative
+  current-engine allowlist and must state that this is a bridge, not a dynamic capability model. No implementation or unit test proves musical taste: #402
   still requires real-crate audition and independent/blind listening assessment.
 - **Evaluate what can be heard.** Unit tests and mixcheck validate technical behavior, not taste.
   Do not call the DJ goal complete without real-crate listening and independent/blind human
   assessment of full-set musicality. The present compatibility graph, narrow mixcheck and limited
   phrase-locked `kaia_hands` gestures are foundations, not expert judgment. Full target and
   capability list: the sections above.
-  #402, the musical-quality and real-listening bar, is the one still open (see the roadmap).
+  The musical-quality and real-listening bar is the part still open (see the roadmap).
 - **A record path or mtime is not audio identity.** Every audio-derived cache and decision
   artifact (maps, envelopes/levels, loudness gain, beat ticks, beatgrid calculations, measured
   pair edges, derived sets and booth waveforms) must be tied to a robust, versioned source-audio identity. Preserve metadata-only retag

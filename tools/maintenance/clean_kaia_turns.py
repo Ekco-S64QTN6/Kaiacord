@@ -16,6 +16,8 @@ into paragraphs, no word changed) — to:
     (people only; forum histories are other people's posts)
   - her turns in memory/bot_state.json's channel memory
   - her own posts in memory/agent_boards/state.json
+  - the reflections in knowledge_base/kaia_dreams/ (`repair_cut_ellipsis` alone,
+    and never the fragment she read); --dreams does only these, bot running or not
   - memory/anchors.json: global anchors about an unnamed person or written as
     a report ("the author…"); a global anchor naming one known person is given
     to them
@@ -122,12 +124,34 @@ def others_unchanged(old: str, new: str) -> bool:
     return a == b and split_turns(old)[0] == split_turns(new)[0]
 
 
+def clean_dreams(keep, show, apply: bool) -> int:
+    """Reflections cut where an ellipsis was ("the brief is.dense"): retrieved as
+    hers and the seed of her quips."""
+    from utils.core.atomic_write import rewrite_if_unchanged
+    from utils.core.response_filter import EmergencyContaminationFilter as E
+    n = 0
+    for doc in sorted((ROOT / "knowledge_base" / "kaia_dreams").rglob("*.md")):
+        raw = doc.read_text(encoding="utf-8", errors="replace")
+        head, sep, reflection = raw.partition("## Kaia's Reflection")
+        if not sep and "## Original Fragment" in raw:
+            continue
+        new = head + sep + E.repair_cut_ellipsis(reflection) if sep else E.repair_cut_ellipsis(raw)
+        if new != raw:
+            n += 1
+            show(doc.relative_to(ROOT), [(raw, new)])
+            if apply:
+                keep(doc)
+                rewrite_if_unchanged(doc, raw, new)
+    return n
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--dreams", action="store_true", help="only the reflections in kaia_dreams/")
     ap.add_argument("--show", type=int, default=0, help="print this many changed turns")
     args = ap.parse_args()
-    if args.apply and bot_running():
+    if args.apply and not args.dreams and bot_running():
         print("the bot is running: it holds bot_state.json and appends to today's logs. Stop it first.",
               file=sys.stderr)
         return 2
@@ -149,6 +173,15 @@ def main() -> int:
                 return
             shown += 1
             print(f"\n── {where}\n  before: {before[:300]!r}\n  after:  {after[:300]!r}")
+
+    dreams = clean_dreams(keep, show, args.apply)
+    if args.dreams:
+        print(f"{'repaired' if args.apply else 'would repair'} {dreams} reflections")
+        if dreams and args.apply:
+            from utils.core.rag_utils import request_reindex
+            request_reindex()
+        return 0
+    totals["files"] += dreams
 
     logs = ROOT / "knowledge_base" / "user_logs"
     for person in sorted(p for p in logs.iterdir() if p.is_dir() and not p.name.startswith(("forum_", ".", "_"))):

@@ -111,8 +111,10 @@ async def test_my_new_feature():
 
 ### Rules the suite has learned
 
-- **A fix's test fails on the old code.** Before trusting a new test, stash the fix
-  (`git stash -- <file>`) and run it: a test that passes both ways guards nothing.
+- **A fix's test fails on the old code.** Before trusting a new test, run it against the code without
+  the fix: a test that passes both ways guards nothing. Do it in a scratch clone, not with `git stash`
+  where a bot is running: it imports modules from its checkout as it needs them, and old code put there
+  for a minute is old code it may keep until the next restart.
 - **A test that reads the clock pins it.** Two unprompted-gate tests recorded at `time.time()` and
   checked 70 minutes later, so after about 22:50 they crossed midnight and failed. Anchor to a
   fixed time of day or pass `now` in.

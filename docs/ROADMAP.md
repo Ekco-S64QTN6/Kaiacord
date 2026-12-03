@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 2 December 2026. This page is the tracker: the GitHub
+What is open, and the call on each. Updated 3 December 2026. This page is the tracker: the GitHub
 issues it used to point at are closed, and what was left of each is written here.
 
 Each item carries a decision: **Yes** (to build), **Watch** (measure before building), **Owner's
@@ -106,7 +106,7 @@ Listening remains the acceptance (*Audible musicality acceptance*, below).
 | **The 2 Dec mixing rebuild wants ears** | Blends are measured on attacks, not low end; a lock needs both beats in half its bars; fixed-tempo records are gridded whole (`steadygrid`); 16-beat blends only on request; the mids are up through the blend (graph `METHOD` 6). Before/after numbers and renders say it locks, not that it is good: [what was tried](03-architecture/records-what-was-tried.md). Listen to a few sets. | Watch |
 | **Records with no fixed tempo** | ~40% of the crate (live drums, vinyl, moving tempo) still rely on the tracker's beats, bar one from the first strong beat. A neural beat tracker (Beat This!) off-line on CPU is the candidate; it needs torch and a package from GitHub. | Owner's call |
 | **Far-moved blends want ears** | A blend moved 0.18 beat or more needs 0.8 of its shared bars (and four) behind it, and one at the edge of the search is refused. | Watch |
-| **One voice at a time** | The vocals change hands at the swap in the mids and the presence band (to 6 kHz); only the air above rides early. The outgoing's whole vocal still plays over the incoming's held-down one during the ride, and where a record's voice is cannot be measured without stems. | Watch |
+| **One voice at a time** | Built 2 Dec: each record is separated once (`record_stems.py`, about an eighth of its length on the CPU), the old voice goes out between its lines at the swap, the new one comes in at full on a line of its own, and two melodies overlap only where their notes agree; VOCAL and MELODY are in the booth. Records not separated yet mix as before. Listen to a few. | Watch |
 | **Mix-out points need ears** | She leaves a record at its outro or last breakdown where a blend locks there, found from loudness curves. The curves find sections, not taste: a few blends at each kind of point want listening to. | Watch |
 | **Tempo glide audible** | A record stretched 5–6% glides back 0.5% every 8 bars, each a resplice; it can be heard. `music.records_tempo_glide` turns it off. | Owner's call |
 

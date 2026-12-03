@@ -106,14 +106,16 @@ class EmergencyContaminationFilter:
     #: because a phrase ends on them: on, in ("hold on…"), so ("i think so…"),
     #: too ("me too…"), be ("let it be…"), this ("it's like this…").
     JOIN_AFTER_ELLIPSIS = (r"more|less|little|bit|of|to|for|with|at|from|into|about|than|like|"
-                           r"and|or|not|still|even|some|kind|sort|being|feel")
+                           r"and|or|not|still|even|some|kind|sort|being|feel|felt|seemed|sounded|looked")
 
     @classmethod
     def repair_cut_ellipsis(cls, text: str) -> str:
         """Undo the old fallback's damage in text already written: "it's just. a
         signal." -> "it's just a signal.". Only after a word no sentence ends on,
-        and only before a lowercase word."""
-        return re.sub(r'\b(' + cls.NEVER_FINAL + r')\.[ \t]+(?=[a-z])', r'\1 ', text or "", flags=re.IGNORECASE)
+        and only before a lowercase word; and "is.dense", where the full stop
+        took the space with it."""
+        text = re.sub(r'\b(' + cls.NEVER_FINAL + r')\.[ \t]+(?=[a-z])', r'\1 ', text or "", flags=re.IGNORECASE)
+        return re.sub(r'(?<![\w./@-])((?:is|was|are|were|feels|felt|seems|just)\b)\.(?=[a-z]{3,}\b(?!\.\w|/))', r'\1 ', text)
 
     @classmethod
     def defuse_ellipsis_affect(cls, response: str) -> str:

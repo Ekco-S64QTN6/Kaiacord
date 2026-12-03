@@ -11,8 +11,10 @@ atomically.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable, List, Optional, TypeVar
 
@@ -20,6 +22,7 @@ from utils.infrastructure.logging.kaia_logger import log_info
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 BELIEFS_PATH = Path(telemetry_path("memory/beliefs.json"))
+USER_LOGS = Path("knowledge_base/user_logs")
 
 _lock = threading.RLock()
 T = TypeVar("T")
@@ -35,6 +38,36 @@ PROTECT_NEW_S = 7 * 86400
 #: evict were her oldest and most recalled. A settled belief makes room only when
 #: a new one lasts its week, by being recalled or reached again.
 PROBATION_SLOTS = 20
+
+
+_ABOUT_SOMEBODY = re.compile(
+    r"^\s*(?:the|this)\s+(?:individual|user|person)(?:\s*\([^)]*\))?\s+(?:is|was|has|had|\w+ed)\b", re.IGNORECASE)
+
+
+@lru_cache(maxsize=4)
+def _people(_stamp: int) -> tuple:
+    names = []
+    for folder in USER_LOGS.iterdir() if USER_LOGS.is_dir() else ():
+        if folder.is_dir() and not folder.name.startswith((".", "social_", "forum_", "Kaia")):
+            name = folder.name.rsplit("_", 1)[0].replace("_", " ").strip()
+            if len(name) >= 4:
+                names.append(name)
+    return tuple(names)
+
+
+def about_a_person(position: str) -> bool:
+    """Whether a belief's position is a claim about somebody she knows ("The
+    individual (Ekco) was attempting to exert control…"). What she thinks of a
+    person belongs to her notes on them; held as an opinion it is recalled in
+    front of everybody and can be posted as a musing."""
+    text = position or ""
+    if _ABOUT_SOMEBODY.match(text):
+        return True
+    try:
+        names = _people(USER_LOGS.stat().st_mtime_ns)
+    except OSError:
+        return False
+    return any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text, re.IGNORECASE) for n in names)
 
 
 def retention_score(belief: dict, now: float) -> float:

@@ -161,10 +161,38 @@ class ProactiveTrigger:
     content_id: str = ""  # Specific content identifier for dedup (e.g. filename)
 
 
+_SAYS_YOU = re.compile(r"\b(?:you|your|yours|you['\u2019](?:re|ve|d|ll))\b", re.IGNORECASE)
+
+
+def _prose(snippet: str) -> str:
+    """An ingestion snippet without its frontmatter: `title`/`summary` values
+    survive, the YAML around them does not."""
+    text = re.sub(r"^\s*---\s.*?\s---\s+", "", snippet or "", count=1, flags=re.S)
+    if text.lstrip().startswith("---"):              # cut off before the block closed
+        m = re.search(r"\bsummary:\s*['\"]?(.+)", text, re.S)
+        text = re.split(r"\s(?:keywords|category|document_type|source_type):", m[1])[0] if m else ""
+    return " ".join(re.sub(r"(?:^|\s)#+\s", " ", text).split())
+
+
+_DREAMT = re.compile(r"^dream_|kaia_reflection|Consolidated Dream Reflection|Internal Reflection|# Dream Reflection")
+
+
+def _something_read(entry) -> bool:
+    """Whether a recent ingestion is something she read: not a dream of hers or
+    a profile (both are indexed through the same path), and not old news, which
+    comes round again when it is archived."""
+    from utils.social.social_response_generator import _stale_news
+    name = entry.get("filename", "") if isinstance(entry, dict) else str(entry)
+    snippet = entry.get("snippet", "") if isinstance(entry, dict) else ""
+    return bool(name) and name not in ("user_profile.md", "README.md") \
+        and not _DREAMT.search(name) and not _DREAMT.search(snippet) and not _stale_news(name)
+
+
 def addressed_to(message: str, name: Optional[str]) -> str:
-    """A check-in on someone who has been away has to say who it is for. The model
-    usually opens on the name, and `harden` takes a leading name off any reply
-    ("been quiet without you around." went to the channel addressed to nobody), so
+    """A post written to one person has to say who it is for. The model usually
+    opens on the name, and `harden` takes a leading name off any reply ("been
+    quiet without you around." and "your phrasing lately has felt different."
+    went to the channel addressed to nobody, and somebody else answered), so
     this runs after the filters."""
     if not message or not name:
         return message
@@ -446,12 +474,13 @@ class ProactiveEngine:
             if not beliefs:
                 return None
 
-            belief = secrets.choice(beliefs)
-            topic = belief.get('topic', '')
-            position = belief.get('position', '')
-
-            if not topic or not position:
+            from utils.core.beliefs_store import about_a_person
+            beliefs = [b for b in beliefs if isinstance(b, dict) and b.get('topic') and b.get('position')
+                       and not about_a_person(b['position'])]
+            if not beliefs:
                 return None
+            belief = secrets.choice(beliefs)
+            topic, position = belief['topic'], belief['position']
 
             context = (
                 f"You've been thinking about your stance on '{topic}'. "
@@ -519,7 +548,7 @@ class ProactiveEngine:
         the same ingestion.
         """
         try:
-            recent = getattr(bot_state, 'recent_ingestions', [])
+            recent = [e for e in getattr(bot_state, 'recent_ingestions', []) or [] if _something_read(e)]
             if not recent:
                 return None
 
@@ -548,17 +577,13 @@ class ProactiveEngine:
             entry = secrets.choice(available)
             if isinstance(entry, dict):
                 filename = entry.get('filename', str(entry))
-                snippet = entry.get('snippet', '')[:300]
+                snippet = _prose(entry.get('snippet', ''))[:300]
             else:
                 filename = str(entry)
                 snippet = ''
 
             # Clean up filename for display
             display_name = filename.replace('_', ' ').replace('.md', '')
-            # Strip dream prefix clutter
-            if display_name.startswith('dream '):
-                parts = display_name.split(' ', 3)
-                display_name = parts[-1] if len(parts) > 3 else display_name
 
             context = (
                 f"You recently read something related to: '{display_name}'. "
@@ -675,8 +700,8 @@ class ProactiveEngine:
                 )
             else:
                 context = (
-                    f"A memory about '{theme}' surfaced: \"{excerpt(text, 500)}\". "
-                    f"Share the thought like it just came back to you."
+                    f"You once thought this about '{theme}': \"{excerpt(text, 500)}\". "
+                    f"Say the thought again in other words, like it just came back to you."
                 )
             return (context, "anchor_callback", "", user_name)
         except Exception as e:
@@ -1315,6 +1340,8 @@ class ProactiveEngine:
                 f"ask a question, or share a related thought. "
                 f"Don't rehash what was said. Build on it or take "
                 f"it somewhere the conversation didn't go. "
+                + (f"Say that it was {trigger.target_user}'s point, and what the point was. "
+                   if trigger.target_user else "")
             ),
             "absence": (
                 f"You haven't seen {trigger.target_user} in a while. "
@@ -1365,8 +1392,8 @@ class ProactiveEngine:
                 f"A memory just surfaced about {trigger.target_user}. "
                 f"Since they are not the active participant, refer to them by name. "
             ) if trigger.target_user else (
-                "A memory just surfaced — something someone said or "
-                "something you noticed before. Bring it up casually. "
+                "A thought of your own from a while back came round again. It is yours: "
+                "nobody said it to you, and it is not a quotation. Bring it up casually. "
             ),
             "idle_quirk": (
                 "You had a random thought and you're sharing it. "
@@ -1408,6 +1435,9 @@ class ProactiveEngine:
             f"unless the topic is explicitly technical\n"
             f"- Be yourself: blunt, dry, grounded\n"
             f"- Say only what the context says about anyone real: nothing they did, said or tried that isn't there\n"
+            f"- Nobody reading can see CONTEXT. Say what you are talking about in the message itself: "
+            f"no 'it', 'that' or 'those' for something only you can see\n"
+            f"- A thought that came from you is yours: credit nobody CONTEXT does not name\n"
             f"- {pronouns.line()}\n"
             f"- You MUST write in the first person ('i', 'my', 'me'). "
             f"Never refer to yourself or Kaia in the third person "
@@ -1479,7 +1509,8 @@ class ProactiveEngine:
                 except Exception:
                     pass
 
-                if trigger.trigger_type == "absence":
+                raw = pronouns.settle(raw, [n for n in (trigger.target_user, active_user_name) if n])
+                if trigger.trigger_type in ("absence", "private_thought") or (is_active_user and _SAYS_YOU.search(raw)):
                     raw = addressed_to(raw, trigger.target_user)
                 return raw
 

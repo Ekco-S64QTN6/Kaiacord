@@ -137,7 +137,7 @@ def test_pytest_ini_declares_every_marker_in_use():
         for line in ini.splitlines()
         if line.startswith("    ") and ":" in line and not line.strip().startswith("#")
     }
-    declared |= {"parametrize", "asyncio", "xfail", "skip", "skipif", "filterwarnings"}
+    declared |= {"parametrize", "asyncio", "xfail", "skip", "skipif", "filterwarnings", "usefixtures"}
 
     used = set()
     for sub in COLLECTED_DIRS:

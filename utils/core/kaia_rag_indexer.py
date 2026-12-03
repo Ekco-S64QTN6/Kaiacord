@@ -1423,7 +1423,8 @@ class RAGIndexerMixin:
             self._file_to_nodes[abs_path] = new_node_ids + stale_nodes
 
         # Ingestion history is ancillary telemetry, not part of the index commit.
-        if itype != 'logs':
+        # What she has read: a night's dreams would push all of it out of the list.
+        if itype == 'knowledge':
             snippet = docs[0].text[:300].replace("\n", " ") + "..." if docs else ""
             try:
                 from utils.infrastructure.system.bot_state import bot_state

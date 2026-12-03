@@ -122,7 +122,7 @@ the venv.
 **Solution**:
 ```bash
 cd /path/to/Kaiacord
-venv/bin/pip install -r requirements.txt
+venv/bin/pip install -r requirements.txt -c requirements.lock
 venv/bin/python3 tools/maintenance/health_check.py   # says if it is not running in the venv
 ```
 
@@ -244,7 +244,7 @@ bash scripts/kaia-tools.sh    # → restart
 # If Cloudflare blocks direct login:
 # 1. Log into X in Chrome or Firefox manually
 # 2. Kaia will auto-extract browser cookies on next attempt
-# 3. Ensure browser_cookie3 is installed: pip install browser_cookie3
+# 3. Ensure browser_cookie3 is installed: venv/bin/pip install browser_cookie3
 ```
 
 ---

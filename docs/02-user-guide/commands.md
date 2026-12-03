@@ -206,7 +206,7 @@ Videos with captions disabled will fail with a message saying so; there is nothi
 fetch in that case.
 
 ### 📢 Quip (`!quip`)
-Triggers a social media quip — a short post cross-posted to Bluesky and/or X, grounded in Kaia's recent conversation history. 10-minute cooldown for non-owners.
+A post of her own: a line or two, or now and then several paragraphs, on one of her reflections or something she has said. It goes to the channel and, where `unprompted.bluesky.quip` / `unprompted.x.quip` is on, to her feeds (Bluesky threads a long one). Nothing anyone else said is used for it. 10-minute cooldown for non-owners.
 
 ### 🔍 Explain (`!explain [n]`)
 Where the last response's retrieved context came from, in an embed: each source by name with its score, retrieval method (hybrid, vector, BM25, whole document), folder and any audit flags.
@@ -273,8 +273,8 @@ new documents), the music waits for that, with a progress bar here and in the bo
 **That describes the current mechanics, not the finished DJ standard.** Beat/key/phrase alignment
 and a measured lock only establish that two records can be mixed technically; they do not prove
 that the result is musically interesting, uncluttered or emotionally right. The current records
-planner does not yet provide expert vocal/arrangement judgment, purposeful use of the full DJ
-toolbox, or a fully musical hour-long story. Those are active development goals: Kaia must know
+planner keeps two voices and clashing melodies apart (for records that have been separated), but
+does not yet provide expert arrangement judgment, purposeful use of the full DJ toolbox, or a fully musical hour-long story. Those are active development goals: Kaia must know
 when to wait, when to reject a technically valid blend, when to let a breakdown breathe, and when
 a surprising but coherent transition or effect will make the moment. See
 [the records architecture and DJ quality bar](../03-architecture/records-and-booth.md) and
@@ -340,8 +340,8 @@ Kaia responds naturally to specific phrases when mentioned or addressed — no `
 | **Dream recall** ("what did you dream about") | Answers from her dream reflections |
 | **"who do you know" / "list profiles"** | Lists known server users from profile store |
 
-The document most recently filed into the knowledge base is also offered to her on every turn,
-to mention if the conversation touches it.
+The document most recently filed into the knowledge base is offered to her, to mention, when your
+words touch its title.
 
 ---
 

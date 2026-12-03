@@ -139,7 +139,10 @@ after a reload lost the original pointer state), tap the platter once to acknowl
 completed safety return and re-arm jog control.
 
 This is one human-operated echo effect, not a full effects bank or an autonomous Kaia skill.
-Further performance effects and physical headphone/device acceptance remain open in [#403](https://github.com/Ekco-S64QTN6/Kaiacord/issues/403).
-The browser gesture coverage is separate from Kaia's musical decision-making in
-[#402](https://github.com/Ekco-S64QTN6/Kaiacord/issues/402); technical tests still do not
-prove that a transition sounds good.
+Further performance effects and physical headphone/device acceptance are on
+[the roadmap](../ROADMAP.md#records-music-records). The browser gesture coverage says nothing about
+Kaia's musical decisions: technical tests do not prove that a transition sounds good.
+
+**VOCAL** and **MELODY** on each deck turn that part of the record off and on. They work for a record
+that has been separated (`tools/maintenance/record_stems.py`, once, on the CPU); for one that has not
+they are greyed out and the record plays whole.

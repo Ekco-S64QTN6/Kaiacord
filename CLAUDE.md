@@ -788,7 +788,8 @@ shown only: "the echoes resonate." is a clause the auxiliary check cannot see, s
 in the channel is put right to the message's author unless they brought the other person up, all of the
 author's names counting (GuardNGnowm is GnowmaticFlux's nickname), and her past turns are shown without the
 names she addressed people by (`without_greeting_lines`). Tenno got "acknowledged, starkind." copied from her
-replies to Starkind. Pronouns come from `people.pronouns`; anyone else is they/them (`pronouns.py`).
+replies to Starkind. Pronouns come from `people.pronouns`; anyone else is they/them (`pronouns.py`). Told so in the prompt she still wrote
+"he" in a third of a week's thoughts about Starkind, so her thoughts, impressions and openers go through `pronouns.settle`.
 What she *did* — `kaia_expression.remember`'s "[i played records…]", "[i made a piece…]" — is written into
 channel memory marked `event`, and the prompt shows it as a note (`events_as_notes`), never as her turn:
 read back as one, it was copied onto the end of an unrelated reply to Starkind (`strip_event_echo`).
@@ -1221,6 +1222,17 @@ when it does. Otherwise a post rotates among its home label and the ambient ones
 the last label used in that channel. An observation is always an Observation. Tune the cues
 against `utils/core/unprompted._leans`, and keep `test_descriptive_labels_are_only_worn_when_earned`
 passing: "Unspooling" on a post that questions nothing stops meaning anything.
+
+**Nobody reading a post has what is in front of her.** Her posts answered things nobody could see: "yeah, it's definitely
+closer to 95%" (a quip seeded with a line of hers that had been an answer), "your phrasing lately has felt different" (a
+private thought for Ekco, the name taken off by a guard; Starkind asked "who's?", 3 Dec), and 3 of 6 replayed follow-ups
+never said what they were about. So: a quip's seed is a reflection or a line of hers that stands alone
+(`standing_lines`, the last 45 days, nobody else's words), both framings say what the reader lacks (`_UNSEEN`), and an
+opener written to one person says who (`addressed_to`, after the filters). An opener is asked whose point it was only in
+the `conversation_followup` hint: asked of every source, she credited Starkind with her own beliefs. A thought of hers
+with no person attached (a global anchor) is offered as hers; "something someone said" got one invented. What she has
+read is the `knowledge` index only (`_something_read`): dream files and frontmatter had become "my niece was telling me".
+A long post is one text, whole sentences; the feed splits it (Bluesky, 300 characters, at sentences).
 
 **A post of her own has nobody to echo.** `message_processor.UNADDRESSED_PLATFORMS` (the quip, the overnight log):
 the "message" there is her own thought or the facts she was given, so `strip_echoed_query`, `strip_restatements`,
@@ -1681,6 +1693,8 @@ diagnosis (`DIAGNOSIS`: "likely driven by a desire for control", "on the edge of
 An anchor whose text names one person she knows is theirs, whatever the model put in its user field,
 and retrieval never recalls a global anchor naming someone else to the person she is talking to; an
 anchor written as a report of a source ("The author is struck by…") is not kept.
+A belief is never about somebody she knows (`beliefs_store.about_a_person`): "The individual (Ekco) was attempting to exert
+control" was recalled in front of everyone and posted as a musing.
 A full belief store keeps what she just thought (`beliefs_store.evict_weakest`): a new belief starts at
 `NEW_BELIEF_CONFIDENCE` and every older one scores higher, so the weakest was always the one just written. From 23 Oct
 each new belief evicted itself and "New Belief Formed" was logged anyway. For `PROTECT_NEW_S` a belief is not up for

@@ -208,15 +208,14 @@ around deterministic selection and technically measured transitions.
   tension/release and breathing room; take intentional creative risks; and judge whether the
   audible result is interesting, clear and emotionally right. A technically locked transition may
   still be the wrong transition. Beat/key/phrase checks are guardrails, not a quality score.
-- **Not yet achieved:** the existing graph and `mixcheck` do not evaluate taste or full musical
-  context, `songmap` curves are structural proxies rather than vocal detection, and `kaia_hands`
-  is a small predetermined gesture set. The full composable DJ skill library, rich set-level
-  storytelling, audible evaluation and real-crate human listening acceptance are tracked in
-  [#402](https://github.com/Ekco-S64QTN6/Kaiacord/issues/402).
-- **Booth capability is a separate layer:** the UI must expose only controls backed by real audio
-  operations; professional cue/loop/jog/FX parity and interaction tests are tracked in
-  [#403](https://github.com/Ekco-S64QTN6/Kaiacord/issues/403) and
-  [#401](https://github.com/Ekco-S64QTN6/Kaiacord/issues/401).
+- **Voices and melodies:** each record is separated once, off the runtime path (`stems.py`,
+  `record_stems.py`); a blend turns the old voice off between its lines and lets two melodies overlap
+  only where their notes agree, and the booth has VOCAL and MELODY per deck.
+- **Not yet achieved:** the graph and `mixcheck` do not evaluate taste or full musical context, and
+  `kaia_hands` is a small predetermined gesture set. The composable DJ skill library, set-level
+  storytelling and acceptance by listening are on [the roadmap](../ROADMAP.md#records-music-records).
+- **Booth capability is a separate layer:** the UI exposes only controls backed by real audio
+  operations.
 - The incoming decoder is buffered away from discord.py's voice thread. The 20 ms audio path
   must stay bounded; analysis and set planning belong in cached/background work, with safe
   phrase-boundary execution and manual hand-back. Preserve the mixer frame/lock invariants.
@@ -224,6 +223,7 @@ around deterministic selection and technically measured transitions.
 See [Records and the DJ booth](records-and-booth.md) for the full implementation reference and
 product-quality bar, and [What was tried](records-what-was-tried.md) for what went wrong, why, and what
 does not work.
+
 ---
 
 ## Data Flow

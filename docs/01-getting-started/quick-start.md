@@ -23,7 +23,7 @@ git clone https://github.com/Ekco-S64QTN6/Kaiacord.git && cd Kaiacord
 
 # Install Python deps
 python3 -m venv venv
-venv/bin/pip install -r requirements.txt
+venv/bin/pip install -r requirements.txt -c requirements.lock
 
 # Pull AI models (this takes time!)
 ollama pull gemma3:12b

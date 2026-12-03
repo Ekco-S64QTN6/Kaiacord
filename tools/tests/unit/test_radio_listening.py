@@ -12,6 +12,8 @@ import pytest
 from utils.radio import kiwi, phonetic, watch
 from utils.radio import log as radio_log
 
+pytestmark = pytest.mark.usefixtures("feeds_on")
+
 # Real transcripts of eam.watch recordings (large-v3, band-passed), with the
 # message eam.watch's listeners logged for the same broadcast.
 IMPLICATE = ("This is Implicate, Implicate, break. 3, golf, papa, bravo, victor, 2, standby, 3, golf, papa, "

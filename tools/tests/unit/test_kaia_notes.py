@@ -24,6 +24,8 @@ def notes(tmp_path, monkeypatch):
     ("the file is saved under “creative_ai_impact_2026.txt” if you’re interested.", "creative_ai_impact_2026"),
     ("i’m adding your perspective to my notes on the topic.", None),
     ("i'll file this under quorum_sensing.md.", "quorum_sensing"),
+    ("i'll be adding the link to my notes; it seems likely we'll need to revisit this soon.", None),
+    ("i’ll add it to my notes for further exploration.", None),
 ])
 def test_her_phrasings_are_recognised(reply, name):
     assert kaia_notes.find_claim(reply)[1] == name

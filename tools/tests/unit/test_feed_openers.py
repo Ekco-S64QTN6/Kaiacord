@@ -49,3 +49,41 @@ def test_a_quip_is_seeded_with_her_reflection_not_the_source(tmp_path, monkeypat
     got = asyncio.run(g.get_random_dream_reflection(10))
     assert sorted(d["source"] for d in got) == ["Book - Neuromancer.md", f"news_brief_{fresh}.md"]
     assert all(d["text"] == "that one stayed with me longer than i expected it to." for d in got)
+
+
+def test_a_tag_opener_whose_sentence_goes_on_is_kept():
+    """Sent on 3 Dec as "how quickly 'progress' becomes a justification …"."""
+    post = "it's funny, isn't it? how quickly progress becomes a justification for something else entirely."
+    assert drop_tag_opener(post) == post
+
+
+def test_a_post_is_seeded_with_a_line_of_hers_that_stands_alone():
+    """"yeah, it's definitely closer to 95%." posted to nobody: the seed was her
+    answer, without what it answered. Nobody else's words are a seed either: a
+    quip is cross-posted."""
+    from utils.social.social_response_generator import standing_lines
+    log = (
+        "[2026-11-20 01:00:00] Starkind: the whole internet is closer to ninety percent machine traffic now, and nobody will say so\n"
+        "[2026-11-20 01:00:09] Kaia: yeah, it's definitely closer to 95%. that early stuff still hits different, every single time.\n"
+        "the open web got fenced off one convenience at a time, and every fence was sold as a doorway.\n"
+        "starkind, the open web got fenced off one convenience at a time, and every fence was a doorway.\n"
+        "that one sits with me longer than most things do, and it keeps coming back around at night.\n"
+        "the thing you said about fences is the part of it that has stayed with me longest, honestly.\n"
+        "the part of it Starkind brought up is the one that has stayed with me the longest, honestly.\n"
+        "i'm adding the link to my notes; it seems likely this one will come around again before spring.\n"
+        "* **complexity:** the sentences are long and convoluted, with more clauses than they can carry.\n"
+        "[2026-11-20 01:02:00] Starkind: the machines are writing to the machines and it is all going to be like that soon enough\n")
+    assert standing_lines(log, ["Starkind"]) == [
+        "the open web got fenced off one convenience at a time, and every fence was sold as a doorway."]
+
+
+def test_a_long_post_ends_where_a_sentence_ends():
+    from utils.social.social_response_generator import whole_sentences
+    text = "one thought here. another thought there.\n\na third that will be cut off half way through it"
+    assert whole_sentences(text, 60) == "one thought here. another thought there."
+    assert whole_sentences(text, 500) == text
+
+
+def test_scraped_text_keeps_its_letters_and_paragraphs():
+    from utils.social.social_response_generator import _sanitize_rag_content
+    assert _sanitize_rag_content("na\u00efve  Pok\u00e9mon \u2192 x \U0001f600\n\nnext") == "na\u00efve Pok\u00e9mon x\n\nnext"

@@ -93,7 +93,10 @@ social:
 ## How It Works
 
 ### Cross-Posting
-When Kaia generates an idle quip in Discord, she also posts it to enabled platforms.
+When Kaia posts an idle quip in Discord, she also posts it to the platforms enabled for it under
+`unprompted:`. A quip is a line or two, or now and then several paragraphs, which Bluesky gets as a
+thread split between sentences. It starts from one of her own reflections or something she has said,
+never from anyone else's words, and is written for people who have seen none of that.
 
 ### Mention Replies
 At the configured polling interval, Kaia checks for mentions on both platforms. When found:

@@ -5,14 +5,11 @@ Social Response Generation & Content Formatting
 Extracted from kaia_social_responder.py (Phase 28 / CQ-01).
 
 Contains:
-- get_random_memories: Sample interaction snippets from user logs
-- get_random_dream_reflection: Pick random dream fragments
-- get_recent_events_for_reflection: Get recent events for reflection-based posts
+- get_random_memories: Things she has said that stand on their own
+- get_random_dream_reflection: Pick random dream reflections
 - clean_quip: Clean up generated text while preserving substance
-- is_interesting_post: Check if a post says something substantive
-- is_too_vague: Filter out vague platitudes
-- _split_into_thread_posts: Split text into thread posts with smart cutting
-- generate_social_thread: Generate a multi-post thread
+- whole_sentences: As many whole sentences as fit a length
+- generate_social_thread: Generate a longer post
 - generate_quip: Generate social posts via the full Kaia engine
 """
 
@@ -22,6 +19,7 @@ import random
 import time
 import traceback
 import html
+import unicodedata
 from pathlib import Path
 
 from utils.infrastructure.logging.kaia_logger import (
@@ -35,81 +33,62 @@ from utils.social.forum_participation import looks_repetitive
 # consecutive posts can see what she already said.
 BROADCAST_PLATFORM = "broadcast"
 
-# Import constants from the parent module to avoid duplication
-X_CHAR_LIMIT = 280
-MAX_THREAD_POSTS = 5
 
+_TURN = re.compile(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] ([^:\n]{1,40}): ", re.M)
+#: A line that only means something as an answer: it opens on agreement, or on
+#: a word pointing back at what was said, or it speaks to somebody.
+_ANSWERING = re.compile(
+    r"^\W*(?:yeah|yes|yep|no|nope|right|exactly|precisely|true|sure|indeed|agreed|ok(?:ay)?|ah|oh|mm+|hm+|"
+    r"it|that|this|these|those|they|he|she|and|but|or|so|then|because|maybe|perhaps|thanks?|i[’']m glad)\b|"
+    r"\b(?:you|your|yours)\b|\byou[’']|\[|https?:|\bmy notes\b|\bkaia_notes\b|^[*\-\d#>]|^\w+(?: \w+)?, ", re.I)
+
+
+#: How far back a line may be: older ones are another register of hers.
+MEMORY_DAYS = 45
+
+
+def standing_lines(log: str, names=()) -> list:
+    """Paragraphs of hers from a log that say something without the message they
+    answered, and without anybody in them."""
+    parts = _TURN.split(log)
+    out = []
+    for who, turn in zip(parts[1::2], parts[2::2]):
+        if who != "Kaia":
+            continue
+        for para in turn.split("\n"):
+            para = " ".join(para.split())
+            if 90 <= len(para) <= 400 and ":" not in para[:40] and not _ANSWERING.search(para) \
+                    and not any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", para, re.I) for n in names):
+                out.append(para)
+    return out
 
 
 async def get_random_memories(limit=20):
-    """Get random interaction snippets from any user log in the knowledge base.
-    
-    Offloaded to a thread to prevent blocking the event loop during directory scans.
+    """Things she has said that stand on their own, as seeds for a post.
+
+    A line of hers picked at random is an answer ("yeah, it's definitely closer
+    to 95%"), and a post seeded with it answered nobody. Only her own words: a
+    quip is cross-posted, so nobody else's are put in front of her for one.
     """
     def _fetch_memories():
-        import random
-        from pathlib import Path
-        
-        memories = []
-        project_root = Path(__file__).parent.parent.parent
-        base_dir = project_root / "knowledge_base" / "user_logs"
-        
-        if not base_dir.exists():
-            return []
-            
-        # 1. Gather subdirectories instead of full rglob immediately
-        # This prevents scanning the entire tree if there are thousands of files.
+        base_dir = Path(__file__).parent.parent.parent / "knowledge_base" / "user_logs"
         try:
-            subdirs = [d for d in base_dir.iterdir() if d.is_dir()]
-            if not subdirs:
-                # Fallback to root if no subdirs
-                all_files = list(base_dir.glob("interactions_*.md")) + list(base_dir.glob("interactions_*.txt"))
-            else:
-                # Pick 5 random subdirs to scan
-                chosen_dirs = random.sample(subdirs, min(5, len(subdirs)))
-                all_files = []
-                for d in chosen_dirs:
-                    all_files.extend(list(d.glob("interactions_*.md")))
-                    all_files.extend(list(d.glob("interactions_*.txt")))
-            
-            if not all_files:
-                return []
-                
-            # 2. Sample random files
-            sample_size = min(15, len(all_files))
-            sampled_files = random.sample(all_files, sample_size)
-            
-            for log_file in sampled_files:
+            people = [d for d in base_dir.iterdir()
+                      if d.is_dir() and not d.name.startswith((".", "social_", "forum_", "Kaia"))]
+            names = [w for d in people for w in d.name.rsplit("_", 1)[0].split("_") if len(w) >= 4]
+            since = time.strftime("%Y%m%d", time.localtime(time.time() - MEMORY_DAYS * 86400))
+            files = [f for d in people for f in d.glob("interactions_*.md")
+                     if re.sub(r"\D", "", f.stem).ljust(8, "9") >= since]
+            memories = []
+            for log_file in random.sample(files, min(15, len(files))):
                 try:
-                    with open(log_file, 'r', encoding='utf-8', errors='replace') as f:
-                        lines = f.readlines()
-                        if len(lines) > 20:
-                            start = random.randint(0, len(lines) - 20)
-                            chunk = lines[start:start+20]
-                        else:
-                            chunk = lines
-                            
-                        for line in chunk:
-                            if "Kaia:" in line or "User:" in line:
-                                is_kaia = "Kaia:" in line
-                                prefix = "Kaia:" if is_kaia else "User:"
-                                parts = line.split(prefix, 1)
-                                if len(parts) >= 2:
-                                    msg = parts[1].strip()
-                                    if 20 < len(msg) < 400:
-                                        if any(skip in msg.lower() for skip in ["[vision]", "[idle", "hello", "error:"]):
-                                            continue
-                                        memories.append({
-                                            "text": msg,
-                                            "type": "said" if is_kaia else "heard"
-                                        })
-                except Exception:
+                    found = standing_lines(log_file.read_text(encoding="utf-8", errors="replace"), names)
+                except OSError:
                     continue
-        except Exception as e:
-            from utils.infrastructure.logging.kaia_logger import log_error
+                memories += [{"text": t, "type": "said"} for t in random.sample(found, min(3, len(found)))]
+        except OSError as e:
             log_error(f"Error in background memory scan: {e}")
             return []
-            
         random.shuffle(memories)
         return memories[:limit]
 
@@ -196,20 +175,6 @@ async def get_random_dream_reflection(limit=5):
 
     return await asyncio.to_thread(_fetch_dreams)
 
-async def get_recent_events_for_reflection(run_rag_func, rag_instance):
-    """Get recent events for reflection-based posts."""
-    try:
-        # Use existing search_recent_events with a broad query
-        events = await run_rag_func(
-            rag_instance.search_recent_events,
-            query="error crash deploy debug kaia vision memory",
-            hours=24,
-            limit=5
-        )
-        return events
-    except Exception:
-        return []
-
 def _sanitize_rag_content(text: str) -> str:
     """Strip HTML tags, math unicode, and other non-prose artifacts from RAG content."""
     if not text:
@@ -218,12 +183,12 @@ def _sanitize_rag_content(text: str) -> str:
     text = re.sub(r'<[^>]+>', '', text)
     # Strip HTML entities
     text = html.unescape(text)
-    # Strip unicode math/symbol blocks (arrows, math operators, etc. - Mathematical Operators block \u2200-\u22FF)
-    # This also handles the specific ⱽ scenario
-    text = re.sub(r'[^\x00-\x7F\u2018\u2019\u201c\u201d\u2013\u2014\u2026]', '', text)
-    # Collapse whitespace
-    text = re.sub(r'\s{2,}', ' ', text).strip()
-    return text
+    # Symbols (arrows, math operators, emoji) and the modifier letters a PDF
+    # leaves behind; letters of any alphabet stay ("naïve", "Pokémon").
+    text = "".join(c for c in text if c < "\x80" or unicodedata.category(c) not in
+                   ("Sm", "So", "Sk", "Lm", "Cn", "Co", "Cs", "Cf", "Mn"))
+    text = re.sub(r'[^\S\n]{2,}', ' ', text)
+    return re.sub(r'\s*\n\s*\n\s*', '\n\n', text).strip()
 
 # A feed post that opens "it's a strange …, isn't it?" is a template, not a
 # thought; her feed read like one. The first sentence goes when it is only
@@ -232,10 +197,17 @@ _TAG_OPENER = re.compile(r"^[^.!?\n]{0,80}?,\s*(?:isn[’']t|aren[’']t|wasn[�
 _BRIEF_FRAME = re.compile(r"\breading (?:this|that|these|the) news briefs?\b", re.I)
 
 
+#: "it's funny, isn't it? how quickly …": the sentence after the tag is the rest of it.
+_CONTINUES = re.compile(r"(?:how|why|what|that|when|the way|and|but|like|as if|not|just|especially|because)\b", re.I)
+
+
 def drop_tag_opener(quip: str) -> str:
-    """Remove a leading tag-question sentence when at least 40 characters follow it."""
+    """Remove a leading tag-question sentence when at least 40 characters that
+    stand without it follow."""
     m = _TAG_OPENER.match(quip)
     rest = quip[m.end():].strip() if m else ""
+    if _CONTINUES.match(rest) and not re.match(r"[^.!?]*\?", rest):
+        return quip
     return rest if len(rest) >= 40 else quip
 
 
@@ -299,151 +271,37 @@ def clean_quip(quip_text, max_chars=800):  # Increased default
     return clean_text.strip()
 
 
-def is_interesting_post(text):
-    """Check if a post says something substantive."""
-    # Too short or vague
-    if len(text) < 120: 
-        return False
-    
-    # Substantive markers (Connectors + Perspective shifts)
-    content_markers = [
-        ' because ', ' actually ', ' specifically ', 
-        ' example ', ' remember ', ' like when ', 
-        ' but ', ' however ', ' though ', ' surprisingly ',
-        ' unless ', ' until ', ' instead ', ' rather ',
-        ' implies ', ' means ', ' reveals ', ' suggests ',
-        ' always ', ' never ', ' only ', ' just ',
-        ' reliant ', ' beneath ', ' behind ', ' between ',
-        ' underneath ', ' despite ', ' without ', ' within ',
-        ' every ', ' nothing ', ' everything ', ' most ',
-        ' yet ', ' still ', ' already ', ' except '
-    ]
-    
-    has_marker = any(marker in text.lower() for marker in content_markers)
-    
-    # Alternative: Presence of systemic/contemplative words
-    systemic_words = [
-        'system', 'network', 'pattern', 'mirror', 'architecture', 
-        'design', 'logic', 'machine', 'human', 'layer', 'structure',
-        'infrastructure', 'brittle', 'fracture', 'collapse', 'signal',
-        'noise', 'entropy', 'recursion', 'loop', 'feedback', 'control',
-        'commerce', 'government', 'surveillance', 'algorithm', 'data'
-    ]
-    has_systemic = any(word in text.lower() for word in systemic_words)
-
-    # Word count check: 10+ words with em-dashes or ellipsis = contemplative = likely good
-    word_count = len(text.split())
-    has_depth_cues = word_count >= 10 and ('—' in text or '…' in text or '...' in text)
-    
-    return has_marker or has_systemic or has_depth_cues
+def whole_sentences(text: str, limit: int) -> str:
+    """As much of `text` as fits in `limit`, ending where a sentence ends."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    ends = [m.end(1) for m in re.finditer(r"([.!?…][\"”’')]*)(?=\s|$)", text[:limit])]
+    return text[:ends[-1]].strip() if ends else text[:limit].rsplit(" ", 1)[0].strip()
 
 
-def is_too_vague(text):
-    """Filter out vague platitudes."""
-    vague_phrases = [
-        'things will change', 'interesting times', 
-        'we live in a society', 'that\'s how it is',
-        'it is what it is', 'just saying', 'time will tell',
-        'remains to be seen'
-    ]
-    
-    return any(phrase in text.lower() for phrase in vague_phrases)
+#: A longer post is up to this; the feed splits it at sentences (Bluesky, 300 a post).
+LONG_POST_CHARS = 1400
 
-
-def _split_into_thread_posts(text, max_chars=X_CHAR_LIMIT, max_posts=MAX_THREAD_POSTS):
-    """Split generated text into logical thread posts using smart cutting.
-    
-    Args:
-        text: The text to split.
-        max_chars: Maximum characters per post (default: X_CHAR_LIMIT=280).
-        max_posts: Maximum number of posts in the thread.
-    """
-
-    posts = []
-    text = text.strip()
-    
-    # Pre-clean: Remove "Thread:" prefix if present
-    if text.lower().startswith("thread:"):
-        text = text[7:].strip()
-        
-    start = 0
-    
-    while start < len(text):
-        # If remaining text fits, just take it
-        if len(text) - start <= max_chars:
-            posts.append(text[start:].strip())
-            break
-            
-        # Define the chunk we are looking at
-        end = start + max_chars
-        chunk = text[start:end]
-        
-        # Look for a "good" split point in the last 60 characters
-        # Priority: Sentence End > Clause End > Space
-        
-        search_zone_start = max(0, len(chunk) - 60)
-        search_zone = chunk[search_zone_start:]
-        
-        split_index = -1
-        
-        # 1. Look for sentence endings
-        sentence_match = list(re.finditer(r'[.!?]["\u201d]?\s+', search_zone))
-        if sentence_match:
-            # Pick the last one
-            split_index = search_zone_start + sentence_match[-1].end()
-        
-        # 2. If no sentence end, look for clause delimiters
-        if split_index == -1:
-            clause_match = list(re.finditer(r'[;,]\s+', search_zone))
-            if clause_match:
-                split_index = search_zone_start + clause_match[-1].end()
-                
-        # 3. If still nothing, look for the last space
-        if split_index == -1:
-            last_space = search_zone.rfind(' ')
-            if last_space != -1:
-                split_index = search_zone_start + last_space
-                
-        # 4. Total fallback: hard cut at limit (rare)
-        if split_index == -1:
-            split_index = len(chunk)
-            
-        posts.append(text[start:start+split_index].strip())
-        start += split_index
-        
-    # Filter out empty posts
-    posts = [p for p in posts if p]
-    
-    return posts[:max_posts]
+#: What she is asked for. The reader has none of what is in front of her.
+_UNSEEN = ("Nobody asked you anything, and nobody reading has seen what is below: say what you are "
+           "talking about, and don't answer it or speak to anyone in it.")
 
 
 async def generate_social_thread(ctx, reflection_target, context_type):
-    """Generate a thread, through the same pipeline as everything else.
+    """A longer post, through the same pipeline as everything else: its text, or ''.
 
-    This used to load the persona a second time, build its own six-rule prompt,
-    call `ollama_client.chat` directly at a hardcoded temperature 0.8, and then
-    re-apply `strip_bot_speak` by hand — the same shape of defect that
-    `forum_drafting` was written to remove, and for the same reason: it was not
-    the pipeline, so it had none of her memory and only the remembered
-    fragments of the safety stack.
-
-    The thread-specific parts survive, because they are about the medium rather
-    than about generation: ask for a continuous stream rather than numbered
-    points, then cut it into posts.
+    One text. It is the feed that cuts it into posts, at sentences; cut here,
+    it reached Discord with blank lines in the middle of sentences.
     """
-    from utils.infrastructure.system.yaml_config import config
     from utils.infrastructure.system.external_mention import process_external_mention
-
-    what_she_is_reacting_to = (reflection_target or "").strip()
-    if context_type:
-        what_she_is_reacting_to = f"{what_she_is_reacting_to}\n\n(this came up via {context_type})"
 
     content = (
         "[You are writing a longer post for your own feed — several paragraphs, one "
-        "continuous thought, not a numbered list. Nobody asked you a question. Go "
+        f"continuous thought, not a numbered list. {_UNSEEN} Go "
         "deeper than a one-liner and connect it to something larger. What is on "
         "your mind:]\n\n"
-        f"{what_she_is_reacting_to}"
+        f"{_seed(reflection_target, context_type)}"
     )
 
     try:
@@ -458,25 +316,35 @@ async def generate_social_thread(ctx, reflection_target, context_type):
         ) or "").strip()
 
         if not full_text:
-            return []
+            return ""
 
         from utils.social.forum_drafting import is_generation_failure
         if is_generation_failure(full_text):
             log_warning("Thread generation returned a failure string.")
-            return []
-
-        max_threads = config.get('social.max_thread_posts', MAX_THREAD_POSTS)
-        raw_posts = _split_into_thread_posts(full_text, max_posts=max_threads)
+            return ""
         # No second hardening pass: the pipeline already ran the full
-        # post-generation safety stack over this text. Splitting it does not
-        # reintroduce bot-speak, and running `strip_bot_speak` again on each
-        # fragment risked emptying a post that was fine as part of the whole.
-        return [p for p in raw_posts if p]
+        # post-generation safety stack over this text.
+        return whole_sentences(full_text, LONG_POST_CHARS)
 
-        
     except Exception as e:
         log_error(f"Thread generation failed: {e}")
-        return []
+        return ""
+
+
+async def _log_post(rag_instance, channel, text) -> None:
+    """Her post into the channel's log; a failure here is not the post's."""
+    try:
+        if rag_instance and not shutdown_manager.shutting_down:
+            await asyncio.to_thread(rag_instance.log_user_interaction,
+                                    user_id=f"channel_{channel.id}", user_name="Kaia-Autonomous",
+                                    message_content="[AUTO_QUIP]", bot_response=text)
+    except Exception as e:
+        log_error(f"Failed to log quip to RAG: {e}")
+
+
+def _seed(reflection_target, context_type) -> str:
+    target = (reflection_target or "").strip()
+    return f"{target}\n\n(this came up via {context_type})" if context_type else target
 
 
 async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_func=None):
@@ -589,7 +457,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         elif memories:
             memory = random.choice(memories)
             reflection_target = memory["text"]
-            context_type = "something someone said" if memory.get("type") == "heard" else "something I said before"
+            context_type = "something I said before"
         elif dreams:
             # Fallback for when memories are empty but dreams exist
             dream = random.choice(dreams)
@@ -622,15 +490,14 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         
         if should_make_thread:
             log_action(f"Attempting to generate a thread about: {context_type}...")
-            posts = await generate_social_thread(ctx, reflection_target, context_type)
-            
-            if posts and len(posts) > 1:
+            post = await generate_social_thread(ctx, reflection_target, context_type)
+
+            if post:
                 # Labelled, sent, remembered and cross-posted by the shared
-                # unprompted system, as one message rather than a code block per
-                # post.
+                # unprompted system.
                 from utils.core import unprompted
                 spoken = await unprompted.speak(
-                    ctx, channel, "quip", posts=posts, kind="thread",
+                    ctx, channel, "quip", post, kind="thread",
                     brief=context_type or "", manual=is_manual)
                 if not (spoken.posted or spoken.queued):
                     log_info(f"Quip thread not posted: {spoken.reason}.")
@@ -639,22 +506,14 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
                     await target_channel.send(
                         "skeet thread sent ✓" if spoken.bluesky else "skeet thread failed ✗")
 
-                if rag_instance:
-                    for post in posts:
-                        await asyncio.to_thread(rag_instance.log_user_interaction,
-                                                user_id=f"channel_{channel.id}",
-                                                user_name="Kaia-Autonomous",
-                                                message_content="[AUTO_THREAD_PART]",
-                                                bot_response=post)
-
-                # Update state
-                bot_state.add_quip(posts[0]) # Track identifying post
+                await _log_post(rag_instance, channel, post)
+                bot_state.add_quip(post)
                 if not is_manual:
                     bot_state.consecutive_quips += 1
                     bot_state.last_quip_time = time.time()
                     bot_state.last_interaction_time = time.time()
                 bot_state.save()
-                log_success(f"Thread posted ({len(posts)} parts).")
+                log_success(f"Long post sent ({len(post)} characters).")
                 return True
 
         # 4. SINGLE POST FALLBACK (or design choice)
@@ -671,17 +530,12 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         # the same rule for the forum path.
         from utils.infrastructure.system.external_mention import process_external_mention
 
-        what_she_is_reacting_to = reflection_target.strip()
-        if context_type:
-            what_she_is_reacting_to = f"{what_she_is_reacting_to}\n\n(this came up via {context_type})"
-
         # Content, not a prompt. RAG runs on this inside the pipeline, which is
         # what the hand-rolled cross-synthesis block was approximating.
         content = (
-            "[You are writing a short post for your own feed. Nobody asked you a "
-            "question — this is you saying something unprompted, in your own voice. "
+            f"[You are writing a short post for your own feed, in your own voice. {_UNSEEN} "
             "What is on your mind:]\n\n"
-            f"{what_she_is_reacting_to}"
+            f"{_seed(reflection_target, context_type)}"
         )
 
         async def _draft():
@@ -760,19 +614,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
             log_info(f"Quip not posted: {spoken.reason}.")
             return False
 
-        # Log to RAG (Non-critical error handling)
-        try:
-            if rag_instance:
-                if shutdown_manager.shutting_down:
-                    log_warning("Shutdown in progress, skipping RAG logging for quip.")
-                else:
-                    await asyncio.to_thread(rag_instance.log_user_interaction,
-                                            user_id=f"channel_{channel.id}",
-                                            user_name="Kaia-Autonomous",
-                                            message_content="[AUTO_QUIP]",
-                                            bot_response=quip)
-        except Exception as rag_err:
-            log_error(f"Failed to log quip to RAG: {rag_err}")
+        await _log_post(rag_instance, channel, quip)
 
         # 8. UPDATE state
         bot_state.add_quip(quip)

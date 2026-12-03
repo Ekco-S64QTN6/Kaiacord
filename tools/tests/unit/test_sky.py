@@ -13,6 +13,8 @@ from utils.sky import feeds, passes
 CACHES = ("sky_iss", "sky_astros", "sky_apod", "sky_dsn", "sky_dsn_names", "sky_epic", "sky_swpc",
           "sky_cad", "sky_launches", "sky_quakes")
 
+pytestmark = pytest.mark.usefixtures("feeds_on")
+
 
 @pytest.fixture(autouse=True)
 def _clean():

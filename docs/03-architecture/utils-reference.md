@@ -34,7 +34,7 @@ Core utility modules used by Kaiacord.
 | `kaia_art.py` | Fractal flame renderer (CPU-only, NumPy/SciPy) |
 | `kaia_art_intent.py` | What she decides to make before a fractal is drawn |
 | `kaia_expression.py` | A set she played or a piece she made, remembered as something she did (marked `event`: a note in her prompt, not a turn of hers) |
-| `pronouns.py` | `people.pronouns`, and they/them for anyone not listed — one line in the chat and monologue prompts |
+| `pronouns.py` | `people.pronouns`, and they/them for anyone not listed: a line in the prompts, and `settle()`, which puts a guessed he or she right in what she writes to herself and in her openers |
 | `stance_harness.py` | `!stance`: pressure scenarios through the real pipeline |
 | `kaia_reactions.py` | Non-verbal emoji reactions — 85 emoji across 11 mood-biased pools, graded so the heaviest is not as likely as the mildest |
 | `kaia_sheep.py` | `!art`: real Electric Sheep flock genomes rendered by flam3 (an external GPL program); `kaia_art.py` is the NumPy fallback |
@@ -59,7 +59,7 @@ Core utility modules used by Kaiacord.
 | `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post) |
 | `kaia_presence.py` | Mood-aware Discord status driven by emotional arc |
 | `memory_anchors.py` | Dream-extracted thematic anchors (100-cap) for cross-session callbacks; recalled ones kept as they age, faded ones offered as fragments |
-| `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock) |
+| `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock); `about_a_person` keeps claims about people out of it |
 | `relationship_manager.py` | Per-user relationship event store and staging (100-event cap) |
 | `curiosity_scanner.py` | Unresolved mention detection and follow-up generation |
 | `open_threads.py` | Ideas she has wondered about on several days (not about people), fed back to the monologue and to turns that touch them |
@@ -183,6 +183,8 @@ No model and no VRAM: Strudel runs in a headed browser and is captured into voic
 | `beatgrid.py` | Beat and bar grids (from `steadygrid` where there is one, else tracked ticks and the first strong beat), the bassline's entry bar, the last strong beat, the rubberband stretch and key-shift filter |
 | `dj_dashboard.py` | The DJ booth: state and waveform server, bounded local PFL PCM stream, pop-out window, and validated loopback routes for cue, loop, slip-roll, jog-bend, persistent pitch and echo controls (page in `assets/dj/`) |
 | `tools/tests/browser/test_dj_booth_interactions.py` | Playwright real-browser coverage for cue-bank gestures, beat-loop arm/exit, master-echo hand-back, momentary slip-roll hold/release and live jog platter bend/release |
+| `stems.py` | Where a record sings, and its voice and melody apart from its drums (written by `tools/maintenance/record_stems.py`): what a blend turns off, and the booth's VOCAL and MELODY |
+| `genre_lookup.py` | An artist's or song's genre from MusicBrainz and Deezer, for the tools that fill genres in; not called at runtime |
 | `setlist.py`, `mixcheck.py` | Which records lock with which, measured ahead of time, and the sets that follow; whether a planned blend locks, measured on the two records' attacks bar by bar |
 | `dj_voice.py` | What she says about her DJing in the booth's feed, built from what the mixer actually did |
 | `voice_busy.py` | Whether she is playing in voice now, so work that can wait (`wait_until_quiet`) holds off; and what is loading (`loading`), which music waits for |
@@ -257,7 +259,7 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | `social_tasks.py`, `social_bluesky_polling.py`, `social_twitter_polling.py` | The idle-quip and mention loops, per-platform polling and replies |
 | `social_tracker.py` | Per-thread reply counts that stop bot loops |
 | `kaia_social_responder.py` | Multi-platform social mention listener & responder |
-| `social_response_generator.py` | Social response generation prompts and filters |
+| `social_response_generator.py` | Her quips and longer posts: what they start from (a reflection, or a line of hers that stands alone), how they are asked for, and the feed's filters |
 | `kaia_identities.py` | Discord ID ↔ Forum UID identity bridge |
 | `agent_boards.py` | Moltbook, Agent Room and field notes: reading, replying and posting through the chat pipeline, boxed copies to `#kaia-opolis` |
 | `agent_board_verify.py` | Moltbook's obfuscated maths challenges, solved in Python |
