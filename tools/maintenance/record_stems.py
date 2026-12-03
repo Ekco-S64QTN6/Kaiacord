@@ -39,7 +39,7 @@ MAX_RECORD_S = 20 * 60.0
 
 
 def set_playing() -> bool:
-    """A record being decoded for a set: an ffmpeg of the bot's, feeding a deck."""
+    """A record being decoded for a set: an ffmpeg of the bot's or KaiaBooth's, feeding a deck."""
     for proc in Path("/proc").iterdir():
         if not proc.name.isdigit():
             continue
@@ -48,7 +48,8 @@ def set_playing() -> bool:
             if not args or not args[0].endswith(b"ffmpeg") or b"s16le" not in args or b"48000" not in args:
                 continue
             parent = (proc / "stat").read_text().rsplit(")", 1)[1].split()[1]
-            if b"Kaiacord.py" in (Path("/proc") / parent / "cmdline").read_bytes():
+            player = (Path("/proc") / parent / "cmdline").read_bytes()
+            if b"Kaiacord.py" in player or b"kaiabooth.py" in player:
                 return True
         except (OSError, IndexError):
             continue
@@ -168,7 +169,7 @@ def write(flac: Path, melody, voice) -> None:
     pcm = np.clip(np.concatenate([melody, voice]).T, -1.0, 1.0).astype(np.float32)
     try:
         subprocess.run(["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-f", "f32le", "-ar", str(MODEL_RATE),
-                        "-ac", "4", "-i", "pipe:0", "-sample_fmt", "s16", "-compression_level", "8", str(tmp)],
+                        "-ac", "4", "-ch_layout", "quad", "-i", "pipe:0", "-sample_fmt", "s16", "-compression_level", "8", str(tmp)],
                        input=pcm.tobytes(), check=True, timeout=600)
         os.replace(tmp, flac)
     finally:
