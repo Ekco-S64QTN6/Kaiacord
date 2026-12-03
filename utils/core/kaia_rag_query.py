@@ -208,6 +208,9 @@ def without_padding(nodes: List[Dict[str, Any]], query: str, strategy=None) -> L
 class RAGQueryMixin:
     """Mixin class providing retrieval and query methods for KaiaRAG."""
 
+    #: One llama_index index per type; built by KaiaRAG.
+    indices: Dict[str, Any]
+
     # Pre-compiled filename reference patterns for the fast path in retrieve().
     # Hoisted to class level to avoid list reconstruction on every call.
     _FILENAME_REF_PATTERNS = [
