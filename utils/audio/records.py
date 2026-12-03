@@ -1054,14 +1054,17 @@ def _ease(x):
     return 0.5 - 0.5 * np.cos(np.pi * np.clip(x, 0.0, 1.0))
 
 
-#: The incoming record's mids while the outgoing's are still up: low enough
-#: that its vocal stays out of the way (−14 dB), enough to keep its chords in
-#: the blend. The rest comes in at the handoff.
-MID_HOLD = 0.2
-#: The vocals change hands over this many beats, centred on the bass swap: the
-#: outgoing's phrase is let finish, the incoming's starts on the downbeat. Two
-#: beats with the bass changing too slammed the whole record in at once.
-MID_HANDOFF_BEATS = 4.0
+#: The incoming record's mids while the outgoing's are still up: enough that the
+#: two are heard together (−9 dB), low enough that its vocal stays under the one
+#: on air. At −14 dB nothing but its hats was heard until the swap.
+MID_HOLD = 0.35
+#: The mids change hands over this many beats, centred on the bass swap, equal
+#: power (at most `ramp`). Four, with the bass going at the same time, was a switch
+#: from one record to the other however long the blend around it.
+MID_HANDOFF_BEATS = 16.0
+#: The presence band — a singer's consonants — changes hands sooner, so one
+#: voice is up at a time through the longer handoff of the mids.
+PRESENCE_HANDOFF_BEATS = 8.0
 
 
 #: The basslines hand over across this many beats, starting on the halfway bar
@@ -1099,9 +1102,8 @@ def gains(plan: Plan, t: np.ndarray) -> tuple:
     with its highs (hats, percussion) over the first ramp and its mids held at
     MID_HOLD, while the outgoing plays on whole, vocal and all — the ride, both
     up and locked. From the bar halfway the basslines hand over equal-power across
-    BASS_SWAP_BEATS (never none) and the mids hand over in MID_HANDOFF_BEATS around it, so
-    the outgoing's vocal phrase finishes and the incoming's starts on the one;
-    two vocals never play together at full. Then the outgoing's highs go, over
+    BASS_SWAP_BEATS (never none) and the mids hand over, equal-power too, in
+    MID_HANDOFF_BEATS around it; two vocals never play together at full. Then the outgoing's highs go, over
     the end of its `tail`. `ramp` is a quarter of a short blend, an eighth of a
     long one. The highs here are the air; `presence` is the band under it."""
     if plan.kind == "cut":
@@ -1138,8 +1140,9 @@ def gains(plan: Plan, t: np.ndarray) -> tuple:
     # wait at MID_HOLD, brought up with its highs.
     h = min(MID_HANDOFF_BEATS * plan.beat, r)
     handoff = _ease((t - (swap - h / 2)) / h)
-    in_mid = MID_HOLD * _ease((t - d) / r) * (1 - handoff) + handoff
-    out_mid = 1.0 - handoff
+    up = np.sin(handoff * np.pi / 2)
+    in_mid = np.maximum(MID_HOLD * _ease((t - d) / r), up)
+    out_mid = np.cos(handoff * np.pi / 2)
     gone, r2 = swap + tail(plan), min(r, tail(plan) / 2)
     out_high = 1.0 - _ease((t - (gone - r2)) / r2)
     return out_low, out_mid, out_high, in_low, in_mid, in_high
@@ -1153,7 +1156,7 @@ def presence(plan: Plan, t: np.ndarray, g: tuple) -> tuple:
     other transition it is simply the high band."""
     if plan.kind != "blend":
         return g[2], g[5]
-    h = min(MID_HANDOFF_BEATS * plan.beat, ramp(plan))
+    h = min(PRESENCE_HANDOFF_BEATS * plan.beat, ramp(plan))
     handoff = _ease((t - (plan.drop + plan.length / 2 - h / 2)) / h)
     return g[2] * (1.0 - handoff), g[5] * (PRESENCE_HOLD * (1.0 - handoff) + handoff)
 
@@ -3793,7 +3796,7 @@ def _envelope(path: str) -> None:
     decode, and where it can be left is known as soon as it is on air."""
     try:
         from utils.audio import mixcheck, songmap
-        mixcheck.envelope(path)
+        mixcheck.envelope(path, "attack")
         songmap.get(path)
     except Exception as e:
         log_debug(f"[records] envelope not ready for {path}: {e}")

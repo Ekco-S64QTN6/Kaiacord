@@ -33,9 +33,9 @@ from utils.infrastructure.logging.kaia_logger import log_action, log_debug, log_
 
 VERSION = 2
 #: How pairs are measured. A graph measured by an earlier method is measured
-#: again whole: the judge has only ever become stricter, so an old edge is not
-#: evidence.
-METHOD = 5
+#: again whole. Bump this with anything that changes what a pair measures as: an
+#: edge from another method is not evidence, and neither is its absence.
+METHOD = 6
 # Playlist taste changes rebuild paths, not the expensive measured audio graph.
 SET_METHOD = 6
 MAX_SETS = 16
@@ -110,7 +110,7 @@ class _Side:
                 self.music_end = min(self.seconds, last + 240.0 / max(1.0, rec.bpm))
         self.out_grid = (R._default_grid_at(rec, max(0.0, self.music_end - 68.0), 45.0)
                          if self.seconds else None)
-        self.env_ok = mixcheck.envelope(rec.path) is not None
+        self.env_ok = mixcheck.envelope(rec.path, "attack") is not None
 
     @property
     def ok(self) -> bool:
@@ -139,8 +139,9 @@ BACK_PHRASES = 5
 SKIP_WAITS = 3
 #: …the incoming cued at its own choice or at one of these bars past bar one…
 CUES = (None, 0, 8, 16, 32)
-#: …and the blend shortened, halving down to this (a short blend that locks
-#: beats any transition that does not).
+#: …and the blend shortened, halving down to this: a skip, or a record somebody
+#: asked for that locks no longer. Sixteen beats is a switch, not a mix, so her
+#: own picks are never put in that way: another record is.
 SHORTEST_BEATS = 16
 #: A record is left near its end: the outgoing gone no more than this long
 #: before its music ends, wherever a blend locks there. The search used to take
@@ -149,6 +150,10 @@ SHORTEST_BEATS = 16
 #: were left a minute in, mid-verse, with the next one's vocal over theirs.
 #: Further back than this is the last resort before an echo-out.
 NEAR_END_S = 75.0
+#: The first place where both records have a beat through this share of the
+#: overlap is taken; one that locks on less (a breakdown, a beatless tail) is kept
+#: in hand and used only if the search finds nothing better.
+TOGETHER = 0.75
 #: A record loaded at the booth or asked for comes in from its start, or a
 #: phrase in: cued 32 bars in to find a lock, Urgent came in a minute into the
 #: song (24 Oct). Kaia's own picks may still be scrubbed the whole way.
@@ -176,7 +181,9 @@ def find_blend(now: float, out_path: str, out_ratio: float, out_grid, music_end:
             b //= 2
     beat = 60.0 / (out_grid.bpm * out_ratio) if out_grid else 0.5
     seen = set()
-    cues = HAND_CUES if getattr(nxt, "source", "") in ("hand", "request") else CUES
+    fair: list = []
+    asked = getattr(nxt, "source", "") in ("hand", "request")
+    cues = HAND_CUES if asked else CUES
 
     def locks(plan, how):
         key = (round(plan.drop, 2), round(plan.offset, 2), how["beats"])
@@ -188,7 +195,16 @@ def find_blend(now: float, out_path: str, out_ratio: float, out_grid, music_end:
             return None
         plan.start += shift * out_rate
         plan.check = v.summary() + (f"; moved {shift * 1000:+.0f} ms" if shift else "")
+        if v.kick_bars < TOGETHER * v.bars:
+            fair.append((plan, v, shift, how))
+            return None
         return plan, v, shift, how
+
+    def or_fair(found):
+        """What was found, else the best of those with less of a beat in them."""
+        if isinstance(found, tuple):
+            return found
+        return max(fair, key=lambda f: (f[1].kick_bars / max(1, f[1].bars), f[3]["beats"])) if fair else None
 
     if mode == "end":
         for at, where in swaps:
@@ -200,7 +216,7 @@ def find_blend(now: float, out_path: str, out_ratio: float, out_grid, music_end:
                                              in_bars=cue, swap_at=at, playback_rate=out_rate)
                     if plan.kind != "blend":
                         if plan.fallback == "tempo":
-                            return None
+                            return or_fair(None)
                         if cue is None:
                             break                # it does not fit there at this length
                         continue
@@ -208,6 +224,7 @@ def find_blend(now: float, out_path: str, out_ratio: float, out_grid, music_end:
                     found = locks(plan, {"beats": beats, "back": 0, "cue": cue, "where": where})
                     if found:
                         return found
+
     def search(beats_list, floor_s):
         """The old order: each length at the planned spot, then a phrase or
         more away. `floor_s`: how long before the music ends an end-of-record
@@ -240,20 +257,19 @@ def find_blend(now: float, out_path: str, out_ratio: float, out_grid, music_end:
         return None
 
     if mode != "end":
-        found = search(lengths, None)
-        return found if isinstance(found, tuple) else None
-    # The end of a record: a real blend near its end first, then the quick
-    # 16-beat one there, and only then anywhere further back — where the
-    # record is still in full song, and the next one comes in over its verse.
-    for beats_list, floor_s in (([b for b in lengths if b >= R.MIN_BLEND_BEATS], NEAR_END_S),
-                                ([b for b in lengths if b < R.MIN_BLEND_BEATS], NEAR_END_S),
-                                (lengths, None)):
+        return or_fair(search(lengths, None))
+    # The end of a record: a real blend near its end first, then further back —
+    # where the record is still in full song, and the next one comes in over
+    # its verse — and the quick one only for a record that was asked for.
+    real = [b for b in lengths if b >= R.MIN_BLEND_BEATS]
+    quick = [b for b in lengths if b < R.MIN_BLEND_BEATS] if asked else []
+    for beats_list, floor_s in ((real, NEAR_END_S), (real, None), (quick, NEAR_END_S), (quick, None)):
+        if not beats_list:
+            continue
         found = search(beats_list, floor_s)
-        if isinstance(found, tuple):
-            return found
-        if found is not None:
-            return None
-    return None
+        if found is not None or (fair and floor_s is not None):
+            return or_fair(found)
+    return or_fair(None)
 
 
 def verify(out_path: str, out_ratio: float, in_path: str, plan):
@@ -261,24 +277,59 @@ def verify(out_path: str, out_ratio: float, in_path: str, plan):
     incoming is off by one amount, measured again shifted by it — unless the
     move is far on thin evidence or at the edge of the search
     (`mixcheck.move_refused`). The shift is what to add to `plan.start`
-    (negative: earlier)."""
-    from utils.audio import mixcheck
-    args = (out_path, out_ratio, in_path, plan.ratio)
+    (negative: earlier). A lock found at a corrected tempo is written into the
+    plan (`ratio`, `start`)."""
+    from utils.audio import library, mixcheck
     # Measured for as long as both are heard: to the outgoing gone, not the
     # blend's nominal length.
     rate = max(0.01, float(getattr(plan, "playback_rate", 1.0)))
     heard = (getattr(plan, "done", plan.drop + plan.length) - plan.drop) / rate
-    start, drop, beat = plan.start / rate, plan.drop / rate, plan.beat / rate
-    v = mixcheck.check(*args, start, plan.offset, drop, heard, beat)
-    if v.locked or v.correction_ms is None:
-        return v, 0.0
-    refused = mixcheck.move_refused(v, beat)
-    if refused:
-        v.why = refused
-        return v, 0.0
-    shift = -v.correction_ms / 1000.0
-    v2 = mixcheck.check(*args, start + shift, plan.offset, drop, heard, beat)
-    return (v2, shift) if v2.locked else (v, 0.0)
+    drop, beat = plan.drop / rate, plan.beat / rate
+
+    def measured(ratio, start, shift=0.0):
+        return mixcheck.check(out_path, out_ratio, in_path, ratio, start / rate + shift, plan.offset, drop, heard, beat)
+
+    ratio, start = plan.ratio, plan.start
+    # On the beat of the bar it belongs on, whatever the two grids said.
+    start -= rate * beat * mixcheck.belongs(out_path, out_ratio, in_path, ratio, start / rate, plan.offset,
+                                            drop, heard, beat)
+    v = measured(ratio, start)
+    # The pitch is ridden until the beats stay together: while the bars slide
+    # steadily, the incoming is re-tuned by the slope and measured again.
+    for _ in range(TEMPO_TRIES):
+        slip = mixcheck.tempo_error(v.raw, 4 * beat, beat)
+        if slip is None or abs(slip) * heard < TEMPO_SLIP_S:
+            break
+        tuned = ratio * (1.0 + slip)
+        if abs(tuned - 1.0) > library.BPM_TOLERANCE + mixcheck.MAX_SLIP or abs(tuned / plan.ratio - 1.0) > mixcheck.MAX_SLIP:
+            break
+        # Its bar one stays on the outgoing's bar at `drop`.
+        moved = plan.drop - (plan.drop - plan.start) * plan.ratio / tuned
+        again = measured(tuned, moved)
+        if len([x for _, x in again.raw if x is not None]) < len([x for _, x in v.raw if x is not None]) // 2:
+            break
+        ratio, start, v = tuned, moved, again
+    shift = 0.0
+    if not v.locked and v.correction_ms is not None:
+        refused = mixcheck.move_refused(v, beat)
+        if refused:
+            v.why = refused
+        else:
+            shift = -v.correction_ms / 1000.0
+            v2 = measured(ratio, start, shift)
+            if v2.locked:
+                v = v2
+            else:
+                shift = 0.0
+    if v.locked:
+        plan.ratio, plan.start = ratio, start
+    return v, shift
+
+
+#: How many times the incoming's tempo is corrected, and the slide over a blend
+#: (seconds) below which there is nothing to correct.
+TEMPO_TRIES = 3
+TEMPO_SLIP_S = 0.006
 
 
 def _lock_path() -> Path:

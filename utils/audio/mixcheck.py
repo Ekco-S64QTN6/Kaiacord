@@ -6,11 +6,11 @@ tick inserted or dropped in a breakdown, a tracker that sits early on one
 record and late on another, a tempo that moves — each leaves the prediction
 confident and the kicks apart, and nothing noticed until it was heard.
 
-This is the ear. Each record's low-band onset envelope (kicks, at ~2 ms) is
-computed once and cached; a blend is laid out on the played timeline exactly as
-the mixer will play it — the outgoing at its ratio, the incoming from its
-offset at its own — and, bar by bar through the whole overlap, the lag that
-best lines the two envelopes up is measured. A blend whose beats sit together
+This is the ear. Where each record's sounds start (its attacks, in three bands,
+at ~2 ms) is computed once and cached; a blend is laid out on the played timeline
+exactly as the mixer will play it — the outgoing at its ratio, the incoming from
+its offset at its own — and, bar by bar through the whole overlap, the lag that
+best lines the attacks up is measured. A blend whose beats sit together
 in every bar it can hear is `locked`; one that drifts, flams or never agrees
 is not, whatever the grids said.
 """
@@ -46,10 +46,21 @@ AGREE = 0.6
 AGREE_S = 0.010
 #: A record has no kick in a bar whose low-band onset energy is under this share
 #: of its kick level (`kick_level`). Two beats can only flam where both have
-#: one: a beatless outro under a drum intro, or a pad intro over a groove, is
-#: overlapped safely whatever the lags say — and the lags measured there are
-#: noise (they wander to the edge of the search on a pad's swells).
+#: one, and the lags measured in other bars are noise (they wander to the edge
+#: of the search on a pad's swells), so those bars say nothing either way.
 NO_KICK = 0.4
+#: Bars that say nothing are not evidence. A blend is locked only where the two
+#: beats are heard together: in at least this share of its bars, and never in
+#: fewer than SHARED_BARS. Counting the silent ones as agreement made a record's
+#: beatless tail the easiest place to "lock", and four records in ten of the
+#: graph's pairs had never had two beats measured against each other.
+SHARED_SHARE = 0.5
+SHARED_BARS = 4
+
+
+def shared_needed(total: int) -> int:
+    import math
+    return min(total, max(SHARED_BARS, math.ceil(SHARED_SHARE * total)))
 
 
 #: How far either way a bar's alignment is searched, in beats. An off-beat
@@ -67,11 +78,6 @@ FAR_BARS = 4
 #: A lag at the edge of the search is not a measurement: the best alignment may
 #: lie beyond it. Past this share of REACH no move is made.
 EDGE = 0.9
-
-
-#: Bars with no shared kick may have claps and hats a little apart in at most
-#: this share of the bars where both have them (and none when fewer than five).
-HITS_CLASH = 0.2
 
 
 def needed(n: int) -> int:
@@ -112,11 +118,26 @@ def agree_share() -> float:
 HITS_DIR = ENV_DIR.parent / "env_hits"
 
 
+#: Where the sounds start: the rise of the kick's body and knock, the snare and
+#: clap, and the hats, each against its own kind (`attack_envelope`). This is
+#: what is lined up. The kick's low end is not: how it swells differs from one
+#: kick to the next and with the bassline under it, and lining swells up put the
+#: attacks more than 15 ms apart in a third of pairs — a flam, called locked.
+#: The three bands above agree with each other to a few milliseconds.
+ATTACK_DIR = ENV_DIR.parent / "env_attack"
+ATTACK_BANDS = ((130, 400), (400, 2000), (2000, 5000))
+#: How loud the low end is (the kick's boom), not where it rises: which half of
+#: the beat the kick is in.
+BOOM_DIR = ENV_DIR.parent / "env_boom"
+
+
 def _cache_path(path: str, band: str = "kick") -> Path:
     # The array and its source identity live in one atomic NPZ. A separate
     # signature sidecar could be mismatched with the array if two background
     # workers replace the cache concurrently.
-    return (ENV_DIR if band == "kick" else HITS_DIR) / (hashlib.sha1(path.encode("utf-8")).hexdigest()[:20] + ".v2.npz")
+    from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
+    folder = Path(telemetry_path(str({"kick": ENV_DIR, "hits": HITS_DIR, "attack": ATTACK_DIR, "boom": BOOM_DIR}[band])))
+    return folder / (hashlib.sha1(path.encode("utf-8")).hexdigest()[:20] + ".v2.npz")
 
 
 def _decode(path: str) -> np.ndarray:
@@ -143,6 +164,35 @@ def hits_envelope(samples: np.ndarray) -> np.ndarray:
     if len(samples) < RATE:
         return np.zeros(0)
     return _onsets(sosfiltfilt(butter(4, [2000, 5000], btype="band", fs=RATE, output="sos"), samples))
+
+
+def attack_envelope(samples: np.ndarray) -> np.ndarray:
+    """(bands, n): the rises in each of ATTACK_BANDS at ENV_RATE, each in units
+    of its own spread. The level is floored a tenth of the way up the band's
+    loud passages, so a sound coming out of silence counts no more than the
+    same sound over others."""
+    from scipy.signal import butter, sosfiltfilt
+    if len(samples) < RATE:
+        return np.zeros((len(ATTACK_BANDS), 0))
+    out = []
+    smooth = butter(2, 60, btype="low", fs=RATE, output="sos")
+    for lo, hi in ATTACK_BANDS:
+        x = sosfiltfilt(butter(3, [lo, hi], btype="band", fs=RATE, output="sos"), samples)
+        amp = np.sqrt(np.maximum(sosfiltfilt(smooth, x * x)[::ENV_HOP], 0.0))
+        e = np.log(amp + 0.1 * float(np.percentile(amp, 95)) + 1e-6)
+        rise = np.maximum(0.0, np.diff(e, prepend=e[0]))
+        out.append(rise / (float(rise.std()) + 1e-9))
+    return np.asarray(out, dtype=np.float32)
+
+
+def boom_envelope(samples: np.ndarray) -> np.ndarray:
+    """The level of the lowest octaves at ENV_RATE, in units of its own spread."""
+    from scipy.signal import butter, sosfiltfilt
+    if len(samples) < RATE:
+        return np.zeros(0)
+    low = sosfiltfilt(butter(3, [35, 110], btype="band", fs=RATE, output="sos"), samples)
+    amp = np.sqrt(np.maximum(sosfiltfilt(butter(2, 25, btype="low", fs=RATE, output="sos"), low * low)[::ENV_HOP], 0.0))
+    return (amp / (float(amp.std()) + 1e-9)).astype(np.float32)
 
 
 def _onsets(band: np.ndarray) -> np.ndarray:
@@ -189,7 +239,8 @@ def envelope(path: str, band: str = "kick") -> Optional[np.ndarray]:
         pass
     try:
         samples = _decode(path)
-        envs = {"kick": kick_envelope(samples), "hits": hits_envelope(samples)}
+        envs = {"kick": kick_envelope(samples), "hits": hits_envelope(samples), "attack": attack_envelope(samples),
+                "boom": boom_envelope(samples)}
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     if len(envs["kick"]) < ENV_RATE * 10 or audio_signature(path, refresh=True) != signature:
@@ -257,8 +308,15 @@ def kick_bars(env: np.ndarray, level: Optional[float], own_times: list, bar_s: f
 
 
 def _at(env: np.ndarray, own: np.ndarray) -> np.ndarray:
-    """The envelope sampled at `own` seconds of its record (0 outside it)."""
-    return np.interp(own * ENV_RATE, np.arange(len(env)), env, left=0.0, right=0.0)
+    """The envelope (or each band of it) sampled at `own` seconds of its record
+    (0 outside it)."""
+    if env.ndim > 1:
+        return np.stack([_at(band, own) for band in env])
+    i0 = max(0, int(own[0] * ENV_RATE) - 2) if len(own) else 0
+    i1 = min(len(env), int(own[-1] * ENV_RATE) + 3) if len(own) else 0
+    if i1 - i0 < 2:
+        return np.zeros(len(own))
+    return np.interp(own * ENV_RATE, np.arange(i0, i1), env[i0:i1], left=0.0, right=0.0)
 
 
 @dataclass
@@ -275,6 +333,7 @@ class Verdict:
     agree: int = 0                            # bars agreeing on it
     kick_bars: int = 0                        # bars where both records have a kick
     kick_agree: int = 0                       # of those, the bars agreeing on the lag
+    raw: list = field(default_factory=list, repr=False)   # bar_lags as measured, for `tempo_error`
 
     def summary(self) -> str:
         return (f"{'locked' if self.locked else 'NOT locked'}: {self.agree}/{self.bars} bars agree "
@@ -284,7 +343,8 @@ class Verdict:
 
 def bar_lags(out_env: np.ndarray, out_ratio: float, in_env: np.ndarray, in_ratio: float,
              in_start: float, in_offset: float, drop: float, length: float, beat: float) -> list:
-    """[(bar index, lag seconds or None)] through the overlap. Times are seconds
+    """[(bar index, lag seconds or None)] through the overlap, by the two
+    envelopes' attacks (one band, or band against its own band). Times are seconds
     of the outgoing as played (its own time = played × out_ratio); the incoming
     starts at played `in_start` from its own `in_offset` and plays at `in_ratio`."""
     bar = 4 * beat
@@ -302,17 +362,17 @@ def bar_lags(out_env: np.ndarray, out_ratio: float, in_env: np.ndarray, in_ratio
     out = []
     for k in range(n):
         i0 = int(round(k * bar / step))
-        a, b = a_all[i0:i0 + w], b_all[i0:i0 + w]
-        if len(a) < w // 2:
-            out.append((k, None))
-            continue
-        a, b = np.convolve(a, smear, "same"), np.convolve(b, smear, "same")
-        if a.max() <= 0 or b.max() <= 0:
-            out.append((k, None))
-            continue
-        a, b = a - a.mean(), b - b.mean()
-        # cc[j] = sum_i a[i + lags[j]] * b[i], a outside its window counted as 0.
-        cc = np.correlate(np.concatenate([np.zeros(reach), a, np.zeros(reach)]), b, "valid")
+        cc = np.zeros(len(lags))
+        for a, b in zip(np.atleast_2d(a_all), np.atleast_2d(b_all)):
+            a, b = a[i0:i0 + w], b[i0:i0 + w]
+            if len(a) < w // 2:
+                continue
+            a, b = np.convolve(a, smear, "same"), np.convolve(b, smear, "same")
+            if a.max() <= 0 or b.max() <= 0:
+                continue
+            a, b = a - a.mean(), b - b.mean()
+            # cc[j] = sum_i a[i + lags[j]] * b[i], a outside its window counted as 0.
+            cc += np.correlate(np.concatenate([np.zeros(reach), a, np.zeros(reach)]), b, "valid")
         best = int(np.argmax(cc))
         if cc[best] <= 0:
             out.append((k, None))
@@ -341,14 +401,12 @@ def judge(lags: list, both: Optional[list] = None) -> Verdict:
 
     `both` (per bar: do both records have a kick there?) leaves out the bars
     where at most one does — nothing to flam — so the verdict is over the bars
-    that can clash; with none of those the blend is clear."""
+    that can clash, and there must be enough of them (`shared_needed`)."""
     total = len(lags)
     if both is not None and len(both) == total:
         lags = [(k, v) for (k, v), b in zip(lags, both) if b]
-        if total and not lags:
-            v = Verdict(True, total, 0, why="never two kicks at once")
-            v.correction_ms, v.agree = 0.0, total
-            return v
+        if len(lags) < shared_needed(total):
+            return Verdict(False, total, 0, why=f"a beat in both records in only {len(lags)} of {total} bars")
     vals = [v for _, v in lags if v is not None]
     n = len(lags)
     if not n:
@@ -371,8 +429,8 @@ def judge(lags: list, both: Optional[list] = None) -> Verdict:
     v.correction_ms = centre
     v.agree = v.kick_agree = len(inl)
     v.kick_bars = n
-    if total > n:                                 # bars with one kick or none: clear, counted as agreeing
-        v.bars, v.agree = total, len(inl) + (total - n)
+    if total > n:                                 # bars with one kick or none say nothing
+        v.bars = total
         v.why = (v.why + "; " if v.why else "") + f"{total - n} of {total} bars have one kick or none"
     if not locked:
         v.why = f"every bar agrees the incoming is {centre:+.0f} ms off"
@@ -396,10 +454,73 @@ def move_refused(v: Verdict, beat: float) -> str:
     return ""
 
 
+#: The largest tempo slip `tempo_error` looks for, and how well the bars must
+#: fall on one slope for it to be believed.
+MAX_SLIP = 0.012
+SLIP_CLEAR = 0.7
+
+
+def tempo_error(lags: list, bar_s: float, beat_s: float) -> Optional[float]:
+    """How much faster (+) the incoming would have to be played, as a fraction,
+    for the two beats to stay together: the steady slide of the bars' lags. The
+    lags are read round half a beat, where a slide that runs past the edge of
+    the search comes back in from the other side. None when they follow no slope."""
+    pts = [(k, v) for k, v in lags if v is not None]
+    if len(pts) < 6 or bar_s <= 0 or beat_s <= 0:
+        return None
+    k = np.array([p[0] for p in pts], dtype=np.float64)
+    v = np.array([p[1] for p in pts], dtype=np.float64)
+    if k[-1] - k[0] < 5:
+        return None
+    half = beat_s / 2
+    reach = MAX_SLIP * bar_s
+    slopes = np.linspace(-reach, reach, 601)
+    fit = np.abs(np.exp(2j * np.pi * (v[None, :] - slopes[:, None] * k[None, :]) / half).mean(axis=1))
+    best = int(fit.argmax())
+    if fit[best] < SLIP_CLEAR:
+        return None
+    return float(slopes[best] / bar_s)
+
+
+#: Where else the incoming's beat may belong, in beats, and how much better the
+#: attacks must fit there (band against band) for it to be put there. Half a
+#: beat out, hats meet kicks and lock as tightly as kicks on kicks; a beat out,
+#: the claps answer each other.
+ELSEWHERE = (-1.0, -0.5, 0.5, 1.0)
+ELSEWHERE_BY = 1.1
+
+
+def belongs(out_path: str, out_ratio: float, in_path: str, in_ratio: float, in_start: float,
+            in_offset: float, drop: float, length: float, beat: float) -> float:
+    """How many beats earlier the incoming should have been started (0, or one
+    of ELSEWHERE): where its attacks fit the outgoing's best."""
+    a, b = envelope(out_path, "attack"), envelope(in_path, "attack")
+    if a is None or b is None or beat <= 0:
+        return 0.0
+    t = np.arange(drop, drop + length, 1.0 / ENV_RATE)
+    smear = np.hanning(21)
+
+    def bands(env, own):
+        rows = [np.convolve(x, smear, "same") for x in _at(env, own)]
+        rows = [x - x.mean() for x in rows]
+        return [x / (float(np.sqrt(np.square(x).sum())) + 1e-9) for x in rows]
+
+    ours = bands(a, t * out_ratio)
+
+    def fits(s):
+        # Not `x @ y`: BLAS spins up a thread per core for it, under a set too.
+        return sum(float((x * y).sum()) for x, y in zip(ours, bands(b, in_offset + (t - in_start + s * beat) * in_ratio)))
+
+    here = fits(0.0)
+    best = max(ELSEWHERE, key=fits)
+    return best if fits(best) > ELSEWHERE_BY * max(here, 0.02) else 0.0
+
+
 def check(out_path: str, out_ratio: float, in_path: str, in_ratio: float, in_start: float,
           in_offset: float, drop: float, length: float, beat: float) -> Verdict:
-    """Measure a planned blend (see `bar_lags`) and judge it."""
-    a, b = envelope(out_path), envelope(in_path)
+    """Measure a planned blend (see `bar_lags`) and judge it. A bar is evidence
+    where both records have a kick in it, or both have claps or hats."""
+    a, b = envelope(out_path, "attack"), envelope(in_path, "attack")
     if a is None or b is None:
         return Verdict(False, 0, 0, why="a record could not be read")
     lags = bar_lags(a, out_ratio, b, in_ratio, in_start, in_offset, drop, length, beat)
@@ -407,26 +528,14 @@ def check(out_path: str, out_ratio: float, in_path: str, in_ratio: float, in_sta
     t0s = [drop + k * bar for k, _ in lags]
     own_a = [t * out_ratio for t in t0s]
     own_b = [in_offset + (t - in_start) * in_ratio for t in t0s]
-    ka = kick_bars(a, kick_level(out_path, a), own_a, bar * out_ratio)
-    kb = kick_bars(b, kick_level(in_path, b), own_b, bar * in_ratio)
-    both = [x and y for x, y in zip(ka, kb)]
+    both = [False] * len(lags)
+    for band in ("kick", "hits"):
+        ea, eb = envelope(out_path, band), envelope(in_path, band)
+        if ea is None or eb is None:
+            return Verdict(False, 0, 0, why="a record could not be read")
+        ka = kick_bars(ea, kick_level(out_path, ea, band), own_a, bar * out_ratio)
+        kb = kick_bars(eb, kick_level(in_path, eb, band), own_b, bar * in_ratio)
+        both = [z or (x and y) for x, y, z in zip(ka, kb, both)]
     v = judge(lags, both)
-    if not v.locked or all(both):
-        return v
-    # Bars with one kick or none: nothing low to flam, but the claps, snares
-    # and hats still play over each other there, with no kick to hold them.
-    ha, hb = envelope(out_path, "hits"), envelope(in_path, "hits")
-    if ha is None or hb is None:
-        v.locked, v.why = False, "the bars without a shared kick could not be heard"
-        return v
-    hl = bar_lags(ha, out_ratio, hb, in_ratio, in_start, in_offset, drop, length, beat)
-    pa = kick_bars(ha, kick_level(out_path, ha, "hits"), own_a, bar * out_ratio)
-    pb = kick_bars(hb, kick_level(in_path, hb, "hits"), own_b, bar * in_ratio)
-    heard = [hl[i][1] for i, k in enumerate(both) if not k and pa[i] and pb[i] and hl[i][1] is not None]
-    clash = sum(1 for x in heard if abs(x) > 2 * AGREE_S)
-    if clash > int(HITS_CLASH * len(heard)):
-        v.locked = False
-        v.why = f"no shared kick in {len(both) - sum(both)} bars, and the claps and hats clash in {clash} of {len(heard)}"
-    elif heard:
-        v.why += f"; claps and hats agree where no kick does ({len(heard) - clash} of {len(heard)})"
+    v.raw = [(k, x) for (k, x), z in zip(lags, both) if z]
     return v

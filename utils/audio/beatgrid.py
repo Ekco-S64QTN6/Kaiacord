@@ -106,18 +106,26 @@ class Grid:
         return float(self.ticks[k])
 
     def local_beat(self, own: float = 0.0, beats: int = 0) -> float:
-        """The record's beat length from its ticks: a least-squares line
-        through all of them (the grid's own beat where there are none). Not a
-        median of spacings — the tracker's ticks are quantised to its ~11.6 ms
-        hop, which snaps a median to a tempo up to 1% out — and not a window:
-        a beatless intro or outro there gives ticks that wander."""
+        """The record's beat length round `own`: the straight lattice the ticks
+        there fall on, whatever the tracker missed or added (`tick_lattice`);
+        the lattice of the whole record where the ticks round `own` fall on none
+        (a beatless stretch), and the grid's own beat where there is neither. Not
+        a line through the ticks by number: one tick missed or added bends it,
+        and records were matched 0.3% off, a beat apart by the end of a long
+        blend. Not a median of spacings: ticks are quantised to ~11.6 ms."""
         if self.ticks is None or len(self.ticks) < 16:
             return self.beat
-        n = len(self.ticks)
-        i = np.arange(n)
-        keep = slice(n // 10, n - n // 10) if n >= 64 else slice(0, n)
-        b = float(np.polyfit(i[keep], self.ticks[keep], 1)[0])
-        return b if 0.85 < b / self.beat < 1.18 else self.beat
+        t = np.asarray(self.ticks, dtype=np.float64)
+        near = []
+        if beats and len(t) >= 64:
+            span = max(64, int(beats)) + 32
+            i = max(0, min(int(np.searchsorted(t, own)) - 16, len(t) - span))
+            near = [t[i:i + span]]
+        for seg in (*near, t):
+            found = tick_lattice(seg, self.beat)
+            if found is not None:
+                return found
+        return self.beat
 
     def next_bar(self, t: float, stretch: float = 1.0, every: int = 1) -> float:
         """The first bar start at or after `t`, in seconds of the record as
@@ -136,6 +144,49 @@ _RUBBERBAND: Optional[bool] = None
 #: window, measured on click tracks at ±2.5%), and its output is that much
 #: short. Rubberband with percussive transients is within a millisecond.
 ATEMPO_EARLY_S = 0.020
+
+
+#: How far from the grid's own beat the ticks' is looked for, and how straight
+#: they must run on it (1: every tick on one lattice) to be believed.
+LATTICE_SPAN = 0.03
+LATTICE_STRAIGHT = 0.85
+
+
+def tick_lattice(ticks: np.ndarray, beat: float) -> Optional[float]:
+    """The beat length whose lattice the most ticks fall on, near `beat` (or
+    half or twice it, as the tracker may count), in seconds; None when they
+    fall on none. Each tick counts by where it falls in the beat, never by its
+    number, so a missed or added one changes nothing."""
+    if len(ticks) < 16 or beat <= 0:
+        return None
+    return _tick_lattice(np.asarray(ticks, dtype=np.float64).tobytes(), float(beat))
+
+
+@functools.lru_cache(maxsize=1024)
+def _tick_lattice(ticks: bytes, beat: float) -> Optional[float]:
+    """`tick_lattice`, kept: every place a blend is tried asks it again of the
+    same ticks, and over a whole record it is thousands of sums."""
+    t = np.frombuffer(ticks, dtype=np.float64)
+    t = t - t[0]
+    span = float(t[-1])
+    spacing = float(np.median(np.diff(t)))
+    if span <= 0 or spacing <= 0:
+        return None
+    n = int(2 * LATTICE_SPAN * span / spacing * 6) + 64
+    tried = spacing * (1 + np.linspace(-LATTICE_SPAN, LATTICE_SPAN, min(n, 4000)))
+
+    def straight(periods):
+        return np.array([abs(np.exp(-2j * np.pi * t / p).mean()) for p in periods])
+
+    r = straight(tried)
+    k = int(r.argmax())
+    fine = np.linspace(tried[max(0, k - 1)], tried[min(len(tried) - 1, k + 1)], 61)
+    rf = straight(fine)
+    if float(rf.max()) < LATTICE_STRAIGHT:
+        return None
+    found = float(fine[int(rf.argmax())])
+    found *= min((0.5, 1.0, 2.0), key=lambda m: abs(found * m - beat))
+    return found if 0.85 < found / beat < 1.18 else None
 
 
 def has_rubberband() -> bool:
@@ -407,18 +458,68 @@ def ensure_ticks(path: str, bpm: Optional[float]) -> bool:
     return ticks_available(path, bpm)
 
 
+def even_ticks(ticks: np.ndarray, beat: float) -> np.ndarray:
+    """The tracked beats with the missed ones filled in and the added ones left
+    out, so that counting them counts beats: a tracker that loses its place in a
+    breakdown puts every bar after it on the wrong beat."""
+    t = np.asarray(ticks, dtype=np.float64)
+    if len(t) < 2 or beat <= 0:
+        return t
+    out = [float(t[0])]
+    for x in t[1:]:
+        n = int(round((float(x) - out[-1]) / beat))
+        if n < 1:
+            continue
+        last = out[-1]
+        out += [last + (float(x) - last) * k / n for k in range(1, n)]
+        out.append(float(x))
+    return np.asarray(out)
+
+
+def _on_steady(g: Grid, steady, anchor: Optional[Grid]) -> Grid:
+    """`g` on the record's own fixed grid (`steadygrid`): beats, bars and phrases
+    counted on it. Bar one is the bar line nearest the first strong beat, on a
+    four-bar phrase where the record's phrases are plain."""
+    t = np.maximum(0.0, steady.first + steady.beat * np.arange(steady.beats))
+
+    def bar_index(own: float) -> int:
+        k = int(round((own - steady.first) / steady.beat))
+        if steady.bar is not None:
+            k += (steady.bar - k + 2) % 4 - 2
+        while k < 0:
+            k += 4
+        return min(k, steady.beats - 1)
+
+    if anchor is not None and anchor.bar_tick is not None:
+        one = anchor.bar_tick
+        k = int(round((g.downbeat - steady.first) / steady.beat))
+        k += (one - k) % 4
+        while k >= steady.beats:
+            k -= 4
+    else:
+        one = k = bar_index(g.downbeat)
+        if steady.phrase is not None and k + (steady.phrase - k) % 16 < steady.beats - 64:
+            one = k = k + (steady.phrase - k) % 16
+    return Grid(60.0 / steady.beat, float(t[k]), g.contrast, True, (k - one) // 4, ticks=t, bar_tick=one)
+
+
 def _snap(g: Optional[Grid], path: str, anchor: Optional[Grid] = None,
           target_bpm: Optional[float] = None) -> Optional[Grid]:
     """Snap a local grid to ticks folded for the original catalog BPM."""
     if g is None:
         return None
+    from utils.audio import steadygrid
     t = ticks_for(path, target_bpm, near=g.downbeat)
+    steady = steadygrid.constant(path, target_bpm, t)
+    if steady is not None and 0.85 < (60.0 / steady.beat) / g.bpm < 1.18:
+        return _on_steady(g, steady, anchor)
     if t is None:
         return g
-    k = int(np.argmin(np.abs(t - g.downbeat)))
     beat = Grid(g.bpm, g.downbeat, g.contrast, ticks=t).local_beat()
     if beat <= 0 or not 0.85 < (60.0 / beat) / g.bpm < 1.18:
         return g
+    t = even_ticks(t, beat)
+    k = int(np.argmin(np.abs(t - g.downbeat)))
     # Bar one on the ticks: here if this grid's downbeat is a counted bar (or
     # it is the record's opening, where bar one is its first strong beat),
     # else the opening's, carried on the same ticks.

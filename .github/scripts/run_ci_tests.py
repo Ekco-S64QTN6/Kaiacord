@@ -198,8 +198,10 @@ RELATED_TESTS = {
         "tools/tests/unit/test_mixcheck.py",
         "tools/tests/unit/test_audio_cache_identity.py",
     ),
+    "utils/audio/steadygrid.py": ("tools/tests/unit/test_steadygrid.py", "tools/tests/unit/test_records.py"),
     "utils/audio/beatgrid.py": (
         "tools/tests/unit/test_records.py",
+        "tools/tests/unit/test_steadygrid.py",
         "tools/tests/unit/test_audio_cache_identity.py",
     ),
     "utils/audio/setlist.py": (

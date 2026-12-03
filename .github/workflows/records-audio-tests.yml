@@ -13,6 +13,7 @@ on:
       - "utils/audio/songmap.py"
       - "utils/audio/mixcheck.py"
       - "utils/audio/beatgrid.py"
+      - "utils/audio/steadygrid.py"
       - "utils/audio/setlist.py"
       - "utils/audio/musical_plan.py"
       - "utils/audio/dj_dashboard.py"
@@ -31,6 +32,7 @@ on:
       - "tools/tests/unit/test_setlist.py"
       - "tools/tests/unit/test_musical_plan.py"
       - "tools/tests/unit/test_mixcheck.py"
+      - "tools/tests/unit/test_steadygrid.py"
       - "config/default_config.yaml"
       - ".github/scripts/run_ci_tests.py"
       - ".github/workflows/records-audio-tests.yml"
@@ -46,6 +48,7 @@ on:
       - "utils/audio/songmap.py"
       - "utils/audio/mixcheck.py"
       - "utils/audio/beatgrid.py"
+      - "utils/audio/steadygrid.py"
       - "utils/audio/setlist.py"
       - "utils/audio/musical_plan.py"
       - "utils/audio/dj_dashboard.py"
@@ -64,6 +67,7 @@ on:
       - "tools/tests/unit/test_setlist.py"
       - "tools/tests/unit/test_musical_plan.py"
       - "tools/tests/unit/test_mixcheck.py"
+      - "tools/tests/unit/test_steadygrid.py"
       - "config/default_config.yaml"
       - ".github/scripts/run_ci_tests.py"
       - ".github/workflows/records-audio-tests.yml"
@@ -108,4 +112,5 @@ jobs:
           tools/tests/unit/test_setlist.py
           tools/tests/unit/test_musical_plan.py
           tools/tests/unit/test_mixcheck.py
+          tools/tests/unit/test_steadygrid.py
           -q

@@ -297,7 +297,7 @@ def test_verify_converts_pitch_rated_source_clock_plan_to_wall_time(monkeypatch)
             heard=heard,
             beat=beat,
         )
-        return SimpleNamespace(locked=True, correction_ms=None)
+        return SimpleNamespace(locked=True, correction_ms=None, raw=[])
 
     monkeypatch.setattr(mixcheck, "check", check)
     verdict, shift = setlist.verify("out.wav", 1.06, "in.wav", plan)

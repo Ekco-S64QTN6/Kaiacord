@@ -155,7 +155,7 @@ def test_a_verdict_counts_the_bars_both_records_kick_in():
     lags = M.bar_lags(OUT, 1.0, inc, 1.0, 16 * BEAT + 0.054 - 0.5, 0.0, 16 * BEAT, 32 * BEAT, BEAT)
     both = [True, True, False, True, True, True, True, False]
     v = M.judge(lags, both)
-    assert (v.kick_bars, v.kick_agree) == (6, 6) and (v.bars, v.agree) == (8, 8)
+    assert (v.kick_bars, v.kick_agree) == (6, 6) and (v.bars, v.agree) == (8, 6)   # silence agrees with nothing
 
 
 def test_five_bars_that_all_agree_lock():
@@ -190,49 +190,120 @@ def _kicks_then_pads(secs_kick, secs_total):
     return env
 
 
-def test_bars_where_only_one_record_has_a_kick_cannot_clash(monkeypatch):
-    """A beatless outro under a groove has no kick to flam with: where its
-    claps and hats are quiet too, it is clear. Over kicks that scatter against
-    each other it is not."""
-    out = _kicks_then_pads(60, 120)
-    quiet = _kicks_then_pads(60, 120)                        # its claps stop with its kick
-    inc = clicks(BPM, 120, offset=0.5, pattern=(1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1), jitter=0.09, seed=3)
-    envs = {("out-pads", "kick"): out, ("out-pads", "hits"): quiet, ("in-loose", "kick"): inc,
-            ("in-loose", "hits"): inc}
+def _faked(monkeypatch, envs):
     from utils.audio import library
     monkeypatch.setattr(library, "audio_signature", lambda path, **_kwargs: path)
+
     def fake_envelope(path, band="kick"):
         env = envs[(path, band)]
         M._MEM[(path, band)] = (path, env)
         return env
+
     monkeypatch.setattr(M, "envelope", fake_envelope)
     M._MEM.clear()
     M._levels.clear()
-    in_pads = M.check("out-pads", 1.0, "in-loose", 1.0, 64.0 - 0.5, 0.0, 64.0, 32 * BEAT, BEAT)
-    on_kicks = M.check("out-pads", 1.0, "in-loose", 1.0, 16 * BEAT - 0.5, 0.0, 16 * BEAT, 32 * BEAT, BEAT)
-    assert in_pads.locked and "never two kicks" in in_pads.why
-    assert not on_kicks.locked
 
 
-def test_no_shared_kick_is_not_enough_when_the_claps_clash(monkeypatch):
-    """No kick on one side, but claps and hats on both, 60 ms apart: heard as
-    a mess whatever the low band says. Not a blend."""
+def test_a_beat_in_one_record_only_is_not_a_lock(monkeypatch):
+    """A beatless tail under a groove has nothing to flam with, and was called
+    locked for it: the search then looked for records' tails and breakdowns, and
+    mixed there at the last moment. A lock is two beats heard together."""
     out = _kicks_then_pads(60, 120)
-    claps_out = clicks(BPM, 120, offset=0.0)
-    claps_in = clicks(BPM, 120, offset=0.56)                 # 60 ms off the outgoing's
     inc = clicks(BPM, 120, offset=0.5)
-    envs = {("out", "kick"): out, ("out", "hits"): claps_out, ("in", "kick"): inc, ("in", "hits"): claps_in}
-    from utils.audio import library
-    monkeypatch.setattr(library, "audio_signature", lambda path, **_kwargs: path)
-    def fake_envelope(path, band="kick"):
-        env = envs[(path, band)]
-        M._MEM[(path, band)] = (path, env)
-        return env
-    monkeypatch.setattr(M, "envelope", fake_envelope)
-    M._MEM.clear()
-    M._levels.clear()
+    _faked(monkeypatch, {(p, b): e for p, e in (("out", out), ("in", inc)) for b in ("kick", "hits", "attack")})
+    in_pads = M.check("out", 1.0, "in", 1.0, 64.0 - 0.5, 0.0, 64.0, 32 * BEAT, BEAT)
+    on_kicks = M.check("out", 1.0, "in", 1.0, 16 * BEAT - 0.5, 0.0, 16 * BEAT, 32 * BEAT, BEAT)
+    assert not in_pads.locked and "in only 0 of 8 bars" in in_pads.why
+    assert on_kicks.locked and on_kicks.kick_bars == 8
+
+
+def test_half_the_overlap_must_have_both_beats_in_it():
+    inc = clicks(BPM, 120, offset=0.5)
+    lags = M.bar_lags(OUT, 1.0, inc, 1.0, 16 * BEAT - 0.5, 0.0, 16 * BEAT, 64 * BEAT, BEAT)
+    assert M.judge(lags, [k < 8 for k in range(16)]).locked
+    assert not M.judge(lags, [k < 7 for k in range(16)]).locked
+    short = M.bar_lags(OUT, 1.0, inc, 1.0, 16 * BEAT - 0.5, 0.0, 16 * BEAT, 16 * BEAT, BEAT)
+    assert M.judge(short, [True] * 4).locked and not M.judge(short, [True, True, True, False]).locked
+
+
+def test_claps_with_no_kick_under_them_are_lined_up_too(monkeypatch):
+    out = _kicks_then_pads(60, 120)
+    claps_out, claps_in = clicks(BPM, 120, offset=0.0), clicks(BPM, 120, offset=0.56)
+    inc = clicks(BPM, 120, offset=0.5)
+    _faked(monkeypatch, {("out", "kick"): out, ("out", "hits"): claps_out, ("out", "attack"): claps_out,
+                         ("in", "kick"): inc, ("in", "hits"): claps_in, ("in", "attack"): claps_in})
     v = M.check("out", 1.0, "in", 1.0, 64.0 - 0.5, 0.0, 64.0, 32 * BEAT, BEAT)
-    assert not v.locked and "clash" in v.why
+    assert not v.locked and abs(v.correction_ms) > 30 and v.agree == 8
+
+
+def _kick_track(seconds, boom_after):
+    """A kick a beat: the same knock on the beat, its low end swelling `boom_after`
+    seconds later, as kicks do by very different amounts."""
+    from utils.audio.beatgrid import RATE
+    n = int(seconds * RATE)
+    x = np.zeros(n + RATE, dtype=np.float32)
+    rng = np.random.default_rng(1)
+    knock_t = np.arange(int(0.03 * RATE)) / RATE
+    knock = (np.sin(2 * np.pi * 900 * knock_t) + np.diff(rng.normal(0, 1, len(knock_t) + 1))) * np.exp(-knock_t / 0.008)
+    boom_t = np.arange(int(0.25 * RATE)) / RATE
+    boom = 1.5 * np.sin(2 * np.pi * 55 * boom_t) * (boom_t / max(boom_after, 1e-3)).clip(0, 1) * np.exp(-np.maximum(0, boom_t - boom_after) / 0.06)
+    for k in range(int(seconds / BEAT)):
+        i = int(k * BEAT * RATE)
+        x[i:i + len(knock)] += knock
+        x[i:i + len(boom)] += boom
+    return x[:n]
+
+
+def test_two_kicks_are_lined_up_by_their_attack_not_their_low_end(monkeypatch):
+    """The low end of one kick swells later than another's, and the bass under
+    each differs: lined up by it, the knocks were heard twice, and the blend was
+    called locked at 0 ms."""
+    quick, slow = _kick_track(40, 0.004), _kick_track(40, 0.06)
+    low = M.judge(M.bar_lags(M.kick_envelope(quick), 1.0, M.kick_envelope(slow), 1.0, 8 * BEAT, 0.0, 8 * BEAT, 32 * BEAT, BEAT))
+    attack = M.judge(M.bar_lags(M.attack_envelope(quick), 1.0, M.attack_envelope(slow), 1.0, 8 * BEAT, 0.0, 8 * BEAT, 32 * BEAT, BEAT))
+    assert abs(low.median_ms) > 8                       # what the low end says of two kicks exactly together
+    assert attack.locked and abs(attack.median_ms) < 2 and attack.kick_agree == 8
+
+
+def test_an_incoming_half_a_beat_out_is_put_on_the_beat(monkeypatch):
+    """Hats on kicks lock as tightly as kicks on kicks, band by band they do not fit."""
+    t = np.arange(int(120 * M.ENV_RATE)) / M.ENV_RATE
+    band = lambda at: sum(np.exp(-((t - b) / 0.006) ** 2) for b in at)
+    kicks, hats = band(np.arange(0, 120, BEAT)), band(np.arange(BEAT / 2, 120, BEAT))
+    claps = band(np.arange(BEAT, 120, 2 * BEAT))
+    rec = np.stack([kicks, claps, hats + 0.3 * kicks]).astype(np.float32)
+    _faked(monkeypatch, {(p, b): rec if b == "attack" else rec[0] for p in ("out", "in") for b in ("kick", "hits", "attack")})
+    at = lambda off: M.belongs("out", 1.0, "in", 1.0, 16 * BEAT + off * BEAT, 0.0, 16 * BEAT, 32 * BEAT, BEAT)
+    assert at(0.0) == 0.0
+    assert at(0.5) == 0.5 and at(-0.5) == -0.5                # started this much late: start it that much earlier
+    assert abs(at(1.0)) == 1.0                                # claps on the wrong beats
+    from utils.audio import setlist
+    from types import SimpleNamespace
+    plan = SimpleNamespace(ratio=1.0, start=16.5 * BEAT, offset=0.0, drop=16 * BEAT, length=32 * BEAT, beat=BEAT)
+    v, shift = setlist.verify("out", 1.0, "in", plan)
+    assert v.locked and plan.start + shift == pytest.approx(16 * BEAT, abs=0.003)
+
+
+def test_a_wrong_tempo_is_read_off_the_slide_and_put_right(monkeypatch):
+    """Planned 0.3% fast, the beats are half a beat apart by the end of a minute:
+    the bars' slide says by how much, whichever bars it wraps in."""
+    inc = clicks(BPM * 1.003, 200, offset=0.5)                    # really a little faster than its catalog tempo
+    out = clicks(BPM, 200)
+    _faked(monkeypatch, {(p, b): e for p, e in (("out", out), ("in", inc)) for b in ("kick", "hits", "attack")})
+    from types import SimpleNamespace
+    from utils.audio import setlist
+    plan = SimpleNamespace(ratio=1.0, start=16 * BEAT - 0.5, offset=0.0, drop=16 * BEAT, length=128 * BEAT, beat=BEAT)
+    assert not M.check("out", 1.0, "in", 1.0, plan.start, 0.0, plan.drop, 128 * BEAT, BEAT).locked
+    v, shift = setlist.verify("out", 1.0, "in", plan)
+    assert v.locked and v.kick_agree == v.bars == 32
+    assert plan.ratio == pytest.approx(1 / 1.003, abs=1e-4)
+
+
+def test_the_slide_of_a_steady_pair_is_nothing_and_of_noise_is_unknown():
+    assert M.tempo_error([(k, 0.02) for k in range(16)], 4 * BEAT, BEAT) == pytest.approx(0, abs=2e-4)
+    rng = np.random.default_rng(2)
+    assert M.tempo_error([(k, rng.uniform(-BEAT / 4, BEAT / 4)) for k in range(24)], 4 * BEAT, BEAT) is None
+    assert M.tempo_error([(k, 0.001 * k) for k in range(4)], 4 * BEAT, BEAT) is None      # too few to say
 
 
 def test_a_short_overlap_must_agree_in_more_of_its_bars():
@@ -266,6 +337,56 @@ def test_find_blend_tries_other_places_before_giving_up():
     nothing = setlist.find_blend(100.0, "/m/out.mp3", 1.0, g, 300.0, nxt, "end", 64,
                                  verify_fn=lambda *a: (M.Verdict(False, 16, 2), 0.0))
     assert nothing is None
+
+
+def _search(verify, source="", beats=64):
+    from utils.audio import library, records as R, setlist
+    from utils.audio.beatgrid import Grid
+    g = Grid(124.0, 0.0, 6.0, bar_known=True)
+    nxt = R.Next(library.Record("/m/in.mp3", "", "in", 124.0, "8A", "House"), 300.0, 0.0, g, 0.0, None)
+    if source:
+        nxt.source = source
+    return setlist.find_blend(100.0, "/m/out.mp3", 1.0, g, 300.0, nxt, "end", beats, verify_fn=verify)
+
+
+def _verdict(ok, bars, heard):
+    return M.Verdict(ok, bars, bars, agree=heard, kick_bars=heard, kick_agree=heard)
+
+
+def test_a_place_with_a_beat_in_both_throughout_is_preferred_to_the_last_one():
+    """The end of a record is often its beatless tail, which locks on half its bars."""
+    drops = []
+
+    def verify(out_path, out_ratio, in_path, plan):
+        drops.append(plan.drop)
+        bars = int(round(plan.length / (4 * plan.beat)))
+        return _verdict(True, bars, bars if plan.drop < 250.0 else bars // 2), 0.0
+
+    plan, v, _, _ = _search(verify)
+    assert 225.0 <= plan.drop < 250.0 and v.kick_bars == v.bars and max(drops) > 250.0
+    # With nowhere better, the lesser one is still a blend.
+    plan, v, _, _ = _search(lambda o, r, i, p: (_verdict(True, 16, 8), 0.0))
+    assert v.kick_bars == 8
+
+
+def test_a_pair_out_of_tempo_at_an_outro_is_refused_not_a_crash():
+    from utils.audio import library, records as R, setlist
+    from utils.audio.beatgrid import Grid
+    nxt = R.Next(library.Record("/m/in.mp3", "", "in", 150.0, "8A", "House"), 300.0, 0.0,
+                 Grid(150.0, 0.0, 6.0, bar_known=True), 0.0, None)
+    out = Grid(124.0, 0.0, 6.0, bar_known=True)
+    assert setlist.find_blend(100.0, "/m/out.mp3", 1.0, out, 300.0, nxt, "end", 64, swaps=[(250.0, "outro")],
+                              verify_fn=lambda *a: (_verdict(True, 16, 16), 0.0)) is None
+
+
+def test_her_own_pick_is_never_put_in_over_sixteen_beats():
+    """Sixteen beats with the bass, mids and highs all changing is a switch. Her
+    own pick that locks no longer is swapped for another; a record somebody
+    asked for still comes in."""
+    short_only = lambda o, r, i, p: (_verdict(p.length / p.beat < 20, 4, 4), 0.0)
+    assert _search(short_only) is None
+    asked = _search(short_only, source="request")
+    assert asked is not None and asked[3]["beats"] == 16
 
 
 def _mp3(path, tag: bytes, audio: bytes):

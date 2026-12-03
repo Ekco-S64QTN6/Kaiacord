@@ -987,7 +987,7 @@ def test_a_blend_comes_in_from_the_top_and_hands_the_vocals_over_at_the_swap():
     ol, om, oh, il, im, ih = at(swap - h / 2)                          # where the handoff begins
     assert om == pytest.approx(1) and im == pytest.approx(R.MID_HOLD) and ol == 1 and il == 0
     ol, om, oh, il, im, ih = at(swap)                                  # on the one: halfway through the handoff
-    assert om == pytest.approx(0.5, abs=0.01) and im > om
+    assert om == pytest.approx(0.707, abs=0.01) and im == pytest.approx(om, abs=0.01)   # equal power, halfway
     ol, om, oh, il, im, ih = at(swap + h / 2 * 1.01)                   # vocals handed over
     assert om == pytest.approx(0) and im == pytest.approx(1) and oh == 1
     w = min(R.BASS_SWAP_BEATS * b, plan.length / 4)
@@ -997,7 +997,11 @@ def test_a_blend_comes_in_from_the_top_and_hands_the_vocals_over_at_the_swap():
     assert 0.1 < oh < 0.9                                              # the outgoing's highs on their way out
     t = np.arange(plan.drop, plan.done, 0.001)
     _, om_, _, _, im_, _ = gains(plan, t)
-    assert not np.any((om_ > 0.6) & (im_ > 0.6))                       # never two vocals near full
+    assert not np.any((om_ > 0.75) & (im_ > 0.75))                     # never two vocals near full
+    ride = (t > plan.drop + q) & (t < plan.done - q)
+    assert np.all((om_ ** 2 + im_ ** 2)[ride] >= 0.99)                 # and never a hole between them
+    moving = t[(om_ < 0.95) & (im_ < 0.95)]
+    assert moving[-1] - moving[0] >= 6 * b                             # a handoff, not a switch
 
 
 def test_a_blend_plays_both_records_together_for_half_its_length():
@@ -1072,7 +1076,7 @@ def test_an_epic_blend_rides_both_records_up_together_for_a_minute():
     assert plan.kind == "blend" and plan.length == pytest.approx(256 * 0.48)
     t = np.arange(plan.drop, plan.done, 0.01)
     ol, om, oh, il, im, ih = gains(plan, t)
-    both = (oh > 0.99) & (ih > 0.99) & (np.maximum(om, im) > 0.99)        # both up, one vocal at full
+    both = (oh > 0.99) & (ih > 0.99) & (om ** 2 + im ** 2 > 0.99)        # both up, the mids' power held
     assert both.sum() * 0.01 >= 60.0
     assert np.allclose(ol ** 2 + il ** 2, 1.0)            # the low end's power held throughout
 

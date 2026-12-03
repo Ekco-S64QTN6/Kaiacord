@@ -24,6 +24,11 @@ import sys
 import time
 from pathlib import Path
 
+# One thread a worker: the workers are the parallelism, and BLAS's own threads
+# on top of them put a load of 50 on twelve cores.
+for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
