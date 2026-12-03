@@ -1003,7 +1003,9 @@ into the channel's history and the growth log, so she knows she played and for w
 
 **`!music records` mixes the local library; the full reference is
 [`docs/03-architecture/records-and-booth.md`](docs/03-architecture/records-and-booth.md) — read it before
-touching `records.py`, `beatgrid.py`, `setlist.py`, `library.py`, the mix judge or the booth.** The rules
+touching `records.py`, `beatgrid.py`, `steadygrid.py`, `setlist.py`, `library.py`, the mix judge or the booth — and
+[`records-what-was-tried.md`](docs/03-architecture/records-what-was-tried.md): every complaint since October, its
+measured cause, what fixed it and what was tried and does not work. Add to it when you learn something.** The rules
 that are easy to break:
 
 - **No model, no VRAM.** The next record is plain Python and the mix is NumPy inside the audio source.
@@ -1021,12 +1023,25 @@ that are easy to break:
   the mids (`presence`), the outgoing is gone a `tail` after the swap, and an end-of-record blend goes at
   the outro or last breakdown (`songmap`), else near the end, further back only as the last resort.
 - **Two beats play together only when `mixcheck` measures them locking**; otherwise an echo-out, never a
-  bare cut. Anything that rebuilds a `Next` uses `dataclasses.replace` (its `source` decides whether a pick
+  bare cut. It lines up **attacks** (`attack_envelope`), never low-band energy, which sits more than 15 ms from them in a
+  third of pairs; a bar with a beat in one record only is **no evidence** (`shared_needed`: both in half the bars), since
+  counting silence as agreement is what made her wait for a record's empty tail; `belongs` puts it on the right beat and
+  `tempo_error` tunes the tempo before the small shift. A 16-beat blend is a switch: only for a record that was asked
+  for. Anything that rebuilds a `Next` uses `dataclasses.replace` (its `source` decides whether a pick
   may be swapped).
 - **A lock is not a pairing.** A band's record never steps into a club record unless one of them is a remix
   (`library.kinds`/`clash`; the set builder and the live pick both use it), and that reads the catalog's genre:
   after adding records run `tools/maintenance/record_genres.py`, then rebuild the sets. "Electronic" is what the
   analysis files when it found nothing, which is how Modest Mouse came to sit between two dance records.
+- **A fixed-tempo record is gridded whole** (`steadygrid`: 348 of 564); ticks are repaired (`even_ticks`,
+  `tick_lattice`) and used only for the rest. Never a line through the ticks by number (0.3% out), never a bar one from
+  the first strong beat where the record's changes say otherwise.
+- **The mids are where a mix is heard**: up at `MID_HOLD` (−9 dB) through the ride, handed over equal-power in 16
+  beats. At −14 dB and 4 beats a 64-beat blend was hats and then a switch.
+- **Music does not start into a load** (`voice_busy.loading`): `!music` waits with a progress line and a booth load bar.
+  Anything new that holds the GIL for long at boot or between sets says so with `loading_step`/`loading_done`.
+- **Judge a blend by rendering it** through `Deck` and `CrossfadeSource` and measuring the attacks that come out, in a
+  scratch clone, niced, with no set playing — then by ear. No check's own report is evidence of itself.
 - **Stretch with rubberband, not `atempo`**; key shifts keep formants. Levels are LUFS, raised only as far
   as true peak allows.
 - **Check a mix change on click tracks through the real `CrossfadeSource`**, and a booth change by driving
@@ -1913,7 +1928,7 @@ it here.
 | Testing | `docs/04-development/testing.md`, `tools/tests/README.md` |
 | TTRPG spec | `docs/ttrpg/aethelgard_system.md` — **read before touching combat** |
 | TTRPG balance | `docs/ttrpg/aethelgard_system.md` (Balance targets) · open work: `docs/ROADMAP.md` |
-| Records & DJ booth | `docs/03-architecture/records-and-booth.md` — **read before touching the mixer or booth** |
+| Records & DJ booth | `docs/03-architecture/records-and-booth.md`, and `records-what-was-tried.md` beside it — **read both before touching the mixer or booth** |
 | Radio, scanner, KAIA//RX | `docs/03-architecture/radio.md` — **read before touching `utils/radio/`** |
 | Corpus layout | `knowledge_base/README.md` — **read before adding a folder** ([§10](#10-knowledge-base)) |
 | Shell tooling | `scripts/README.md` — what `kaia-tools.sh` exposes |

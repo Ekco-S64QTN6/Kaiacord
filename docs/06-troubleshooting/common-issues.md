@@ -267,7 +267,25 @@ holds Python's GIL for tens of milliseconds delays it. A records set logs each l
 
 **Checks**: read the set-end line. If it reports late frames, look at what the log shows at those
 times. To find the holder, sample with `py-spy record --gil --native` while a 20 ms ticker thread
-logs its lateness; vector search and gen-2 garbage collection were the two found so far.
+logs its lateness; vector search, gen-2 garbage collection and the boot's index load (`dataclasses_json`,
+42 s of GIL until 2 Dec; music now waits for it) were the three found so far. Frames on time are not proof
+that it sounds right: a deck whose decoder is behind plays silence on time (`starved`).
+
+---
+
+## 🟡 Two records do not line up, or one is mixed in badly
+
+Say which two and when. The journal (`memory/records/transitions.jsonl`) has the plan and what the check
+measured; `Verdict.kick_bars` in it is how many bars had both beats in them. A lock with few of those is not
+evidence. To judge one properly, render it through the mixer and measure what comes out — see
+[What was tried](../03-architecture/records-what-was-tried.md#how-to-measure-a-blend), which also lists the
+causes found so far, including several that looked like this one.
+
+## 🟡 The booth feels slow
+
+It has been, twice, drawing in software: the window runs in a child process and falls back to software only
+when the GPU one dies within 15 s (`app_window._supervise`). Setting `WEBKIT_DISABLE_DMABUF_RENDERER=1` forces
+it, and is 7 frames a second. Measure in WebKit; the same page in Chromium was fast throughout.
 
 ---
 

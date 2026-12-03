@@ -83,10 +83,13 @@ Provides thread-safe atomic helpers (`StatsTracker.increment_forum_drafts()`, et
 
 ## The DJ booth
 
-Separate from the terminal dashboard: while `!music records` plays, a browser window shows both
-decks and the mixer live, and both are playable: load a record on the free deck from the crate,
+Separate from the terminal dashboard: while `!music records` plays, a desktop window (GTK/WebKit,
+drawn on the GPU; a browser where that is missing) shows both decks and the mixer live, and both are playable: load a record on the free deck from the crate,
 drag to cue it, hear it in the window's PHONES, ▶ to start it synced, and mix with the faders. See
 [commands](commands.md#music) and `music.dj_dashboard`.
+
+A set asked for while Kaia is still starting up, or reading new documents, waits: the window opens on
+its idle page with a load bar, and Discord shows the same progress. The music starts when that is done.
 
 The booth's lock, meters and timeline report technical synchronization and the mixer's actual
 state; they do **not** grade whether a transition is musically good. The deck surface now has

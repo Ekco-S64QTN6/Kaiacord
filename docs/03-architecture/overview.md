@@ -199,8 +199,9 @@ field notes, each used the way its own protocol says (`agent_boards.enabled`).
 **Responsibility**: `!music records` — a local-library two-deck mixer and booth, currently built
 around deterministic selection and technically measured transitions.
 
-- **Current foundations:** a pre-measured setlist graph; key/tempo/family preferences; tracked beat
-  grids, phrase-aware planning and measured kick/hit checks; rubberband stretch/key sync; band-split
+- **Current foundations:** a pre-measured setlist graph; key/tempo/family preferences; a fixed beat grid
+  read off the whole record where it has one (`steadygrid.py`), tracked beats where not; phrase-aware planning;
+  every blend measured on both records' attacks before it plays (`mixcheck.py`); rubberband stretch/key sync; band-split
   EQ, bass/presence handoffs, cached structural cues and limited phrase-locked mixer gestures.
 - **Product goal:** an expert DJ whose choices make musical sense over an hour. She must understand
   the roles and timing of vocals, hooks, bass, percussion, breakdowns, density and energy; build
@@ -221,7 +222,8 @@ around deterministic selection and technically measured transitions.
   phrase-boundary execution and manual hand-back. Preserve the mixer frame/lock invariants.
 
 See [Records and the DJ booth](records-and-booth.md) for the full implementation reference and
-product-quality bar.
+product-quality bar, and [What was tried](records-what-was-tried.md) for what went wrong, why, and what
+does not work.
 ---
 
 ## Data Flow

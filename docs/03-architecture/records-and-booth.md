@@ -2,6 +2,9 @@
 
 > Moved out of CLAUDE.md §7 on 6 Nov 2026 to keep that file under its size limit; nothing was
 > dropped. CLAUDE.md keeps the rules that are easy to break; this file is the full reference.
+> **Read [What was tried](records-what-was-tried.md) as well before changing how records are mixed or how
+> the booth draws**: every complaint since October, what measured as the cause, what fixed it, what was
+> tried and does not work, and why the code has the shape it has.
 > **Read it before changing `utils/audio/records.py`, `beatgrid.py`, `setlist.py`, `library.py`, `mixcheck`, `dj_dashboard.py` or `assets/dj/`.** These files are shared byte for byte with a standalone
 > repo (see CLAUDE.md §1), so a change here must keep working without the bot.
 
@@ -452,34 +455,53 @@ a mix that sounded wrong:
   A key shift keeps formants and uses the quality pitch path, and both channels are processed together
   (`stretch_filter`): a semitone up without it chipmunked the vocal (Der Kommissar, 24 Oct). Measured on
   a click track, neither moves an onset.
+- **A record made to a fixed tempo has a fixed grid, and it is read off the whole record** (`steadygrid`,
+  2 Dec). 348 of 564 records do (69% of those land within 0.02 of a whole BPM). Every attack of the record is
+  fitted to one tempo and phase; the half of the beat the kick is on comes from the attack bands' and the low
+  end's vote over 16-bar stretches (the tracker decides only where that is unclear, `SIDE_CLEAR`); **bar one is
+  the beat of the bar the record *changes* on** (parts enter and leave on bar lines: changes measured over 2, 4
+  and 8 beats, squared so that few large ones outweigh many small), and the phrase the bar of eight those fall on.
+  Nothing is claimed unless it beats the next best by `BAR_CLEAR`: 250 of the 348 have a bar (the two halves of
+  a record agree on it 90% of the time; 31% of the time where the margin is under that, so it is not used there),
+  and then their first strong beat is bar one. `beatgrid._on_steady` builds the `Grid` from it, so every other
+  user of a grid (bar counts, phrases, the booth's beat marks, loops) is on it too. ~0.2 s a record, cached.
 - **The bar is counted, never guessed from accents.** Accents on a log-energy onset curve barely
   differ, and the guess put the incoming bar on beat 2, 3 or 4 — kicks on kicks, claps on the wrong
-  beats. Bar one is a record's first strong beat; `grid_at` counts beats from it and keeps the bar
-  only when the count comes out whole (`bar_known`).
-- **Beats are counted on tracked ticks, not extrapolated.** The onset grid is one line — a bpm and a
+  beats. On records without a fixed grid bar one is the first strong beat; `grid_at` counts beats from it and
+  keeps the bar only when the count comes out whole (`bar_known`). (Measured against where records really
+  change, "first strong beat" is right about 60% of the time: pickups and fills start a record early. That is
+  why it is the fallback now and not the rule.)
+- **Beats are counted on tracked ticks, not extrapolated** — on the records with no fixed grid (live drums,
+  vinyl rips, a moving tempo; about 215). The onset grid is one line — a bpm and a
   downbeat — and 15–30 s from where it was measured it sat 70–490 ms off the record's real beats:
   half of the October blends put two kicks apart. `tools/maintenance/beat_ticks.py` runs Essentia's
   beat tracker (under `beatgrid.ticks_python()`: `.venv/essentia`, since the bot's venv has no Essentia) and caches every beat in
   `memory/records/ticks/`; `beatgrid.ensure_ticks` runs it for a record not yet seen, off the voice
   thread. A plan puts the drop on the outgoing's tick and the incoming's bar on its own counted tick
-  (`Grid.counted`), and the stretch comes from a least-squares line through all the ticks
-  (`Grid.local_beat`) — the tracker's ticks are quantised to its ~11.6 ms hop, and a median of their
-  spacings snapped the tempo up to 1% out. The onset grid still decides steadiness and bar one. Do not
+  (`Grid.counted`). Two repairs stand between the raw ticks and a plan: `even_ticks` fills beats the tracker
+  missed and drops ones it added (each shifted every bar after it), and `tick_lattice` reads the tempo as the
+  spacing the ticks' *phases* agree on, near the catalog's. It replaced a least-squares line through the ticks
+  **by number**, which a single missed beat tilts: up to 0.3% out, half a beat by the end of a 64-beat blend
+  (Fire → Beachball, 0.98855 for 0.9852). The median of the spacings, before that, was quantised by the
+  tracker's ~11.6 ms hop and 1% out. The onset grid still decides steadiness. Do not
   move ticks onto "the kick" by 50–150 Hz energy: an off-beat bassline rises in the same band (one
   record's rise peaked 182 ms before the beat over the record, 43 ms after it in one minute of it).
   Judge a mix the same way: render both decks paired by the mixer's own read counter, not by a second
   beat tracker or that band's energy.
 - **A blend takes its time and is staged per band** (`gains`): 64 beats by default; the booth offers
   32 / 64 / 256. The incoming comes in with its highs over one `ramp` and its mids held at `MID_HOLD`
-  (−14 dB) while the outgoing plays on whole, vocal and all — the *ride*, both up and locked. On the
+  (0.35, −9 dB) while the outgoing plays on whole, vocal and all — the *ride*, both up and locked. On the
   halfway bar the basslines hand over equal-power across `BASS_SWAP_BEATS` (two bars, at most a quarter of the
-  blend; one beat was a switch Ekco heard as "way too jerky", 31 Oct) and the mids hand over in `MID_HANDOFF_BEATS` (a bar)
-  centred on it, so the
-  outgoing's vocal phrase finishes and the incoming's starts on the one; then the outgoing's highs go.
+  blend; one beat was a switch Ekco heard as "way too jerky", 31 Oct), and the mids hand over equal-power in
+  `MID_HANDOFF_BEATS` (16) centred on it; then the outgoing's highs go. **The mids are where the mix is heard.**
+  Held at −14 dB and handed over in four beats, with the bass going in the same two bars, a 64-beat blend
+  sounded like one record, some extra hats, and then another record ("it just abruptly switches the bass from
+  one song to the other", 2 Dec).
   Until 24 Oct both records' mids sat at 55% through the middle: two vocals stacked, and the outgoing's
   was cut mid-phrase at the swap. **One voice at a time:** a voice is not only mids, so the automix
   splits HIGH in two at `PRESENCE_TOP_HZ` (6 kHz). The presence under it (consonants, what makes a lyric
-  a lyric) changes hands with the mids (`presence`: the incoming's at `PRESENCE_HOLD` of its air until
+  a lyric) changes hands at the swap in `PRESENCE_HANDOFF_BEATS` (8: a voice is either up or not, so it goes sooner than
+  the mids under it) (`presence`: the incoming's at `PRESENCE_HOLD` of its air until
   the handoff, the outgoing's gone after it); only the air above rides early and leaves late. As one band,
   "highs first" brought the new singer in over the old one, and the old one's stayed up after the swap
   (You're So High into For Me (VIP), 13 Nov). The booth's HIGH knob turns both halves.
@@ -493,37 +515,51 @@ a mix that sounded wrong:
   for a skip), counted from bar one (`Grid.bar0`), and is fitted before the outgoing's last strong
   beat (`last_strong_beat`), not the end of the file: blending into a fade swaps the bass to nothing.
   Two full records sum through a soft limiter.
-- **Two beats play together only when they are measured to lock** (`mixcheck`). The ticks put the bars
-  together to within tens of ms — the tracker sits 22 ms early on one record and 38 ms late on another,
-  and moves between sections — so a plan is only a proposal. Every planned blend is laid out on the
-  played timeline exactly as the mixer will play it and measured bar by bar through the whole overlap on
-  each record's kick envelope: locked if most bars agree on one lag inside `LOCK_S`; moved by that lag if
-  they agree on a larger one (a 109 ms flam, fixed). The search reaches a quarter beat only, so an
-  off-beat bassline can never be chosen as the alignment. The kick envelope is low-band power smoothed
-  below the bass's own frequencies (zero-phase) before it is differentiated: per 2 ms hop without that it
-  followed each cycle of a 50 Hz kick, and every alignment measured on it was ripple. Three rules, each
-  from a measurement:
-  - **Only bars where both records have a kick can flam on it** (`NO_KICK`: under 0.4 of the record's own
-    kick level is no kick). Hibernation's last 30 bars are pads at a third of its kick level, and the
-    judge "measured" lags there out to the ±125 ms edge of its search and refused every pair. But a bar
-    with no shared kick still has **claps and hats** (2–5 kHz, `hits_envelope`), and those clashed in 38
-    of 58 such bars on real locks: where no kick holds them, the hits must agree (`HITS_CLASH`).
+- **Two beats play together only when they are measured to lock** (`mixcheck`). The grids put the bars
+  together to within tens of ms on the records without a fixed one — the tracker sits 22 ms early on one
+  record and 38 ms late on another, and moves between sections — so a plan is only a proposal. Every planned
+  blend is laid out on the played timeline exactly as the mixer will play it and measured bar by bar through the
+  whole overlap: locked if most bars agree on one lag inside `LOCK_S`; moved by that lag if they agree on a
+  larger one. The search reaches a quarter beat only. The rules, each from a measurement:
+  - **What is lined up is the attack, not the low end** (`attack_envelope`, 2 Dec: the rises in 130–400,
+    400–2000 and 2000–5000 Hz, correlated band against its own band and summed). Until then it was the low
+    band's rise, and that is not where a kick *sounds*: one kick's boom swells in 4 ms and another's in 60,
+    and a bassline under either moves it. The click, the hats and the low mids agree with each other to 1–4 ms;
+    the low band sat more than 15 ms from all three in 25–38% of pairs. So blends reported "locked at 0 ms"
+    flammed, and on Fire → Beachball the check *moved a correct blend* 60 ms out. The kick and hits envelopes
+    are still measured, but only to say which bars have a beat in them.
+  - **A bar where only one record has a beat is evidence of nothing** (`NO_KICK`, `shared_needed`): a lock
+    needs both records' kicks, or both records' claps and hats, in at least half the bars (`SHARED_SHARE`) and
+    never fewer than four. From 9 Oct to 2 Dec such bars counted as *agreeing*, and a blend with no shared
+    kick anywhere was "locked" ("never two kicks at once"). The search then preferred exactly those places — a
+    record's beatless tail is the easiest thing in the world to lock — which is why she kept waiting for the
+    very end of a record and bringing the next one in over nothing. 39% of sampled graph edges had under four
+    bars of real evidence.
+  - **Is it on the right beat at all?** (`belongs`, first in `setlist.verify`.) Half a beat out, hats meet
+    kicks and lock as tightly as kicks on kicks; a beat out, the claps answer each other. The three attack
+    bands are fitted band against band half a beat and one beat either side, and the incoming is moved there
+    when that fits better by `ELSEWHERE_BY`.
+  - **The tempo is tuned by ear** (`tempo_error`): bars that slide steadily say how far out the ratio is,
+    whichever bars wrap round the edge of the search (the lags are read on a circle of half a beat). The
+    ratio is corrected by the slope and measured again, up to three times, and the corrected ratio and start go
+    into the plan.
   - **A short overlap must agree in more of its bars** (`needed`: all of 4, 5 or 6; 6 of 7 or 8). A blend is searched
     for in dozens of places, and a random lag lands inside `AGREE_S` about one time in twelve.
-  - **A far move needs most of the shared kicks behind it** (`mixcheck.move_refused`). A blend moved
-    0.18 beat or more (`FAR_MOVE`) is made only when 0.8 of the bars where both records have a kick agree
+  - **A far move needs most of the shared bars behind it** (`mixcheck.move_refused`). A blend moved
+    0.18 beat or more (`FAR_MOVE`) is made only when 0.8 of the bars with both beats agree
     on the lag and at least four do; a lag within a tenth of the search's quarter-beat reach (`EDGE`) moves
-    nothing, because the best alignment may lie beyond it. Smaller moves correct the tracker as before. In
-    402 journalled blends, 13 sat at the edge and 14 were moved far on one shared kick or on eleven bars of
-    sixteen (the one heard as rough). On 30 far-moved pairs of the library 21 still lock, 17 of them
-    somewhere else; 10 of 10 near-moved pairs are unchanged. The search goes on to its other places when
-    a move is refused.
+    nothing, because the best alignment may lie beyond it.
   - **Search before giving up** (`setlist.find_blend`): the planned spot, the incoming cued at another
     phrase (bar 0/8/16/32), the outgoing mixed out up to five 8-bar phrases earlier (a skip: up to three
-    4-bar phrases later), then 32 and 16 beats. The planner gives it `SEARCH_S`.
-  Check a judge change on click tracks *and* on real pairs in the band you did not measure: a lock is
-  only as good as what plays in the bars the judge left out. It cannot always tell a kick from a heavy
-  rolling bassline on the beat; that needs ears.
+    4-bar phrases later), then 32 beats. The first place with both beats in `TOGETHER` (three quarters) of its
+    bars is taken; one with less is kept in hand (`fair`) and used only when nothing near the end is better.
+    **Sixteen beats is a switch, not a mix**: it is tried only for a record somebody asked for (or a skip); her
+    own pick that locks no longer is swapped for another record. The planner gives it `SEARCH_S`.
+  Measured over the same 240 random tempo-compatible pairs, before and after: 112 blends found (43 of them 16
+  beats long, 66 with real evidence) → 213 (202 at 64 beats, 11 at 32, all with real evidence). Of locked pairs
+  where both records have a fixed grid, none of 75 fits better half a beat away by more than 10%; where not, 5
+  of 66. Check a judge change on click tracks *and* on real pairs in the band you did not measure: a lock is
+  only as good as what plays in the bars the judge left out.
 - **She leaves a record where it changes, and near its end** (`songmap`, `setlist.find_blend`,
   `CrossfadeSource._swaps`). `songmap` holds three curves per record against its own usual level —
   everything, the low end, and what is up front in the mids (centre of the stereo picture, 300-3400 Hz,
@@ -536,7 +572,7 @@ a mix that sounded wrong:
   whatever her mood, the breakdown comes first. The record on air is scouted when it takes over
   (`_scout`, its own thread) and planned that much earlier (`_plan_ahead`). Then the old search, in a
   new order: a real blend (32 beats or more) with the outgoing gone no more than `NEAR_END_S` (75 s)
-  before its music ends, then the 16-beat one there, and only then anywhere further back. The old order
+  before its music ends, and only then anywhere further back (then, for a record somebody asked for, 16 beats). The old order
   took the first lock walking back from the end at the longest length: a 64-beat blend two minutes early
   beat a 32-beat one on the last phrase, and records were left mid-verse (Running Up That Hill after
   55 s, 13 Nov) with the next one's vocal over theirs. Keys more than a step apart get the 32-beat
@@ -648,6 +684,15 @@ a mix that sounded wrong:
   booth control and Kaia's hands are heard that much later, so keep it small. The incoming ffmpeg is
   started and buffered by the planner thread. `records-audio-tests.yml` runs `test_records.py` in CI on
   any change to `records.py`.
+- **Music does not start into a load** (`voice_busy.loading`, 2 Dec). Whatever holds the interpreter says so
+  (`loading_step`/`loading_done`: the index load at boot, a refresh reading new documents), and `!music` in
+  either form waits for it, with a progress line in Discord and a load bar on the booth's idle page, then
+  starts (at most `_LOADING_WAIT_S`, 120 s). She answers commands some seconds before the boot's load begins, so
+  for the first two minutes "her memory is not loaded" counts as loading too (`music_handler.loading_now`).
+  A set about to start is already `playing()`, so a refresh does not begin under it. The load itself went from
+  42 s to 1.6 s (`kaia_rag_retriever.install_fast_vector_load`): llama_index decodes a vector store through
+  `dataclasses_json`, which asks in Python what type each of eight million floats is, holding the GIL. A set
+  started into it opened on 674 dropped buffers.
 
 **The DJ booth** (`dj_dashboard.py`, `assets/dj/index.html`) shows only the mixer's own state —
 the decks `CrossfadeSource` holds, their grids, the plan, the band gains applied this frame and the

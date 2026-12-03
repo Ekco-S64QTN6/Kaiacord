@@ -252,11 +252,12 @@ playing, on a phrase, and the two blend over 64 beats by default (`music.records
 the way DJs ride a long EQ blend: the new record's highs, then its mids, the bass swapped on the
 halfway bar, then the old one's mids and highs out. The booth picks SHORT / LONG / EPIC (32 / 64 / 256
 beats). Two beats only ever play together when they are measured to lock: every blend is laid out as it
-will play and its kicks measured bar by bar on both records — moved by the measured offset if every bar
-agrees on one, switched if they agree on nothing. With nothing asked for she plays the next of her
+will play and the two records' attacks (kick, clap, hats) measured bar by bar — put on the right beat, tuned
+to the same tempo and moved by the measured offset — with a beat in both records for at least half of it.
+A record of her own choosing that cannot be mixed in over 32 beats or more is left for another. With nothing asked for she plays the next of her
 pre-measured sets, every transition in it measured to lock (new music is measured in the background).
-Where a pair still can't lock she switches on the bar instead — the old record out over its last beat,
-the new one's first beat on the bar — never an overlap. `!music skip` brings the next one in
+Where a record you asked for still can't lock, the old one goes out on an echo of its last beat with the new
+one's first beat on the bar — never an overlap of beats that don't meet. `!music skip` brings the next one in
 on the next phrase. While records play, a DJ booth window opens on the bot's screen — both decks and
 the mixer, live, and it works like a pair of CDJs and a mixer: TRIM, HI/MID/LOW, the channel faders,
 the crossfader and master are yours (on top of her automix; KAIA MIX hands it back). Click a record in
@@ -266,7 +267,8 @@ lane to move its cue (it snaps to a bar), hold CUE or switch on PHONES to hear i
 only, and press ▶ to play it yourself — it starts synced, on the same beat of the bar as the record on
 air. Bring its fader up and the other down; two seconds after the old one goes quiet the new one is on
 air. NEXT mixes the loaded deck in for you, or, with one playing by hand, has her finish the mix (`!music booth`
-reopens it; it is served on `127.0.0.1:47431`, `music.dj_dashboard_port`). With no query she picks the first record from her mood.
+reopens it; it is served on `127.0.0.1:47431`, `music.dj_dashboard_port`). With no query she picks the first record from her mood. Asked for while she is still starting up (or reading
+new documents), the music waits for that, with a progress bar here and in the booth, rather than break up.
 
 **That describes the current mechanics, not the finished DJ standard.** Beat/key/phrase alignment
 and a measured lock only establish that two records can be mixed technically; they do not prove

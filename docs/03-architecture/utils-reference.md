@@ -179,16 +179,18 @@ No model and no VRAM: Strudel runs in a headed browser and is captured into voic
 | `musical_plan.py` | A soft preference among transitions already measured to lock, with its reasons |
 | `dj_skills.py` | Bounded catalog and phrase action scheduler for autonomous operations; slip roll, live jog bend and master echo exist as manual `records.py` controls only, not autonomous skills; permanent pitch rides, scratch and further FX remain absent |
 | `records_intent.py` | Typed, expiring listener direction for future autonomous records picks; feature-proxy scoring only, not vocal/percussion detection or immediate mixer control |
-| `beatgrid.py` | Beat and bar grids (bar one as the first strong beat, bars counted from it), the bassline's entry bar, the last strong beat, the rubberband stretch and key-shift filter |
+| `steadygrid.py` | The fixed beat grid of a record made to one tempo: tempo, phase, the kick's half of the beat, bar and phrase, read off the whole record |
+| `beatgrid.py` | Beat and bar grids (from `steadygrid` where there is one, else tracked ticks and the first strong beat), the bassline's entry bar, the last strong beat, the rubberband stretch and key-shift filter |
 | `dj_dashboard.py` | The DJ booth: state and waveform server, bounded local PFL PCM stream, pop-out window, and validated loopback routes for cue, loop, slip-roll, jog-bend, persistent pitch and echo controls (page in `assets/dj/`) |
 | `tools/tests/browser/test_dj_booth_interactions.py` | Playwright real-browser coverage for cue-bank gestures, beat-loop arm/exit, master-echo hand-back, momentary slip-roll hold/release and live jog platter bend/release |
-| `setlist.py`, `mixcheck.py` | Which records lock with which, measured ahead of time, and the sets that follow; whether a planned blend locks, measured on the two records |
+| `setlist.py`, `mixcheck.py` | Which records lock with which, measured ahead of time, and the sets that follow; whether a planned blend locks, measured on the two records' attacks bar by bar |
 | `dj_voice.py` | What she says about her DJing in the booth's feed, built from what the mixer actually did |
-| `voice_busy.py` | Whether she is playing in voice now; work that can wait (`wait_until_quiet`) holds off |
+| `voice_busy.py` | Whether she is playing in voice now, so work that can wait (`wait_until_quiet`) holds off; and what is loading (`loading`), which music waits for |
 | `process_lifecycle.py` | Terminating and reaping the child processes the audio and radio code own |
 
 The records DJ's product-quality bar is musical judgment over the whole set, not maximizing
 technical lock scores. See [records-and-booth.md](records-and-booth.md) for the expert-DJ target,
+[records-what-was-tried.md](records-what-was-tried.md) for what was tried and why it has this shape,
 current limitations, skill repertoire and listening-based acceptance requirements.
 
 ## Radio (`utils/radio/`)
