@@ -136,6 +136,47 @@ def asks_about_self(own_words: str) -> bool:
     return len(own_words.split()) <= OWN_LIFE_MAX_WORDS and bool(_OWN_LIFE.search(own_words))
 
 
+#: A person's newest logs read for the names they go by, and how often a name must head a line.
+NAME_LOGS_READ = 3
+NAME_MIN_LINES = 3
+_LOG_SPEAKER = re.compile(r"^\[\d{4}-\d{2}-\d{2} [\d:]{8}\] ([^:\n]{2,32}):", re.M)
+
+
+def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]:
+    """folder -> the lowercased names its person is called by: the folder's, the display
+    names heading their newest logs, and the first word of a longer one when it is nobody
+    else's. A folder keeps the name someone first had: "who is guardngnowm?" found no
+    such person, and nobody types "tenno henka"."""
+    names: Dict[str, Set[str]] = {}
+    for folder in folders:
+        stem, _, uid = folder.rpartition("_")
+        known = {re.sub(r"^forum[_ ]", "", stem).replace("_", " ").lower()}
+        if uid.isdigit() and not folder.startswith(("forum_", "Kaia-")):
+            try:
+                logs = sorted((e.path for e in os.scandir(os.path.join(logs_dir, folder))
+                               if e.name.startswith("interactions_")), reverse=True)[:NAME_LOGS_READ]
+                heads: Dict[str, int] = {}
+                for log in logs:
+                    with open(log, encoding="utf-8", errors="replace") as f:
+                        for m in _LOG_SPEAKER.finditer(f.read()):
+                            heads[m.group(1).strip().lower()] = heads.get(m.group(1).strip().lower(), 0) + 1
+                known |= {n for n, c in heads.items() if c >= NAME_MIN_LINES and len(n) >= 3 and n != "kaia"}
+            except OSError:
+                pass
+        names[folder] = known
+    firsts: Dict[str, Set[str]] = {}
+    for folder, known in names.items():
+        if folder.startswith("forum_"):
+            continue
+        for n in known:
+            if " " in n and len(n.split()[0]) >= 4:
+                firsts.setdefault(n.split()[0], set()).add(folder)
+    for first, owners in firsts.items():
+        if len(owners) == 1:
+            names[next(iter(owners))].add(first)
+    return names
+
+
 _LEADING_ASK = re.compile(r"^(?:(?:provide|give|me|us|do|a|an|the|quick|short|brief|of|on|for)\s+)+")
 _DISK_CHUNK_CHARS = 4000          # about what the indexer's 1,000-token chunks hold
 
@@ -176,33 +217,84 @@ def _whole_document(chunks, query_words, path) -> List[Dict[str, Any]]:
             for text, meta in selected]
 
 
-#: A document only the vector search found shares no keyword with the turn. Every
-#: chunk scores 0.8 or better on cosine alone, so the slots left over from a
-#: top-k were filled with whatever was nearest: "how many e's are in strawberry"
-#: brought supermarket hacks and Brave New World. A question may still get the
-#: nearest two, since it may be asking in other words than the document's.
+#: A document only one of the two searches found. Every chunk scores 0.8 or better on
+#: cosine alone, and the best keyword hit ranks first however little it matched, so the
+#: slots left over from a top-k were filled with whatever was nearest: "how many e's are
+#: in strawberry" brought supermarket hacks and Brave New World, "yes." the Hitchhiker's
+#: Guide, and four chunks in ten that real turns were served were of this kind (3 Dec).
+#: A question may still get the nearest two by meaning, since it may be asking in other
+#: words than the document's, and (asked with or without its mark) a keyword hit on its topic.
 VECTOR_ONLY_ON_A_QUESTION = 2
+_QUESTION = re.compile(
+    r"\?|^\W*(?:(?:hey|hi|so|and|ok|okay)\W+)?(?:kaia\W+)?(?:who|whose|what|when|where|which|why|how|tell\s+me|talk\s+(?:to\s+me\s+)?about|"
+    r"explain|describe|define)\b", re.I)
 
 
 def without_padding(nodes: List[Dict[str, Any]], query: str, strategy=None) -> List[Dict[str, Any]]:
     """`nodes` without the documents that are only there to fill the top-k, on an
     ordinary turn. Needs a keyword hit somewhere to know keyword search is running;
-    a turn with none is left as it is, and so is any turn asking for a document."""
+    a turn with none is left as it is, and so is any turn asking for a document. A
+    document the turn's own words name ("named") is never padding."""
     if strategy not in (None, "", "GENERAL", "CONVERSATIONAL"):
         return nodes
     methods = [(n.get("metadata") or {}).get("retrieval_method") for n in nodes]
     if not any(m in ("hybrid", "bm25") for m in methods):
         return nodes
+    asks = bool(_QUESTION.search(query))
     allowed = VECTOR_ONLY_ON_A_QUESTION if "?" in query else 0
     kept = []
     for node, method in zip(nodes, methods):
         meta = node.get("metadata") or {}
-        if method == "vector" and meta.get("source_type") == "general_knowledge":
-            if allowed <= 0:
+        if meta.get("source_type") == "general_knowledge" and not node.get("named"):
+            if method == "vector":
+                if allowed <= 0:
+                    continue
+                allowed -= 1
+            elif method == "bm25" and not (asks and meta.get("_on_topic", True)):
                 continue
-            allowed -= 1
         kept.append(node)
     return kept
+
+
+#: Words that name no document, in a question and in a file's name.
+_QUERY_STOPS = {
+    # Articles, prepositions, conjunctions
+    "the", "a", "an", "of", "and", "or", "to", "in", "is", "for",
+    "with", "on", "at", "by", "from", "not", "but", "so", "if",
+    # Pronouns
+    "i", "me", "my", "you", "your", "he", "she", "it", "its",
+    "we", "our", "they", "them", "their", "this", "that", "who",
+    # Common verbs (prevent spurious matches on titles like
+    # "What is ChatGPT doing and why does it work")
+    "do", "does", "doing", "did", "done", "have", "has", "had",
+    "am", "are", "was", "were", "been", "being",
+    "can", "could", "will", "would", "should", "may", "might",
+    "get", "got", "go", "going", "gone", "come", "came",
+    "make", "made", "take", "took", "give", "say", "said",
+    "know", "think", "want", "need", "like", "feel", "seem",
+    "work", "working", "use", "try", "find", "tell", "ask",
+    # Question words (critical — appear in many document titles)
+    "what", "why", "how", "when", "where", "which",
+    # Common adverbs/adjectives
+    "just", "about", "also", "still", "even", "very", "really",
+    "much", "more", "well", "now", "then", "here", "there",
+    "only", "some", "any", "all", "no", "yes", "up", "out",
+    # Bot-specific
+    "kaia", "file", "doc", "document", "check", "look", "read",
+    "chance",
+}
+_FNAME_STOPS = {
+    "the", "a", "an", "for", "and", "or", "of", "to", "in", "is",
+    "what", "why", "how", "when", "where", "which", "who",
+    "do", "does", "doing", "did", "it", "its", "not",
+    "are", "was", "were", "been", "being", "has", "have", "had",
+}
+#: Shared with a file's name, these say nothing about it: "have you thought about that"
+#: shares four words with "have you thought about everything yet", and a filename match
+#: is worth more than anything else a chunk can score.
+_FILENAME_NOISE = _QUERY_STOPS | _FNAME_STOPS | {
+    "book", "transcript", "blog", "one", "two", "new", "there", "thing", "things", "people", "good", "real",
+    "could", "never", "every", "more", "most", "behind", "entire", "day", "days", "part", "time", "back", "re"}
 
 
 class RAGQueryMixin:
@@ -418,6 +510,7 @@ class RAGQueryMixin:
     def _get_summarization_nodes(
         self, query_lower: str, target_path: Optional[str] = None,
         strict_identity: bool = False, allowed_user_ids: Optional[Set[str]] = None,
+        asked: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Identify a target file for summarization and retrieve its content.
 
@@ -445,6 +538,11 @@ class RAGQueryMixin:
                 return []
             target_file_path = target_path
             best_match_score = 100.0
+            if asked:
+                # The document is settled; what is being asked of it chooses its chunks.
+                # Its own title's words are in every one of them.
+                title = set(re.findall(r"\w+", query_lower))
+                query_words = {t for t in re.findall(r"\w+", asked) if len(t) > 2} - stopwords - title
         else:
             # Guard: if the query is very long, it's conversational text, not a file reference.
             if len(query_lower.split()) > 35:
@@ -800,12 +898,12 @@ class RAGQueryMixin:
             log_error(f"Retrieval failed for {itype}: {e}")
             return []
 
-    async def _own_log_candidates(self, query: str, ids: Set[str], count: int = OWN_LOG_POOL) -> list:
-        """The asker's own log chunks nearest the question. The ordinary pool is the
-        nearest of everyone's, and one person's lines rarely reach it."""
+    async def _person_candidates(self, itype: str, query: str, ids: Set[str], count: int = OWN_LOG_POOL) -> list:
+        """One person's chunks nearest the question. The ordinary pool is the nearest
+        of everyone's, and one person's lines rarely reach it."""
         from llama_index.core.vector_stores.types import FilterOperator, MetadataFilter, MetadataFilters
         own = MetadataFilters(filters=[MetadataFilter(key="user_id", value=sorted(ids), operator=FilterOperator.IN)])
-        found = await self.indices['logs'].as_retriever(similarity_top_k=count, filters=own).aretrieve(query)
+        found = await self.indices[itype].as_retriever(similarity_top_k=count, filters=own).aretrieve(query)
         return [NodeWithScore(node=copy_node_with_retrieval_method(r.node, "vector"), score=r.score) for r in found]
 
     async def _refresh_known_user_folders(self) -> None:
@@ -815,10 +913,11 @@ class RAGQueryMixin:
 
         def _scan():
             path = os.path.join(self.knowledge_base_dir, "user_logs")
-            return [d.name for d in os.scandir(path)
-                    if d.is_dir() and "_" in d.name] if os.path.exists(path) else []
+            folders = [d.name for d in os.scandir(path)
+                       if d.is_dir() and "_" in d.name] if os.path.exists(path) else []
+            return folders, names_people_go_by(path, folders)
 
-        self._known_user_folders = await asyncio.to_thread(_scan)
+        self._known_user_folders, self._known_user_names = await asyncio.to_thread(_scan)
         self._known_users_cache = [
             f.rsplit("_", 1)[0].replace("_", " ") for f in self._known_user_folders
         ]
@@ -859,7 +958,10 @@ class RAGQueryMixin:
             name = re.sub(r"^forum[_ ]", "", name).replace("_", " ").lower()
             if len(name) < 3 or not uid.isdigit() or name.startswith("kaia"):
                 continue
-            if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", own_lower):
+            said = next((n for n in {name} | set(getattr(self, "_known_user_names", {}).get(folder, ()))
+                         if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", own_lower)), None)
+            if said:
+                name = said
                 if forum:
                     forum_hits.append((name, uid))
                     continue
@@ -874,6 +976,19 @@ class RAGQueryMixin:
                 ids.add(uid)
                 ids |= self._resolve_identity_mappings(uid)
         return ids
+
+    def _own_names(self, ids: Set[str]) -> Set[str]:
+        """The names the people with these ids go by."""
+        return {n for folder, names in getattr(self, "_known_user_names", {}).items()
+                if folder.rpartition("_")[2] in ids for n in names}
+
+    @staticmethod
+    def _without_names(query: str, names: Set[str]) -> str:
+        """`query` without any of `names` as a whole word; "" when nothing but them was said."""
+        for name in sorted(names, key=len, reverse=True):
+            if len(name) >= 3:
+                query = re.sub(rf"(?i)(?<![\w-])@?{re.escape(name)}(?:['\u2019]s)?(?![\w-])", " ", query)
+        return query if re.search(r"\w{2}", query) else ""
 
     #: How long a reply waits for the manifest lock before copying without it.
     #: A refresh holds that lock while it embeds a whole file (minutes for a
@@ -925,6 +1040,7 @@ class RAGQueryMixin:
         scored_nodes = []
         seen_content_hashes: set = set()  # Fix #1: deduplicate cross-index duplicate chunks
         query_words = set(re.findall(r'\w+', query_lower))
+        own_names = {w for name in routing.get("own_names") or () for w in re.findall(r"\w+", name)}
         strategy = routing["strategy"]
         is_casual = routing["is_casual"]
         is_dream_query = routing["is_dream_query"]
@@ -1032,7 +1148,8 @@ class RAGQueryMixin:
             # Fix #2: Path-based relevance boosting
             basename_lower = os.path.basename(file_path).lower()
             filename_words = set(re.findall(r'\w+', basename_lower))
-            word_overlap = query_words & filename_words - {"for", "the", "a", "an", "to", "of", "kaia", "file", "doc", "document"}
+            word_overlap = {w for w in (query_words & filename_words) - _FILENAME_NOISE - own_names
+                            if len(w) > 1 and not w.isdigit()}
             path_boost = 0  # Safe default — overridden below when overlap qualifies
             if len(word_overlap) >= 1:
                 path_boost = 0.6 if len(word_overlap) >= 2 else (0.3 if len(word_overlap) == 1 and source_type == 'general_knowledge' else 0)
@@ -1142,9 +1259,12 @@ class RAGQueryMixin:
             else:
                 min_threshold = config.rag_threshold_knowledge + (config.rag_threshold_casual_penalty if is_casual else 0)
             
-            # What answers a question about the asker is in their own lines, however
-            # old or thin the match; OWN_LINES_KEPT of them, ahead of the rest.
-            own_line = (routing.get("own_life") and source_type == 'user_logs' and node_user_id in relevant_ids)
+            # What answers a question about the asker, or about someone they name, is in
+            # that person's own lines, however old or thin the match; OWN_LINES_KEPT of
+            # them, ahead of the rest.
+            own_line = source_type == 'user_logs' and (
+                (routing.get("own_life") and node_user_id in relevant_ids)
+                or (routing.get("about_person") and node_user_id in (routing.get("named_ids") or ())))
             if final_score < min_threshold and not own_line: continue
 
             # LABELING
@@ -1158,11 +1278,11 @@ class RAGQueryMixin:
             metadata["retrieval_method"] = retrieval_method
             
             scored_nodes.append({"content": content, "metadata": metadata, "label": label,
-                                 "score": final_score, "own_line": own_line,
+                                 "score": final_score, "own_line": own_line, "named": bool(path_boost),
                                  "node_id": getattr(node, 'node_id', None) or getattr(node, 'id_', None)})
 
         scored_nodes.sort(key=lambda x: x["score"], reverse=True)
-        if routing.get("own_life"):
+        if routing.get("own_life") or routing.get("about_person"):
             scored_nodes = ([n for n in scored_nodes if n["own_line"]][:OWN_LINES_KEPT]
                             + [n for n in scored_nodes if not n["own_line"]])
         for n in scored_nodes:
@@ -1170,6 +1290,9 @@ class RAGQueryMixin:
 
         # Compute aggregate confidence for this result set
         top_results = without_padding(scored_nodes[:top_k], query_lower, strategy)
+        for n in top_results:
+            n.pop("named", None)
+            n["metadata"].pop("_on_topic", None)
         if top_results:
             avg_score = sum(n["score"] for n in top_results) / len(top_results)
             # Normalize: scores typically 0.3–2.0 after boosting; practical ceiling 1.5
@@ -1303,38 +1426,6 @@ class RAGQueryMixin:
             # queries, and requiring a distinctive word (>= 6 chars) in the
             # overlap plus 30% filename coverage. The stopword lists keep common
             # words ("what", "why", "work", "does") from matching titles.
-            _FAST_PATH_QUERY_STOPS = {
-                # Articles, prepositions, conjunctions
-                "the", "a", "an", "of", "and", "or", "to", "in", "is", "for",
-                "with", "on", "at", "by", "from", "not", "but", "so", "if",
-                # Pronouns
-                "i", "me", "my", "you", "your", "he", "she", "it", "its",
-                "we", "our", "they", "them", "their", "this", "that", "who",
-                # Common verbs (prevent spurious matches on titles like
-                # "What is ChatGPT doing and why does it work")
-                "do", "does", "doing", "did", "done", "have", "has", "had",
-                "am", "are", "was", "were", "been", "being",
-                "can", "could", "will", "would", "should", "may", "might",
-                "get", "got", "go", "going", "gone", "come", "came",
-                "make", "made", "take", "took", "give", "say", "said",
-                "know", "think", "want", "need", "like", "feel", "seem",
-                "work", "working", "use", "try", "find", "tell", "ask",
-                # Question words (critical — appear in many document titles)
-                "what", "why", "how", "when", "where", "which",
-                # Common adverbs/adjectives
-                "just", "about", "also", "still", "even", "very", "really",
-                "much", "more", "well", "now", "then", "here", "there",
-                "only", "some", "any", "all", "no", "yes", "up", "out",
-                # Bot-specific
-                "kaia", "file", "doc", "document", "check", "look", "read",
-                "chance",
-            }
-            _FAST_PATH_FNAME_STOPS = {
-                "the", "a", "an", "for", "and", "or", "of", "to", "in", "is",
-                "what", "why", "how", "when", "where", "which", "who",
-                "do", "does", "doing", "did", "it", "its", "not",
-                "are", "was", "were", "been", "being", "has", "have", "had",
-            }
             _skip_fast_path = (
                 routing.get("is_casual") or
                 routing.get("is_social_identity") or
@@ -1357,10 +1448,10 @@ class RAGQueryMixin:
             _skip_fast_path = (_skip_fast_path or not self._is_document_request(own_lower)
                                or len(own_lower.split()) > self.FAST_PATH_MAX_WORDS)
             # One-letter tokens are the tail of a possessive ("kaia's" -> "s").
-            _query_words = {w for w in re.findall(r'\w+', own_lower) if len(w) > 1} - _FAST_PATH_QUERY_STOPS
+            _query_words = {w for w in re.findall(r'\w+', own_lower) if len(w) > 1} - _QUERY_STOPS
             if len(_query_words) >= 2 and not _skip_fast_path:
                 _best_path, _best_overlap = self._title_match(
-                    _query_words, _FAST_PATH_FNAME_STOPS,
+                    _query_words, _FNAME_STOPS,
                     strict_identity=strict_identity,
                     allowed_user_ids=allowed_summary_ids,
                 )
@@ -1372,6 +1463,7 @@ class RAGQueryMixin:
                         target_path=_best_path,
                         strict_identity=strict_identity,
                         allowed_user_ids=allowed_summary_ids,
+                        asked=own_lower,
                     )
                     if _fname_results:
                         self._last_retrieval_results = _fname_results
@@ -1419,6 +1511,16 @@ class RAGQueryMixin:
             relevant_ids = self._resolve_identity_mappings(user_id)
             routing["named_ids"] = self._named_user_ids(own_lower)
             routing["own_life"] = bool(user_id) and asks_about_self(own_lower)
+            others = routing["named_ids"] - relevant_ids
+            routing["about_person"] = (bool(others) and not routing["own_life"]
+                                       and len(own_lower.split()) <= OWN_LIFE_MAX_WORDS
+                                       and bool(_QUESTION.search(own_lower)))
+            # Someone speaking of themselves by name is not asking about the files that
+            # hold it: the same three came back on most of one person's turns.
+            routing["own_names"] = self._own_names(relevant_ids) | ({user_name.lower()} if user_name else set())
+            topic_query = enriched_query
+            if not (routing["is_social_identity"] or routing["own_life"]):
+                topic_query = self._without_names(query, routing["own_names"]) or enriched_query
 
             # Retrieval
             target_itypes, retrieve_count = self._target_indices(routing, top_k)
@@ -1430,9 +1532,14 @@ class RAGQueryMixin:
             counts = {itype: (max(retrieve_count, NEWS_CANDIDATE_POOL)
                               if include_news and itype == 'knowledge' else retrieve_count)
                       for itype in target_itypes}
-            tasks = [self._execute_hybrid_retrieval(itype, enriched_query, counts[itype]) for itype in target_itypes if itype in self.indices]
+            tasks = [self._execute_hybrid_retrieval(itype, topic_query if itype == 'knowledge' else enriched_query,
+                                                    counts[itype])
+                     for itype in target_itypes if itype in self.indices]
             if routing["own_life"] and 'logs' in self.indices:
-                tasks.append(self._own_log_candidates(query, relevant_ids))
+                tasks.append(self._person_candidates('logs', query, relevant_ids))
+            if routing["about_person"]:
+                tasks += [self._person_candidates(itype, query, others)
+                          for itype in ('logs', 'user_profiles') if itype in self.indices]
             all_results_raw = await asyncio.gather(*tasks, return_exceptions=True)
             all_node_results = []
             for i, sublist in enumerate(all_results_raw):

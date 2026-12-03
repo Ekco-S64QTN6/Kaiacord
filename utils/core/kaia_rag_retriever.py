@@ -148,6 +148,26 @@ class SimpleBM25Retriever:
                 results.append((self.nodes[idx], float(scores[idx])))
         return results
 
+    #: A query word is a topic word when it is this much of the rarest word's weight:
+    #: in about one document in sixty, for an index of ten thousand.
+    TOPIC_WORD = 0.56
+    TOPIC_COVERAGE = 0.4
+
+    def on_topic(self, query: str, node) -> bool:
+        """Whether `node` holds a topic word of the query and a fair share of what it says.
+        Fusion ranks rather than scores, so the best keyword hit for "do you know what a
+        hiplet is" looked like one that answers it; a word no document has counts as unmatched."""
+        if not self.bm25 or not self.bm25.idf:
+            return True
+        idf, rarest = self.bm25.idf, max(self.bm25.idf.values())
+        asked = set(self._tokenize(query))
+        here = asked & set(self._tokenize_node(node))
+        total = sum(max(idf.get(t, rarest), 0.0) for t in asked)
+        if not total or not here:
+            return False
+        matched = [max(idf.get(t, 0.0), 0.0) for t in here]
+        return max(matched) >= self.TOPIC_WORD * rarest and sum(matched) / total >= self.TOPIC_COVERAGE
+
 def copy_node_with_retrieval_method(node, method: str):
     """Return a shallow request-local node copy carrying its retrieval label.
 
@@ -213,6 +233,8 @@ class HybridRetriever:
             method = "hybrid" if (in_bm25 and in_vector) else ("bm25" if in_bm25 else "vector")
             
             node = copy_node_with_retrieval_method(node_map[nid], method)
+            if method == "bm25":
+                node.metadata["_on_topic"] = self.bm25.on_topic(query, node)
             node_with_score = NodeWithScore(node=node, score=float(score * self.multiplier))
             results.append(node_with_score)
             

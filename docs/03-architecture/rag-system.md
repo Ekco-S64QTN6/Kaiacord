@@ -58,19 +58,31 @@ flowchart TD
 - **Routing**: the turn's intent picks the indices. A question about a person, a book or a fact
   searches knowledge, logs and profiles; an error or crash question searches knowledge (where the
   wiki and troubleshooting guides are) and logs; a dream question only her dreams; small talk
-  only profiles and logs. A short request naming a document (30 words or fewer) returns that whole
-  document instead; a long message sharing two words with a title is not a request for it.
+  only profiles and logs. A short request naming a document (30 words or fewer) returns that
+  document instead, its opening, its end and the chunks nearest what was asked of it; a long message
+  sharing two words with a title is not a request for it.
 - **Hybrid search** (`HybridRetriever`): vector similarity and BM25 per index, merged by
   Reciprocal Rank Fusion (k = 60).
 - **Scoring**: per-type boosts, recency decay (a half-life per type: chat logs 90 days, news 30,
   dreams 180; knowledge does not age), and penalties for audit-flagged nodes.
-- **No padding** (`without_padding`): cosine alone scores every chunk 0.8 or better, so the top-k
-  used to be topped up with whatever was nearest. On an ordinary turn a document only the vector
-  search found is dropped; a question keeps the nearest two.
+- **No padding** (`without_padding`): cosine alone scores every chunk 0.8 or better, and the best
+  keyword hit ranks first however little it matched, so the top-k used to be topped up with whatever
+  was nearest. On an ordinary turn a document only one of the two searches found is dropped. A
+  question keeps the nearest two by meaning, and a keyword hit that is on its topic
+  (`SimpleBM25Retriever.on_topic`: it holds a rare word of the question, and a fair share of what
+  the question says). A document the turn names is kept either way. Measured on 260 real turns
+  (3 Dec 2026): 7.9 chunks a turn down to 5.7, the keyword-only ones from 840 to 221, and the same
+  100 known-answer questions went from 80 right to 84.
+- **A filename match is on the words that name something**: the question's and the title's common
+  words (`_FILENAME_NOISE`), bare numbers and the speaker's own names do not count.
 - **Whose logs**: a question about "me" or about her is scoped to the asker. A question naming
-  someone ("who is starkind") also reaches that person's logs and profile, found by their
-  `user_logs/` folder name and linked accounts in the identity registry. A profile only ever
-  reaches a turn about the asker or about someone the turn names.
+  someone ("who is starkind") also reaches that person's logs and profile, found by any name they go
+  by: their `user_logs/` folder's, the display names heading their newest logs, and the first word
+  of a longer name when it is nobody else's (`names_people_go_by`), plus linked accounts in the
+  identity registry. Their own lines are read first (`about_person`). A profile only ever reaches a
+  turn about the asker or about someone the turn names.
+- **Someone speaking of themselves by name** ("starkind thinks…") is not asking about the documents
+  that hold it: the speaker's names are left out of the search of the knowledge index.
 - **News** is left out unless the turn is about news; a turn asking for what is current is also
   offered the newest briefs on its topic.
 - **"Summarise <file>"** reads that whole file, not a search over it: the name is matched against

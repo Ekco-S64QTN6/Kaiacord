@@ -30,7 +30,6 @@ WIKI_URLS = [
     "https://wiki.project1999.com/Players:Technical/Affinity",
     "https://wiki.project1999.com/Play_Nice_Policy",
     "https://wiki.project1999.com/EverQuest_in_Linux_Guide",
-    "https://wiki.project1999.com/Mac",
     "https://wiki.project1999.com/Enchanter",
     "https://wiki.project1999.com/Resurrection",
     "https://wiki.project1999.com/Pet_Guide",

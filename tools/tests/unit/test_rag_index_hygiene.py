@@ -333,6 +333,45 @@ def test_a_question_keeps_the_nearest_two():
     assert len(kept) == 1 + VECTOR_ONLY_ON_A_QUESTION
 
 
+def _keyword_only(on_topic, **extra):
+    node = _node("bm25", score=0.88)
+    node["metadata"]["_on_topic"] = on_topic
+    return dict(node, **extra)
+
+
+def test_the_best_of_a_bad_keyword_match_is_padding():
+    from utils.core.kaia_rag_query import without_padding
+    answers, chance = _keyword_only(True), _keyword_only(False)
+    assert without_padding([answers, chance], "do you know what a hiplet is?") == [answers]
+    assert without_padding([answers, chance], "kaia what is a hiplet") == [answers], "a question without its mark"
+    assert without_padding([answers, chance], "negative, it appears to be a controlled access point") == []
+
+
+def test_a_document_the_turn_names_is_never_padding():
+    from utils.core.kaia_rag_query import without_padding
+    named = [_keyword_only(False, named=True), dict(_node("vector"), named=True)]
+    assert without_padding(named, "i was reading snow crash again") == named
+
+
+def test_a_keyword_hit_is_on_topic_when_it_holds_a_rare_word_and_a_fair_share():
+    from llama_index.core.schema import TextNode
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever
+    common = [TextNode(text=f"what people do say is that a good idea was thought of, entry {i}") for i in range(200)]
+    ballet = TextNode(text="hiplet is a ballet style danced en pointe to hip hop")
+    bm25 = SimpleBM25Retriever(common + [ballet])
+    bm25.retrieve("warm", top_k=1)
+    assert bm25.on_topic("do you know what a hiplet is", ballet)
+    assert not bm25.on_topic("what people thought that was a good idea", common[0]), "no topic word"
+    assert not bm25.on_topic("quickmarsh zorblatt vantrix ballet", ballet), "one word of four it has never seen"
+    assert not bm25.on_topic("", ballet)
+
+
+def test_words_that_name_no_document_are_not_a_filename_match():
+    from utils.core.kaia_rag_query import _FILENAME_NOISE
+    assert {"have", "you", "thought", "about"} - _FILENAME_NOISE == {"thought"}
+    assert not {"neuromancer", "dune", "linux", "consciousness"} & _FILENAME_NOISE
+
+
 def test_nothing_is_dropped_when_keyword_search_found_nothing_or_a_document_was_asked_for():
     from utils.core.kaia_rag_query import without_padding
     only_vector = [_node("vector") for _ in range(4)]

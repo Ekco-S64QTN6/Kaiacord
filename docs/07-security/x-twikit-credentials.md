@@ -16,7 +16,7 @@ Kaiacord uses [twikit](https://github.com/d60/twikit) for X/Twitter integration.
 |---|---|---|
 | `.env` | ✅ `.gitignore` | API keys, Discord token |
 | `cookies.json` | ✅ `.gitignore` | Twikit session cookies |
-| `x_cookies.json` | ✅ `.gitignore` | Alternate cookie filename |
+| `x_cookies.json`, `twikit_cookies.json` | ✅ `.gitignore` | Alternate cookie filenames |
 | `*.cookies` | ✅ `.gitignore` | Catch-all for cookie exports |
 
 ## Cookie Helper

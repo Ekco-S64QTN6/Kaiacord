@@ -163,9 +163,7 @@ shape, guard damage confirmed in what was sent) is the latest pass over real tra
 |:--|:--|:--|
 | **Long fights at levels 10–12, and the endgame gil sink** | After the 9 Nov progression pass, fights at 10–12 run 9–10 rounds (the overworld HP cap is 14 + 7 a level against ~9 damage a round), and Hemlock's rework was used once in eight months. | Ask players after the wipe; lowering the cap slope is a one-line change to re-measure with `progression_sim.py` |
 | **Gameplay rules to confirm** | Rules settled by issues in early November, each documented in the system manual: no overworld co-op assists, a 100-item-type inventory, retired unsupported consumables, five free forest-event rolls a day, re-tuned event rates and boss scaling, floor-scaled Spine guardians, a Shrine blessing that lasts the whole fight, and the RPG stopping on a corrupt world state. | Owner's call; none is a bug |
-| **A pending round whose monster is gone** | A recorded overworld round whose monster or session no longer exists would raise on every recovery and block that player's combat. Needs a corrupted session; monsters are only removed by their owner. | Watch |
 | **More Spine creatures** | The 77 stair guardians are floor-scaled with milestone Resonance Wards; more rare spawns per zone would add variety. | Content, optional |
-| **Shadowblade endgame damage** | The highest sustained damage per round (crit on 17 with the Voidstep Blade), offset by the Rogue's low HP. | Watch |
 | **Board games as real game state** | Tic-tac-toe with Python holding the board, about 2 h. | No — one game asked for in five months |
 
 ## Watch

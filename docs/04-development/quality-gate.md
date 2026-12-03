@@ -73,13 +73,13 @@ Baseline with those flags: 607 errors in 100 of 268 files under `utils/` (`core`
 
 ## Dependency audit
 
-`pip-audit -r requirements.txt` runs weekly, on demand, and on pull requests that change
-`requirements.txt` (or the audit workflow/report implementation). The resolved requirements graph
-is a **blocking gate on pull requests**: a known advisory, a non-successful audit command, a missing
+`pip-audit -r requirements.lock --no-deps` runs weekly, on demand, and on pushes and pull requests
+that change `requirements.txt`, `requirements.lock` or the audit itself. The resolved requirements
+graph is a **blocking gate on pull requests**: a known advisory, a non-successful audit command, a missing
 JSON result, or an invalid/incomplete report fails the check. The workflow runs pip-audit once,
 preserves its JSON output, and builds the Markdown summary and artifact from that same result.
 
-Weekly scheduled and manually dispatched runs are explicitly **report-only**. They still publish
+Pushes, weekly scheduled and manually dispatched runs are explicitly **report-only**. They still publish
 vulnerability findings and scan errors to the summary and artifact, but do not fail the workflow.
 A nonzero scanner exit or invalid report is never described as a clean scan in either mode.
 
@@ -133,7 +133,7 @@ Policy:
 - Every requirements-changing PR must produce a valid, non-empty JSON dependency report and a
   successful pip-audit command with zero known advisories. Vulnerabilities and scanner/resolver
   failures both fail the PR check.
-- Weekly and manually dispatched runs remain report-only, but must distinguish a clean result,
+- Pushes, weekly and manually dispatched runs remain report-only, but must distinguish a clean result,
   known advisories, and a failed/invalid scan in their summary and artifact.
 - An advisory against a package that handles untrusted input (`pypdf`, `Pillow`, `aiohttp`,
   `beautifulsoup4`, `markdownify`) is fixed by raising the pin, with the suite run and the path

@@ -150,6 +150,20 @@ async def test_retrieve_resolves_requester_and_named_people_before_summary_short
 
 
 
+def test_a_document_asked_for_by_title_is_read_at_what_was_asked_of_it(tmp_path):
+    """The middle chunks were chosen by the title's own words, which every chunk may hold."""
+    path = str(tmp_path / "documents" / "Dune timeline.md")
+    nodes = {f"n{i}": SimpleNamespace(
+        node_id=f"n{i}", text=f"chunk {i}, the dune timeline" + (" and what befell the harkonnens" if i == 17 else ""),
+        metadata={"file_path": path, "source_type": "general_knowledge"}) for i in range(24)}
+    rag = _SummaryRAG({path: {"nodes": list(nodes), "itype": "knowledge"}}, nodes)
+    title = "dune timeline"
+    by_title = rag._get_summarization_nodes(title, target_path=path)
+    asked = rag._get_summarization_nodes(title, target_path=path, asked="what befell the harkonnens in the dune timeline")
+    assert not any("harkonnens" in n["content"] for n in by_title)
+    assert any("harkonnens" in n["content"] for n in asked)
+
+
 def test_manifest_title_match_ignores_disallowed_same_named_logs(tmp_path):
     filename = "2026-11-04-interactions-forum-events.md"
     alice_path = str(tmp_path / "user_logs" / "Alice_111" / filename)

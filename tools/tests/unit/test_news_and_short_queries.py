@@ -217,6 +217,56 @@ def test_a_question_names_people_by_their_log_folder():
     assert rag._named_user_ids("kaia-autonomous channel") == set()
 
 
+def _people(tmp_path):
+    from utils.core.kaia_rag_query import names_people_go_by
+    logs = {"GnowmaticFlux_7": ("GuardNGnowm", 4), "Tenno_Henka_9": ("Tenno Henka", 5),
+            "Robin_Hood_3": ("Robin Hood", 3), "Robin_Banks_4": ("Robin Banks", 3)}
+    for folder, (speaker, count) in logs.items():
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "interactions_20261201.md").write_text(
+            "".join(f"[2026-12-01 10:0{i}:00] {speaker}: hello\n[2026-12-01 10:0{i}:05] Kaia: hi\n" for i in range(count))
+            + "[2026-12-01 11:00:00] Passing Name: once\n", encoding="utf-8")
+    return names_people_go_by(str(tmp_path), [*logs, "forum_Tenno Fan_88"])
+
+
+def test_people_are_known_by_the_name_they_go_by_now(tmp_path):
+    names = _people(tmp_path)
+    assert "guardngnowm" in names["GnowmaticFlux_7"] and "gnowmaticflux" in names["GnowmaticFlux_7"]
+    assert "kaia" not in names["GnowmaticFlux_7"] and "passing name" not in names["GnowmaticFlux_7"]
+    assert "tenno" in names["Tenno_Henka_9"], "nobody types the whole of it"
+    assert "robin" not in names["Robin_Hood_3"] | names["Robin_Banks_4"], "two people's first word is nobody's"
+
+
+def test_a_question_names_people_by_the_name_they_go_by_now(tmp_path):
+    rag = RAGQueryMixin()
+    rag._known_user_names = _people(tmp_path)
+    rag._known_user_folders = list(rag._known_user_names)
+    rag._resolve_identity_mappings = lambda uid: {uid}
+    assert rag._named_user_ids("who is guardngnowm?") == {"7"}
+    assert rag._named_user_ids("what did tenno say about the grid") == {"9"}
+    assert rag._named_user_ids("robin hood or robin") == {"3"}
+    assert rag._own_names({"9"}) == {"tenno henka", "tenno"}
+
+
+def test_a_name_is_taken_out_of_a_topic_search_whole():
+    without = RAGQueryMixin._without_names
+    assert without("Starkind would replace Starkind's word", {"starkind"}).split() == ["would", "replace", "word"]
+    assert without("starkindness", {"starkind"}) == "starkindness"
+    assert without("@starkind", {"starkind"}) == "", "nothing left to look up"
+
+
+def test_someone_named_in_a_question_brings_their_own_lines():
+    mine = [_node(f"/kb/user_logs/Asker_1/interactions_2026110{i}.md", f"mine, {i}",
+                  source_type="user_logs", user_id="1") for i in range(1, 6)]
+    theirs = _at(_node("/kb/user_logs/Tenno_Henka_9/interactions_202608_archive.md", "the grid again",
+                       source_type="user_logs", user_id="9"), 0.05)
+    routing = dict(_ROUTING, named_ids={"9"})
+    path = theirs.node.metadata["file_path"]
+    assert list(_scored(mine + [theirs], routing, {"1"}))[:1] != [path], "thin and old, it came last or not at all"
+    theirs.score = 0.05
+    assert list(_scored(mine + [theirs], dict(routing, about_person=True), {"1"}))[0] == path
+
+
 def test_a_possessive_is_not_a_title_word():
     """"Kaia's" tokenises to "kaia" and "s"; the "s" matched every title with a
     possessive, so a reflection mentioning "internal" pulled in "Kaia's Internal
