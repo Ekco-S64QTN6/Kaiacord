@@ -375,7 +375,7 @@ From NPC dialogue and calendar events:
 - Their origins are unknown. Some say they are descended from the Silent Ones themselves.
 - They appear in the forest unexpectedly and speak in ways that are comprehensible but shouldn't be
 - The **Veiled Elder** forest event: *"They said something in a language that shouldn't have been comprehensible. It was."*
-- One of the Veiled has "gone wrong" — the **Veiled Stalker** monster: *"One of the Veiled — but gone wrong. Or gone further. It hunts other Veiled now."*
+- One of the Veiled has "gone wrong" — the **Veiled Stalker** monster: *"One of the Veiled — the pale race — but gone wrong. Or gone further. It hunts other Veiled now."*
 - The Hooded Figure at the Stone Hearth may be Veiled, or connected to them
 
 ### The Aeridorian Remnants (not a living faction — but active)
@@ -911,19 +911,19 @@ The final revelation about the Whisperwood — it has a literal heart, a center,
 Elara has been compromised or possessed by something from the ruins.
 
 ### Titan Golem
-*"A colossal construct guarding the deep Aeridor Ruins. It channels high physical defense and crushing blows."*
+*"A towering colossus of stone and steel defending the ancient core."*
 One of the pinnacle boss-tier constructs reactivated in the ruins.
 
 ### Void Stalker Prime
-*"A deadly tier beast that hunts in the dark hours of the Whisperwood Deep, phasing in and out of the void."*
+*"An apex predator of the dark void, phasing between realities."*
 A lethal stalker that embodies the time-of-day danger shifts.
 
 ### Gorgon Queen
-*"An ancient overworld boss that commands ruin slimes and petrifies travelers."*
+*"The legendary ruler of the ruins, whose gaze turns blood to stone."*
 A major boss-tier threat residing deep inside the Aeridor Ruins.
 
 ### Whisperwood Terror
-*"A deadly tier plant horror that has grown from the corruption in the Whisperwood Deep."*
+*"A colossal, mutated plant creature with crushing vines."*
 A manifestation of the Whisperwood's defensive reaction to outsiders.
 
 ### The Hooded Figure

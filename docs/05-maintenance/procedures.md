@@ -27,6 +27,10 @@ venv/bin/python3 tools/maintenance/reindex_rag.py --clear
 **Purpose**: Read-only check of the corpus for every fault class that has occurred, naming the fix for each.  
 **Usage**: `venv/bin/python3 tools/maintenance/audit_knowledge_base.py [--check]`
 
+### `sync_ttrpg_docs.py`
+**Purpose**: Rebuilds Kaia's copies of the Aethelgard manual and lore bible from `docs/ttrpg/` (developer sections left out, frontmatter kept) and requests a reindex. Run it after changing either document.  
+**Usage**: `venv/bin/python3 tools/maintenance/sync_ttrpg_docs.py [--check] [--apply]`
+
 ### `generate_user_profiles.py`
 **Purpose**: Synthesizes each user's interaction logs into `knowledge_base/user_logs/<Name>_<id>/user_profile.md`.  
 **Usage**: `venv/bin/python3 tools/maintenance/generate_user_profiles.py`

@@ -1,5 +1,5 @@
 # ⚔️ Aethelgard — System Reference & Player Manual
-*Build 0.5.0 · November 9, 2026 — Progression & Economy Pass*
+*Build 0.5.0 · November 9, 2026 — Progression & Economy Pass; tables compared with the registries 3 December 2026*
 
 > *"Oakhaven was built on the bones of Aeridor. Everything here is built on something older."*
 
@@ -11,44 +11,62 @@ This document serves dual purposes:
 1. **For LLM/developer context** — file map, data flow, and how systems connect
 2. **For players** — game mechanics, commands, and reference tables
 
+Kaia answers from a copy of this file and of the lore bible in `knowledge_base/books/`. After changing
+either, run `tools/maintenance/sync_ttrpg_docs.py --apply`.
+
 ### Project File Map
 
 ```
-utils/commands/rpg_handler.py      ← Main command router, UI views, combat flow, all !rpg commands
+utils/commands/rpg_handler.py      ← `!rpg` router only: maps a subcommand to its handler, one at a time per player
+utils/commands/fishing_handler.py  ← The fishing UI and shop
 utils/ttrpg/
+├── rpg_*_handler.py               ← One module per domain (combat, shop, housing, social, navigation, bank, …);
+│                                    rpg_core_handler.py adapts the smaller ones for the router
+├── rpg_views.py, rpg_ui.py        ← Discord views and shared components; turn_buttons.py ends every turn on buttons
 ├── alchemy.py                     ← Recipes, brewing logic, ingredient discovery
+├── broadcast.py                   ← Announcements to #aethelgard
 ├── calendar.py                    ← In-game calendar, seasons, special day buffs
 ├── character_manager.py           ← Character sheet CRUD (load/save to memory/ttrpg/characters/)
 ├── class_advancement.py           ← ADVANCED_CLASSES, TITLES, get_title(), apply_advancement()
 ├── combat_engine.py               ← Deterministic combat resolution, damage calc, streak tracking
+├── combat_outcomes.py             ← Crash-safe commit of a fight's rewards and penalties
 ├── dice_engine.py                 ← d20/dN rolling, stat checks, formatted breakdown strings
-├── dungeon.py                     ← Procedural 5×5 maze gen, room types, boss pools, map render
+├── dungeon.py                     ← Procedural dungeons on a 9×9 grid: rooms, boss pools, scaling, map
 ├── encounter_tables.py            ← Per-location monster encounter weights and event chances
 ├── equipment_registry.py          ← WEAPONS, ARMOR, CONSUMABLES, HEADGEAR, BOOTS, ACCESSORIES
+├── farming.py, pets.py, furniture.py, housing.py ← Homes; housing_transactions.py journals multi-file saves
+├── fishing.py, fishing_engine.py  ← Fish, poles and bait; the casting mini-game
 ├── forest_events.py               ← Forest event handlers and the dispatcher (Sylvan Sprites, Tonberry, etc.)
 ├── forest_events_rare.py          ← Lore, rare, night-only and legendary forest events
 ├── lore.py                        ← The Lore Codex: pages, sets, set rewards, `!rpg lore`
+├── inventory_capacity.py          ← The 100-item-type limit and grant helpers
 ├── look_targets.py                ← Hardcoded "look at <thing>" flavor text per location
 ├── loot_tables.py                 ← Tier-aware loot drops from monsters and dungeon chests
 ├── micro_events.py                ← Overworld traveling events, weather discoveries, and streak rewards
 ├── monster_registry.py            ← Full bestiary: 369 monsters across 7 tiers (44 boss-tier)
 ├── noon_events.py                 ← Noon events that drive rare content (Starfall, Archivist, Migration, Hollow Sun, Ghost Caravan)
-├── npc_registry.py                ← NPC definitions: Elara, Hemlock, Mira, Guard, Maren, Bard
+├── npc_registry.py                ← NPC definitions and dialogue
+├── outing.py                      ← What a player did today, told once at midnight
 ├── progression.py                 ← XP thresholds, level-up, daily hunt reset, condition expiry
+├── quest_completion.py            ← Pays a finished quest exactly once
 ├── quest_registry.py              ← Quest definitions and lookup helpers
 ├── rare_spawns.py                 ← Rare monster variants (Gilded, Elder, Pale, Whispering, Resonant)
 ├── rpg_prompt_builder.py          ← Ground-truth blocks injected into Kaia's LLM prompts
-├── rpg_ui.py                      ← Shared UI components (buttons, selects)
 ├── session_manager.py             ← Multi-player session tracking
 ├── shop.py                        ← Buy/sell logic with CHA modifiers
+├── spine_dungeon.py               ← The 77-floor Ironvein Deep (layouts in spine_layouts.json)
+├── town_projects.py, enhancement.py ← The late gil sinks
 ├── world.py                       ← LOCATION_DATA, resolve_location() alias matching
 └── world_state.py                 ← Global world state (weather, reputation, events log)
 
 utils/core/background_tasks.py     ← Dawn reset, noon events (raids, caravans, bard performance)
 docs/ttrpg/aethelgard_system.md    ← This file
-knowledge_base/books/              ← Lore documents (aethelgard_manual.md, aethelgard_world-lore.md)
+docs/ttrpg/aethelgard_lore_bible.md ← The world's lore
+knowledge_base/books/              ← Her copies: Book - Aethelgard TTRPG System Specification.md, … Lore Bible.md
 memory/ttrpg/characters/           ← Per-user JSON character sheets
 memory/ttrpg/dungeons/             ← Per-user active dungeon state
+memory/ttrpg/housing/, outings/, sessions/ ← Homes, daily records, channel encounters
+memory/ttrpg/world_state.json      ← Global world state
 memory/ttrpg/world_events.json     ← Rolling log of world events
 ```
 
@@ -127,15 +145,15 @@ Every class earns titles at milestone levels. The HUD displays as `(Title) Class
 
 ### Base Class Titles
 
-| Class | L1 | L3 | L5 | L7 | L9 |
-|:--|:--|:--|:--|:--|:--|
-| Warrior | Grunt | Soldier | Veteran | Warlord | Champion |
-| Ranger | Scout | Tracker | Pathfinder | Outrider | Stalker |
-| Mage | Apprentice | Channeler | Invoker | Arcanist | Magister |
-| Rogue | Cutpurse | Shadow | Blade | Phantom | Wraith |
-| Cleric | Novice | Acolyte | Cleric | Devout | Saint |
+| Class | L1 | L3 | L5 | L7 | L9 | L11 | L13 | L15 |
+|:--|:--|:--|:--|:--|:--|:--|:--|:--|
+| Warrior | Grunt | Soldier | Veteran | Warlord | Champion | Conqueror | Overlord | Legend |
+| Ranger | Scout | Tracker | Pathfinder | Outrider | Stalker | Vanguard | Windwalker | Mythwalker |
+| Mage | Apprentice | Channeler | Invoker | Arcanist | Magister | Sage | Archon | Resonance Lord |
+| Rogue | Cutpurse | Shadow | Blade | Phantom | Wraith | Specter | Revenant | Myth |
+| Cleric | Novice | Acolyte | Cleric | Devout | Saint | Hierophant | Oracle | Exalted |
 
-### Advanced Class Titles (L5–L10)
+### Advanced Class Titles (L5–L15)
 
 Each advanced class has its own title track (see `class_advancement.py` for full list).
 
@@ -163,23 +181,21 @@ All navigation is button-driven. Players use the HUD buttons or `!rpg go <locati
 
 ### Location Map
 ```
-                  [Spine Mega-Dungeon (Dungeon-only)]
-                         |
-                    [Grimstone (Lore-only)]
-                         |
-              [Trade Road] ──── [Aeridor Ruins]
-             /            \
-        [Caravan]    [Tricklebrook Pond]
-                         |
-                    [OAKHAVEN] ──── [Housing District]
-                   /    |    \
-          [Stone  ] [Hemlock's] [Shrine →  Maren's Hut]
-           Hearth]  [Store]
-                         |
-                  [Whisperwood Edge]  ← lvl 1+
-                         |
-              [Whisperwood Deep]  ← lvl 4+
+                         [OAKHAVEN]
+  ┌──────────┬─────────┬────┴────┬──────────┬─────────────┬──────────────┐
+[Stone    [Hemlock's  [Shrine] [Watch-   [Bank]   [Housing District] [Trade Road]
+ Hearth]   Store]        |      tower]                    |               |
+                  [Maren's Hut]                 [Tricklebrook Pond]   [Caravan]
+
+                         [OAKHAVEN]
+                             |
+                    [Whisperwood Edge]  ← lvl 1+
+                             |
+                    [Whisperwood Deep]  ← lvl 4+
+                             |
+                      [Aeridor Ruins]   ← lvl 7+, and the way into the Spine (`!rpg dungeon`)
 ```
+Grimstone and the open Spine are lore only. (`world.LOCATION_DATA` holds the connections.)
 
 ### Location Services
 
@@ -380,12 +396,12 @@ CHA modifier = `(CHA - 10) // 2` (standard TTRPG formula).
 
 ## Dungeons
 
-Procedurally generated 5×5 grid, 9-12 rooms. Entered via button at hunting locations.
+Procedurally generated rooms scattered on a 9×9 grid: 11–13 at difficulty 1, 15–18 at 2, 19–22 at 3, 21–25 at 4. Entered via button at hunting locations.
 
 ### The Spine of the World
 A massive 77-floor mega-dungeon — the Ironvein Deep — entered with `!rpg dungeon` from the Aeridor Ruins (Grimstone, the town once planned in front of it, was cut in May 2026). Unlike procedural dungeons, the Spine features a fixed, hand-crafted 24x24 layout with intricate floor connectivity, static encounters, dynamic hallway traps, and unique bosses. It features checkpoint lifts every 5 floors (a stop unlocks when the player reaches that floor: beating floor N's stair guardian opens N + 1) and progressive floor-based monster scaling (`mob_hp_cap = 80 + floor_num * 3` and `mob_atk_cap = 12 + floor_num // 5`; mobs are scaled as difficulty 2 on floors 1–19, 3 from 20, 4 from 40, 5 from 60, `dungeon.spine_scaling_difficulty`). Every mob, procedural or Spine, is also bounded by the player's level: HP at 1.15× (1.3× in the Spine) the overworld cap, ATK at `level * 1.5 + 2` (`dungeon.scale_dungeon_mob`).
 
-A procedural dungeon's difficulty is 1 to level 4, 2 from 5, 3 from 8, 4 from 11 (`dungeon.dungeon_difficulty`): a level after each zone opens, so a new zone and a harder dungeon never arrive together.
+A procedural dungeon's difficulty is 1 to level 4, 2 from 5, 3 from 8, 4 from 11 (`dungeon.dungeon_difficulty`): a level after each zone opens, so a new zone and a harder dungeon never arrive together. A dungeon entered from the Aeridor Ruins is two steps harder, 4 at most.
 
 ### Stair Guardian Progression
 
@@ -413,16 +429,21 @@ scaling for procedural dungeon bosses); this floor curve applies only to named s
 
 ### Room Types
 
-| Type | Weight | Description |
-|:--|:--|:--|
-| Empty | 18 | Safe room |
-| Monster | 45 | Auto-combat encounter |
-| Treasure | 15 | Tier-scaled loot chest |
-| Shrine | 8 | Heal point, may have secret quest seal |
-| Trap | 14 | HP damage trap |
-| Boss | 1/dungeon | Unique-named boss at farthest room |
+A room's type comes from where it sits (`dungeon.py`, room roles), not from one weighted roll:
 
-**Every dungeon is guaranteed ≥1 shrine room.** If RNG doesn't roll one, an empty room converts.
+| Where | Becomes |
+|:--|:--|
+| The farthest room from the start | **Boss** — one per dungeon, uniquely named |
+| The room before it | **Antechamber** — safe, the last chance to turn back |
+| One hop from the start | Empty |
+| Two hops | Guard or empty, evenly |
+| Dead ends | Treasure, shrine, treasure, trap, in turn |
+| A room with four or more doors | **Guard** — a checkpoint fight |
+| The first third of the way to the boss | Empty 40, monster 35, trap 15, shrine 10 |
+| The middle | Monster 45, trap 25, guard 20, empty 10 |
+| The last third | Monster 50, guard 25, trap 20, shrine 5 |
+
+**Every dungeon is guaranteed ≥1 shrine room.** If none was placed, a dead-end treasure room becomes one, or else an empty room.
 
 ### Secret Shrine (Quest)
 Some shrine rooms contain a **sealed Aeridorian shrine** with a three-flame seal. Players who've studied the flame and altar at the Oakhaven Shrine (`look at the flame` and `look at the altar` both count) can interact.
@@ -622,6 +643,10 @@ All temporary conditions are cleared on daily reset (midnight). Only `Blessed` a
 | Watchtower Guard | Watchtower | Scout info, quest giver |
 | Sister Maren | Herbalist's Hut | Alchemy, herbalism quests |
 | Caelindra | Stone Hearth | Bard, sings world events at noon |
+| Traveling Merchant | Caravan (when it is in) | Merchant, quest giver |
+| Barnaby | Housing District | Furniture |
+| Pip | Housing District | Pets |
+| Old Gregor | Tricklebrook Pond | Fishing tackle |
 | Marta | The Rusty Pick (Lore-only) | Innkeeper (Lore-only) |
 | Old Pell | Pell's Depot (Lore-only) | Merchant (Lore-only) |
 | Rook | Grimstone (Lore-only) | Town guard / watcher (Lore-only) |
@@ -669,9 +694,9 @@ Special days carry unique buffs (see `calendar.py` for full list): XP bonuses, h
 
 ### Day/Night Mechanics
 Overworld activities change dynamically based on time of day (Day is 6 AM to 6 PM, Night is 6 PM to 6 AM):
-- **Night-time combat modifiers**: Undead encounter spawn rates are doubled.
+- **Night-time encounters**: a zombie, a ghost and a skeleton join every zone's table (weight 10 each), within the level's tier window.
 - **Tier shift**: 25% chance during night hunts to shift the encounter target up by one tier (e.g. Easy becomes Medium, Hard becomes Deadly), providing higher challenge and better loot.
-- **Morning healing**: Sylvan sprites may restore minor health passively to players exploring in the morning.
+- **Morning healing**: between 6 AM and noon a travelling micro-event can be a sylvan sprite (+5 HP); at night, a shooting star and a Lucky Charm.
 
 ---
 
@@ -802,7 +827,7 @@ HUD title format: `(Title) Class Lv.N` — e.g. `(Channeler) Mage Lv.3`
 ### Background Tasks & Automation
 - **Dawn Reset (Midnight):** Resets daily hunts, clears temporary conditions, triggers farm growth, and logs dawn announcements.
 - **Noon Events (Noon):** Triggers dynamic world events like Caravan Arrivals or Caelindra's Bard Performances.
-- **Automatic XP:** Non-combat actions (`!rpg action`) and combat wins automatically grant and distribute XP to the player/session.
+- **Automatic XP:** Combat wins, quests and events grant XP to the player as they resolve; there is no command for it.
 
 ---
 

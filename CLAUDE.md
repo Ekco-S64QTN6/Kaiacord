@@ -1945,7 +1945,7 @@ it here.
 | RAG system | `docs/03-architecture/rag-system.md` |
 | GPU management | `docs/03-architecture/gpu-management.md` |
 | Testing | `docs/04-development/testing.md`, `tools/tests/README.md` |
-| TTRPG spec | `docs/ttrpg/aethelgard_system.md` — **read before touching combat** |
+| TTRPG spec | `docs/ttrpg/aethelgard_system.md` — **read before touching combat**; after editing it or the lore bible, `tools/maintenance/sync_ttrpg_docs.py --apply` (she answers from copies git ignores) |
 | TTRPG balance | `docs/ttrpg/aethelgard_system.md` (Balance targets) · open work: `docs/ROADMAP.md` |
 | Records & DJ booth | `docs/03-architecture/records-and-booth.md`, and `records-what-was-tried.md` beside it — **read both before touching the mixer or booth** |
 | Radio, scanner, KAIA//RX | `docs/03-architecture/radio.md` — **read before touching `utils/radio/`** |

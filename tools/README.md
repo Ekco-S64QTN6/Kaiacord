@@ -29,6 +29,7 @@ nobody is talking to her.
 | `enrich_kb_metadata.py` | Normalises frontmatter on forum posts and user logs, no model. |
 | `retitle_documents.py` | Gives badly named documents a real topic and title. |
 | `repair_kb_book_structure.py` | Repairs structure in already-converted books. |
+| `sync_ttrpg_docs.py` | Rebuilds Kaia's copies of the Aethelgard documents from `docs/ttrpg/`. Dry run unless `--apply`; `--check` exits non-zero. |
 | `triage_dreams.py` | Quarantines anything in `kaia_dreams/` that is not a reflection. |
 | `consolidate_dreams.py` | Merges nightly reflections into one document per subject. |
 | `compare_book_chunking.py` | Read-only: scores book retrieval at several chunk sizes on questions with known answers, before any rebuild. |
