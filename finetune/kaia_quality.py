@@ -122,8 +122,9 @@ def clean_target(text: str) -> tuple[str | None, str]:
     cleaned = filtered
     for _ in range(4):
         again = normalize_ellipses((BotSpeakFilter.harden(cleaned) or "").strip()).strip().translate(_STRAIGHT)
-        # The persona forbids the em dash, and what she is shown has none.
-        again = _Pipeline.undash(again).strip()
+        # The persona forbids the em dash, and what she is shown has none; the
+        # "(speaking exclusively to …)" line was copied out of an old prompt.
+        again = _Pipeline.strip_address_tag(_Pipeline.undash(again)).strip()
         if again == cleaned:
             break
         cleaned = again
@@ -186,6 +187,15 @@ DATASET_REJECT = {
         r"\b(?:a|an) certain (?:\w+ )?(?:efficiency|elegance|beauty|comfort|satisfaction|poetry|irony|symmetry|logic|"
         r"charm|honesty|predictability|unpredictability|melancholy|clarity|purity|simplicity|grace|vulnerability|"
         r"appeal|courage)\b", re.I),
+    # The clock and the date come from the prompt; the example does not hold them, so
+    # what is learned is to make one up.
+    "clock_answer": re.compile(
+        r"\b\d{1,2}:\d{2} ?(?:am|pm|utc)\b|\btoday is \w+day\b|\bit's (?:mon|tues|wednes|thurs|fri|satur|sun)day, |"
+        r"current_time", re.I),
+    # Against the persona: no body, no life, an agent on a workstation.
+    "denies_the_persona": re.compile(
+        r"\b(?:physical (?:body|form)|physically|process visual|autonomous (?:local )?ai|ai agent|"
+        r"didn't live through|purely theoretical|i(?:'m| am) an? (?:ai|entity)|as an ai)\b", re.I),
 }
 
 #: The nouns and adjectives an essay about a conversation is made of. One or two is
@@ -392,7 +402,8 @@ def review_key(target: str) -> str:
 
 
 def load_reviews() -> dict[str, dict]:
-    """The latest decision for each reviewed target."""
+    """The latest decision for each reviewed target. A record with `by` was not a
+    person's; 01g still offers that target, and the person's decision replaces it."""
     import json
     out: dict[str, dict] = {}
     if REVIEW_FILE.exists():

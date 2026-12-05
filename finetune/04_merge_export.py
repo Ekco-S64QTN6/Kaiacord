@@ -2,9 +2,8 @@
 """
 04_merge_export.py — Merge LoRA adapter into base model and export to GGUF.
 
-Loads the base model + the saved adapter from training, merges them,
-and exports a q4_k_m GGUF file ready for Ollama.
-
+Loads the base model + the saved adapter from training, merges them, and
+exports a q4_k_m GGUF and the vision projector, ready for Ollama.
 """
 
 import os
@@ -31,16 +30,6 @@ GGUF_OUTPUT_DIR = os.path.join(SCRIPT_DIR, "output", "kaia_merged")
 MAX_SEQ_LENGTH = 1024  # 03_train.py's value
 DTYPE          = None
 LOAD_IN_4BIT   = True
-
-
-def find_gguf_file(directory: str) -> str | None:
-    """Find the exported GGUF file in the output directory."""
-    if not os.path.isdir(directory):
-        return None
-    for fname in os.listdir(directory):
-        if fname.endswith(".gguf"):
-            return os.path.join(directory, fname)
-    return None
 
 
 # save_pretrained_merged("merged_16bit") downloads the original 16-bit weights
@@ -133,45 +122,25 @@ def main():
     print(f"Running: {' '.join(quantize_cmd)}")
     subprocess.run(quantize_cmd, check=True)
     
+    # The vision tower and projector are a separate GGUF. Without it the served
+    # model takes no pictures: a text-only model swapped in for gemma3:12b
+    # would answer every image post blind. The adapter does not change them.
+    mmproj_path = os.path.join(GGUF_OUTPUT_DIR, "mmproj.gguf")
+    mmproj_cmd = [sys.executable, convert_script, merged_16bit_dir,
+                  "--mmproj", "--outtype", "f16", "--outfile", mmproj_path]
+    print(f"\nRunning: {' '.join(mmproj_cmd)}")
+    subprocess.run(mmproj_cmd, check=True)
+
     # Clean up large temp F16 GGUF file
     if os.path.exists(f16_gguf_path):
         print(f"\nCleaning up temporary F16 GGUF file: {f16_gguf_path}")
         os.remove(f16_gguf_path)
 
-    # -----------------------------------------------------------------
-    # 3. Report + Modelfile instructions
-    # -----------------------------------------------------------------
-    gguf_file = find_gguf_file(GGUF_OUTPUT_DIR)
-
-    print(f"\n{'='*60}")
-    print("GGUF Export Complete!")
-    print(f"{'='*60}")
-
-    if gguf_file:
-        size_gb = os.path.getsize(gguf_file) / (1024 ** 3)
-        print(f"  File: {gguf_file}")
-        print(f"  Size: {size_gb:.2f} GB")
-
-        gguf_basename = os.path.basename(gguf_file)
-        relative_path = os.path.join("./output", "kaia_merged", gguf_basename)
-
-        print(f"\n{'='*60}")
-        print("NEXT STEP — update finetune/Modelfile FROM line:")
-        print(f"{'='*60}")
-        print(f"\n  FROM {relative_path}\n")
-        print("Then load into Ollama:")
-        print(f"  cd {os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}")
-        print("  ollama rm kaia-lora || true")
-        print("  ollama create kaia-lora -f finetune/Modelfile")
-        print("  venv/bin/python3 -u finetune/05b_test_ollama.py")
-    else:
-        print(f"\n  Output directory: {GGUF_OUTPUT_DIR}")
-        print("  WARNING: Could not find .gguf file in output dir.")
-        print("  Check the directory manually:")
-        print(f"    ls -lh {GGUF_OUTPUT_DIR}")
-        print("\n  Then update the FROM line in finetune/Modelfile to match.")
-
-    print(f"\n{'='*60}\n")
+    print(f"\n{'='*60}\nGGUF export complete")
+    for path in (q4_gguf_path, mmproj_path):
+        print(f"  {path}  {os.path.getsize(path) / 1024 ** 3:.2f} GB")
+    # Both are what finetune/Modelfile's FROM lines name.
+    print("Next: ollama create kaia-lora -f finetune/Modelfile")
 
 
 if __name__ == "__main__":

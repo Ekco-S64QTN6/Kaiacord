@@ -51,6 +51,11 @@ def record(key: str, decision: str, text: str | None = None) -> None:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
+def by_a_person(rec: dict | None) -> bool:
+    """A record with `by` is a model's reading, to be confirmed or overruled."""
+    return rec is not None and not rec.get("by")
+
+
 def rewrite(text: str) -> str | None:
     with tempfile.NamedTemporaryFile("w+", suffix=".txt", delete=False) as f:
         f.write(text)
@@ -72,14 +77,15 @@ def main() -> int:
     reviews = q.load_reviews()
     all_targets = list(targets())
     if args.stats:
-        done = sum(1 for _, t in all_targets if q.review_key(t) in reviews)
+        done = sum(1 for _, t in all_targets if by_a_person(reviews.get(q.review_key(t))))
         by = {}
         for r in reviews.values():
-            by[r["decision"]] = by.get(r["decision"], 0) + 1
-        print(f"{done} of {len(all_targets)} targets reviewed; decisions on file: {by}")
+            what = r["decision"] + (f" ({r['by']})" if r.get("by") else "")
+            by[what] = by.get(what, 0) + 1
+        print(f"{done} of {len(all_targets)} targets reviewed by a person; decisions on file: {by}")
         return 0
 
-    pending = [(c, t) for c, t in all_targets if q.review_key(t) not in reviews]
+    pending = [(c, t) for c, t in all_targets if not by_a_person(reviews.get(q.review_key(t)))]
     print(f"{len(pending)} targets to review. k keep · d drop · e rewrite · s skip · q quit\n")
     for n, (context, target) in enumerate(pending, 1):
         print("─" * 72)

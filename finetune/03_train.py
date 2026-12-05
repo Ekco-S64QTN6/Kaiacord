@@ -48,8 +48,10 @@ LOAD_IN_4BIT = True
 # LoRA Configuration — tuned for 12 GB VRAM
 # ---------------------------------------------------------------------------
 
-LORA_R = 32              # Increased from 16 to 32 for higher identity-learning capacity
-LORA_ALPHA = 64          # Scaled accordingly (alpha = 2 * r)
+# A style, not a body of knowledge. At r=32, alpha=64 and 2e-4 the adapter followed
+# her prompt less than the stock model did: 27 of 42 fact probes against 33.
+LORA_R = 16
+LORA_ALPHA = 16
 LORA_DROPOUT = 0         # Optimized for Unsloth fast patching
 LORA_TARGET_MODULES = [
     "q_proj", "k_proj", "v_proj", "o_proj",
@@ -240,21 +242,21 @@ def main():
     training_args = SFTConfig(
         per_device_train_batch_size=1,
         per_device_eval_batch_size=1,        # Batch size 1 prevents evaluation OOM on 12GB VRAM
-        gradient_accumulation_steps=8,       # Effective batch = 8
+        gradient_accumulation_steps=4,       # Effective batch = 4
         # A ratio, not a step count: a fixed count becomes a different share of
         # the run every time the dataset changes size.
         warmup_ratio=0.05,
         num_train_epochs=6,                  # a ceiling: early stopping and the best checkpoint decide
-        learning_rate=2e-4,
+        learning_rate=1e-4,
         fp16=False,
         bf16=True,                           # RTX 3060 supports bf16
         logging_steps=10,
         eval_strategy="steps",               # Enable step-based evaluation
-        eval_steps=20,                       # Evaluate every 20 steps
+        eval_steps=10,                       # a few times an epoch on a reviewed set
         save_strategy="steps",
-        save_steps=20,                       # Must match eval_steps for best-model tracking
-        # Six epochs at 2e-4 on about a thousand targets overfits well before the
-        # end; the lowest-eval-loss checkpoint is restored before saving.
+        save_steps=10,                       # Must match eval_steps for best-model tracking
+        # Six epochs overfits well before the end (the first run's best was at one);
+        # the lowest-eval-loss checkpoint is restored before saving.
         load_best_model_at_end=True,
         metric_for_best_model="eval_loss",
         greater_is_better=False,
@@ -332,17 +334,10 @@ def main():
     write_run_record(trainer, training_args)
     print("Done! Adapter saved successfully.")
 
-    # -----------------------------------------------------------------
-    # 6. Evaluation (Optional, can OOM on tight VRAM)
-    # -----------------------------------------------------------------
-    try:
-        print(f"\nRunning final evaluation...")
-        eval_metrics = trainer.evaluate()
-        for k, v in sorted(eval_metrics.items()):
-            print(f"  {k}: {v}")
-    except Exception as e:
-        print(f"\nEvaluation failed or skipped (likely OOM): {e}")
-        print("This is normal on tight VRAM (12GB). Your training is still valid!")
+    # No evaluation here: one run after the best checkpoint is restored came back
+    # nan while the saved file scored its own loss to within 0.01. run.json holds
+    # the curve; 05c measures the model that is served.
+    print(f"Best eval loss {trainer.state.best_metric} at {trainer.state.best_model_checkpoint}")
 
     print(f"\nNext step: run 04_merge_export.py to merge and export to GGUF.")
 

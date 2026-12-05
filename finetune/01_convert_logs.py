@@ -87,6 +87,7 @@ SYSTEM_PROMPT = (
 SKIP_DIR_PREFIXES = ("forum_", "Kaia-")
 
 _TIMESTAMPED = re.compile(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s+([^:\n]+):\s?(.*)$")
+_DAY_HEADING = re.compile(r"^#+ \**Interactions \d{8}\**$", re.I)
 _LEGACY = re.compile(r"^(User(?: \([^)]*\))?|Kaia):\s?(.*)$")
 # An enricher block from before the live sanitizer knew this format; it runs
 # to the end of the turn.
@@ -103,6 +104,8 @@ class Turn:
 def parse_turns(text: str) -> list[Turn]:
     turns: list[Turn] = []
     for line in text.split("\n"):
+        if _DAY_HEADING.match(line.strip()):      # a monthly archive's "# **Interactions 20260905**"
+            continue
         m = _TIMESTAMPED.match(line.strip())
         if m:
             role = "assistant" if m.group(2).strip().lower() == "kaia" else "user"
@@ -357,7 +360,7 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true",
                     help="write dataset/train.jsonl and eval.jsonl (the previous ones are kept as .prev)")
     ap.add_argument("--reviewed-only", action="store_true",
-                    help="use only targets a person has kept or edited in 01g_review.py")
+                    help="use only targets kept or edited in dataset/review.jsonl")
     args = ap.parse_args()
 
     q.quiet()

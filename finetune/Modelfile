@@ -1,6 +1,8 @@
 FROM ./output/kaia_merged/kaia_merged.Q4_K_M.gguf
+FROM ./output/kaia_merged/mmproj.gguf
 
-# 04_merge_export.py always writes this file name.
+# 04_merge_export.py always writes these two names. The second is the vision
+# projector: without it the model takes no pictures.
 
 # ---------------------------------------------------------------------------
 # TEMPLATE

@@ -33,3 +33,13 @@ def test_the_runtime_requirements_do_not_carry_the_gpu_toolchain():
     runtime = (ROOT / "requirements.txt").read_text().lower()
     for name in ("unsloth", "bitsandbytes", "trl==", "peft=="):
         assert name not in runtime
+
+
+def test_the_served_model_keeps_the_vision_projector():
+    """A merge without it makes a text-only model that answers pictures blind."""
+    export = (ROOT / "finetune" / "04_merge_export.py").read_text(encoding="utf-8")
+    modelfile = (ROOT / "finetune" / "Modelfile").read_text(encoding="utf-8")
+    assert '"--mmproj"' in export
+    froms = [line.split()[1] for line in modelfile.splitlines() if line.startswith("FROM ")]
+    assert froms == ["./output/kaia_merged/kaia_merged.Q4_K_M.gguf", "./output/kaia_merged/mmproj.gguf"]
+    assert all(name.rsplit("/", 1)[1] in export for name in froms)

@@ -61,6 +61,8 @@ def test_ordinary_speech_passes_unchanged():
     ("there's a certain efficiency in it. cuts through the formality.", "stock_wisdom"),
     ("it's a trap of order and chaos, the illusion of structure. you'd hate it.", "abstract_register"),
     ("a small indulgence. a moment of respite. a welcome change from the rain.", "fragment_litany"),
+    ("it's 5:44 am cdt. still pretty early.", "clock_answer"),
+    ("i don't have a physical body or a thumb to scar. ask pixel.", "denies_the_persona"),
 ])
 def test_the_gate_names_what_it_drops(text, reason):
     assert q.clean_target(text) == (None, reason)
@@ -214,6 +216,36 @@ def test_a_review_decision_survives_a_rebuild(builder, tmp_path, monkeypatch):
     train, evaluation, report = builder.build()
     assert target not in _targets(train + evaluation)
     assert report["stages"]["dropped_by_review"] == 1
+
+
+def test_an_archive_heading_is_not_something_she_said(builder):
+    turns = builder.parse_turns("[2026-09-05 08:00:00] Ekco: coffee?\n[2026-09-05 08:00:09] Kaia: the lukewarm kind.\n"
+                                "\n# **Interactions 20260906**\n\n[2026-09-06 09:00:00] Ekco: morning")
+    assert [t.content for t in turns] == ["coffee?", "the lukewarm kind.", "morning"]
+
+
+def test_the_address_tag_is_not_a_target():
+    tag = "(speaking exclusively to starkind)"
+    assert q.clean_target(tag)[0] is None
+    assert q.clean_target(tag + "\n\nthe grinder's fussy again, but it's drinkable.")[0] == \
+        "the grinder's fussy again, but it's drinkable."
+
+
+def test_a_models_reading_is_still_offered_to_a_person(tmp_path, monkeypatch, capsys):
+    rv = _load("ft_review_by", "01g_review.py")
+    target = "second pot. the new machine pulls a decent shot."
+    review = tmp_path / "review.jsonl"
+    review.write_text(json.dumps({"key": q.review_key(target), "decision": "keep", "by": "claude"}) + "\n",
+                      encoding="utf-8")
+    monkeypatch.setattr(q, "REVIEW_FILE", review)
+    monkeypatch.setattr(rv, "targets", lambda: iter([([], target)]))
+    rv.main.__globals__["sys"].argv = ["01g_review.py", "--stats"]
+    rv.main()
+    assert "0 of 1 targets reviewed by a person" in capsys.readouterr().out
+    monkeypatch.setattr("builtins.input", lambda *a: "d")
+    rv.main.__globals__["sys"].argv = ["01g_review.py"]
+    rv.main()
+    assert q.load_reviews()[q.review_key(target)]["decision"] == "drop"
 
 
 # ── Things that must agree ───────────────────────────────────────────

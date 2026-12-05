@@ -2009,6 +2009,15 @@ Added 3 Dec, after reading the targets the gate kept:
 - **Registers that belong to the dataset only** live in `kaia_quality.DATASET_REJECT` and `abstract()`: they decide what is
   worth learning from, and must not move to `persona_register.py`, which the agent boards use at runtime.
 
+The first adapter (3 Dec, 847 targets, r=32) passed `05c` (0 of 19 interventions, stock 2) and was **not** an upgrade:
+replayed on 63 real turns with her full prompt and retrieval it read no more like her, and the fact probes fell from 33/42 to
+27/42 (an invented quote attributed, a false premise accepted, Pixel made biological). Judge an adapter by `replay_turns.py`
+with the probes, the stock model on the same turns, not by `05c` alone. About half of the targets the gate keeps are
+the butler and analyst voice in plain words, which no vocabulary rule names; a model's reading of them goes in
+`review.jsonl` with `"by"` set, and `01g_review.py` still offers those targets to a person, whose decision replaces it.
+The export writes the vision projector (`mmproj.gguf`) beside the model and the Modelfile has two `FROM` lines: a text-only
+merge swapped in for `gemma3:12b` would answer every picture blind.
+
 Only `*.py`, `Modelfile` and the directory skeletons are tracked. `dataset/`, `output/`,
 `checkpoints/`, `llama.cpp/` and every `.gguf`/`.safetensors` are git-ignored — the corpus is real
 user messages.
