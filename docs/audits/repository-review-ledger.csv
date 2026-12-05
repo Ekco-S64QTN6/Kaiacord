@@ -10,7 +10,7 @@ path,blob_sha,size_bytes,category,risk_tier,review_status,reviewed_blob_sha,evid
 .github/workflows/ttrpg-tests.yml,948c7d7ac1a14dfc6fed2df47679c29ff5f3e026,3449,configuration_or_data,high,not_reviewed,,,
 .github/workflows/unit-tests.yml,f71b5e8dbecca786348c9020564b1531cf96c7f7,4888,configuration_or_data,high,not_reviewed,,,
 .gitignore,6b8ab3f5e77984ad5cb2c26c1755c07293461a8e,2731,repository_metadata_or_other,medium,not_reviewed,,,
-CLAUDE.md,2a1a9794c172e750a9bbac2067930696cbe5f4a2,161805,documentation,low,not_reviewed,,,
+CLAUDE.md,d003d29e2d3b8e4d72628d4b9e5026f12dba7451,40044,documentation,low,not_reviewed,,,
 CONTRIBUTING.md,41f5deabcb577aa24d2ecf16e0fb8dbf8ac6c49f,5860,documentation,low,reviewed,41f5deabcb577aa24d2ecf16e0fb8dbf8ac6c49f,"Read in full 3 Dec 2026 at b28ef8a0; backticked paths, config keys and identifiers checked by script; other claims as read",
 Kaiacord.py,afeeb269e4952766c80fdeaa21f01bb92d27d6be,27951,runtime_python,high,not_reviewed,,,
 LICENSE,c3e9f3a2811e3cd2e8f8ba2073874810698ae9ed,1082,repository_metadata_or_other,medium,not_reviewed,,,
