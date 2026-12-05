@@ -571,7 +571,7 @@ class BotSpeakFilter:
 
     ADDRESSEE_NAMES = ""   # built below, after the class body is defined
 
-    # P1a — formulaic bare-addressee opener ("ekco,\n\n<body>"). The name carries
+    # Formulaic bare-addressee opener ("ekco,\n\n<body>"). The name carries
     # no information; it is a tic the model falls into on nearly every turn.
     #
     # The separator includes '.' as well as ',' and ':' — the model uses all
@@ -583,7 +583,7 @@ class BotSpeakFilter:
     RE_ONLY_ADDRESSEE = None     # ditto — "ekco," and nothing else
     RE_VOCATIVE_BAIT = None      # ditto — "do you believe, starkind, that...?"
 
-    # P3 — fictional infrastructure / sci-fi status flavour and bare stage directions.
+    # Fictional infrastructure / sci-fi status flavour and bare stage directions.
     FICTIONAL_STATUS_PATTERNS = [
         r"\bsector\s+(?:gamma|alpha|beta|delta|omega|[a-z]-?\d+)\b",
         r"\bsubnet\s+[a-z]+[- ]?\d+\b",
@@ -599,7 +599,7 @@ class BotSpeakFilter:
         r"^[ \t]*(?:pause|beat|silence|long\s+pause)[ \t]*$",
     ]
 
-    # P5 — hardware and telemetry Kaia does not have. She is a person at a desk in an
+    # Hardware and telemetry Kaia does not have. She is a person at a desk in an
     # apartment, not a datacenter, and she has no readout of her own internals.
     PHANTOM_HARDWARE_PATTERNS = [
         r"\bserver\s+racks?\b",
@@ -618,7 +618,7 @@ class BotSpeakFilter:
         r"\bcoffee\s+in\s+virtual\s+space\b",
     ]
 
-    # P6 — internal plumbing labels that must never surface as speech.
+    # Internal plumbing labels that must never surface as speech.
     #
     # Match the *diagnostic* form only: a bracketed label, an underscored
     # identifier, or an XML tag. The prompt side produces exactly those —
@@ -654,7 +654,7 @@ class BotSpeakFilter:
         r"\bscraped\s+from\s+(?:city|public)\b",
     ]
 
-    # P7 — hostility toward a user who is disengaging, deflecting or answering briefly.
+    # Hostility toward a user who is disengaging, deflecting or answering briefly.
     HOSTILITY_PATTERNS = [
         r"\bleave\s+me\s+alone\b",
         r"\bflagging\s+(?:that|this|your)\s+request\s+as\s+frivolous\b",
@@ -675,7 +675,7 @@ class BotSpeakFilter:
     RE_DIRECTIVE_LEAK = re.compile("|".join(DIRECTIVE_LEAK_PATTERNS), re.IGNORECASE)
     RE_HOSTILITY = re.compile("|".join(HOSTILITY_PATTERNS), re.IGNORECASE)
 
-    # P2 — third-person dissociation: Kaia narrating herself from outside, or
+    # Third-person dissociation: Kaia narrating herself from outside, or
     # mirroring a user who writes about themselves in the third person so that she
     # talks *about* the person she is talking *to*.
     #
@@ -705,7 +705,7 @@ class BotSpeakFilter:
         re.IGNORECASE
     )
 
-    # P8 — markdown list markers. Persona mandates plain prose only.
+    # Markdown list markers. Persona mandates plain prose only.
     RE_BOLD_ITEM_HEADER = re.compile(r'^\*\*([^*\n]{1,60}?)(?::\*\*|\*\*:)')
     RE_BULLET_LINE = re.compile(r'^[ \t]*(?:[-*\u2022\u2023\u25aa]|\d+[\.\)])[ \t]+(?=\S)', re.MULTILINE)
 
@@ -1029,18 +1029,18 @@ class BotSpeakFilter:
 
         # 3.3. Persona guards. Order matters: the directive scrub runs first, so
         # leaked plumbing never survives into a later sentence filter.
-        cleaned = cls.scrub_directive_leaks(cleaned)          # P6
-        cleaned = cls.strip_fictional_status(cleaned)         # P3
-        cleaned = cls.strip_phantom_hardware(cleaned)         # P5
-        cleaned = cls.strip_hostility(cleaned)                # P7
-        cleaned = cls.strip_self_dissociation(cleaned)        # P2
-        cleaned = cls.collapse_bullets(cleaned)               # P8
-        cleaned = cls.strip_addressee_opener(cleaned)         # P1a
+        cleaned = cls.scrub_directive_leaks(cleaned)
+        cleaned = cls.strip_fictional_status(cleaned)
+        cleaned = cls.strip_phantom_hardware(cleaned)
+        cleaned = cls.strip_hostility(cleaned)
+        cleaned = cls.strip_self_dissociation(cleaned)
+        cleaned = cls.collapse_bullets(cleaned)
+        cleaned = cls.strip_addressee_opener(cleaned)
         # Her own name as a vocative is her addressing herself ("i appreciate
         # your observation, kaia."): the name goes, the sentence stays.
         # Not inside a quotation of what someone said to her ('"be well, kaia."').
         cleaned = re.sub(r",\s*kaia(?=\s*[.!?](?![\"\u201d\u2019']))", "", cleaned, flags=re.IGNORECASE)
-        for _sig in cls.SIGNOFF_PATTERNS:                     # P1b
+        for _sig in cls.SIGNOFF_PATTERNS:
             cleaned = re.sub(_sig, '', cleaned, flags=re.IGNORECASE)
         # Removing a trailing clause leaves the comma that introduced it.
         cleaned = re.sub(r'[,;]\s*(?=\n|$)', '.', cleaned)
@@ -1389,7 +1389,7 @@ class BotSpeakFilter:
 
     @classmethod
     def strip_addressee_opener(cls, text: str) -> str:
-        """P1a — remove the formulaic bare-addressee opener.
+        """Remove the formulaic bare-addressee opener.
 
         The model opened 235 of 315 audited turns with "<name>,\n\n<body>". The name
         adds nothing (Discord already shows who is being replied to) and the repetition
@@ -1407,7 +1407,7 @@ class BotSpeakFilter:
 
     @classmethod
     def scrub_directive_leaks(cls, text: str) -> str:
-        """P6 — remove internal plumbing labels that leaked into speech.
+        """Remove internal plumbing labels that leaked into speech.
 
         These are substring-scrubbed rather than sentence-dropped because the leak is
         usually a bare label wedged into an otherwise valid sentence ("can't access it.
@@ -1434,7 +1434,7 @@ class BotSpeakFilter:
 
     @classmethod
     def strip_fictional_status(cls, text: str) -> str:
-        """P3 — drop sci-fi infrastructure flavour and bare stage directions."""
+        """Drop sci-fi infrastructure flavour and bare stage directions."""
         # Bare stage-direction lines ("pause") are their own line, not a sentence.
         text = re.sub(r'^[ \t]*(?:pause|beat|silence|long\s+pause)[ \t]*$', '',
                       text or '', flags=re.IGNORECASE | re.MULTILINE)
@@ -1442,17 +1442,17 @@ class BotSpeakFilter:
 
     @classmethod
     def strip_phantom_hardware(cls, text: str) -> str:
-        """P5 — drop claims about hardware and internal telemetry Kaia does not have."""
+        """Drop claims about hardware and internal telemetry Kaia does not have."""
         return cls._strip_matching_sentences(text, cls.RE_PHANTOM_HARDWARE, "PHANTOM_HW_GUARD")
 
     @classmethod
     def strip_hostility(cls, text: str) -> str:
-        """P7 — drop hostility aimed at users who disengage, deflect or answer briefly."""
+        """Drop hostility aimed at users who disengage, deflect or answer briefly."""
         return cls._strip_matching_sentences(text, cls.RE_HOSTILITY, "HOSTILITY_GUARD")
 
     @classmethod
     def strip_self_dissociation(cls, text: str) -> str:
-        """P2 — drop sentences where Kaia narrates herself in the third person."""
+        """Drop sentences where Kaia narrates herself in the third person."""
         return cls._strip_matching_sentences(text, cls.RE_SELF_DISSOCIATION, "DISSOCIATION_GUARD")
 
     @classmethod
@@ -1496,7 +1496,7 @@ class BotSpeakFilter:
 
     @classmethod
     def collapse_bullets(cls, text: str) -> str:
-        """P8 — collapse markdown list markers into the plain prose the persona mandates.
+        """Collapse markdown list markers into the plain prose the persona mandates.
 
         The marker is removed and the item folded into flowing text rather than the line
         being dropped, so the substance of a list survives as prose.

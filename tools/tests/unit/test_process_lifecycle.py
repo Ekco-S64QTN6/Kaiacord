@@ -1,4 +1,4 @@
-"""utils/audio/process_lifecycle: one stop sequence for every audio child (issue #46)."""
+"""utils/audio/process_lifecycle: one stop sequence for every audio child."""
 import io
 import signal
 import subprocess

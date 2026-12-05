@@ -201,7 +201,7 @@ _KB_GROUNDING_PATTERNS = [
     re.compile(r"\b(in\s+your\s+knowledge_base|in\s+your\s+knowledge\s+base|in\s+your\s+corpus|in\s+your\s+files)\b", re.IGNORECASE),
     re.compile(r"\bwhat\s+(documents|books|articles|files)\s+do\s+you\s+(have|know|keep|store|possess)\b", re.IGNORECASE),
     re.compile(r"\b(search|browse|explore)\s+(your\s+)?(knowledge_base|knowledge\s+base|corpus|archive|files)\b", re.IGNORECASE),
-    # Conversational follow-ups that bypass the above patterns (P62 — Aug 22 grounding leak)
+    # Conversational follow-ups that bypass the above patterns
     re.compile(r"\b(what|any|list|do you have)\s+(\w+\s+)?(\.rtf|\.pdf|\.md|\.txt|rtf|pdf)\s+(files?|documents?)\b", re.IGNORECASE),
     re.compile(r"\b(do you have|are there)\s+(any\s+)?(\.rtf|\.pdf|rtf|pdf)\b", re.IGNORECASE),
     re.compile(r"\bcurated\s+documents?\b", re.IGNORECASE),
@@ -952,7 +952,7 @@ class MessageProcessor:
         except Exception:
             pass  # Never let arc injection break generation
 
-        # 8a1. Desire injection (roadmap 55-4) — what she is currently short of.
+        # 8a1. Desire injection: what she is currently short of.
         # Emitted only when a need is genuinely pressing; a running commentary
         # on four floats every turn would be noise and cost budget.
         try:
@@ -1768,7 +1768,7 @@ class MessageProcessor:
                         "interesting from your actual knowledge base or recent conversations "
                         "than to fabricate a plausible-sounding scientific claim.]"
                     )
-                    log_info("P62-8: Open-ended query with no real RAG docs — injected hallucination caveat.")
+                    log_info("Open-ended query with no real RAG docs: injected the hallucination caveat.")
         except Exception:
             pass  # Never let hallucination caveat break generation
 
@@ -3013,7 +3013,7 @@ class MessageProcessor:
                     except Exception:
                         pass  # Never let mood arc break the pipeline
 
-                    # ── Desire Update (roadmap 55-4) ───────────────────────────────
+                    # ── Desire Update ───────────────────────────────────────────────
                     # An exchange discharges the social need, and a substantive or
                     # document-grounded one also discharges the intellectual need.
                     # Without this the needs vector would only ever rise.

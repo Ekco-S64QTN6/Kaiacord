@@ -399,7 +399,7 @@ async def _stop(proc: asyncio.subprocess.Process, grace: float = 8.0) -> bool:
         try:
             proc.kill()
             # Bounded: an unbounded wait here could hang the caller on a child
-            # the kernel cannot reap (issue #46).
+            # the kernel cannot reap.
             await asyncio.wait_for(proc.wait(), KILL_WAIT_S)
             return True
         except ProcessLookupError:

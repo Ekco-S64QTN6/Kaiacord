@@ -2,7 +2,7 @@
 """Run today's reply filters over what Kaia already said, where she reads it back.
 
 Her logged turns are retrieved into later prompts and her recent turns are
-shown as history, so a tic that shipped teaches the next reply. From 7 Oct the
+shown as history, so a tic that shipped teaches the next reply: the
 "(speaking exclusively to …)" note copied out of the prompt and the name-less
 grading opener ("a quiet affirmation. a measured assessment.") spread that way.
 This applies the same filters the bot now applies before sending —

@@ -1,12 +1,10 @@
 """
-Conversational Desire Engine (P54-10 / roadmap 55-4)
-====================================================
+Conversational Desire Engine
+============================
 
-The roadmap's first goal is "give Kaia internal states that drive behavior,
-not just react to it", and its success table marks *Desire & Initiative* as
-only partial: "proactive engine, but not needs-driven". The proactive engine
-picks a topic from nine sources by weighted lottery. Nothing decides whether
-she *wants* to speak, or what kind of contact she is short of.
+Internal states that drive behaviour, not just react to it. The proactive
+engine picks a topic from its sources by weighted lottery; this decides whether
+she *wants* to speak, and what kind of contact she is short of.
 
 This supplies that. Four needs rise while unmet and fall when satisfied:
 

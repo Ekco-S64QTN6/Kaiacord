@@ -193,7 +193,7 @@ class PostGenerationSafetyPipeline:
 
     @classmethod
     def strip_prompt_echo(cls, content: str, query: str) -> str:
-        """P1b — remove quoted spans that merely replay the user's own message.
+        """Remove quoted spans that merely replay the user's own message.
 
         The audited failure mode opened a turn by quoting the user back at themselves
         ("\u201cstarkind\u2019s assessment\u2026\u201d yes, you\u2019re largely summarizing his point"), often several
@@ -261,7 +261,7 @@ class PostGenerationSafetyPipeline:
 
     @classmethod
     def guard_literalism(cls, content: str, query: str) -> Optional[str]:
-        """P4 — refuse to answer obvious hyperbole or a meme as a physical emergency.
+        """Refuse to answer obvious hyperbole or a meme as a physical emergency.
 
         Returns None when the response is acceptable, or a rejection reason when the
         user was plainly joking and the model still issued emergency directives. The
@@ -292,7 +292,7 @@ class PostGenerationSafetyPipeline:
             r'\s+\d{1,2},\s+\d{4}\s+\|.*',
             '', text
         ).strip()
-        # Internal scrape/directive envelopes must never reach the user (P6).
+        # Internal scrape/directive envelopes must never reach the user.
         text = re.sub(r'\[\s*SYSTEM\s+WARNING\b[^\]]*\]', '', text, flags=re.IGNORECASE | re.DOTALL).strip()
         text = re.sub(r'\[\s*CORE_DIRECTIVE\b[^\]]*\]', '', text, flags=re.IGNORECASE | re.DOTALL).strip()
         # Step 1.5: Thought/Monologue JSON Leak Scrubber
@@ -377,7 +377,7 @@ class PostGenerationSafetyPipeline:
             return None, "Completely stripped by BotSpeakFilter"
         content = filtered_botspeak
 
-        # Step 7.5: Prompt-echo guard (P1b) and satire-literalism guard (P4).
+        # Step 7.5: Prompt-echo guard and satire-literalism guard.
         # Both need the user's query, so they run here rather than inside BotSpeakFilter.
         echoed = cls.strip_prompt_echo(content, query)
         if echoed != content:

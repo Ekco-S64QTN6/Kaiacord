@@ -22,7 +22,7 @@ each case before and after with the change in occupancy, contrast and time.
 `--fast` renders at a quarter of the resolution and a fifth of the points to
 check that a change does what was meant. It is labelled on the sheet and in
 `index.json`; compare like with like. The metrics are guardrails, not a
-verdict: look at the pictures (issue #48).
+verdict: look at the pictures.
 
 Issue #48, step 1.
 """

@@ -1095,10 +1095,9 @@ class ProactiveEngine:
             self.last_skip_reason = f"held by the unprompted limits ({detail})" if detail else "held by the unprompted limits"
             return None
 
-        # Desire gate (roadmap 55-4). The rate limiter says whether she *may*
-        # speak; this says whether she wants to. Without it the engine
-        # initiated purely because a timer elapsed, which is what the roadmap
-        # marks as "proactive engine, but not needs-driven".
+        # Desire gate. The rate limiter says whether she *may* speak; this says
+        # whether she wants to. Without it the engine initiated purely because
+        # a timer elapsed.
         try:
             from utils.core.kaia_desires import desire_engine
             if not desire_engine.wants_to_initiate():

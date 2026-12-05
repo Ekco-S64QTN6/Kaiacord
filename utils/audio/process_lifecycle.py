@@ -1,4 +1,4 @@
-"""Stopping the child processes the audio and radio code owns (issue #46).
+"""Stopping the child processes the audio and radio code owns.
 
 Records decks (ffmpeg decoders), the Strudel capture (ffmpeg from the pulse
 sink) and receiver streams (rtl_fm, kiwirecorder) each stopped their child

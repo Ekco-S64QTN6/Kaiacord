@@ -1,4 +1,4 @@
-"""Conversational Desire Engine (roadmap 55-4).
+"""Conversational Desire Engine.
 
 The roadmap's success table marked *Desire & Initiative* as partial —
 "proactive engine, but not needs-driven" — because the engine initiated when a
