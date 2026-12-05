@@ -98,7 +98,6 @@ def test_excluded_trees_are_not_audited_as_corpus():
     _f, counts = audit.audit()
     assert "_quarantine" not in counts
     assert "_ingress" not in counts
-    assert "forum_posts" not in counts
 
 
 # ── The two writer bugs ──────────────────────────────────────────────

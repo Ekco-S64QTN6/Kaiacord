@@ -310,7 +310,7 @@ class ContextEnricher:
 
     @staticmethod
     def _file_attachments(m) -> list:
-        """Attachments that are not images and can be downloaded (forum mocks cannot)."""
+        """Attachments that are not images and can be downloaded (mocks cannot)."""
         out = []
         for att in getattr(m, "attachments", None) or []:
             name = (getattr(att, "filename", "") or "").lower()

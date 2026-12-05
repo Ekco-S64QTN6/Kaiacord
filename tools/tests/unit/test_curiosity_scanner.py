@@ -11,8 +11,7 @@ def _logs(tmp_path, folder, text):
     return d
 
 
-def test_the_discord_folder_wins_over_a_forum_folder_with_the_same_name(tmp_path):
-    _logs(tmp_path, "forum_Ekco_251675", "x")
+def test_the_folder_is_found_by_id_then_by_name(tmp_path):
     chat = _logs(tmp_path, "Ekco_177011971818782721", "x")
     found = cs._find_user_log_dir("177011971818782721", "Ekco", str(tmp_path))
     assert found == str(chat)

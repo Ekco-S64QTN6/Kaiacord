@@ -1019,9 +1019,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
 
             refreshed_count = 0
             for user_dir in user_logs_dir.iterdir():
-                # Forum profiles have their own tool (compact_forum_profiles);
                 # Kaia- folders are her own channel logs, not a person.
-                if not user_dir.is_dir() or user_dir.name.startswith(('forum_', 'Kaia-', '.', '_')):
+                if not user_dir.is_dir() or user_dir.name.startswith(('Kaia-', '.', '_')):
                     continue
 
                 profile_path = user_dir / "user_profile.md"
@@ -1146,9 +1145,6 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         log_action("Starting evening reflection pass...")
         
         # 1. Gather recent interactions
-        # Her own conversations only. user_logs/forum_* holds scraped forum
-        # threads, rewritten by every scrape; counted here, a busy forum night
-        # had her journalling about strangers' posts as "today's conversations".
         def _recent_logs():
             found = []
             user_logs_dir = self.kb_dir / 'user_logs'
@@ -1156,7 +1152,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                 return found
             cutoff_12h = time.time() - (12 * 3600)
             for user_dir in user_logs_dir.iterdir():
-                if not user_dir.is_dir() or user_dir.name.startswith(('forum_', '.')):
+                if not user_dir.is_dir() or user_dir.name.startswith('.'):
                     continue
                 for p in user_dir.glob('interactions_*.md'):
                     try:

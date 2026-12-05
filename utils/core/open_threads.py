@@ -57,7 +57,7 @@ def _people() -> set[str]:
     names = set()
     try:
         for d in (KB / "user_logs").iterdir():
-            if d.is_dir() and "_" in d.name and not d.name.startswith(("social_", "forum_", "Kaia", ".")):
+            if d.is_dir() and "_" in d.name and not d.name.startswith(("social_", "Kaia", ".")):
                 base = d.name.rsplit("_", 1)[0]
                 names |= {base.lower(), base.lower().replace("_", " ")}
                 names |= {p.lower() for p in base.split("_") if len(p) > 2}

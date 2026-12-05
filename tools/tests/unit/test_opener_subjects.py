@@ -60,7 +60,7 @@ def test_dreams_profiles_and_old_news_are_not_something_she_read():
 
 def test_a_belief_about_somebody_is_not_held_recalled_or_mused(tmp_path, monkeypatch):
     (tmp_path / "Ekco_177").mkdir()
-    (tmp_path / "forum_Grimrot").mkdir()
+    (tmp_path / "Grimrot_55").mkdir()
     monkeypatch.setattr(beliefs_store, "USER_LOGS", tmp_path)
     beliefs_store._people.cache_clear()
     about = beliefs_store.about_a_person

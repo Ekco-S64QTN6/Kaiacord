@@ -123,7 +123,7 @@ def test_user_log_directory_creation_syncs_each_new_parent(tmp_path, monkeypatch
     harness.knowledge_base_dir = str(tmp_path / "knowledge_base")
     harness._existing_dir_for_id = lambda _user_id: None
 
-    path = Path(RAGPersistenceMixin._resolve_log_path(harness, "42", "Pytest", 42))
+    path = Path(RAGPersistenceMixin._resolve_log_path(harness, "Pytest", 42))
 
     assert path.parent.is_dir()
     assert synced == [tmp_path, root, root / "user_logs"]

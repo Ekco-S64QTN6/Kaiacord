@@ -121,8 +121,6 @@ async def test_followup_retry_is_registered_and_drained_during_shutdown(tmp_path
             "aethelgard_dawn_task",
             "noon_raid_task",
             "afterthought_task",
-            "forum_auto_post_task",
-            "forum_tech_support_task",
             "observation_digest_task",
             "metadata_enrichment_task",
             "dream_curation_task",

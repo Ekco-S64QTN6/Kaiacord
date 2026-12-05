@@ -7,7 +7,7 @@ The dashboard provides a real-time, high-performance terminal interface for moni
 
 ## ✨ Symmetrical Three-Column Layout
 
-The top half of the interface is split symmetrically into three vertical columns to partition system health, bot statistics, and cognitive/forum pipelines cleanly:
+The top half of the interface is split symmetrically into three vertical columns to partition system health, bot statistics, and the cognitive pipeline cleanly:
 
 ### 1. SYSTEM STATS (Left Column, 35% Width)
 Tracks hardware resource utilization:
@@ -25,13 +25,11 @@ Tracks high-level bot execution metadata:
 - **Dreams**: Number of nightly dream summaries processed.
 - **Files**: Total indexed document count across vector stores.
 
-### 3. COGNITIVE PIPELINE & FORUMS (Right Column, 32.5% Width)
-Tracks Kaia's internal cognitive layers and Project 1999 forum stats:
+### 3. COGNITIVE PIPELINE (Right Column, 32.5% Width)
+Tracks Kaia's internal cognitive layers:
 - **Active Beliefs**: Current belief count loaded from `beliefs.json` (100-cap).
 - **Memory Anchors**: Count of active episodic memory anchors (100-cap).
 - **Relationships**: Count of active user relationship affinity logs in `memory/relationships/`.
-- **Forum Drafts**: Cumulative forum response drafts created and queued for review.
-- **Approved / Rejected**: Number of drafts approved or rejected via Discord buttons.
 
 ---
 
@@ -76,10 +74,10 @@ Runs a background loop fetching system diagnostics. Specifically, a 30-second th
 - `memory/beliefs.json`
 - `memory/anchors.json`
 - `memory/relationships/` directory
-- `memory/stats.json` (persisted forum stats)
+- `memory/stats.json` (persisted message and response-time stats)
 
 ### Stats Tracker: `utils/infrastructure/monitoring/stats_tracker.py`
-Provides thread-safe atomic helpers (`StatsTracker.increment_forum_drafts()`, etc.) to count forum actions.
+Provides thread-safe helpers (`StatsTracker.increment_messages()`, `record_response_time()`, `set_stat()`) for the bot's counters.
 
 ## The DJ booth
 

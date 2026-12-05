@@ -57,7 +57,7 @@ flowchart TD
 ### 2. Retrieval (`kaia_rag_query.py`)
 - **Routing**: the turn's intent picks the indices. A question about a person, a book or a fact
   searches knowledge, logs and profiles; an error or crash question searches knowledge (where the
-  wiki and troubleshooting guides are) and logs; a dream question only her dreams; small talk
+  guides are) and logs; a dream question only her dreams; small talk
   only profiles and logs. A short request naming a document (30 words or fewer) returns that
   document instead, its opening, its end and the chunks nearest what was asked of it; a long message
   sharing two words with a title is not a request for it.
@@ -92,7 +92,7 @@ flowchart TD
 
 ### 3. Into the prompt (`context_optimizer.py`)
 Each retrieved chunk is labelled by what it is, because the label is how she knows whether she
-said it, thought it or read it: `CONVERSATION HISTORY` (with speaker and date), `FORUM POST`,
+said it, thought it or read it: `CONVERSATION HISTORY` (with speaker and date),
 `USER PROFILE SUMMARY`, `CONVERSATION SNAPSHOT`, `INTERNAL REFLECTION (DREAM)` for her
 reflections, `YOUR OWN NOTE`, and `<recorded_knowledge>` for documents and the source fragment a
 dream was about. Whatever does not fit the retrieval budget is dropped here; there is no second
@@ -118,10 +118,10 @@ scoping depend on the wording.
 
 | Index Type | Source Path | Purpose |
 |:-----------|:------------|:--------|
-| `user_profiles` | `knowledge_base/user_logs/*/user_profile.md` | Summarised facts about specific users, Discord and forum |
+| `user_profiles` | `knowledge_base/user_logs/*/user_profile.md` | Summarised facts about specific users |
 | `logs` | `knowledge_base/user_logs/` | Raw conversation history |
 | `dreams` | `knowledge_base/kaia_dreams/` | Nightly reflections, plus `consolidated/` — one document per book, person and topic |
-| `knowledge` | everything else indexed: `books/`, `documents/`, `news/`, `wiki/`, `troubleshooting/`, `transcripts/`, `kaia_notes/`, `runtime/` | Books and documents, news, the P99 wiki and guides, her notes, and `!snapshot` conversations |
+| `knowledge` | everything else indexed: `books/`, `documents/`, `news/`, `transcripts/`, `kaia_notes/`, `runtime/` | Books and documents, news, transcripts, her notes, and `!snapshot` conversations |
 
 There are four populated indices, not one per folder — `index_types` in
 `kaia_rag_indexer` still creates a fifth, `persona`, which stays empty because the
@@ -131,10 +131,8 @@ version of this table named `knowledge_base/user_profiles/`,
 ever existed; the folder layout is in `knowledge_base/README.md` and the code
 wins over both.
 
-Three trees are deliberately **not** indexed — `_ingress/` (staging),
-`_quarantine/` (pulled out of the corpus), `forum_posts/` (scraped threads,
-excluded from global retrieval so strangers' claims cannot surface as fact) —
-along with any dot-directory, which is where compaction and consolidation keep
+Two trees are deliberately **not** indexed — `_ingress/` (staging) and
+`_quarantine/` (pulled out of the corpus) — along with any dot-directory, which is where compaction and consolidation keep
 the originals they superseded, and `news_summary_*`, the `!news` quick reference
 that condenses the same day's brief.
 

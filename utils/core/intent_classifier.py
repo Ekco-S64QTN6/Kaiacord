@@ -26,7 +26,7 @@ RE_THINK_BLOCK = re.compile(r'<think>[\s\S]*?</think>')
 
 _SOFTWARE = (r"(?:code|script|python|bot|app|program|software|client|server|install(?:er)?|driver|windows|linux|gpu|cpu|"
              r"logs?|ram|compiler?|build|patch|update|function|stack|kernel|browser|docker|ollama|api|eqgame|everquest|"
-             r"p99|wine|directx|dgvoodoo|launcher|desktop|pc|computer|laptop|dashboard|command|database|sql|plugin|"
+             r"wine|directx|dgvoodoo|launcher|desktop|pc|computer|laptop|dashboard|command|database|sql|plugin|"
              r"firmware|the game|my game|the site|website)")
 
 

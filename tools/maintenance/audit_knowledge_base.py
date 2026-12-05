@@ -7,12 +7,11 @@ tool exists so the checking does not depend on someone remembering to look.
 
 Every check below corresponds to something real:
 
-  duplicates        76 byte-identical forum logs across 34 directories — the
-                    scraper's dedup read only *today's* file, so a post seen
-                    yesterday was written again in full
-  thin pages        an 8-word wiki page filed as "WinEQ Installation and
-                    Configuration"; it wins retrieval on the title and then
-                    answers nothing
+  duplicates        76 byte-identical logs across 34 directories — a scraper's
+                    dedup read only *today's* file, so a post seen yesterday
+                    was written again in full
+  thin pages        an 8-word page filed under a guide's title; it wins
+                    retrieval on the title and then answers nothing
   disambiguation    a stub pointing at two other pages, indexed as a guide
   replacement char  46 literal U+FFFD baked in by a decode with errors="replace"
   frontmatter       369 news files with none at all; 308 user logs with an empty
@@ -46,16 +45,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 KB = Path("knowledge_base")
 
-# Not corpus: staging, quarantine, the forum bulk archive, and anything hidden.
-NOT_CORPUS = {"_ingress", "_quarantine", "forum_posts"}
+# Not corpus: staging, quarantine, and anything hidden.
+NOT_CORPUS = {"_ingress", "_quarantine"}
 
-# `forum_posts` is excluded above because the curated-corpus checks do not apply
-# to scraped threads: they are short by nature, duplicated by nature, and carry
-# no hand-written summary. Forum drafting reads these threads directly, so a
-# mechanical fault there reaches her
-# answers exactly like one anywhere else — and 4,516 files were invisible to
-# every check. The integrity checks below run over it; the quality ones do not.
-MECHANICAL_ONLY = {"forum_posts"}
 QUICK_REFERENCE = "news_summary_"
 
 # Below this a page carries no answer worth retrieving.
@@ -63,8 +55,7 @@ MIN_BODY_WORDS = 60
 
 # Folders whose files are expected to carry full frontmatter. `news` is listed
 # because it should and does not; that gap is the point of reporting it.
-WANT_FRONTMATTER = {"books", "documents", "news", "wiki", "troubleshooting",
-                    "transcripts"}
+WANT_FRONTMATTER = {"books", "documents", "news", "transcripts"}
 
 # These are *created* with `summary: ""` — a daily log cannot summarise a day
 # that has not happened, and a dream is written before anything reads it. The
@@ -74,18 +65,17 @@ WANT_FRONTMATTER = {"books", "documents", "news", "wiki", "troubleshooting",
 BACKFILL_PENDING = {"user_logs", "kaia_dreams"}
 
 # Converted prose, where a private-use codepoint is a font's ligature the
-# extraction lost. Transcripts and forum posts are left out: users paste
-# terminal prompts, and Powerline glyphs there are what they typed.
-PROSE = {"books", "documents", "wiki", "transcripts"}
+# extraction lost. Logs are left out: users paste terminal prompts, and
+# Powerline glyphs there are what they typed.
+PROSE = {"books", "documents", "transcripts"}
 
 # A file younger than this with blank metadata has not met a nightly pass yet.
 FRESH_S = 36 * 3600
 
 FIXES = {
-    "duplicates": "kaia_forum dedup now spans every dated file; "
-                  "tools/maintenance/compact_forum_profiles.py --apply --prune folds the rest",
-    "thin": "scrape_p99_wiki.py now refuses them; move existing ones to _quarantine/thin_pages/",
-    "disambiguation": "scrape_p99_wiki.py now refuses them",
+    "duplicates": "keep the earliest copy and delete the rest",
+    "thin": "move them to _quarantine/thin_pages/",
+    "disambiguation": "move them to _quarantine/thin_pages/",
     "replacement_char": "re-ingest the source; errors='replace' bakes the loss in permanently",
     "no_frontmatter": "tools/maintenance/enrich_metadata.py --category all --apply",
     "empty_metadata": "tools/maintenance/enrich_metadata.py --category all --apply",
@@ -112,16 +102,9 @@ def corpus_files():
 
 
 def mechanical_only_files():
-    """Files the quality checks deliberately skip but the integrity checks cover."""
-    for name in sorted(MECHANICAL_ONLY):
-        d = KB / name
-        if not d.is_dir():
-            continue
-        for f in sorted(d.rglob("*.md")):
-            if any(p.startswith(".") for p in f.relative_to(KB).parts):
-                continue
-            yield name, f
-    # The !news quick reference: not indexed, read line by line, no frontmatter.
+    """Files the quality checks deliberately skip but the integrity checks cover:
+    the !news quick reference, which is not indexed, is read line by line and
+    has no frontmatter."""
     for f in sorted((KB / "news").rglob(f"{QUICK_REFERENCE}*.md")):
         yield "news", f
 
@@ -138,12 +121,7 @@ def split_frontmatter(text: str):
 
 
 def lost_here(rel: str, text: str) -> int:
-    """U+FFFD this pipeline introduced. Project 1999's forum itself serves an
-    emoji its database could not store as `&#65533;&#65533;`, so in anything
-    scraped from it a *pair* is the source's loss, not ours, and no re-scrape
-    recovers it. Everything else counts."""
-    if rel.startswith(("forum_posts/", "user_logs/forum_")):
-        text = text.replace("\ufffd\ufffd", "")
+    """U+FFFD this pipeline introduced."""
     return text.count("\ufffd")
 
 
@@ -221,7 +199,7 @@ def audit():
 
         if "intended to disambiguate" in low or low.strip().startswith("#redirect"):
             findings["disambiguation"].append(rel)
-        elif folder in ("wiki", "troubleshooting", "books") and words < MIN_BODY_WORDS:
+        elif folder == "books" and words < MIN_BODY_WORDS:
             findings["thin"].append(f"{rel} ({words}w)")
 
         # kaia_dreams must contain reflections, not transcripts.

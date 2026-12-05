@@ -32,7 +32,7 @@ TOOLS = sorted(
 # these had no argparse, so the argument was ignored and the script simply RAN
 # — four of them rewrote `knowledge_base/user_logs/` in place. An
 # earlier version of this file did exactly that and stripped the identity
-# frontmatter off every forum profile, twice, while claiming to be a read-only
+# frontmatter off eight profiles, twice, while claiming to be a read-only
 # check.
 #
 # `exec_module` under a name other than "__main__" runs the whole import block —
@@ -128,8 +128,8 @@ def test_no_corpus_writer_builds_frontmatter_with_an_f_string():
     """`f'keywords: [{", ".join(keywords)}]'` turned a block list into a flow
     sequence full of `- ` entries and left 1,074 of 6,741 corpus files — 16% —
     unparseable. `f'title: "{title}"'` breaks the same way on the first quote,
-    and the values are forum thread titles, Discord display names and book
-    titles that nobody controls.
+    and the values are thread titles, Discord display names and book titles
+    that nobody controls.
 
     Nothing downstream catches it: the RAG indexer reads frontmatter with line
     regexes rather than a YAML parser, so retrieval keeps working while the
@@ -203,8 +203,8 @@ def test_no_corpus_write_bypasses_the_atomic_helper():
     An interrupted rewrite raises nothing anywhere — it leaves a truncated
     document that the next sweep indexes, that retrieval will serve, and that is
     indistinguishable from a file which was simply short. A September 2026 sweep
-    converted 35 of these; two grew back, including the forum listing rewritten
-    on every scrape.
+    converted 35 of these; two grew back, including a listing rewritten on
+    every scrape.
 
     Matched on the surrounding lines rather than by resolving the path, so a
     write into a variable holding a corpus directory still counts.
@@ -302,8 +302,8 @@ def test_clean_hallucinations_never_moves_a_turn_to_another_speaker():
 
 
 def test_enrich_kb_metadata_reads_frontmatter_only_at_the_top(tmp_path, monkeypatch):
-    """Splitting on any "---" line parsed a post between thread separators as
-    YAML; the rewrite also added a blank line before the body each time."""
+    """Splitting on any "---" line parsed the text between two rules as YAML;
+    the rewrite also added a blank line before the body each time."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("ekm", "tools/maintenance/enrich_kb_metadata.py")
     ekm = importlib.util.module_from_spec(spec)
@@ -311,9 +311,9 @@ def test_enrich_kb_metadata_reads_frontmatter_only_at_the_top(tmp_path, monkeypa
     written = {}
     monkeypatch.setattr(ekm, "rewrite_if_unchanged", lambda p, was, now: written.__setitem__(p, now) or True)
     monkeypatch.setattr(ekm, "DRY_RUN", False)
-    no_front = tmp_path / "thread.md"
+    no_front = tmp_path / "interactions_20260920.md"
     no_front.write_text("# **A walkthrough**\n\n## Post #1\n\nfirst: post\n\n---\n\nsecond: post\n\n---\n")
-    ekm.enrich_file(str(no_front), "forum_posts")
+    ekm.enrich_file(str(no_front), "user_logs")
     out = written[str(no_front)]
     assert "title: A walkthrough" in out and out.endswith("---\n\nsecond: post\n\n---\n")
     front = tmp_path / "log.md"
@@ -332,17 +332,6 @@ def test_retitle_documents_writes_frontmatter_a_parser_reads():
                               category="Sci-Fi")
     data = yaml.safe_load(front.strip("-\n"))
     assert data == {"title": 'The "Real" \\1 Story: Part 2', "summary": "s", "category": "Sci-Fi"}
-
-
-def test_tidy_troubleshooting_sets_a_field_holding_json_escapes():
-    import importlib.util
-    import json
-    import yaml
-    spec = importlib.util.spec_from_file_location("tt", "tools/maintenance/tidy_troubleshooting.py")
-    tt = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tt)
-    out = tt.set_field("---\nsummary: old\n---", "summary", json.dumps("the client’s crash"))
-    assert yaml.safe_load(out.strip("-\n"))["summary"] == "the client’s crash"
 
 
 def test_repair_frontmatter_leaves_a_body_opening_on_a_rule_alone():
@@ -378,22 +367,11 @@ def test_the_self_model_hears_everyone_recent_not_the_first_names(tmp_path):
     from datetime import datetime
     from utils.core import self_model
     today = datetime.now().strftime("%Y%m%d")
-    for name in ("Aaron_1", "Bea_2", "Zed_3", "forum_Stranger_4", "injected_Fake_5", "Kaia-opolis_6"):
+    for name in ("Aaron_1", "Bea_2", "Zed_3", "injected_Fake_5", "Kaia-opolis_6"):
         d = tmp_path / name
         d.mkdir()
         (d / f"interactions_{today}.md").write_text("OLDEST TURN\n" + "x" * 5000 + "\nNEWEST TURN\n")
     out = self_model.gather_logs(tmp_path, budget=6500)
     assert all(f"[{n} —" in out for n in ("Aaron", "Bea", "Zed"))
-    assert not any(n in out for n in ("Stranger", "Fake", "Kaia-"))
+    assert not any(n in out for n in ("Fake", "Kaia-"))
     assert "NEWEST TURN" in out and "OLDEST TURN" not in out
-
-
-def test_tech_synthesis_retries_a_file_that_errored():
-    import importlib.util
-    from pathlib import Path
-    spec = importlib.util.spec_from_file_location("stk", "tools/social/synthesize_technical_knowledge.py")
-    stk = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(stk)
-    files = [Path(n) for n in ("a.md", "b.md", "c.md", "d.md")]
-    ck = {"a.md": "SYNTHESIZED", "b.md": "NO_DATA", "c.md": "ERROR: timed out"}
-    assert [f.name for f in stk.pending(files, ck)] == ["c.md", "d.md"]

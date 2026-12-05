@@ -85,7 +85,6 @@ class BotState:
         # Curiosity injection: tracks when we last sent a follow-up prompt per user
         # Format: { "user_id_str": unix_timestamp_float }
         self.curiosity_last_sent: dict = {}
-        self.forum_reply_times: dict = {}  # {thread_id_str: float timestamp}
 
         # Per-user relationship state — persisted across restarts.
         # Schema per user_id key:
@@ -143,7 +142,6 @@ class BotState:
                         self.curiosity_last_sent = state.get('curiosity_last_sent', {})
                         self.last_evening_reflection = state.get('last_evening_reflection', "")
                         self.last_dawn_date = state.get('last_dawn_date', "")
-                        self.forum_reply_times = state.get('forum_reply_times', {})
                         self.relationships = state.get('relationships', {})
                         self.pending_afterthoughts = state.get('pending_afterthoughts', [])
                         self.unprompted_last_sent = float(state.get('unprompted_last_sent', 0.0))
@@ -381,7 +379,6 @@ class BotState:
                             'curiosity_last_sent': copy.deepcopy(dict(self.curiosity_last_sent)),
                             'last_evening_reflection': self.last_evening_reflection,
                             'last_dawn_date': self.last_dawn_date,
-                            'forum_reply_times': copy.deepcopy(dict(self.forum_reply_times)),
                             'relationships': copy.deepcopy(dict(self.relationships)),
                             'pending_afterthoughts': copy.deepcopy(list(self.pending_afterthoughts)),
                             'channel_last_activity': {

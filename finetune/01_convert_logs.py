@@ -40,8 +40,7 @@ are not used: beliefs are notes ("shifted from naive belief to a more
 tempered expectation"), not speech, and the identity stream repeats itself
 night after night. Twelve hand-written identity answers go into train only.
 
-Not read: `forum_*` folders (strangers' posts and drafts written for a forum),
-`Kaia-*` folders (her own channel posts, which have no one to answer), and
+Not read: `Kaia-*` folders (her own channel posts, which have no one to answer), and
 `injected_*` files (memory injections, not conversation).
 """
 from __future__ import annotations
@@ -84,7 +83,7 @@ SYSTEM_PROMPT = (
     "workspace: cluttered desk, robotic cat named pixel in the corner, 20gal planted tank along the wall."
 )
 
-SKIP_DIR_PREFIXES = ("forum_", "Kaia-")
+SKIP_DIR_PREFIXES = ("Kaia-",)
 
 _TIMESTAMPED = re.compile(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s+([^:\n]+):\s?(.*)$")
 _DAY_HEADING = re.compile(r"^#+ \**Interactions \d{8}\**$", re.I)

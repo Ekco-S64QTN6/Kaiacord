@@ -3,7 +3,7 @@
 
 `detect_event_type` used to match substrings over the whole enriched turn, so
 "actually" was a correction, "fair enough" was friction, and fetched pages and
-forum thread dumps counted as the user speaking. Those events are still in
+quoted threads counted as the user speaking. Those events are still in
 memory/relationships/ and still ranked into her relationship notes.
 
 Repair and friction events are kept only if the detector finds the same type in

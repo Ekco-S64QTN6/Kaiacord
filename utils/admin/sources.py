@@ -169,8 +169,6 @@ def _names() -> dict:
     out = {}
     for d in glob.glob(str(KB / "user_logs" / "*_*")):
         base = os.path.basename(d)
-        if base.startswith("forum_"):
-            continue
         name, _, uid = base.rpartition("_")
         if uid.isdigit():
             out[uid] = name.replace("_", " ")
@@ -241,8 +239,6 @@ def voice() -> dict:
     people: dict = defaultdict(lambda: defaultdict(int))
     for d in glob.glob(str(KB / "user_logs" / "*" / "interactions_*.md")):
         person = os.path.basename(os.path.dirname(d))
-        if person.startswith("forum_"):
-            continue
         try:
             text = open(d, encoding="utf-8", errors="replace").read()
         except OSError:
@@ -297,11 +293,11 @@ def voice() -> dict:
                      "tag_pct": round(100 * b["tag"] / n, 1) if n else None,
                      "cut_pct": round(100 * b["cut"] / n, 1) if n else None})
     return {"days": rows, "people_by_day": {d: dict(v) for d, v in people.items()},
-            "source": ["knowledge_base/user_logs/*/interactions_*.md (people only)"]}
+            "source": ["knowledge_base/user_logs/*/interactions_*.md"]}
 
 
 def _voice_paths() -> list:
-    return [p for p in glob.glob(str(KB / "user_logs" / "*" / "interactions_*.md")) if "/forum_" not in p]
+    return glob.glob(str(KB / "user_logs" / "*" / "interactions_*.md"))
 
 
 # ── Corpus and index ────────────────────────────────────────────────
@@ -343,15 +339,12 @@ def corpus() -> dict:
 
 def social() -> dict:
     boards = _jsonl(MEM / "agent_boards" / "log.jsonl")
-    forum = _jsonl(MEM / "forum_moderation_log.jsonl")
     def detail(r):
         text = r.get("text") or r.get("error") or r.get("why") or ""
         return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(text))).strip()[:200]
     return {"boards": [[r.get("ts"), r.get("board"), r.get("event"), r.get("count"), detail(r),
                         r.get("where")] for r in boards if r.get("ts")],
-            "forum": [[_ts(r.get("timestamp")), r.get("action"), r.get("forum_type"), (r.get("thread_title") or "")[:120]]
-                      for r in forum],
-            "source": ["memory/agent_boards/log.jsonl", "memory/forum_moderation_log.jsonl"]}
+            "source": ["memory/agent_boards/log.jsonl"]}
 
 
 def radio() -> dict:
@@ -538,7 +531,7 @@ def config_summary() -> dict:
         return a
     merged = deep(merged, out["kaia.yaml"])
     pick = lambda path: _dig(merged, path)
-    flags = {k: pick(k) for k in ("forum.enabled", "bluesky.enabled", "x_twitter.enabled", "agent_boards.enabled",
+    flags = {k: pick(k) for k in ("bluesky.enabled", "x_twitter.enabled", "agent_boards.enabled",
                                    "unprompted.enabled", "unprompted.max_per_day", "dream_mode.enabled",
                                    "features.self_model_injection", "features.constitution_injection",
                                    "performance.max_context_tokens", "radio.enabled", "music.records_kaia_hands")}

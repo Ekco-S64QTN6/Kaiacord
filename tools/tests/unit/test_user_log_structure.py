@@ -24,8 +24,7 @@ PREAMBLE = re.compile(r"(here'?s the cleaned|adhering to your instructions|"
 
 
 def _discord_logs():
-    files = [f for f in LOGS.glob("*/interactions_*.md")
-             if not f.parent.name.startswith("forum_")]
+    files = list(LOGS.glob("*/interactions_*.md"))
     if not files:
         pytest.skip("no Discord interaction transcripts in this checkout")
     return files
@@ -214,7 +213,7 @@ def test_each_active_user_folder_has_a_readable_index():
     idx = _mod("tools/maintenance/build_user_folder_index.py", "folderidx")
     checked = 0
     for d in LOGS.iterdir():
-        if not d.is_dir() or d.name.startswith("forum_"):
+        if not d.is_dir():
             continue
         if not any(d.glob("interactions_*.md")):
             continue

@@ -77,30 +77,25 @@ class InnerMonologue:
 
         # Collect recent messages across all channels. Two properties matter:
         #
-        # 1. Forum threads must be filtered out. `channel_memory` is shared and
-        #    `forum_drafting.seed_thread_history` seeds threads into it under an
-        #    int key, indistinguishable from a channel id, with turns formatted
-        #    exactly like Discord ones — so unfiltered, "your Discord server" is
-        #    mostly the forum.
+        # 1. Conversations from elsewhere must be filtered out. `channel_memory`
+        #    is shared, and a board or feed conversation is seeded into it under
+        #    an int key, indistinguishable from a channel id, with turns
+        #    formatted exactly like Discord ones.
         # 2. The tail must be sorted by time. Taken from a concatenation in dict
         #    order, whichever channel was inserted last supplies every line, and
         #    every thought comes out about the same person.
         collected = []
         for channel_id, messages in channel_memory.items():
-            # Ground truth beats a marker. `seed_thread_history` now tags forum
-            # turns `external`, but turns seeded *before* that was added are
-            # still sitting in the persisted bot_state.json carrying no tag —
-            # two of four forum channels, 19 turns, which is how a thought
-            # about a forum poster reached the log hours after the fix landed.
-            # If the caller can ask Discord whether a channel exists, that
-            # answer covers legacy entries the marker cannot.
+            # Ground truth beats a marker: turns seeded before the `external`
+            # tag existed carry none. If the caller can ask Discord whether a
+            # channel exists, that answer covers them.
             if is_discord_channel is not None:
                 try:
                     if not is_discord_channel(channel_id):
                         continue
                 except Exception as exc:
-                    # An unverified channel may be a legacy forum thread or a
-                    # private conversation. Public monologue generation fails
+                    # An unverified channel may be an outside conversation or a
+                    # private one. Public monologue generation fails
                     # closed when the identity check cannot establish that it
                     # is a real Discord channel.
                     log_debug(
@@ -110,7 +105,7 @@ class InnerMonologue:
                     continue
             for msg in list(messages)[-5:]:
                 if msg.get("external") or msg.get("private"):
-                    continue  # a forum/social turn, or a DM: not for a public thought
+                    continue  # a board/social turn, or a DM: not for a public thought
                 role = msg.get("role", "")
                 content = msg.get("content", "")
                 if role == "user" and content:

@@ -247,7 +247,7 @@ def estimate_sentiment(text: str) -> float:
 
 # Signals are whole phrases matched on word boundaries, against the speaker's
 # own words only. Substring matching made "actually" a correction and "enough"
-# (as in "fair enough") friction, and scanned fetched web pages and forum
+# (as in "fair enough") friction, and scanned fetched web pages and quoted
 # threads as if the user had written them: of 190 stored repair and friction
 # events, most were ordinary remarks or someone else's text. A repair event
 # carries the heaviest weight and tops the relationship notes in her prompt,

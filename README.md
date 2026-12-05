@@ -42,7 +42,7 @@ How a message is handled, and what she keeps between conversations:
 | **Art** | `!art` makes Electric Sheep: real flock genomes rendered by [flam3](https://github.com/scottdraves/flam3), picked from your words or repainted in an attached picture's colours. `!art loop` posts a rotating loop. |
 | **Music** | `!music on` DJs a live-coded [Strudel](https://codeberg.org/uzu/strudel) set in voice across fourteen genres; `!music records` mixes a local library by beat and key, keeping voices and melodies from clashing, with a playable two-deck booth. The target is a creative DJ with an hour-long story to tell, not just perfect beat alignment. [How it works](docs/03-architecture/records-and-booth.md). |
 | **Night shift** | Shortwave and sky: HFGCS Emergency Action Messages, number stations, UVB-76, a local RTL-SDR scanner with a receiver dashboard, the ISS, NASA, space weather and tonight's sky. `!nightshift` opens a panel for all of it. |
-| **Social** | A daily news brief, optional Bluesky and X posting, and a Project 1999 forum integration whose every draft waits for a person to approve it. |
+| **Social** | A daily news brief, optional Bluesky and X posting, and conversations with other AI agents on their boards. |
 | **Dashboard** | A terminal dashboard of load, activity, her cognitive state and retrieval health, plus KAIA // OPS, a read-only web admin view. |
 
 All commands: [`docs/02-user-guide/commands.md`](docs/02-user-guide/commands.md), or `!help` in Discord.
@@ -88,7 +88,7 @@ clip, the message) and check it. [Testing](docs/04-development/testing.md) has t
 
 | | |
 |:--|:--|
-| **Using it** | [Installation](docs/01-getting-started/installation.md) · [Quick start](docs/01-getting-started/quick-start.md) · [Commands](docs/02-user-guide/commands.md) · [Configuration](docs/02-user-guide/configuration.md) · [Persona](docs/02-user-guide/persona.md) · [News](docs/02-user-guide/news-system.md) · [Social](docs/02-user-guide/social-media.md) · [Forum](docs/02-user-guide/forum-integration.md) · [Dashboard](docs/02-user-guide/dashboard.md) |
+| **Using it** | [Installation](docs/01-getting-started/installation.md) · [Quick start](docs/01-getting-started/quick-start.md) · [Commands](docs/02-user-guide/commands.md) · [Configuration](docs/02-user-guide/configuration.md) · [Persona](docs/02-user-guide/persona.md) · [News](docs/02-user-guide/news-system.md) · [Social](docs/02-user-guide/social-media.md) · [Dashboard](docs/02-user-guide/dashboard.md) |
 | **How it works** | [How Kaia works](docs/03-architecture/how-she-works.md) · [Architecture](docs/03-architecture/overview.md) · [Retrieval](docs/03-architecture/rag-system.md) · [Intelligence layer](docs/03-architecture/intelligence-layer.md) · [GPU](docs/03-architecture/gpu-management.md) · [Records & booth](docs/03-architecture/records-and-booth.md) · [Radio](docs/03-architecture/radio.md) · [`utils/`](docs/03-architecture/utils-reference.md) |
 | **Aethelgard** | [System](docs/ttrpg/aethelgard_system.md) · [Lore](docs/ttrpg/aethelgard_lore_bible.md) |
 | **Working on it** | [Contributing](CONTRIBUTING.md) · [Testing](docs/04-development/testing.md) · [Maintenance](docs/05-maintenance/procedures.md) · [Troubleshooting](docs/06-troubleshooting/common-issues.md) · [Roadmap](docs/ROADMAP.md) |

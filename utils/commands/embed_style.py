@@ -127,13 +127,10 @@ def describe_source(source: str) -> str:
 
     if top == "user_logs" and len(parts) >= 3:
         folder = parts[1]
-        forum = folder.startswith("forum_")
-        person = folder[len("forum_"):] if forum else folder
-        person = person.rsplit("_", 1)[0].replace("_", " ") if "_" in person else person
-        where = " (forum)" if forum else ""
+        person = folder.rsplit("_", 1)[0].replace("_", " ") if "_" in folder else folder
         if name == "user_profile.md":
-            return f"👤 {person}{where} · profile"
-        return _with(f"💬 {person}{where} · chat")
+            return f"👤 {person} · profile"
+        return _with(f"💬 {person} · chat")
     if top == "news":
         if stem.startswith("tech_digest"):
             return _with("💻 Tech digest")
@@ -143,9 +140,8 @@ def describe_source(source: str) -> str:
     if top == "books":
         title = stem[len("Book - "):] if stem.startswith("Book - ") else stem
         return f"📖 {shorten(title, 70)}"
-    icons = {"wiki": "📚", "troubleshooting": "🛠️", "transcripts": "🎬",
-             "documents": "📄", "runtime": "🗂️"}
-    # "<Topic> - <Title>" and "Project 1999 Wiki - <Page>": the title is the name.
+    icons = {"transcripts": "🎬", "documents": "📄", "runtime": "🗂️"}
+    # "<Topic> - <Title>": the title is the name.
     title = stem.split(" - ", 1)[1] if " - " in stem else stem
     return f"{icons.get(top, '📄')} {shorten(title.replace('_', ' '), 70)}"
 

@@ -48,7 +48,7 @@ _ABOUT_SOMEBODY = re.compile(
 def _people(_stamp: int) -> tuple:
     names = []
     for folder in USER_LOGS.iterdir() if USER_LOGS.is_dir() else ():
-        if folder.is_dir() and not folder.name.startswith((".", "social_", "forum_", "Kaia")):
+        if folder.is_dir() and not folder.name.startswith((".", "social_", "Kaia")):
             name = folder.name.rsplit("_", 1)[0].replace("_", " ").strip()
             if len(name) >= 4:
                 names.append(name)

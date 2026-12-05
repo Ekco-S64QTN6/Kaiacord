@@ -190,9 +190,6 @@ def _gather_system_telemetry() -> Dict[str, Any]:
     """Gather metrics from stats.json, mood_state.json, and bot_state.json."""
     telemetry = {
         "total_messages": 0,
-        "forum_drafts": 0,
-        "forum_approved": 0,
-        "forum_rejected": 0,
         "kaia_coherence": 0.87,
         "kaia_engagement": 0.59,
         "valence": 0.1,
@@ -207,9 +204,6 @@ def _gather_system_telemetry() -> Dict[str, Any]:
             with open(stats_path, 'r', encoding='utf-8') as f:
                 s = json.load(f)
                 telemetry["total_messages"] = s.get('total_messages', 0)
-                telemetry["forum_drafts"] = s.get('forum_drafts', 0)
-                telemetry["forum_approved"] = s.get('forum_approved', 0)
-                telemetry["forum_rejected"] = s.get('forum_rejected', 0)
         except Exception:
             pass
 
@@ -347,12 +341,7 @@ def _build_telemetry_embed(t: Dict[str, Any]) -> discord.Embed:
     )
     embed.add_field(name="⚡ Coherence & Engagement", value=coherence_block, inline=False)
 
-    # Bot & Forum Activity
-    approval_pct = (t['forum_approved'] / t['forum_drafts'] * 100) if t['forum_drafts'] > 0 else 0
-    bot_block = (
-        f"• **Total Processed Messages**: `{t['total_messages']:,}`\n"
-        f"• **Forum Moderation Queue**: `{t['forum_drafts']} Drafts` │ `{t['forum_approved']} Approved` ({approval_pct:.1f}%)"
-    )
+    bot_block = f"• **Total Processed Messages**: `{t['total_messages']:,}`"
     embed.add_field(name="📊 Operational Activity", value=bot_block, inline=False)
 
     embed.set_footer(text="Kaiacord System Telemetry  │  Production Grade S")

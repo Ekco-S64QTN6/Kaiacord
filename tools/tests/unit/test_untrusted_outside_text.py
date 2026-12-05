@@ -54,26 +54,6 @@ def test_a_new_bookmark_tag_colour_must_be_a_hex_colour(monkeypatch):
     assert saved["tags"]["t"] == bookmarks.DEFAULT_COLOR
 
 
-def test_forum_history_frontmatter_survives_a_quote_in_the_name(tmp_path):
-    import types
-    import yaml
-    from utils.social.kaia_forum import ForumClient
-    fake = types.SimpleNamespace(USER_LOGS_DIR=tmp_path)
-    path = ForumClient.save_user_post_history(
-        fake, 'Bob "the" Builder', 7, {"rank": "Elder: 1"}, [])
-    head = Path(path).read_text(encoding="utf-8").split("---")[1]
-    assert yaml.safe_load(head)["username"] == 'Bob "the" Builder'
-
-
-def test_a_forum_name_that_is_a_path_is_not_made_a_directory(tmp_path):
-    import types
-    from utils.social.kaia_forum import ForumClient
-    fake = types.SimpleNamespace(USER_LOGS_DIR=tmp_path)
-    ForumClient.update_forum_user_profiles(
-        fake, [{"author": "../../x", "user_id": 1, "post_id": 9, "content": "hi"}])
-    assert list(tmp_path.iterdir()) == []
-
-
 def test_a_correction_with_an_apostrophe_cannot_break_the_summary():
     import yaml
     from tools.maintenance.transcript_names import apply_corrections

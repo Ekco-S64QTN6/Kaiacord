@@ -24,7 +24,6 @@ DASHBOARD_SOURCES = frozenset({
     "memory/stats.json",
     "memory/generation_log.jsonl",
     "memory/security_dogtag_replay.jsonl",
-    "memory/forum_moderation_log.jsonl",
     "memory/growth_log.jsonl",
     "logs/kaiacord.log",
 })

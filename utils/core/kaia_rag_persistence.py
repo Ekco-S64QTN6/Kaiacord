@@ -30,8 +30,6 @@ from utils.infrastructure.system.yaml_config import config
 from utils.core.hallucination_detector import HallucinationDetector
 from utils.core.kaia_rag_retriever import sanitize_log_content, thread_safe_rag_operation
 
-from utils.social.kaia_identities import registry
-
 
 _TURN_STAMP = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?)\](?= [^:\n]{1,40}:)", re.M)
 
@@ -126,8 +124,7 @@ class RAGPersistenceMixin:
         file_io_args = None
         with self._data_lock:
             try:
-                canonical_id = self._resolve_canonical_id(user_id)
-                log_path = self._resolve_log_path(canonical_id, user_name, user_id)
+                log_path = self._resolve_log_path(user_name, user_id)
                 file_io_args = self._sanitize_and_prepare(
                     log_path, message_content, bot_response, user_name, user_id
                 )
@@ -139,27 +136,6 @@ class RAGPersistenceMixin:
         if file_io_args:
             return self._write_interaction_to_disk(file_io_args)
         return False
-
-    def _resolve_canonical_id(self, user_id: int) -> str:
-        """Resolve forum/alt IDs to canonical Discord identity."""
-        u_id_str = str(user_id)
-        canonical_id = u_id_str
-
-        fid = None
-        if u_id_str.startswith("forum_"):
-            fid_parts = u_id_str.rsplit("_", 1)
-            if len(fid_parts) > 1 and fid_parts[1].isdigit():
-                fid = int(fid_parts[1])
-        elif u_id_str.isdigit() and len(u_id_str) < 15:
-            fid = int(u_id_str)
-
-        if fid:
-            linked_discord = registry.get_discord_id(fid)
-            if linked_discord:
-                canonical_id = linked_discord
-                log_debug(f"Resolved forum ID {u_id_str} to canonical Discord ID {canonical_id}")
-
-        return canonical_id
 
     def _existing_dir_for_id(self, user_id: str) -> Optional[str]:
         """An existing `<anything>_<user_id>` directory, if one is already there.
@@ -178,16 +154,14 @@ class RAGPersistenceMixin:
             return None
         return max(matches, key=lambda d: len(os.listdir(os.path.join(base, d))))
 
-    def _resolve_log_path(self, canonical_id: str, user_name: str, user_id: int) -> str:
+    def _resolve_log_path(self, user_name: str, user_id: int) -> str:
         """Determine the log file path for a user, creating directories as needed."""
         u_id_str = str(user_id)
         safe_user_name = "".join(
             [c for c in user_name if c.isalnum() or c in (' ', '-', '_')]
         ).strip().replace(' ', '_')
 
-        if canonical_id != u_id_str:
-            user_dir_name = canonical_id
-        elif u_id_str == "social_bluesky_michaelschellhorn.link":
+        if u_id_str == "social_bluesky_michaelschellhorn.link":
             user_dir_name = "Ekco_177011971818782721"
         elif u_id_str.startswith("social_"):
             user_dir_name = u_id_str

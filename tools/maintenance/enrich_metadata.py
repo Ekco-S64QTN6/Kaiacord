@@ -112,7 +112,7 @@ def dump_frontmatter(data: dict) -> str:
         log_error(f"Failed to dump YAML: {e}")
         return "---\n---\n"
 
-TEMPLATE_SUMMARIES = ("Activity and interaction logs for user", "Forum thread discussion:")
+TEMPLATE_SUMMARIES = ("Activity and interaction logs for user",)
 
 
 def is_eligible_for_enrichment(frontmatter: dict, body: str) -> bool:
@@ -316,8 +316,6 @@ def gather_files(base_dir: str, category_flag: str) -> list[tuple[Path, str]]:
             "documents",      # absorbed blogs/ and deep_dive_reports/, Sept 2026
             "news",
             "transcripts",
-            "troubleshooting",
-            "wiki",
             "kaia_dreams",
             "kaia_notes",
         ]

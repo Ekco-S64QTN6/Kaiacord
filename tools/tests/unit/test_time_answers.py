@@ -47,7 +47,7 @@ def test_a_naive_timestamp_is_treated_as_utc():
 
 
 def test_a_mock_message_falls_back_to_the_local_clock():
-    """Forum and social paths build a MockMessage with no `created_at`."""
+    """Social and board paths build a MockMessage with no `created_at`."""
     class Bare:
         pass
     assert message_instant(Bare()) is None

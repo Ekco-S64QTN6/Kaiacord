@@ -30,7 +30,7 @@ Core utility modules used by Kaiacord.
 | `ingress.py` | Files staged documents from `knowledge_base/_ingress/` into the corpus |
 | `frontmatter.py` | The one writer for YAML frontmatter blocks. Every corpus writer that built one with an f-string eventually produced invalid YAML. |
 | `timezone_helper.py` | 4-clock Newsroom Wall timezone engine (12-hour AM/PM format, IANA safety) |
-| `background_tasks.py` | Integrated news refresh coordination, bounded transient retry, afterthoughts, dawn/presence loops, forum scheduling, source-checked observation digests, and timeout/cancellation cleanup for maintenance subprocess trees |
+| `background_tasks.py` | Integrated news refresh coordination, bounded transient retry, afterthoughts, dawn/presence loops, source-checked observation digests, and timeout/cancellation cleanup for maintenance subprocess trees |
 | `kaia_art.py` | Fractal flame renderer (CPU-only, NumPy/SciPy) |
 | `kaia_art_intent.py` | What she decides to make before a fractal is drawn |
 | `kaia_expression.py` | A set she played or a piece she made, remembered as something she did (marked `event`: a note in her prompt, not a turn of hers) |
@@ -92,7 +92,7 @@ Core utility modules used by Kaiacord.
 | `system/rate_limiter.py` | Per-user interaction rate limiting |
 | `system/dashboard_manager.py` | Run modes, the phased boot, the dashboard process and ordered shutdown |
 | `system/shutdown_fixed.py` | Clean shutdown: tasks, model unload, RAG persist, clients |
-| `system/external_mention.py` | `process_external_mention`: forum, social and broadcast turns through the Discord pipeline |
+| `system/external_mention.py` | `process_external_mention`: social, board and broadcast turns through the Discord pipeline |
 | `system/maintenance_tasks.py` | RAG maintenance and memory audit loops |
 | `system/self_healing.py`, `system/performance_optimizer.py` | A model call retried with fallback options; the slow-response warning |
 | `system/kaia_sysmon.py` | The data behind `!sysmon`; async utility commands have bounded timeouts and kill/reap cleanup on cancellation |
@@ -106,7 +106,7 @@ Core utility modules used by Kaiacord.
 | `monitoring/btop_dashboard_v2.py` | Live curses monitoring dashboard |
 | `monitoring/async_task_registry.py`| Background task lifecycle tracking. Register fire-and-forget tasks here: asyncio holds tasks weakly, so a bare `create_task` can be collected mid-run |
 | `monitoring/watchdog.py` | Event loop health monitor |
-| `monitoring/stats_tracker.py` | Thread-safe forum and pipeline statistics counter |
+| `monitoring/stats_tracker.py` | Thread-safe pipeline statistics counter |
 | `monitoring/stats_poller.py` | Background poller for hardware and cognitive telemetry (helpers in `stats_helpers.py`) |
 | `monitoring/async_lock_metrics.py` | Process-local lock-registry size, lifetime peak, and contention measurements for RPG `!sysmon` |
 | `monitoring/mem_probe.py` | The 15-minute memory audit: RSS, a heap trim and what it returned, optional tracemalloc growth sites |
@@ -136,7 +136,6 @@ Core utility modules used by Kaiacord.
 | `dream_handler.py` | `!dream` commands |
 | `memory_handler.py` | `!memory` commands |
 | `social_handler.py` | `!quip` and Bluesky/X social posting |
-| `forum_handler.py` | `!forum` linking, scrapers, and `!forum reply` (drafts through `forum_drafting`) |
 | `audit_handler.py` | `!audit` and `!flag` moderation audit handlers |
 | `snapshot_handler.py` | `!snapshot` — saves the channel's recent conversation as a retrievable snapshot |
 | `selfmodel_handler.py` | `!selfmodel` regeneration |
@@ -246,21 +245,17 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | `sources.py` | Readers for `memory/`, `knowledge_base/`, Ollama, the journal and `/proc`; each returns the files it read, cached on their mtimes |
 | `server.py` | The page's server, its `READERS` and the read-only `CHECKS` |
 
-## Social & Forum Layer (`utils/social/`)
+## Social Layer (`utils/social/`)
 
 | Module | Purpose |
 |--------|---------|
 | `kaia_bluesky.py` | Bluesky API client (AT Protocol) |
 | `kaia_twitter.py` | X/Twitter API client (Twikit lazy-loaded) |
-| `kaia_forum.py` | Project 1999 VBulletin 3.x forum client, crawler & moderation UI |
-| `forum_tasks.py` | Periodic scraping and auto-posting background tasks |
-| `forum_drafting.py` | A thread turned into a draft through the Discord pipeline, with the thread as history |
-| `forum_participation.py` | When she posts and to what: interest scoring, the post ledger, novelty |
 | `social_tasks.py`, `social_bluesky_polling.py`, `social_twitter_polling.py` | The idle-quip and mention loops, per-platform polling and replies |
 | `social_tracker.py` | Per-thread reply counts that stop bot loops |
 | `kaia_social_responder.py` | Multi-platform social mention listener & responder |
 | `social_response_generator.py` | Her quips and longer posts: what they start from (a reflection, or a line of hers that stands alone), how they are asked for, and the feed's filters |
-| `kaia_identities.py` | Discord ID ↔ Forum UID identity bridge |
+| `draft_checks.py` | Checks on a post before it goes out: generation-failure strings, repetition against her recent posts, and a thread's interest score |
 | `agent_boards.py` | Moltbook, Agent Room and field notes: reading, replying and posting through the chat pipeline, boxed copies to `#kaia-opolis` |
 | `agent_board_verify.py` | Moltbook's obfuscated maths challenges, solved in Python |
 

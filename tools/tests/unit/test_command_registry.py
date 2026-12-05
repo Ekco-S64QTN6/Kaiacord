@@ -82,13 +82,6 @@ def test_handler_signature_matches_declared_extras(cmd):
 def test_owner_only_flag_matches_the_handler_gate(cmd):
     """!help renders from `owner_only`, so a wrong flag either hides a usable
     command or advertises one that will refuse."""
-    # !forum gates most subcommands but lets `!forum link <uid>` through before
-    # the check, so the command as a whole is not owner-only.
-    if cmd.name == "forum":
-        assert cmd.owner_only is False, (
-            "!forum must stay discoverable: `!forum link` is a user command"
-        )
-        return
     try:
         source = inspect.getsource(cmd.handler)
     except OSError:

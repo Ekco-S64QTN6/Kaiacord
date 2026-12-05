@@ -37,10 +37,7 @@ venv/bin/python3 tools/maintenance/reindex_rag.py --clear
 
 ### Corpus repair tools
 Everything that writes across the corpus is a **dry run unless `--apply`**: `repair_frontmatter.py`,
-`retitle_documents.py`, `enrich_kb_metadata.py`, `refresh_forum_profiles.py`,
-`compact_forum_profiles.py` (`--repair-identity --apply` restores the identity keys on forum
-profiles without a model call — run it whenever `test_identity_and_profiles` fails),
-`synthesize_technical_knowledge.py` (its dry run makes no model call). Run
+`retitle_documents.py`, `enrich_kb_metadata.py`. Run
 `audit_knowledge_base.py` afterwards. `tools/README.md` lists every script.
 
 ### `band_notebook.py`

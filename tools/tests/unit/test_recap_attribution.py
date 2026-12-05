@@ -98,8 +98,8 @@ def test_both_speaker_and_date_reach_the_prompt():
 # ── The literary damper must not suppress a book you asked for ────────
 
 def test_naming_a_work_exempts_it_from_the_literary_damper():
-    """Asking "neuromancer" returned the forum profiles of people who had
-    mentioned the book, above the book itself.
+    """Asking "neuromancer" returned the profiles of people who had mentioned
+    the book, above the book itself.
 
     General-knowledge files whose name matches a literary marker take a 0.75x
     multiplier, so novel prose does not bleed into unrelated conversation. But

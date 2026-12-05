@@ -109,8 +109,6 @@ def main() -> int:
     made = removed = turns_total = 0
 
     for user_dir in sorted(p for p in USER_LOGS.iterdir() if p.is_dir()):
-        if user_dir.name.startswith("forum_"):
-            continue
         if args.user and args.user.lower() not in user_dir.name.lower():
             continue
 

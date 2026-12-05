@@ -551,7 +551,7 @@ class BotSpeakFilter:
 
     @staticmethod
     def _discovered_addressees() -> list[str]:
-        """Names from knowledge_base/user_logs, minus the forum_ prefix."""
+        """Names from the knowledge_base/user_logs folders."""
         import os
         found = []
         try:
@@ -559,8 +559,6 @@ class BotSpeakFilter:
                 if "_" not in entry:
                     continue
                 name = entry.rsplit("_", 1)[0]
-                if name.startswith("forum_"):
-                    name = name[len("forum_"):]
                 name = name.replace("_", " ").strip().lower()
                 # One- or two-word handles only. Anything longer is not what a
                 # bare-name opener looks like, and a long alternation is a
@@ -978,7 +976,7 @@ class BotSpeakFilter:
         if not text:
             return text
             
-        # Clean robotic/instruction preambles from LLM (e.g., "Okay, here's a forum reply...")
+        # Clean robotic/instruction preambles from LLM (e.g., "Okay, here's a reply...")
         # Matches lines starting with okay/sure/here's/etc. containing keywords like reply/post/write/etc.
         cleaned = re.sub(
             r'^(?:okay|sure|here[\'’]s|here\s+is|as\s+requested)[,\s]*(?:a|my|the|some)?\s*(?:forum\s+|discord\s+)?(?:reply|post|response|thread|ballad|thought|writing|commentary)?[^\n]*?\b(?:reply|post|response|thread|write|writing|commentary|ballad|requested|requirements)\b[^\n]*?(?::|\n)\s*(?:---\s*\n+)?',
@@ -1848,8 +1846,8 @@ def _build_addressee_pattern() -> None:
     # Socratic interrogation with the user's name set into the question — "do you
     # believe, starkind, that ...?", or the same move with the name at the end. A
     # rhetorical question in her own voice carries no vocative, which separates
-    # the two without a phrase list. Her own name stays in `alternation` (she has
-    # a forum account) because "is that you, kaia?" is natural speech.
+    # the two without a phrase list. Her own name is never a vocative here,
+    # because "is that you, kaia?" is natural speech.
     #
     # Matches ONLY the vocative. Wrapping it in `[^.!?]*` to capture the whole
     # sentence backtracks catastrophically against hundreds of name alternatives

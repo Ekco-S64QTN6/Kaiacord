@@ -95,13 +95,10 @@ class DashboardState:
     hallucination_count: int = 0
     rag_stale: bool = True  # True if last RAG query was >15 min ago
     
-    # Cognition & Forums
+    # Cognition
     beliefs_count: int = 0
     anchors_count: int = 0
     relationship_count: int = 0
-    forum_drafts: int = 0
-    forum_approved: int = 0
-    forum_rejected: int = 0
     
     # Timestamp
     snapshot_time: float = field(default_factory=time.time)
@@ -554,9 +551,6 @@ class BtopDashboardV2:
             beliefs_count=_pick('beliefs_count', ss, poller_stats, default=0),
             anchors_count=_pick('anchors_count', ss, poller_stats, default=0),
             relationship_count=_pick('relationship_count', ss, poller_stats, default=0),
-            forum_drafts=_pick('forum_drafts', ss, tracker_stats, default=0),
-            forum_approved=_pick('forum_approved', ss, tracker_stats, default=0),
-            forum_rejected=_pick('forum_rejected', ss, tracker_stats, default=0),
             log_size_mb=_pick('log_size_mb', ss, poller_stats, default=0.0),
             log_entries=tuple(log_entries),
             alerts=tuple(alerts[-10:]),  # Limit alerts
@@ -773,7 +767,7 @@ class BtopDashboardV2:
         draw_status_row(5, "Model:", state.active_model, 3)
         
     def _draw_cognition_pane(self, state: DashboardState):
-        """Draw Kaia's cognitive pipeline and forum stats pane"""
+        """Draw Kaia's cognitive pipeline pane"""
         pane = self.layout.panes.get('cognition')
         if not pane:
             return
@@ -785,8 +779,6 @@ class BtopDashboardV2:
         col_width = pane.width - 4
         
         if col_width >= 22:
-            # Symmetrical two-column layout
-            col2_offset = max(13, col_width // 2 + 1)
             use_short = col_width < 28
             
             # Suffixes and labels configuration
@@ -795,29 +787,20 @@ class BtopDashboardV2:
                 a_val = f"{state.anchors_count}/100"
                 aff_val = f"{state.relationship_count}"
                 d_val = f"{state.dreams_count}"
-                dr_val = f"{state.forum_drafts}"
-                ap_val = f"{state.forum_approved}"
-                rj_val = f"{state.forum_rejected}"
                 
                 # short labels
                 l_b, l_a, l_aff, l_d = "Beliefs", "Anchors", "Affinity", "Dreams"
-                l_dr, l_ap, l_rj = "Drafts", "Apprvd", "Reject"
                 val_offset = 8
             else:
                 b_val = f"{state.beliefs_count}/100 act"
                 a_val = f"{state.anchors_count}/100 act"
                 aff_val = f"{state.relationship_count} users"
                 d_val = f"{state.dreams_count} mems"
-                dr_val = f"{state.forum_drafts} gen"
-                ap_val = f"{state.forum_approved} post"
-                rj_val = f"{state.forum_rejected} closed"
                 
                 # standard labels
                 l_b, l_a, l_aff, l_d = "Beliefs:", "Anchors:", "Affinity:", "Dreams:"
-                l_dr, l_ap, l_rj = "Drafts:", "Approved:", "Rejected:"
                 val_offset = 10
 
-            # Draw Column 1: Cognition (left side of pane)
             self._safe_addstr(inner_y, inner_x, l_b.ljust(val_offset), curses.color_pair(1) | curses.A_BOLD)
             self._safe_addstr(inner_y, inner_x + val_offset, b_val, curses.color_pair(3 if state.beliefs_count > 0 else 6) | curses.A_BOLD)
             
@@ -829,17 +812,6 @@ class BtopDashboardV2:
             
             self._safe_addstr(inner_y + 3, inner_x, l_d.ljust(val_offset), curses.color_pair(1) | curses.A_BOLD)
             self._safe_addstr(inner_y + 3, inner_x + val_offset, d_val, curses.color_pair(2) | curses.A_BOLD)
-
-            # Draw Column 2: Forums (right side of pane)
-            col2_x = inner_x + col2_offset
-            self._safe_addstr(inner_y, col2_x, l_dr.ljust(val_offset), curses.color_pair(1) | curses.A_BOLD)
-            self._safe_addstr(inner_y, col2_x + val_offset, dr_val, curses.color_pair(6) | curses.A_BOLD)
-            
-            self._safe_addstr(inner_y + 1, col2_x, l_ap.ljust(val_offset), curses.color_pair(1) | curses.A_BOLD)
-            self._safe_addstr(inner_y + 1, col2_x + val_offset, ap_val, curses.color_pair(3) | curses.A_BOLD)
-            
-            self._safe_addstr(inner_y + 2, col2_x, l_rj.ljust(val_offset), curses.color_pair(1) | curses.A_BOLD)
-            self._safe_addstr(inner_y + 2, col2_x + val_offset, rj_val, curses.color_pair(5 if state.forum_rejected > 0 else 6) | curses.A_BOLD)
         else:
             # Fall back to single column if the width is extremely small
             def draw_cognition_row(y_offset, label, value, val_color_pair):
@@ -850,9 +822,6 @@ class BtopDashboardV2:
             draw_cognition_row(1, "Anchors:", f"{state.anchors_count}/100", 3 if state.anchors_count > 0 else 6)
             draw_cognition_row(2, "Affinity:", f"{state.relationship_count}", 2)
             draw_cognition_row(3, "Dreams:", f"{state.dreams_count}", 2)
-            draw_cognition_row(4, "Drafts:", f"{state.forum_drafts}", 6)
-            draw_cognition_row(5, "Approved:", f"{state.forum_approved}", 3)
-            draw_cognition_row(6, "Rejected:", f"{state.forum_rejected}", 5 if state.forum_rejected > 0 else 6)
         
     def _draw_rag_health_pane(self, state: DashboardState):
         """Draw RAG health pane"""

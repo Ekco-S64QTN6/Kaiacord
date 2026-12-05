@@ -33,7 +33,6 @@ All commands are prefixed with `!`. Admin commands are restricted to the project
 | `!youtube <url>` | Pull a video's transcript into the knowledge base, correcting misheard names (`!yt`) | All |
 | `!quip` | Trigger a social media quip (10m cooldown) | All |
 | `!flag <construct>` | Tag the last answer's retrieved sources with a Data Rot label | Admin |
-| `!forum [cmd]` | VBulletin forum management | Mixed |
 | `!boards [now]` | Kaia on the AI agent boards (Moltbook, Agent Room, field notes): where she's registered and what she has said lately; `now` checks in (`!moltbook`) | Mixed |
 | `!dream [cmd]` | Dream engine management | Admin |
 | `!memory [beliefs \| anchors \| self]` | Her beliefs, memory anchors and self-model (100-cap each) | Admin |
@@ -54,7 +53,7 @@ All commands are prefixed with `!`. Admin commands are restricted to the project
 Displays Kaia's gamified memory analytics, affinity bond scores, active beliefs, episodic memory anchors, and emotional vector telemetry via an interactive Discord Embed with category selection dropdowns:
 - **Kaia's Inner Circle**: Ranks user affinity bonds, familiarity stages, interaction milestones, and relationship stats.
 - **Beliefs & Memory Anchors**: Displays memory capacity overview (100 active beliefs / 100 memory anchors), most salient beliefs with recall counts, and top episodic anchor callbacks.
-- **System Telemetry**: Displays emotional vector (`valence`, `arousal`, `energy`), RAG retrieval confidence, forum activity, and operational statistics.
+- **System Telemetry**: Displays emotional vector (`valence`, `arousal`, `energy`), RAG retrieval confidence, and operational statistics.
 
 ### 🎨 Art (`!art`)
 Real Electric Sheep genomes rendered by [flam3](https://github.com/scottdraves/flam3). Your words' colours
@@ -213,17 +212,6 @@ Where the last response's retrieved context came from, in an embed: each source 
 
 `!explain 2` opens source 2 of that list and shows the passages she was given from it. `!explain back` shows the retrieval before, `!explain back 3` three back, from a short in-memory history per channel, so an answer can still be checked after someone else has spoken. The history does not survive a restart. Open to everyone: it shows what a previous answer was grounded in and changes nothing.
 
-### 🏟️ Forum (`!forum`)
-Manages VBulletin 3.x integration and Discord ↔ Forum identity linking.
-- `!forum link <forum_uid>` — **User command**. Links your Discord account to your Forum UID. `link` and `verify` each fetch from the forum, so they are limited to one per person every 30 seconds.
-- `!forum scrape [forum=ID limit=N full=true]` — **Admin**. Manually scrape configured subforums.
-- `!forum status` — Connectivity status and rate limits.
-- `!forum stats` — Scraper totals (threads, posts, users).
-- `!forum read <thread_id>` — Read last posts from a thread.
-- `!forum post <thread_id> <message>` — Post a manual reply.
-- `!forum reply <thread_id>` — Draft a reply through the same pipeline as the auto-poster (retrieval, thread history, images) and show it with Post / Cancel / Discard buttons (Discard drops the draft; run the command again for a new one). Nothing is posted until you press Post, and a second press does not post twice.
-- `!forum user <user_id>` — Deep-scrape a user's full post history.
-
 ---
 
 ### `!music`
@@ -349,7 +337,7 @@ words touch its title.
 
 | Role | Commands |
 |:---|:---|
-| **All Users** | `!scores`, `!art`, `!rpg`, `!help`, `!news`, `!skyking`, `!numbers`, `!radio`, `!tacamo`, `!buzzer`, `!nightshift`, `!scanner`, `!beacons`, `!overnight`, `!iss`, `!nasa`, `!earth`, `!spaceweather`, `!rocks`, `!launch`, `!quake`, `!sky`, `!music`, `!download`, `!youtube`, `!explain`, `!quip`, `!boards`, `!forum link` |
-| **Admin (Owner)** | All of the above, plus `!dream`, `!memory`, `!flag`, `!audit`, `!reindex`, `!enrich`, `!snapshot`, `!selfmodel`, `!stance`, `!sysmon`, `!boards now`, `!forum (status/stats/scrape/read/post/reply/user)` |
+| **All Users** | `!scores`, `!art`, `!rpg`, `!help`, `!news`, `!skyking`, `!numbers`, `!radio`, `!tacamo`, `!buzzer`, `!nightshift`, `!scanner`, `!beacons`, `!overnight`, `!iss`, `!nasa`, `!earth`, `!spaceweather`, `!rocks`, `!launch`, `!quake`, `!sky`, `!music`, `!download`, `!youtube`, `!explain`, `!quip`, `!boards` |
+| **Admin (Owner)** | All of the above, plus `!dream`, `!memory`, `!flag`, `!audit`, `!reindex`, `!enrich`, `!snapshot`, `!selfmodel`, `!stance`, `!sysmon`, `!boards now` |
 
 Rate limiting applies to all users (configurable via `performance.requests_per_minute` in `kaia.yaml`).

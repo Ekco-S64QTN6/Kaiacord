@@ -255,30 +255,6 @@ class ContextOptimizer:
                 if "kaia_dreams" in path: type_label = "INTERNAL REFLECTION (DREAM)"
                 elif is_persona: type_label = "IDENTITY CORE"
                 elif "user_profile" in path: type_label = "USER PROFILE SUMMARY"
-                elif "user_logs/forum_" in path or "user_logs\\forum_" in path:
-                    # A forum post is not something that was said to her.
-                    #
-                    # `knowledge_base/user_logs/` holds both Discord transcripts
-                    # and scraped forum posts, and both match `is_log` — so
-                    # without the venue in the label a years-old forum post is
-                    # injected as conversation history and recalled as something
-                    # said in Discord.
-                    #
-                    # The person is the same (the identity registry links the
-                    # accounts deliberately), so the name stays; only the venue
-                    # is added.
-                    provenance = []
-                    if user_name:
-                        # "forum Tenno Henka 123" -> "TENNO HENKA"
-                        cleaned = re.sub(r'^FORUM\s+', '', user_name)
-                        cleaned = re.sub(r'\s+\d+$', '', cleaned).strip()
-                        provenance.append(cleaned or user_name)
-                    date_str = self._extract_date_from_path(path)
-                    if date_str: provenance.append(date_str)
-                    label = "FORUM POST (Project 1999 — NOT said in Discord)"
-                    if provenance: label += f": {' | '.join(provenance)}"
-                    history_nodes.append(f"[{label}]\n{content_raw}")
-                    continue
                 else:
                     # Add user name and date provenance
                     provenance = []
@@ -304,17 +280,7 @@ class ContextOptimizer:
                 # Learned Knowledge - Isolated Records (Books, Injected Dream Sources, etc)
                 file_name = os.path.basename(path_raw or 'Library')
                 source_label = file_name
-                
-                # IMPROVEMENT: If it's a forum thread, make the source more readable
-                if "thread_" in file_name.lower() and "_" in file_name:
-                    parts = file_name.split("_")
-                    if len(parts) >= 3:
-                        thread_id = parts[1]
-                        # Extract slug and convert to Title Case
-                        slug = parts[2].replace(".md", "").replace("-", " ")
-                        title = slug.title()
-                        source_label = f"Thread: '{title}' (ID: {thread_id})"
-                
+
                 # Aethelgard is the game played on this server. Its lore and item
                 # tables read like any other fiction, and an item from them
                 # ("Elara's Token") was given to Motoko Kusanagi as hers.
@@ -543,23 +509,7 @@ class PersonalizationEngine:
 
     async def learn_from_interaction(self, user_id, query, response):
         """Update user profile based on interaction characteristics."""
-        u_id_str = str(user_id)
-        canonical_id = u_id_str
-        
-        # Identity Unification
-        try:
-            from utils.social.kaia_identities import registry
-            if u_id_str.startswith("forum_"):
-                fid_parts = u_id_str.rsplit("_", 1)
-                if len(fid_parts) > 1 and fid_parts[1].isdigit():
-                    did = registry.get_discord_id(int(fid_parts[1]))
-                    if did: canonical_id = did
-            elif u_id_str.isdigit() and len(u_id_str) < 15:
-                did = registry.get_discord_id(int(u_id_str))
-                if did: canonical_id = did
-        except Exception:
-            pass # Fallback to original ID if registry fails
-
+        canonical_id = str(user_id)
         traits = await self.get_user_traits(canonical_id)
 
         # Their own words only: a quoted post or a fetched page is not how

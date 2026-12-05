@@ -158,7 +158,7 @@ inference; the log warns `Slow response` past 30 s.
 
 **Causes and checks**:
 - **Queued behind other model work.** Model calls go one at a time, first come first served: a
-  dream, a forum draft or a batch tool running beside her makes a chat turn wait. The dashboard
+  dream, a board reply or a batch tool running beside her makes a chat turn wait. The dashboard
   and `!sysmon` show the queue.
 - **The model was reloaded.** A call with different runner options makes Ollama reload it:
   `journalctl -u ollama | grep "n_ctx  "` lists every load.

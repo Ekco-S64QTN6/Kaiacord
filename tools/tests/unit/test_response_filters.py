@@ -272,7 +272,7 @@ def test_a_one_word_reply_survives(text):
     three failures return the "i'm drawing a blank on that one" fallback.
 
     Kaia answered "test test hello hello" with "hello.", had it destroyed three
-    times, and the failure string was queued as a forum post."""
+    times, and the failure string was queued as a public post."""
     from utils.core.response_filter import BotSpeakFilter
     assert BotSpeakFilter.harden(text) == text
 

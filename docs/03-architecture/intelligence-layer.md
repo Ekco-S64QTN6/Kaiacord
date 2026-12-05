@@ -136,8 +136,8 @@ round-trip, and if every attempt is rejected she says nothing at all.
 
 Core cognitive actions — monologues, dream summaries, belief shifts, memory
 anchors, scraper runs, proactive triggers, mood transitions — are elevated to
-`INFO`/`WARNING` so they surface on the dashboard. Forum draft, approval and
-rejection counters are written to `memory/stats.json`.
+`INFO`/`WARNING` so they surface on the dashboard. Message and response-time
+counters are written to `memory/stats.json`.
 
 Test runs write to `logs/kaiacord.test.log`, and `memory/` telemetry is
 suffixed `.test`, so fixtures are never mistaken for production incidents.

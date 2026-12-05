@@ -34,7 +34,7 @@ africa" -> "South America", "kosen" -> "Jason" for Costin):
 
 * what was heard is not made only of real words and names. Proper nouns are
   not in the English word list, so the names the corpus already spells (books,
-  news, documents, the wiki) count as real words too.
+  news, documents) count as real words too.
 * it opens on the same sound ("kosen" and "Jason" do not).
 
 The people the description's cast, host and guest lines name are also
@@ -174,7 +174,7 @@ def sounds_alike(heard: str, correct: str) -> bool:
 
 #: Corpus folders whose prose spells real names: the English word list has no
 #: proper nouns, so without these "nixon", "africa" and "sinai" read as garbled.
-NAME_DIRS = ("books", "documents", "news", "wiki", "troubleshooting")
+NAME_DIRS = ("books", "documents", "news")
 #: Capitalised words only: an acronym ("ATT") would make a short garble look real.
 _NAME_TOKEN = re.compile(r"(?<=[a-z,;] )([A-Z][a-z]{2,})\b")
 _NAMES: set[str] | None = None
@@ -384,7 +384,7 @@ async def find_corrections(markdown: str, title: str, channel: str,
     """Ask `chat` for a glossary chunk by chunk; return the pairs safe to apply.
     `description` is the video's own, the reference for how names are spelled."""
     # The word list and the corpus's names load on first use (the nltk list, and
-    # every book, document, news and wiki file): read them in a worker thread, not
+    # every book, document and news file): read them in a worker thread, not
     # on the bot's event loop and its voice thread's GIL.
     await asyncio.to_thread(lambda: is_known_word("warm"))
     reference = "\n".join(x for x in (title, channel, description) if x)

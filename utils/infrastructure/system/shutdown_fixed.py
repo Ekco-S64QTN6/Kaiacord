@@ -415,16 +415,7 @@ class CleanShutdown:
             else:
                 log_warning("  ⚠️ RAG indices NOT fully saved (see the error above)")
 
-        # 4a. Close Forum Client
-        try:
-            from utils.social.kaia_forum import close_forum_client
-            # Use shorter timeout for forum close
-            await asyncio.wait_for(close_forum_client(), timeout=3.0)
-            log_info("  ✅ Forum client closed")
-        except Exception as e:
-            log_warning(f"  ⚠️  Failed to close forum client: {e}")
-
-        # 4b. Shut down RAG thread pool
+        # 4a. Shut down RAG thread pool
         try:
             from utils.core.rag_executor import shutdown_rag_executor_async
             await shutdown_rag_executor_async()

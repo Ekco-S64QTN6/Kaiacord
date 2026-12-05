@@ -72,7 +72,7 @@ async def test_generate_quip_unbound_local_error_fix():
 
                 # The quip path no longer calls ollama itself. It hands the
                 # content to `process_external_mention`, which is the same
-                # pipeline Discord and the forum use — so that is what the
+                # pipeline Discord uses — so that is what the
                 # test stands in for. Asserting `ollama_client.chat.called`
                 # here asserted the old architecture: a second persona
                 # load, a hand-built prompt and a direct chat call.
@@ -104,8 +104,7 @@ async def test_thread_generation_also_uses_the_pipeline():
     `ollama_client.chat` at a hardcoded temperature 0.8, and re-applied
     `strip_bot_speak` by hand — so a Bluesky thread was written by different
     code, with none of her channel memory, from the one that answers in
-    Discord. `forum_drafting` removed exactly this shape of defect for the
-    forum; both social paths now go the same way.
+    Discord. Both social paths now go the same way.
     """
     from utils.social.social_response_generator import generate_social_thread
 
@@ -131,9 +130,8 @@ async def test_thread_generation_also_uses_the_pipeline():
 async def test_a_generation_failure_string_is_never_posted_publicly():
     """`i'm drawing a blank on that one` reads as her being stuck in a channel.
 
-    On a public feed it is a bot visibly malfunctioning, which is why the forum
-    path already screens for these. The social paths post to Bluesky and X, so
-    they screen for them too.
+    On a public feed it is a bot visibly malfunctioning. The social paths post
+    to Bluesky and X, so they screen for them.
     """
     from utils.social.social_response_generator import generate_social_thread
 
@@ -177,7 +175,7 @@ def test_the_quip_novelty_guard_unpacks_its_verdict():
 
 def test_distinct_posts_are_not_called_repetitive():
     """The three real posts the guard dropped."""
-    from utils.social.forum_participation import looks_repetitive
+    from utils.social.draft_checks import looks_repetitive
 
     posts = [
         "The internet is a strange place. It's easy to forget that the people "
@@ -195,7 +193,7 @@ def test_distinct_posts_are_not_called_repetitive():
 
 def test_an_actual_duplicate_is_still_blocked():
     """The guard has to keep doing its job."""
-    from utils.social.forum_participation import looks_repetitive
+    from utils.social.draft_checks import looks_repetitive
 
     post = "The internet is a strange place, and it is easy to forget that."
     repetitive, why = looks_repetitive(post, [post])

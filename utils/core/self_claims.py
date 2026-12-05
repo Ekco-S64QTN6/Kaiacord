@@ -48,7 +48,7 @@ def her_turns(days: int, now: Optional[datetime] = None, limit: int = 80) -> Lis
     if not LOGS.is_dir():
         return lines
     for folder in LOGS.iterdir():
-        if not folder.is_dir() or folder.name.startswith(("forum_", "Kaia-", ".", "_")):
+        if not folder.is_dir() or folder.name.startswith(("Kaia-", ".", "_")):
             continue
         for day in wanted:
             f = folder / f"interactions_{day}.md"

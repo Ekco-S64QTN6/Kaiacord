@@ -26,14 +26,13 @@ nobody is talking to her.
 | `audit_knowledge_base.py` | Read-only check for every fault class that has occurred; names the fix for each. `--check` exits non-zero. |
 | `repair_frontmatter.py` | Repairs frontmatter that does not parse: stacked blocks, flow sequences holding block entries, a fence fused to the body. |
 | `enrich_metadata.py` | Backfills `summary` and `keywords` with the model. Runs nightly. |
-| `enrich_kb_metadata.py` | Normalises frontmatter on forum posts and user logs, no model. |
+| `enrich_kb_metadata.py` | Normalises frontmatter on user logs, no model. |
 | `retitle_documents.py` | Gives badly named documents a real topic and title. |
 | `repair_kb_book_structure.py` | Repairs structure in already-converted books. |
 | `sync_ttrpg_docs.py` | Rebuilds Kaia's copies of the Aethelgard documents from `docs/ttrpg/`. Dry run unless `--apply`; `--check` exits non-zero. |
 | `triage_dreams.py` | Quarantines anything in `kaia_dreams/` that is not a reflection. |
 | `consolidate_dreams.py` | Merges nightly reflections into one document per subject. |
 | `compare_book_chunking.py` | Read-only: scores book retrieval at several chunk sizes on questions with known answers, before any rebuild. |
-| `tidy_troubleshooting.py` | Regenerates frontmatter on the generated troubleshooting guides. |
 
 **User logs and profiles**
 
@@ -44,8 +43,6 @@ nobody is talking to her.
 | `build_user_folder_index.py` | Writes a README into each user folder. |
 | `clean_hallucinations.py` | Reports contaminated phrasing; with `--apply` touches only Kaia's lines. |
 | `generate_user_profiles.py` | Rebuilds each user's `user_profile.md` from their logs. |
-| `compact_forum_profiles.py` | Folds a forum user's scattered logs into one profile. `--repair-identity --apply` puts the identity keys back on compacted profiles (Kaia's own, linked accounts) with no model call. |
-| `refresh_forum_profiles.py` | Deep-scrapes forum users the periodic scraper missed (`--linked`, `--user`, `--stubs`); lists them unless `--apply`. |
 | `prune_relationship_events.py` | Drops stored relationship events the current detector would not record. |
 | `clean_kaia_turns.py` | Runs today's reply filters over Kaia's own past turns in `user_logs/`, channel memory and board posts (never a person's turns); dry run unless `--apply`, refuses while the bot runs. Reindex after. |
 
@@ -60,7 +57,6 @@ nobody is talking to her.
 | `update_kaia_news.py` | Writes the daily brief from public news feeds (`utils/news/feeds.py`). |
 | `ingest_manual_news.py` | Files a brief written by hand into `news/daily/`. |
 | `scrape_tech_news.py` | Writes the daily tech digest. |
-| `backfill_forum_corpus.py` | Pre-fills the Project 1999 Off-Topic corpus. |
 
 **Index, system and assets**
 
@@ -111,11 +107,6 @@ nobody is talking to her.
 
 | Script | What it does |
 |:--|:--|
-| `scrape_p99_wiki.py` | Crawls the Project 1999 wiki into `wiki/`. |
-| `scrape_technical_discussion.py` | Scrapes the technical forum, resumably; a thread whose post count has not changed is skipped. |
-| `synthesize_technical_knowledge.py` | Turns the technical forum and wiki into troubleshooting guides. The dry run makes no model call; `--apply` writes, and retries threads that errored. |
-| `scrape_music_thread.py` | The "What Are You Listening To?" thread to a Google Sheet, adding to what the sheet holds and never dropping a row. The forum answers scripts with a browser check: save the new pages from a browser as `<page>.html` and pass `--pages-dir`. `--stage genres` looks up the artists with no genre. |
-| `download_thread_music.py` | Fills the record library's thin genres from that sheet's YouTube links with yt-dlp (same folder, archive and MP3 settings as `download_music.sh`). Dry run unless `--apply`. |
 | `export_x_cookies.py` | Writes `memory/x_cookies.json` for twikit from a browser session, a profile file, or two pasted cookies. |
 | `smoke_test_x.py` | Logs into X and reads the account back. |
 

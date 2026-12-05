@@ -1,4 +1,4 @@
-"""Normalise frontmatter on forum posts and user logs.
+"""Normalise frontmatter on user logs.
 
 Writes in place across the whole knowledge base, so it requires an explicit
 --apply. It previously had no argument parsing at all: any invocation ran it,
@@ -31,8 +31,7 @@ def enrich_file(filepath, category):
         return
 
     # Frontmatter only at the top of the file. Splitting on any "---" line took
-    # a forum thread's post separators, or a horizontal rule in a log, for the
-    # block and parsed a post as YAML.
+    # a horizontal rule in a log for the block and parsed the turns as YAML.
     from utils.core.frontmatter import parse_frontmatter
     has_frontmatter = content.startswith("---\n")
     try:
@@ -59,19 +58,7 @@ def enrich_file(filepath, category):
 
     title = data.get("title")
 
-    if category == "forum_posts":
-        if not data.get("summary"):
-            data["summary"] = f"Forum thread discussion: {title}"
-            modified = True
-        if not data.get("keywords") or data["keywords"] == []:
-            keywords = [k.lower() for k in re.split(r'[\s_]+', title) if len(k) > 3]
-            data["keywords"] = list(set(keywords + ["forum", "everquest", "p99"]))
-            modified = True
-        if not data.get("document_type"):
-            data["document_type"] = "Forum Post"
-            modified = True
-            
-    elif category == "user_logs":
+    if category == "user_logs":
         # No summary or keywords here. A template summary ("Activity and
         # interaction logs for user X") told enrich_metadata the file was
         # already enriched, so the model never wrote a real one; the nightly
@@ -94,11 +81,6 @@ def enrich_file(filepath, category):
         print(f"Updated/Added frontmatter for {filepath}")
 
 def main():
-    for root, dirs, files in os.walk(os.path.join(KB_DIR, "forum_posts")):
-        for f in files:
-            if f.endswith(".md"):
-                enrich_file(os.path.join(root, f), "forum_posts")
-                
     for root, dirs, files in os.walk(os.path.join(KB_DIR, "user_logs")):
         for f in files:
             if f.endswith(".md"):

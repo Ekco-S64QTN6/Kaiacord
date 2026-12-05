@@ -551,7 +551,7 @@ class YAMLConfig:
         nickname is chosen by the member, is not unique, and can be changed at
         will — matching on it meant any user who set their nickname to the
         owner's name was granted admin over `!reindex --full` (wipes and
-        re-embeds the entire RAG index), `!enrich`, `!memory`, `!forum`,
+        re-embeds the entire RAG index), `!enrich`, `!memory`,
         `!snapshot`, `!selfmodel`, `!sysmon` and `!dream generate`. The
         parameter is kept because fourteen call sites pass it positionally,
         and is used only to log the mismatch.

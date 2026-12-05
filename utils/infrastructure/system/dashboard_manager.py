@@ -156,13 +156,10 @@ async def _stats_sync_task(shared_stats, stats_tracker, stats_poller, stop_event
                 'gpu_util': p.get('gpu_util', 0.0),
                 'gpu_memory': p.get('gpu_memory', 'N/A'),
                 
-                # Cognitive & Forum Stats
+                # Cognitive Stats
                 'beliefs_count': p.get('beliefs_count', 0),
                 'anchors_count': p.get('anchors_count', 0),
                 'relationship_count': p.get('relationship_count', 0),
-                'forum_drafts': s.get('forum_drafts', 0),
-                'forum_approved': s.get('forum_approved', 0),
-                'forum_rejected': s.get('forum_rejected', 0),
                 
                 # RAG Health Panel Data
                 'rag_confidence': rag_confidence,

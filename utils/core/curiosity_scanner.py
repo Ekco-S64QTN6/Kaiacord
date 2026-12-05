@@ -105,16 +105,15 @@ def get_curiosity_prompt(user_id: str, user_name: str, knowledge_base_dir: str,
 def _find_user_log_dir(user_id: str, user_name: str, knowledge_base_dir: str) -> Optional[str]:
     """The user's Discord log folder, `<Name>_<id>` under knowledge_base/user_logs/.
 
-    By id first. A name match used to win on directory order, so Ekco's turns
-    were scanned from `forum_Ekco_251675` — his forum history, not his chat.
-    `forum_` folders are never a Discord user's.
+    By id first: a name match won on directory order, and another account with
+    the same name is somebody else's history.
     """
     user_logs_root = os.path.join(knowledge_base_dir, 'user_logs')
     if not os.path.isdir(user_logs_root):
         return None
 
     folders = [f for f in os.listdir(user_logs_root)
-               if not f.startswith(('forum_', '.', '_'))
+               if not f.startswith(('.', '_'))
                and os.path.isdir(os.path.join(user_logs_root, f))]
     uid = str(user_id)
     for folder in folders:

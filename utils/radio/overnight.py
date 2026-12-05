@@ -210,8 +210,7 @@ async def write(ctx, facts: list[Fact], recent: Optional[list[str]] = None) -> s
     is, or '' if every draft invented a number. A draft that retells the night
     the way her last ones did is redrafted, and kept if nothing better comes."""
     from utils.infrastructure.system.external_mention import process_external_mention
-    from utils.social.forum_drafting import is_generation_failure
-    from utils.social.forum_participation import looks_repetitive
+    from utils.social.draft_checks import is_generation_failure, looks_repetitive
     from utils.social.social_response_generator import repeats_opening
 
     texts = [f.text for f in facts]

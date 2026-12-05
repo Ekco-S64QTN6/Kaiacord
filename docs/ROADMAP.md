@@ -189,7 +189,6 @@ shape, guard damage confirmed in what was sent) is the latest pass over real tra
 | **Smaller book chunks** | 512-token chunks beat 1,024 by one question in sixteen; not worth a full rebuild. |
 | **Hash manifest for the index** | Would save seconds of CPU embedding a day. |
 | **Durable facts from old logs** | The one step that loses information, for no measured gain. |
-| **Forum self-recognition** | Kaia replying to threads about herself as a bystander. Build it (about 2 h) when the forum integration is switched back on. |
 | **A guard on sentences copied from her last reply** | 8 of 1,961 replies since 20 Sept. |
 | **A guard on connective crutches** | "a reminder that", "a testament to": style the persona does not ban; a guard would cut real sentences. |
 | **Persona edits** | A line on concision and a stray fragment under its style rules. `kaia_persona.md` is the owner's to edit; neither is measured as a cause. |

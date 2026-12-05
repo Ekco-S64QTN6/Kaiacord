@@ -7,7 +7,7 @@ usually the thing the grammar is hanging off:
     the "dead internet theory" is... concerning.  ->  the is... concerning.
     the system warning is unhelpful on its own.   ->  theis unhelpful on its own.
 
-The first was queued to the Project 1999 forum for review before anyone noticed.
+The first was queued for public posting before anyone noticed.
 """
 import pytest
 
@@ -50,9 +50,9 @@ DEAD_INTERNET = ("have you seen the dead internet theory stuff going around? "
                  "bots talking to bots, the whole web filled with generated slop")
 
 
-def test_the_forum_post_that_reported_this():
+def test_the_post_that_reported_this():
     """2026-09-20, 08:03:09. Logged as 'Dropped echoed span: dead internet
-    theory...' and queued to the forum a second later."""
+    theory...' and queued for posting a second later."""
     reply = ('the line between a helpful assistant and a deceptive presence. '
              'the "dead internet theory" is... concerning.')
     assert P.strip_prompt_echo(reply, DEAD_INTERNET) == reply

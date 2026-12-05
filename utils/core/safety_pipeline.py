@@ -252,7 +252,7 @@ class PostGenerationSafetyPipeline:
         # Last line of defence. If the excision still left an article welded to a
         # verb, the sentence lost its subject and no amount of punctuation tidying
         # will put it back. Shipping the echo is strictly better than shipping
-        # rubble — especially here, where the output is a public forum post.
+        # rubble.
         if excision_broke_grammar(content, cleaned):
             log_warning("[PROMPT_ECHO_GUARD] Removing the echoed span stranded an "
                         "article; keeping the original sentence instead.")

@@ -705,7 +705,7 @@ def parse_user_logs(limit_probes=12, turns_of_history=4):
         return []
 
     user_dirs = [d for d in user_logs_dir.iterdir() if d.is_dir()
-                 and not d.name.startswith((".", "_", "forum_", "Kaia-", "injected_"))]
+                 and not d.name.startswith((".", "_", "Kaia-", "injected_"))]
     probes = []
     msg_start_re = re.compile(r'^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s*([^:]+):\s*(.*)')
 

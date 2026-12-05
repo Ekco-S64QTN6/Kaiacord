@@ -16,9 +16,9 @@ STREAM_CHARS = 4_000
 #: Per file: the end of a day's log, the opening of a reflection.
 LOG_SLICE = 2_000
 DREAM_SLICE = 600
-#: Not conversations with a person: scraped forum threads, her own channel log,
-#: injected test turns, hidden and staging folders.
-NOT_PEOPLE = ("forum_", "Kaia-", "injected_", ".", "_")
+#: Not conversations with a person: her own channel log, injected test turns,
+#: hidden and staging folders.
+NOT_PEOPLE = ("Kaia-", "injected_", ".", "_")
 
 SYSTEM = (
     "You are Kaia. You write in lowercase. You are blunt, grounded, and honest. "

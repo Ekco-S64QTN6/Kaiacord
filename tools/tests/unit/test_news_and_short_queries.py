@@ -116,12 +116,12 @@ def test_precise_recall_is_about_her_only_when_she_is_the_subject(text, about_he
 
 
 @pytest.mark.parametrize("text", [
-    "how do I fix error 1017 on project 1999",
+    "how do I fix error 1017 on the server",
     "my eqgame keeps crashing at zoning",
 ])
 def test_a_diagnostic_searches_the_guides_as_well_as_the_logs(text):
-    """An error question is answered from knowledge_base/troubleshooting and
-    wiki; searching chat logs alone never reached them."""
+    """An error question is answered from the knowledge index as well; searching
+    chat logs alone never reached the guides there."""
     from utils.core.intent_classifier import IntentParser
     from utils.core.kaia_rag import KaiaRAG
     intent = IntentParser().fast_parse(text)
@@ -164,13 +164,13 @@ def test_who_is_x_reaches_the_named_persons_profile_and_logs():
     nodes = [
         _node(star + "user_profile.md", "Starkind profile", source_type="user_logs", user_id="2"),
         _node(star + "interactions_20260920.md", "Starkind: nala again", source_type="user_logs", user_id="2"),
-        _node("/kb/user_logs/forum_Bones_197/user_profile.md", "a stranger", source_type="user_profile", user_id="197"),
+        _node("/kb/user_logs/Bones_197/user_profile.md", "a stranger", source_type="user_profile", user_id="197"),
         _node("/kb/user_logs/Other_3/interactions_20260920.md", "someone else", source_type="user_logs", user_id="3"),
     ]
     got = _scored(nodes, dict(_ROUTING, named_ids={"2"}), {"1"})
     assert got[star + "user_profile.md"].startswith("Profile")
     assert star + "interactions_20260920.md" in got
-    assert "/kb/user_logs/forum_Bones_197/user_profile.md" not in got
+    assert "/kb/user_logs/Bones_197/user_profile.md" not in got
     assert "/kb/user_logs/Other_3/interactions_20260920.md" not in got
 
 
@@ -208,8 +208,8 @@ def test_the_indexer_types_profiles_and_dreams_by_what_they_are(itype, path, exp
 
 def test_a_question_names_people_by_their_log_folder():
     rag = RAGQueryMixin()
-    rag._known_user_folders = ["Starkind_2", "forum_BiG SiP_221666", "Tenno_Henka_9",
-                               "Kaia-Autonomous_channel_5", "forum_Bones_197"]
+    rag._known_user_folders = ["Starkind_2", "BiG SiP_221666", "Tenno_Henka_9",
+                               "Kaia-Autonomous_channel_5", "Bones_197"]
     rag._resolve_identity_mappings = lambda uid: {uid}
     assert rag._named_user_ids("who is starkind's cat") == {"2"}
     assert rag._named_user_ids("ask big sip and tenno henka") == {"221666", "9"}
@@ -226,7 +226,7 @@ def _people(tmp_path):
         (tmp_path / folder / "interactions_20261201.md").write_text(
             "".join(f"[2026-12-01 10:0{i}:00] {speaker}: hello\n[2026-12-01 10:0{i}:05] Kaia: hi\n" for i in range(count))
             + "[2026-12-01 11:00:00] Passing Name: once\n", encoding="utf-8")
-    return names_people_go_by(str(tmp_path), [*logs, "forum_Tenno Fan_88"])
+    return names_people_go_by(str(tmp_path), list(logs))
 
 
 def test_people_are_known_by_the_name_they_go_by_now(tmp_path):

@@ -9,7 +9,7 @@ Contains:
 - _get_summarization_nodes: Full-content retrieval for summarization  
 - _target_indices: Index selection and count planning
 - _execute_hybrid_retrieval: Vector + BM25 hybrid search
-- _resolve_identity_mappings: Cross-platform identity resolution
+- _resolve_identity_mappings: The ids a user's records are filed under
 - _score_and_filter_nodes: RRF scoring, boosting, and filtering
 - get_context_for_hallucination_check: Context fetch for fact-checking
 - retrieve: Main entry point for RAG queries
@@ -150,8 +150,8 @@ def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]
     names: Dict[str, Set[str]] = {}
     for folder in folders:
         stem, _, uid = folder.rpartition("_")
-        known = {re.sub(r"^forum[_ ]", "", stem).replace("_", " ").lower()}
-        if uid.isdigit() and not folder.startswith(("forum_", "Kaia-")):
+        known = {stem.replace("_", " ").lower()}
+        if uid.isdigit() and not folder.startswith("Kaia-"):
             try:
                 logs = sorted((e.path for e in os.scandir(os.path.join(logs_dir, folder))
                                if e.name.startswith("interactions_")), reverse=True)[:NAME_LOGS_READ]
@@ -166,8 +166,6 @@ def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]
         names[folder] = known
     firsts: Dict[str, Set[str]] = {}
     for folder, known in names.items():
-        if folder.startswith("forum_"):
-            continue
         for n in known:
             if " " in n and len(n.split()[0]) >= 4:
                 firsts.setdefault(n.split()[0], set()).add(folder)
@@ -774,8 +772,8 @@ class RAGQueryMixin:
             target_itypes = ['knowledge', 'logs', 'user_profiles']
         elif strategy == "DIAGNOSTIC_DEEP_DIVE":
             # Any message naming an error or a crash is a diagnostic, and most
-            # are someone's own problem: the wiki and troubleshooting guides
-            # that answer them live in the knowledge index.
+            # are someone's own problem: what answers them lives in the
+            # knowledge index.
             target_itypes = ['knowledge', 'logs']
             retrieve_count = 15
         elif strategy == "DREAM_RECALL" or is_dream_query:
@@ -924,56 +922,20 @@ class RAGQueryMixin:
         self._last_user_scan = time.time()
 
     def _resolve_identity_mappings(self, user_id: Any) -> Set[str]:
-        """Resolve all linked identities (Discord/Forum) for a given user ID."""
-        try:
-            from utils.social.kaia_identities import registry
-        except ImportError:
-            return {str(user_id)} if user_id else set()
-            
-        u_id_str = str(user_id) if user_id else None
-        relevant_ids = {u_id_str} if u_id_str else set()
-        
-        if u_id_str:
-            for fid in registry.get_forum_ids(u_id_str):
-                relevant_ids.add(str(fid))
-                
-            if u_id_str.startswith("forum_"):
-                parts = u_id_str.rsplit("_", 1)
-                if len(parts) > 1 and parts[1].isdigit():
-                    did = registry.get_discord_id(int(parts[1]))
-                    if did: relevant_ids.add(did)
-            elif u_id_str.isdigit() and len(u_id_str) < 15:
-                did = registry.get_discord_id(int(u_id_str))
-                if did: relevant_ids.add(did)
-        return relevant_ids
+        """The ids a user's records are filed under: their own."""
+        return {str(user_id)} if user_id else set()
 
     def _named_user_ids(self, own_lower: str) -> Set[str]:
         """Every id of each person the user's words name, from the log folders."""
         ids: Set[str] = set()
-        discord_names: Set[str] = set()
-        forum_hits = []
         for folder in getattr(self, "_known_user_folders", ()) or ():
             name, _, uid = folder.rpartition("_")
-            forum = bool(re.match(r"^forum[_ ]", name))
-            name = re.sub(r"^forum[_ ]", "", name).replace("_", " ").lower()
+            name = name.replace("_", " ").lower()
             if len(name) < 3 or not uid.isdigit() or name.startswith("kaia"):
                 continue
             said = next((n for n in {name} | set(getattr(self, "_known_user_names", {}).get(folder, ()))
                          if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", own_lower)), None)
             if said:
-                name = said
-                if forum:
-                    forum_hits.append((name, uid))
-                    continue
-                discord_names.add(name)
-                ids.add(uid)
-                ids |= self._resolve_identity_mappings(uid)
-        # A forum account sharing a name with someone in the server is someone
-        # else unless the identity registry links them (and a linked account
-        # came in above): "who is cecily?" got the P1999 forum's Cecily first.
-        for name, uid in forum_hits:
-            if name not in discord_names:
-                ids.add(uid)
                 ids |= self._resolve_identity_mappings(uid)
         return ids
 
@@ -1195,7 +1157,7 @@ class RAGQueryMixin:
 
             # On a news turn the news answers it. A chat log that shares the
             # topic ranked above the digests, and a remark of Ekco's about
-            # finding exploits in P99 with AI came back as a Hacker News story.
+            # finding exploits in a game with AI came back as a Hacker News story.
             # Asked about the conversation itself, logs keep their weight.
             if (routing.get('is_news_query') and source_type == 'user_logs'
                     and not _CONVERSATION_CUE.search(query_lower)):

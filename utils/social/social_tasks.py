@@ -79,17 +79,11 @@ def start_social_tasks(app_ctx, on_message):
     else:
         log_action("Social mention polling disabled — no platform replies to mentions.")
     
-    # Start forum background tasks
-    from utils.social.forum_tasks import start_forum_tasks
-    start_forum_tasks(app_ctx)
-    
     log_action("Social background tasks started.")
 
 def stop_social_tasks():
     idle_quip_task.stop()
     if social_mention_task.is_running():
         social_mention_task.stop()
-    
-    from utils.social.forum_tasks import stop_forum_tasks
-    stop_forum_tasks()
+
 

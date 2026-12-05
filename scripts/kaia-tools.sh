@@ -23,7 +23,7 @@ else
     # Falling back to the system interpreter is not a neutral default. A system
     # update moved python3 from 3.12 to 3.14, and with a stray set of packages
     # in ~/.local the bot started anyway and then failed inside two subsystems
-    # (bs4 for forum scraping) hours later. Say so here.
+    # (bs4 for page scraping) hours later. Say so here.
     PYTHON="python3"
     echo "WARNING: $VENV not found — falling back to system $(python3 -V 2>&1)." >&2
     echo "         Project deps live in the venv; recreate it with:" >&2
@@ -633,7 +633,7 @@ menu_rag() {
 menu_knowledge_base() {
     while true; do
         CHOICE=$(ui_dialog --title "Kaiacord Tools — Knowledge Base" --menu \
-            "Choose an operation:" "$(menu_height 11)" "$(menu_width 66)" 11 \
+            "Choose an operation:" "$(menu_height 8)" "$(menu_width 66)" 8 \
             "1" "Audit the corpus  (every known fault class, read-only)" \
             "2" "Repair frontmatter  (invalid YAML, fused fences)" \
             "3" "Compact user logs  (link dumps + scrape debris, no LLM)" \
@@ -641,9 +641,6 @@ menu_knowledge_base() {
             "5" "Rebuild all user profiles  (regenerate from interaction logs)" \
             "6" "Find contamination  (scan for hallucinated content)" \
             "7" "Delete logs for specific date  (targeted contamination removal)" \
-            "8" "Scrape P99 Wiki  (crawls verified wiki articles to KB)" \
-            "9" "Run Support Synthesis  (compile all tech support forum threads)" \
-            "10" "Backfill P99 Off-Topic  (lets Kaia start posting there sooner)" \
             "b" "← Back" \
             3>&1 1>&2 2>&3) || return
 
@@ -712,23 +709,6 @@ menu_knowledge_base() {
                 pause
             fi
             ;;
-        8)
-            run_tool "Scrape P99 Wiki" tools/social/scrape_p99_wiki.py
-            ;;
-        9)
-            run_tool "Forum Technical Support Synthesis" tools/social/synthesize_technical_knowledge.py
-            ;;
-        10)
-            # Kaia will not post to a forum she has not been reading. The
-            # periodic scrape fills that corpus at five threads per half hour,
-            # so from empty it is about a day; this clears it in one run.
-            PAGES=$(ui_dialog --title "Backfill P99 Off-Topic" \
-                --inputbox "Listing pages to walk (more = longer, gentler on their server if you keep it low):" \
-                9 66 "4" 3>&1 1>&2 2>&3) || continue
-            [[ -z "$PAGES" ]] && PAGES="4"
-            run_tool "Backfill Off-Topic Corpus" tools/maintenance/backfill_forum_corpus.py \
-                --pages "$PAGES"
-            ;;
         b|B) return ;;
         esac
     done
@@ -752,7 +732,7 @@ menu_documents() {
             "2" "Preview ingress  (dry run, nothing written)" \
             "3" "Convert ebook/PDF to KB markdown  (epub, pdf, txt, html)" \
             "4" "Repair book structure  (chapters, page numbers)" \
-            "5" "Enrich metadata  (frontmatter for logs & forum posts)" \
+            "5" "Enrich metadata  (frontmatter for user logs)" \
             "6" "List staged documents" \
             "7" "Clear failed ingress markers" \
             "8" "Fetch a YouTube transcript  (paste a video url)" \
@@ -932,14 +912,11 @@ menu_recovery() {
 menu_dreams() {
     while true; do
         CHOICE=$(ui_dialog --title "Kaiacord Tools — Dreams & Corpus Curation" --menu \
-            "Choose an operation:" "$(menu_height 9)" "$(menu_width 70)" 9 \
+            "Choose an operation:" "$(menu_height 6)" "$(menu_width 70)" 6 \
             "1" "Triage dreams  (separate real reflections from transcripts)" \
             "2" "Consolidate dreams  (one document per book/person/topic)" \
-            "3" "Compact forum profiles  (many log files -> one profile)" \
-            "4" "Repair profile identity  (restore is_self / known_as tags)" \
-            "5" "Tidy troubleshooting guides  (dedupe + retitle)" \
-            "6" "Retitle documents  (enforce '<Topic> - <Title>.md')" \
-            "7" "Audit knowledge base  (every fault class, read-only)" \
+            "3" "Retitle documents  (enforce '<Topic> - <Title>.md')" \
+            "4" "Audit knowledge base  (every fault class, read-only)" \
             "b" "\u2190 Back" \
             3>&1 1>&2 2>&3) || return
 
@@ -967,36 +944,12 @@ menu_dreams() {
             fi
             ;;
         3)
-            info "Distils each forum user's scattered daily logs into one profile."
-            run_tool "Compact Forum Profiles (dry run)" tools/maintenance/compact_forum_profiles.py
-            if confirm "Write the profiles?\n\nAdd --prune separately to remove the source files."; then
-                run_tool "Compact Forum Profiles (apply)" tools/maintenance/compact_forum_profiles.py --apply
-            fi
-            ;;
-        4)
-            # Compaction rebuilds a profile from a fixed key list, which silently
-            # dropped `is_self: true` from Kaia's own forum account and
-            # `known_as: "Starkind"` from magnetaress \u2014 the only thing in the
-            # document linking a forum account to the Discord user behind it.
-            info "Frontmatter only. No model calls, no prose is touched."
-            run_tool "Repair Identity (dry run)" tools/maintenance/compact_forum_profiles.py --repair-identity
-            if confirm "Restore the identity frontmatter?"; then
-                run_tool "Repair Identity (apply)" tools/maintenance/compact_forum_profiles.py --repair-identity --apply
-            fi
-            ;;
-        5)
-            run_tool "Tidy Troubleshooting (dry run)" tools/maintenance/tidy_troubleshooting.py
-            if confirm "Apply the tidy pass?"; then
-                run_tool "Tidy Troubleshooting (apply)" tools/maintenance/tidy_troubleshooting.py --apply
-            fi
-            ;;
-        6)
             run_tool "Retitle Documents (dry run)" tools/maintenance/retitle_documents.py
             if confirm "Rename to the '<Topic> - <Title>.md' convention?"; then
                 run_tool "Retitle Documents (apply)" tools/maintenance/retitle_documents.py --apply
             fi
             ;;
-        7)
+        4)
             # Read-only. Reports duplicates, thin pages, missing frontmatter,
             # baked-in replacement characters and anything in kaia_dreams that
             # is not a reflection — and names the tool that fixes each.

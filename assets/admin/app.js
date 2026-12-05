@@ -349,7 +349,7 @@ tab("kaia", "KAIA", (root, x) => {
 // VOICE — her words, from the logs she reads back
 // ════════════════════════════════════════════════════════════════════
 tab("voice", "VOICE", (root, x) => {
-  sect(root, "HER LOGGED REPLIES, PER DAY", "people's DMs and channels in knowledge_base/user_logs; forum histories excluded; dotted lines are [kaia] commits");
+  sect(root, "HER LOGGED REPLIES, PER DAY", "people's DMs and channels in knowledge_base/user_logs; dotted lines are [kaia] commits");
   x.shape = card(root, { title: "TEMPLATE SHAPES · % OF HER REPLIES THAT DAY", span: 12, h: 240 });
   x.cShape = new TimeChart(x.shape.plot, { y: { min: 0, fmt: v => v + "%" } });
   x.len = card(root, { title: "WORDS · PER REPLY AND PER PARAGRAPH", span: 6, h: 190 });
@@ -584,7 +584,7 @@ tab("mach", "MACHINE", (root, x) => {
 });
 
 // ════════════════════════════════════════════════════════════════════
-// WORLD — unprompted, boards, forum
+// WORLD — unprompted, boards
 // ════════════════════════════════════════════════════════════════════
 tab("world", "WORLD", (root, x) => {
   x.unp = card(root, { title: "UNPROMPTED POSTS PER DAY · BY SOURCE", span: 8, h: 210 });
@@ -599,10 +599,6 @@ tab("world", "WORLD", (root, x) => {
   x.brdw = card(root, { title: "POSTS WRITTEN · BY BOARD (IN RANGE)", span: 4, h: 200 });
   x.cBrdw = new HBars(x.brdw.plot, { labelW: 130 });
   x.brde = card(root, { title: "RECENT BOARD ERRORS AND HOLDS", span: 12, noPlot: true });
-  sect(root, "FORUM");
-  x.frm = card(root, { title: "FORUM MODERATION · DRAFTS DECIDED PER DAY", span: 8, h: 190 });
-  x.cFrm = new Bars(x.frm.plot);
-  x.frmt = card(root, { title: "ACCEPT RATE · ALL TIME", span: 4, noPlot: true });
 }, async x => {
   const [ls, soc] = await Promise.all([logstats(true), src("social")]);
   const r = range(), P = PAL();
@@ -626,13 +622,6 @@ tab("world", "WORLD", (root, x) => {
   const be = soc.boards.filter(e => ["error", "held", "verify_failed"].includes(e[2])).slice(-40);
   x.brde.body.innerHTML = tableHTML([{ h: "time" }, { h: "board" }, { h: "event" }, { h: "detail", w: 1 }], be.map(e => [Fmt.ts(e[0]), e[1], e[2], e[4]]));
   x.brde.source(soc);
-  const f = soc.forum.filter(e => e[0]);
-  const fb = byDay(f, e => e[0], e => e[1], ["accepted", "approved", "rejected", ...rank(f, e => e[1])].filter((v, i, a) => a.indexOf(v) === i), r);
-  x.cFrm.set(fb.cats, fb.series); x.frm.legend(fb.series); x.frm.source(soc);
-  x.frm.table([{ h: "time" }, { h: "action" }, { h: "forum" }, { h: "thread", w: 1 }], f.filter(e => inRange(e[0], r)).map(e => [Fmt.ts(e[0]), e[1], e[2], e[3]]));
-  const acts = rank(f, e => e[1]);
-  x.frmt.body.innerHTML = `<div class="kv">${acts.map(a => `<div>${esc(a)}</div><div>${f.filter(e => e[1] === a).length} <span class="dim">(${Fmt.pct(100 * f.filter(e => e[1] === a).length / f.length)})</span></div>`).join("")}<div>total decided</div><div>${f.length}</div></div>`;
-  x.frmt.source(soc);
 });
 
 // ════════════════════════════════════════════════════════════════════

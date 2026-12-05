@@ -54,79 +54,17 @@ GROUNDING RULES:
 Output ONLY the profile markdown. No preamble, no commentary."""
 
 
-def _identity(user_dir: Path):
-    """(is_self, frontmatter_lines, header_suffix) for a forum directory.
-
-    This tool rebuilds `user_profile.md` from a fixed header, so without asking
-    the identity registry first it overwrites what the registry knows — turning
-    Kaia's own forum account into a third-person personality profile assembled
-    from her own posts.
-
-    `compact_forum_profiles.py` writes the same file and must consult the registry
-    for the same reason; both are covered by
-    test_every_writer_of_user_profile_consults_the_identity_registry.
-    """
-    m = re.search(r"_(\d+)$", user_dir.name)
-    if not m or not user_dir.name.startswith("forum_"):
-        return False, "", ""
-    uid = int(m.group(1))
-    try:
-        from utils.social.kaia_identities import registry
-    except Exception:                                  # noqa: BLE001
-        return False, "", ""
-    if registry.is_self(uid):
-        return True, "", ""
-    lines, suffix = "", ""
-    known_as = registry.describe_forum_user(uid)
-    if known_as:
-        lines += f'linked_discord: "{registry.get_discord_id(uid)}"\nknown_as: "{known_as}"\n'
-        suffix = f" — this is {known_as} from Discord"
-    others = registry.other_accounts(uid)
-    if others:
-        lines += f"also_posts_as: [{', '.join(str(o) for o in others)}]\n"
-    return False, lines, suffix
-
-
-SELF_PROFILE = (
-    "---\n"
-    'forum_username: "{name}"\n'
-    "forum_user_id: {uid}\n"
-    'document_type: "Self Reference"\n'
-    "is_self: true\n"
-    "---\n\n"
-    "# THIS IS KAIA'S OWN FORUM ACCOUNT\n\n"
-    "`{name}` on Project 1999 is me. Posts under this name are my own; they are "
-    "not another user's, and this directory is not a record of somebody I have "
-    "met.\n"
-)
-
-
 def display_name(folder: str) -> str:
     """The name a person goes by, from their log folder: "Tenno_Henka_9197…" is
-    Tenno Henka and "forum_Aetherwyn_317392" is Aetherwyn. The folder name
-    itself, id and all, was what the profile called them — and so, in turn,
-    what she could call them."""
-    m = re.match(r"^(?:forum_)?(.+?)_(\d+)$", folder)
+    Tenno Henka. The folder name itself, id and all, was what the profile called
+    them — and so, in turn, what she could call them."""
+    m = re.match(r"^(.+?)_(\d+)$", folder)
     return (m.group(1) if m else folder).replace("_", " ")
 
 
 async def generate_profile(user_dir: Path, dry_run: bool = False) -> bool:
     import ollama as _ollama
     username = user_dir.name
-
-    is_self, identity_lines, header_suffix = _identity(user_dir)
-    if is_self:
-        # Profiling her own account produces a stranger's dossier built from her
-        # own words, and costs a model call to do it.
-        if dry_run:
-            print(f"  SELF {username} — would restore the self-reference document")
-            return None
-        m = re.search(r"^forum_(.+)_(\d+)$", username)
-        write_atomic(user_dir.joinpath("user_profile.md"),
-                     SELF_PROFILE.format(name=m.group(1) if m else username,
-                                         uid=m.group(2) if m else 0))
-        print(f"  ✔ {username} — own account, self-reference document restored")
-        return True
 
     # Gather interaction logs (newest first, cap at ~8000 chars)
     log_files = sorted(user_dir.glob("interactions_*.md"), reverse=True)
@@ -191,10 +129,8 @@ async def generate_profile(user_dir: Path, dry_run: bool = False) -> bool:
         header = (
             f"---\ngenerated: {datetime.now().isoformat()}\n"
             f"source: generate_user_profiles.py\n"
-            # Who this is on Discord, when the registry knows. Without it the
-            # document has nothing tying a forum account to the person behind it.
-            f"{identity_lines}---\n\n"
-            f"# INTERNAL MEMORY: {display_name(username)}{header_suffix}\n\n"
+            f"---\n\n"
+            f"# INTERNAL MEMORY: {display_name(username)}\n\n"
         )
         write_atomic(profile_path, header + profile_text)
         print(f"  ✔ Wrote {profile_path}")

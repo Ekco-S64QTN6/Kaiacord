@@ -56,7 +56,7 @@ INGRESS = KB / "_ingress"
 # Folders a sidecar is allowed to name. Anything else is filed as a document,
 # so a malformed or hostile sidecar cannot write outside the corpus.
 ALLOWED_FOLDERS = {
-    "books", "documents", "news", "transcripts", "troubleshooting", "wiki",
+    "books", "documents", "news", "transcripts",
 }
 DEFAULT_FOLDER = "documents"
 
@@ -90,7 +90,7 @@ KNOWN_TOPICS = [
     "AI", "AI Ethics", "AI Safety", "Architecture", "Cybersecurity", "Design",
     "Engineering", "Geopolitics", "Ghost in the Shell", "Hardware",
     "Investigation", "Kaia", "Linguistics", "Literature", "Lore", "Philosophy",
-    "Project 1999", "Sci-Fi", "Security", "TTRPG",
+    "Sci-Fi", "Security", "TTRPG",
 ]
 
 _TITLE_PROMPT = (

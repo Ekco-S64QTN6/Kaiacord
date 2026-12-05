@@ -51,8 +51,7 @@ def test_module_global_imports_exist():
     """
     import importlib
     import re
-    for mod_name in ("utils.commands.forum_handler", "utils.social.kaia_forum",
-                     "utils.core.kaia_rag_retriever", "utils.social.kaia_social_responder"):
+    for mod_name in ("utils.core.kaia_rag_retriever", "utils.social.kaia_social_responder"):
         mod = importlib.import_module(mod_name)
         src = open(mod.__file__, encoding="utf-8").read()
         for std in ("asyncio", "traceback", "os", "json", "re", "time"):

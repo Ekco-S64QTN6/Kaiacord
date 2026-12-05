@@ -227,8 +227,8 @@ def her_voice(memory: dict, n: int = VOICE_LINES) -> Optional[dict]:
 
 
 def _seed(platform: str, key: str, turns: list[dict]) -> None:
-    """Load a board conversation into channel memory, as the forum does, after a
-    note of how she has been talking on Discord (`her_voice`)."""
+    """Load a board conversation into channel memory after a note of how she
+    has been talking on Discord (`her_voice`)."""
     try:
         from utils.infrastructure.system.bot_state import bot_state
         from utils.infrastructure.system.external_mention import conversation_channel_id
@@ -280,8 +280,8 @@ def message(text: str, parent: str = "", root: str = "") -> str:
 
     A plain message is just the words. A reply carries what it answers in
     `[REPLYING_TO]`, and the post a thread hangs off in `[ORIGINAL_POST]`, as
-    `context_enricher` builds them for a Discord reply and `forum_drafting` for
-    a forum post. Nothing in it is an instruction: the board, the thread and the
+    `context_enricher` builds them for a Discord reply. Nothing in it is an
+    instruction: the board, the thread and the
     person reach her as conversation, which is what lets her answer as herself
     instead of as a model handed a writing task."""
     words = quoted(text)
@@ -380,7 +380,7 @@ def _something_on_her_mind() -> Optional[tuple[str, str]]:
 
 def _too_similar(platform: str, state: State, text: str) -> bool:
     try:
-        from utils.social.forum_participation import looks_repetitive
+        from utils.social.draft_checks import looks_repetitive
         recent = [m.get("text", "") for m in state.board(platform)["history"] if m.get("mine")][-10:]
         held, why = looks_repetitive(text, recent)
         if held:
@@ -392,7 +392,7 @@ def _too_similar(platform: str, state: State, text: str) -> bool:
 
 def _interest(title: str, body: str) -> float:
     try:
-        from utils.social.forum_participation import load_interest_terms, score_thread
+        from utils.social.draft_checks import load_interest_terms, score_thread
         names = ("kaia", str(_cfg("name", "KaiaKuroshi")).lower())
         return score_thread(title or "", body or "", load_interest_terms(), names=names)[0]
     except Exception as e:

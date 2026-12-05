@@ -1,12 +1,12 @@
 """'kaia, who do you know?' — the people she has logs for, by name only.
 
 Profiles are her internal notes on people and are never posted; this answers
-with names. Forum users are counted rather than listed: there are hundreds.
+with names.
 """
 import asyncio
 import re
 from pathlib import Path
-from typing import List, Tuple
+from typing import List
 
 from utils.infrastructure.logging.kaia_logger import log_info
 
@@ -25,19 +25,17 @@ def _name(folder: str) -> str:
     return (head if tail.isdigit() else folder).replace("_", " ")
 
 
-def get_known_users() -> Tuple[List[str], int]:
-    """(Discord names, number of forum users) from the user_logs folders."""
+def get_known_users() -> List[str]:
+    """Names from the user_logs folders."""
     if not LOGS_DIR.exists():
-        return [], 0
-    names, forum = set(), 0
+        return []
+    names = set()
     for d in LOGS_DIR.iterdir():
         if not d.is_dir() or d.name.startswith((".", "_")):
             continue
-        if d.name.startswith("forum_"):
-            forum += 1
-        elif not d.name.startswith("Kaia-"):      # her own channel log, not a person
+        if not d.name.startswith("Kaia-"):      # her own channel log, not a person
             names.add(_name(d.name))
-    return sorted(names, key=str.lower), forum
+    return sorted(names, key=str.lower)
 
 
 def is_user_list_query(text: str) -> bool:
@@ -50,12 +48,10 @@ async def handle_profile_query(msg, sanitized_content, send_kaia_response, run_r
     """Answer an explicit 'who do you know' with names. True if handled."""
     if not is_user_list_query(sanitized_content):
         return False
-    names, forum = await asyncio.to_thread(get_known_users)
-    log_info(f"User list query: {len(names)} Discord users, {forum} forum users")
+    names = await asyncio.to_thread(get_known_users)
+    log_info(f"User list query: {len(names)} users")
     if names:
         response_text = f"people i know here: {', '.join(names)}."
-        if forum:
-            response_text += f" and {forum} from the project 1999 forums."
     else:
         response_text = "i don't have logs for anyone yet."
     await send_kaia_response(msg.channel, response_text)

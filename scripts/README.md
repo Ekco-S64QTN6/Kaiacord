@@ -22,7 +22,7 @@ The primary operational control menu for Kaiacord administrators. Provides menu-
 - **System & Bot Control:** Process state check, start / stop / restart, log tailing, channel memory clearing (`memory/bot_state.json`), startup troubleshooting. Stop waits up to 90 s for the bot to save and exit; restart will not start a second bot while the first is still running. The bot is found by its command line (a Python process running `Kaiacord.py`), so the terminal it runs in is never matched.
 - **Ollama Management:** Unload model VRAM, systemctl restart/stop/start, and journalctl log inspection.
 - **RAG Operations:** Incremental reindexing (`.trigger_reindex`), single-file reindexing, and full storage rebuilds (`reindex_rag.py --clear`).
-- **Knowledge Base Utilities:** OCR artifact cleaning, log sanitization, user profile generation, and Project 1999 forum support synthesis.
+- **Knowledge Base Utilities:** OCR artifact cleaning, log sanitization, and user profile generation.
 - **Documents & Ingestion:** process documents staged by `!download`, convert EPUB/PDF/TXT/HTML
   to knowledge-base Markdown (`ebook_to_kb_md.py`), repair chapter structure in already-converted
   books, and enrich frontmatter. The main menu shows a count of documents awaiting ingest.

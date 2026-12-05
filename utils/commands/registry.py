@@ -18,7 +18,6 @@ from utils.commands.download_handler import handle_download_command
 from utils.commands.dream_handler import handle_dreams_command
 from utils.commands.enrich_handler import handle_enrich_command
 from utils.commands.explain_handler import handle_explain_command
-from utils.commands.forum_handler import handle_forum_command
 from utils.commands.help_handler import handle_help_command
 from utils.commands.youtube_handler import handle_youtube_command
 from utils.commands.memory_handler import handle_memory_cmd
@@ -209,13 +208,6 @@ COMMANDS = (
                   "· !art flock · !art help · !art mandelbrot [weirdly.net link]",
             summary="Kaia makes an Electric Sheep — from your words, her mood, or an attached image's colours; "
                     "`loop` posts it moving; she breeds and mutates her own flock, and 👍 / 👎 votes steer it"),
-    # Not owner_only: `!forum link <uid>` returns before the owner gate, so any
-    # user can link their account. Every other subcommand is admin. Marking the
-    # whole command admin hid the one part users are meant to reach.
-    Command("forum", handle_forum_command, GROUP_NEWS, extra=RESPONDER,
-            usage="!forum link <uid>",
-            summary="Link your forum account "
-                    "(admin: `status`, `stats`, `scrape`, `read`, `user`, `post`, `reply`)"),
     Command("music", handle_music_command, GROUP_MUSIC, extra=RESPONDER,
             usage="!music on [--genre] | off | status | <request> | records [query] | skip",
             summary="Kaia DJs a live-coded set in your voice channel; "

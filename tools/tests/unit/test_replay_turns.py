@@ -29,7 +29,7 @@ it's a two-line question
 def _tree(tmp_path):
     logs = tmp_path / "user_logs"
     for folder, name in (("Starkind_1", "interactions_20261103.md"), ("Starkind_1", "interactions_20261020.md"),
-                         ("forum_someone_2", "interactions_20261103.md")):
+                         ("social_bluesky_someone", "interactions_20261103.md")):
         (logs / folder).mkdir(parents=True, exist_ok=True)
         (logs / folder / name).write_text(LOG, encoding="utf-8")
     return logs
@@ -45,7 +45,7 @@ def test_candidates_are_answered_turns_from_discord_logs_since_the_date(rt, tmp_
     rows = rt.candidates(_tree(tmp_path), "20261101")
     assert [r["text"] for r in rows] == ["morning kaia", "what are you reading?\nit's a two-line question"]
     assert rows[1]["logged"] == "gibson again." and len(rows[1]["prior"]) == 2
-    assert all(r["folder"] == "Starkind_1" for r in rows)        # forum folder and older file left out
+    assert all(r["folder"] == "Starkind_1" for r in rows)        # social folder and older file left out
 
 
 def test_monthly_archives_are_read_and_their_old_turns_left_out(rt, tmp_path):

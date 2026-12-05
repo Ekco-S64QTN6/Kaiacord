@@ -27,7 +27,7 @@ moved it). A lock regenerated without a pin moves such versions: read every line
 | **Aethelgard TTRPG** | `utils/ttrpg/` | Deterministic turn-based RPG, 77-floor mega-dungeon. `utils/commands/rpg_handler.py` is the public `!rpg` command dispatcher; `utils/ttrpg/rpg_core_handler.py` is the compatibility/dependency-adapter and remaining orchestration layer; domain actions are split into dedicated `rpg_*_handler.py` modules. |
 | **Fractal art** | `utils/core/kaia_sheep.py` | Electric Sheep genomes rendered by flam3 (external, GPL); `kaia_art.py` is the NumPy fallback and the Mandelbrot renderer. |
 | **Music** | `utils/audio/` | Live-coded sets in a voice channel, driving Strudel in a real browser; `!music records` mixes the local library with a playable DJ booth. No LLM, no GPU — see [§7](#7-music-engine). |
-| **Social & forum** | `utils/social/` | Project 1999 forum client, moderation queue, Bluesky/X, each behind its own enable flag. |
+| **Social** | `utils/social/` | Bluesky/X and the agent boards (Moltbook), each behind its own enable flag. The Project 1999 forum client was removed in December 2026, when the forum stopped allowing bots. |
 | **Monitoring** | `utils/infrastructure/monitoring/`, `utils/admin/` | Curses dashboard (`btop_dashboard_v2.py`); KAIA // OPS, the read-only browser dashboard in its own process — see [§9](#kaia--ops). |
 | **News** | `utils/news/` | Daily briefs filed into `knowledge_base/news/`. The generator (`tools/maintenance/update_kaia_news.py`) writes each from public feeds (`utils/news/feeds.py`): a publisher's headline and the opening of its own summary, named, nothing generated and no key. (Gemini with Google Search wrote them until 1 December 2026, when Google ended search for keys without billing.) `brief.py` reads what was filed. |
 | **Radio** | `utils/radio/` | `!skyking` (military EAMs from eam.watch), `!numbers` (number-station schedule from Priyom), `!radio` (scheduled KiwiSDR recording, CPU transcription, live listening in voice), `!scanner` (a local RTL-SDR's nightly waterfall watch and frequency ledger; `!scanner dash` is KAIA//RX, its receiver dashboard). Feeds polled every `radio.poll_hours` (6); history in `memory/radio/`. `!nightshift` is a button panel over all of it. See §7. |
@@ -129,7 +129,7 @@ installs `pytest` and `pytest-asyncio` itself; neither is in `requirements.txt`.
 > **Why this matters more than it looks (Sept 12, 2026).** A system update moved `/usr/bin/python`
 > from 3.12 to 3.14, and the bot was started as `python Kaiacord.py` without the venv active. It
 > *ran* — a stray set of packages under `~/.local/lib/python3.14` was enough to boot it — and then
-> failed hours later inside two unrelated subsystems: `No module named 'bs4'` in forum scraping,
+> failed hours later inside two unrelated subsystems: `No module named 'bs4'` in web scraping,
 > and `cannot import name 'genai' from 'google'` in news. Neither traceback pointed anywhere near
 > the cause, and reinstalling `beautifulsoup4` "fixed" one of them by landing in that same stray
 > directory, which hid the real fault for another day.
@@ -266,8 +266,8 @@ Verified 2026-11-10: **369 monsters**, **395 gear + 58 consumables = 453 items**
   parent directory after replacement, so a successful return confirms both file contents and the
   renamed directory entry were synced. A sync failure is reported, even though a replacement may
   already be visible. `test_no_corpus_write_bypasses_the_atomic_helper` enforces it now,
-  because two grew back after that sweep — including the forum Off-Topic listing, rewritten on
-  every scrape.
+  because two grew back after that sweep — including a scraped listing, rewritten on every
+  scrape.
 - **Background subprocesses must have an owner and a cleanup path.** Scheduled maintenance
   children start in their own process session. Bound `communicate()`, keep the pipe-reading task
   shielded across timeout handling, terminate the process group, escalate to SIGKILL when needed,
@@ -432,19 +432,19 @@ Verified 2026-11-10: **369 monsters**, **395 gear + 58 consumables = 453 items**
 - **Pre-initialise variables before `try` blocks.** A production `UnboundLocalError` came from a
   local bound in only one branch of an `if/else` and read unconditionally afterwards.
 - **Trace the actual call path before editing.** Several paths bypass `MessageProcessor`
-  entirely — see [§6](#6-llm-call-paths). Modifying `message_processor.py` will not change forum,
-  social, dream, or monologue behaviour.
+  entirely — see [§6](#6-llm-call-paths). Modifying `message_processor.py` will not change social,
+  dream, or monologue behaviour.
 
 ### Heuristics read the user's words, not the turn
 
 `ctx.sanitized_content` is the *enriched* message: quoted reply context before
 `[USER_MESSAGE]`, then any scraped page, embed or linked message. A keyword heuristic run over
 it attributes all of that to the speaker. Relationship events did — most of 190 stored
-repair/friction events were a fetched article, a forum thread dump, or "actually" in passing,
+repair/friction events were a fetched article, a pasted thread dump, or "actually" in passing,
 and repair is the heaviest-weighted line in her relationship notes. Use
 `sanitizer.user_authored_text()`, match whole phrases on word boundaries, and check the
 result against real data (`memory/relationships/`, `knowledge_base/user_logs/`) before
-trusting it. The same audit found the curiosity scanner reading the user's *forum* folder and
+trusting it. The same audit found the curiosity scanner reading another of the user's folders and
 quoting Kaia's own lines back as theirs, and memory anchors injecting "you remember None".
 
 **A Discord reply to a line of hers is conversation, never "pointing".** `pointed_at` is for a message of someone
@@ -684,7 +684,7 @@ the removed span is usually the subject. Four guards shipped it, two of them in 
 | `APOLOGY_GUARD` | `i apologize for the unwarranted accusation.` | `the unwarranted accusation.` |
 | `SYCOPHANCY_GUARD` | `your observation … is astute and technically sound.` | `and technically sound.` |
 
-The `PROMPT_ECHO` one was queued to the Project 1999 forum for review before anyone noticed.
+The `PROMPT_ECHO` one was queued for public posting before anyone noticed.
 Every one of them logged **"Trimmed offending clause, kept substance"** or the equivalent while
 doing it, which is why they lasted — see [§9](#9-logging).
 
@@ -856,11 +856,9 @@ Images go inline to `gemma3:12b` as base64 on the `user` message. Three things a
 - **It keys off `ctx.message.attachments`, plus on Discord the pictures a message links**
   (`image_links.vision_sources`: a URL whose path ends in an image extension, an `image`/`gifv`
   embed's still). The link scraper skips those URLs, which it used to report as a page that
-  "wouldn't load". Any other platform that wants Kaia to see a picture has to populate the list. The forum did not, so `MockMessage.attachments` was always
-  empty and she answered image posts blind — a photograph in thread 443378 drew *"those symbols
-  again? what are you trying to do?"*. `MockAttachment` supplies the `.filename`/`.url` the branch
-  reads, and guesses an extension for `attachment.php?attachmentid=…`, which has none and would
-  otherwise fail the suffix test in silence.
+  "wouldn't load". Any other platform that wants Kaia to see a picture has to populate the list
+  with objects carrying the `.filename`/`.url` the branch reads; an empty list means she answers
+  image posts blind.
 - **Downscale before encoding, and do it off the loop.** gemma3's vision encoder works at 896×896;
   a 4032×3024 phone photo is ~49 MB of base64 for no added detail, and the PIL decode was running
   synchronously on the event loop, stalling every other coroutine.
@@ -929,8 +927,6 @@ and fix this table when it disagrees with the code.
 | **Discord chat** | `MessageProcessor.process()` | Full cognitive pipeline, RAG, intent classification, full safety pipeline |
 | **Proactive opener** | `kaia_proactive.py` → `generate_opener()` | Selective injections; `harden()` + contamination filter + style collapsers |
 | **Afterthought** | `background_tasks.py` | Emotional arc + channel memory; full post-generation pipeline |
-| **Forum auto-post** | `background_tasks.py` → `_make_forum_auto_post_task()` | **Through the pipeline**: `forum_drafting.draft_forum_reply()` → `process_external_mention()`. The thread is seeded into `channel_memory` as conversation history — under an **int** key, because that is what `ctx.channel_id` is. It was `str()`-wrapped until Sept 18, so no forum draft ever had history and every one was generated cold. Images in the post pass as `image_urls` and reach the vision model through the same `MockMessage.attachments` path Discord uses. `!forum reply <id>` drafts through the same function; its old direct-to-Ollama version had never worked. |
-| **Forum tech support** | `background_tasks.py` → `_make_forum_tech_support_task()` | Direct call, BM25/hybrid grounded, mandatory disclaimer footer |
 | **Social responder** | `kaia_social_responder.py` → `mock_external_mention()` | **Through the pipeline**: builds a `MockMessage` and hands it to the normal `on_message` handler |
 | **Quip / social thread** | `social_response_generator.py` | **Through the pipeline** via `process_external_mention(platform="broadcast")` |
 | **Observation digest** | `background_tasks.py` → `_make_observation_digest_task()` | Direct call to summarise; the digest text is then spoken verbatim, not re-generated |
@@ -1153,17 +1149,13 @@ drives it, so the copyleft does not reach Kaiacord. Do not copy Strudel source i
 
 ---
 
-## 8. Forum & Social Operations
+## 8. Social Operations
 
-- **Moderation queue**: all auto-generated forum posts and support replies go to `#kaia-opolis`
-  as drafts with Accept/Reject buttons before submission.
-- **Zero-hallucination support**: technical replies must be BM25/hybrid grounded in
-  `knowledge_base/wiki/` and `knowledge_base/troubleshooting/`, hallucination-checked, and end
-  with the disclaimer footer.
-- **Capped scraping**: 6-hour interval, 2–3 drafts per run; profile scrapes limited to 20 post
-  pages / 10 thread pages, cached 4 h (history) and 1 h (profile).
-- **A flag gates each integration, never credentials.** `bluesky.enabled`, `x_twitter.enabled`
-  and `forum.enabled` decide whether their subsystem runs; `.env` values alone do nothing, and
+- **No Project 1999 forum.** The forum client, its drafting and moderation queue, the P99 wiki and
+  troubleshooting corpus, and forum users' logs and profiles were removed in December 2026: the
+  forum no longer allows bots. Do not add a forum integration back.
+- **A flag gates each integration, never credentials.** `bluesky.enabled` and `x_twitter.enabled`
+  decide whether their subsystem runs; `.env` values alone do nothing, and
   the mention poller is not started when both social flags are off. Read `config/kaia.yaml` for
   what is currently set — this file does not track it.
 - **X sessions are torn down only on evidence** (`kaia_twitter.is_x_auth_or_challenge_error`). A
@@ -1179,9 +1171,6 @@ drives it, so the copyleft does not reach Kaiacord. Do not copy Strudel source i
   an `flock` and compacts into a generation-numbered snapshot; every polling pass starts with
   `refresh_from_disk()`, so a reply made by another process counts against duplicates and
   per-thread limits. Old plain-ID logs still load.
-- **`forum.tech_support_enabled` needs grounding work before it is turned on.** It answered
-  strangers without staying grounded in the wiki, and confidently wrong EQ advice is worse than
-  silence.
 
 ### Speaking unprompted
 
@@ -1294,7 +1283,7 @@ the gate itself are configurable (`desires.initiate_threshold`, `desires.gate_en
 `Bot(allowed_mentions=...)` turns `@everyone` and role pings off for everything she sends, whatever a user got
 the model to write or named a character; people she answers may still be pinged. `dispatch_command` refuses an
 `owner_only` command for a non-owner before the handler runs, so a new owner command whose handler forgets its
-own check is still closed (handlers keep theirs). The forum draft-review buttons answer to the owner only.
+own check is still closed (handlers keep theirs).
 
 ### Command replies
 
@@ -1307,11 +1296,11 @@ pasted ```` ```ansi ```` block closed the block early and rendered the rest as e
 
 The rule is wider than `!` commands: **anything posted to Discord that carries a model's or a
 user's text goes in an embed.** Message content stops at 2,000 characters; an embed description
-takes 4,096. The forum review drafts sat in the message text inside a fence, and a quote reply
+takes 4,096. Review drafts once sat in the message text inside a fence, and a quote reply
 passed the limit: the send failed, nothing recorded the attempt, and the next scrape drafted the
-same reply. A button that later edits such a message changes only the status line
-(`kaia_forum.draft_review_embed`), and an edit that runs before bookkeeping must not be able to
-throw past it — Reject's did, and the rejected reply came back.
+same reply. A button that later edits such a message changes only the status line, and an edit
+that runs before bookkeeping must not be able to throw past it — Reject's did, and the rejected
+reply came back.
 
 **Every `!rpg` turn ends on a card with buttons** (`utils/ttrpg/turn_buttons.py`). A typed
 command or a button press is one turn; what it sends through `msg.channel.send` or `send` is
@@ -1503,7 +1492,8 @@ it headless (Playwright) against the real data.
   top level was flattened from sixteen folders to twelve in September 2026 (`corrupt_files` +
   `quarantine` → `_quarantine`, `snapshots` + `system_logs` → `runtime`, `blogs` and
   `deep_dive_reports` → `documents`, `documents/tech_updates` → `news/tech_updates`); `kaia_notes/`
-  (her own notes, deliberately not an ingress destination) later made thirteen. A new folder
+  (her own notes, deliberately not an ingress destination) later made thirteen, and removing
+  the Project 1999 folders (`forum_posts`, `wiki`, `troubleshooting`) in December left ten. A new folder
   has to be named in `process_ingress.ALLOWED_FOLDERS` and
   `enrich_metadata.knowledge_dirs` or it half-works silently — a sidecar naming a folder absent
   from the allow-list is discarded and the file is filed as a document instead. That is not
@@ -1511,7 +1501,7 @@ it headless (Playwright) against the real data.
   every long PDF `!download` fetched lost its folder hint.
 - **A leading underscore means not indexed** (`_ingress`, `_quarantine`), and so does a leading
   dot. The dot rule replaced a named exclusion for `.test` alone, which had left
-  `.compacted_backup` (474 files, the raw forum histories compaction had just replaced) and
+  `.compacted_backup` (474 files, the raw histories compaction had just replaced) and
   `.dream_archive` being walked into the index — handing her the summary *and* everything it
   summarised.
 - **An exclusion has two ends, and both must use `RAGIndexerMixin._is_excluded_path`.** The scan
@@ -1585,10 +1575,8 @@ it headless (Playwright) against the real data.
   frontmatter, a frontmatter fence fused to the body, and anything in `kaia_dreams/` that is not
   a reflection. Read-only, names the tool that fixes each finding, and `--check` exits non-zero.
   Run it after anything that writes across the corpus; that is cheaper than the sweep it replaces.
-  Note the two scopes: `NOT_CORPUS` skips `forum_posts` because the *quality* checks do not
-  apply to scraped threads, but forum drafting reads those threads directly (they are *not* in
-  the RAG index), so `MECHANICAL_ONLY` runs the integrity checks over it. Excluding it outright
-  hid 4,516 files from every check — 17 files carrying baked-in U+FFFD among them.
+  A folder left out of the quality checks still gets the integrity ones: excluding scraped
+  threads outright once hid 4,516 files from every check, 17 of them carrying baked-in U+FFFD.
 - **A cap must be applied to the eligible set, not to the listing.** `enrich_metadata` capped the
   whole corpus listing in directory order — books first, all already enriched — so a nightly
   `--limit 40` spent its entire budget skipping them and never reached the 369 news files with no
@@ -1630,7 +1618,7 @@ retrieval never reported:
   removed nodes. (It was a pickle whose freshness check was file mtimes, which a deletion never
   changes — and which, it turned out, had never once been written.)
 - **Directory and file exclusions are separate predicates.** `_is_excluded_dir` for walking,
-  `_is_excluded_path` for files. Asking the file rule about a forum user's folder excluded the
+  `_is_excluded_path` for files. Asking the file rule about a user's folder excluded the
   whole folder, so their `user_profile.md` was indexed once and never refreshed.
 - **Log tails are byte offsets**, with a hash of the indexed prefix. Character offsets against a
   byte size re-indexed turns on any file with a curly quote, and a log rewritten in place
@@ -1639,8 +1627,7 @@ retrieval never reported:
   key — absolute path, offsets, epoch timestamps, scores — was prepended to the text of every
   vector.
 - **Not indexed:** the persona (injected whole), `news_summary_*` (a dateless condensed copy of
-  the day's brief, kept for `!news`), forum threads and post histories, and anything without a
-  source file. `RelevanceFeedback` used to insert synthetic Q/A copies of her own answers; it
+  the day's brief, kept for `!news`), folder READMEs, and anything without a source file. `RelevanceFeedback` used to insert synthetic Q/A copies of her own answers; it
   no longer writes.
 - **News and dreams are dated by their filename.** `timestamp` was the file mtime, and
   enrichment rewrites old briefs, so recency could not tell February from yesterday.
@@ -1669,7 +1656,7 @@ retrieval never reported:
   `asks_about_self`) reads their own logs and nobody else's, however old: it had answered from everyone's. Whole-document summaries and manifest-title fast
   paths apply that same scope before returning; they must reject another person's `user_logs/`
   path unless that person's ID was named in the request. Every error question is a diagnostic,
-  and diagnostics searched chat logs only, so no troubleshooting guide was ever retrieved.
+  and diagnostics searched chat logs only, so no guide in the knowledge index was ever retrieved.
 - **A summarise request reads the file it names, or says it can't.** `_get_summarization_nodes` matches
   the name against the manifest; a file named outright that the index has not reached yet is read from
   disk, and a named file that does not exist becomes a `missing_document` node ("DOCUMENT NOT FOUND"),
@@ -1793,7 +1780,7 @@ statically (`test_no_undefined_globals`, CI baseline): `run_caravan_arrival` cal
 `tools/` can start, by invoking `python <tool> --help`. Sixteen of them had no argparse, so the
 argument was ignored and the script simply **ran** — `sanitize_logs`, `kb_cleanse_user_logs`,
 `repair_kb` and `precision_repair_kb` (since removed, `447bec3`) all rewrote `knowledge_base/user_logs/` in place. The suite
-stripped the identity frontmatter off eight forum profiles, twice, while claiming to be a
+stripped the identity frontmatter off eight profiles, twice, while claiming to be a
 read-only check, and the repair had to be run again afterwards. Exercise a script's *import block*
 with `importlib.util.spec_from_file_location` + `exec_module` under any name but `__main__`;
 anything guarded by `if __name__ == "__main__":` then stays unexecuted.
@@ -1808,9 +1795,8 @@ stub to observe the lock, so a deadlock inside the real handler — the one fail
 exists for — could never show. Run the real path, with a timeout if a hang is the risk.
 
 **An enforcement test is only as wide as what it scans.** `test_no_corpus_write_bypasses_the_atomic_helper`
-judged a `write_text` on the four lines above it and did not know `USER_LOGS_DIR`;
-`test_every_writer_of_user_profile_consults_the_identity_registry` read `tools/` and never
-`utils/`. Both passed while the forum client broke both rules four times. When a rule's test
+judged a `write_text` on the four lines above it and did not know `USER_LOGS_DIR`, and passed
+while a scraper broke the rule four times. When a rule's test
 passes, check that it would have seen the code you are looking at — make it fail on a copy first.
 
 **`pkill -f <pattern>` matches your own shell.** The command line that runs it contains the
@@ -1894,18 +1880,9 @@ path before assuming the bot needs restarting.
 
 This table is enforced, not just stated. `.claude/settings.json` is committed and carries the same list: `.env` and any `secrets/` are `deny`, and `Kaiacord.py`, `config/**`, `memory/**`, `kaia_persona.md` and `user_logs/**` are `ask`. A permission prompt on one of those is the rule working. Local-only overrides go in `.claude/settings.local.json`, which is git-ignored.
 
-**`user_profile.md` has more than one writer.** `compact_forum_profiles.py` and
-`generate_user_profiles.py` both rebuild it from a fixed key list, and neither consulted
-`kaia_identities.registry`. Making one of them identity-aware on Sept 18 was undone at 03:41 the
-next morning by the other, which replaced Kaia's own self-reference document with a third-person
-personality profile assembled from her own posts. Anything that writes this file has to ask the
-registry who the account belongs to first; `test_every_writer_of_user_profile_consults_the_identity_registry`
-enforces it.
-
-It has now been stripped three times — twice by a second writer, once by the *test suite* running
-tools that have no argparse. `compact_forum_profiles.py --repair-identity --apply` restores it
-from the registry in seconds and touches nothing else, so run that whenever
-`test_identity_and_profiles` fails rather than hunting for the cause first.
+**`user_profile.md` is rebuilt by `generate_user_profiles.py` alone.** A second writer once
+undid the first's change overnight; any new writer of that file has to agree with it on every
+key, or one of them loses.
 
 ---
 

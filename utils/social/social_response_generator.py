@@ -26,7 +26,7 @@ from utils.infrastructure.logging.kaia_logger import (
     log_info, log_success, log_warning, log_error, log_action, log_debug
 )
 from utils.infrastructure.system.shutdown_fixed import shutdown_manager
-from utils.social.forum_participation import looks_repetitive
+from utils.social.draft_checks import looks_repetitive
 
 # Her own feed. The processor is platform-agnostic — it keys nothing off this
 # string — but it separates broadcast history from any channel's, so
@@ -74,7 +74,7 @@ async def get_random_memories(limit=20):
         base_dir = Path(__file__).parent.parent.parent / "knowledge_base" / "user_logs"
         try:
             people = [d for d in base_dir.iterdir()
-                      if d.is_dir() and not d.name.startswith((".", "social_", "forum_", "Kaia"))]
+                      if d.is_dir() and not d.name.startswith((".", "social_", "Kaia"))]
             names = [w for d in people for w in d.name.rsplit("_", 1)[0].split("_") if len(w) >= 4]
             since = time.strftime("%Y%m%d", time.localtime(time.time() - MEMORY_DAYS * 86400))
             files = [f for d in people for f in d.glob("interactions_*.md")
@@ -318,7 +318,7 @@ async def generate_social_thread(ctx, reflection_target, context_type):
         if not full_text:
             return ""
 
-        from utils.social.forum_drafting import is_generation_failure
+        from utils.social.draft_checks import is_generation_failure
         if is_generation_failure(full_text):
             log_warning("Thread generation returned a failure string.")
             return ""
@@ -348,7 +348,7 @@ def _seed(reflection_target, context_type) -> str:
 
 
 async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_func=None):
-    """Generate social posts through the same pipeline as Discord and the forum.
+    """Generate social posts through the same pipeline as Discord.
 
     This docstring used to claim the full engine while the code below built its
     own persona prompt and called ollama directly; it is true now. Both the
@@ -519,15 +519,14 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         # 4. SINGLE POST FALLBACK (or design choice)
         log_action(f"Generating single broadcast quip via the main pipeline...")
 
-        # One path, the same one Discord and the forum use: assemble the
+        # One path, the same one Discord uses: assemble the
         # platform-specific content, hand it to the processor, and keep only what
         # is genuinely specific to posting in public.
         #
         # A locally built prompt here means no channel memory, no cognitive
         # injections, no dual-temperature split and only the fragments of the
         # safety stack that were remembered — which is how a broadcast voice
-        # drifts from the voice she has in a channel. `forum_drafting` documents
-        # the same rule for the forum path.
+        # drifts from the voice she has in a channel.
         from utils.infrastructure.system.external_mention import process_external_mention
 
         # Content, not a prompt. RAG runs on this inside the pipeline, which is
@@ -553,7 +552,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
                 no_persist=True,
             ) or "").strip()
 
-        from utils.social.forum_drafting import is_generation_failure
+        from utils.social.draft_checks import is_generation_failure
         recent_posts = [r for r in (bot_state.get_recent_quips() or []) if isinstance(r, str)]
         quip = ""
         # One retry, for an opening her feed has already worn out.
@@ -581,8 +580,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
 
         # The one quality gate worth keeping. It is about *posting in public*
         # rather than about generation: saying the same thing twice on a feed
-        # is visible forever, which is not true of a channel. Same reasoning as
-        # `looks_repetitive` in the forum path.
+        # is visible forever, which is not true of a channel.
         try:
             # Coerce hard: `get_recent_quips` has returned None, and anything
             # that is not a list of strings makes `looks_repetitive` answer on

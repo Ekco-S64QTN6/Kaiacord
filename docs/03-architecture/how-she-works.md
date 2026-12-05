@@ -39,7 +39,7 @@ flowchart TD
 1. **Intent** is decided by regex matchers on the CPU, so the model is never woken just to
    label a message.
 2. **Retrieval** runs BM25 and dense vectors (`nomic-embed-text-cpu`) in parallel over books
-   and articles, the Project 1999 wiki and guides, news briefs, her dream reflections and notes,
+   and articles, transcripts, news briefs, her dream reflections and notes,
    and conversation history — the asker's, and that of anyone the message names. Every chunk
    reaches the prompt labelled as what it is: something said to her, something she thought,
    or something she read. The persona is not retrieved; it goes into every prompt whole.

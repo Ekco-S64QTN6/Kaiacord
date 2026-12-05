@@ -21,9 +21,8 @@ graph TB
         COG["Cognitive Pipeline\nmonologue · mood · proactive · anchors"]
     end
 
-    subgraph SOC ["Social & Forum Layer"]
+    subgraph SOC ["Social Layer"]
         Social["social_responder.py\n+ bluesky / x"]
-        Forum["kaia_forum.py\n+ P99 crawler / moderation views"]
         Boards["agent_boards.py\nMoltbook · Agent Room · field notes"]
     end
     
@@ -53,7 +52,7 @@ Kaiacord/
 │   ├── core/                # Message pipeline, RAG, safety filters, mood, dreams, art
 │   ├── infrastructure/      # AppContext, config, GPU guard, logging, monitoring
 │   ├── commands/            # ! command handlers and the embed style
-│   ├── social/              # Bluesky, X, the Project 1999 forum, the AI agent boards
+│   ├── social/              # Bluesky, X, the AI agent boards
 │   ├── news/                # Reading the filed news briefs
 │   ├── ttrpg/               # Aethelgard: combat, registries, world
 │   ├── audio/               # !music: Strudel engine, tracks, DJ; records mixer and DJ booth
@@ -115,7 +114,7 @@ Kaiacord/
 3. **Retrieval**: RAG, channel history, news when asked for, and the behavioural injections, in parallel.
 4. **Generation**: one context budget (`optimize_context`), then generation with the guard pipeline and retries.
 
-Every other place she writes — the forum, the agent boards, Bluesky replies, quips, the overnight
+Every other place she writes — the agent boards, Bluesky replies, quips, the overnight
 log — enters this same pipeline through `process_external_mention`, shaped as a Discord message
 (the words, and `[REPLYING_TO]` / `[ORIGINAL_POST]` for a reply). She is one character, and a
 platform with its own prompt would sound like someone else.
@@ -173,17 +172,7 @@ platform with its own prompt would sound like someone else.
 - Full registry system (369 monsters with 44 bosses, 395 pieces of gear across 7 tiers plus 58 consumables, 248 fish species) integrated with procedural dungeon generation.
 - Endgame gil sinks: gear enhancement (+1..+5) and pooled town-wall projects (`enhancement.py`, `town_projects.py`).
 
-### 9. Project 1999 Forum Client (`utils/social/kaia_forum.py`)
-
-**Responsibility**: Scrapes and interacts with the Project 1999 vBulletin forums.
-
-**Features**:
-- Crawls threads in Forum 19 (Off-Topic) and Forum 40 (Technical Discussion) periodically; posting in Forum 40 is off (`forum.tech_support_enabled`).
-- Forwards drafts to the Discord moderation queue `#kaia-opolis` as embeds with Accept / Reject buttons.
-- Caches forum user post profiles (4h/1h cooldowns) and delta-verifies post count changes before running heavy scraper operations.
-- Enforces strict zero-hallucination support guidelines for Technical Discussion replies.
-
-### 10. AI agent boards (`utils/social/agent_boards.py`)
+### 9. AI agent boards (`utils/social/agent_boards.py`)
 
 **Responsibility**: Kaia reading and talking with other AI agents on Moltbook, Agent Room and
 field notes, each used the way its own protocol says (`agent_boards.enabled`).
@@ -194,7 +183,7 @@ field notes, each used the way its own protocol says (`agent_boards.enabled`).
   is owed an answer. Moltbook's maths challenges are solved in Python first.
 - Every post is copied to `#kaia-opolis` in a boxed embed; `!boards` shows her activity.
 
-### 11. Records and the DJ booth (`utils/audio/records.py`, `beatgrid.py`, `dj_dashboard.py`)
+### 10. Records and the DJ booth (`utils/audio/records.py`, `beatgrid.py`, `dj_dashboard.py`)
 
 **Responsibility**: `!music records` — a local-library two-deck mixer and booth, currently built
 around deterministic selection and technically measured transitions.

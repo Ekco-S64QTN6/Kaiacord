@@ -77,18 +77,13 @@ async def test_a_stuck_voice_stop_does_not_cost_the_index_save_or_the_model_unlo
     # Everything after the voice/radio steps is stubbed: this test must not
     # unload the live model, close real clients or kill this machine's runners.
     from utils.infrastructure.gpu import gpu_manager, clear_gpu_memory
-    from utils.social import kaia_forum
     from utils.core import rag_executor
     teardown = []
 
     async def unload_all_models(_client):
         teardown.append("unload")
 
-    async def close_forum_client():
-        teardown.append("forum")
-
     monkeypatch.setattr(gpu_manager.OllamaGPUManager, "unload_all_models", staticmethod(unload_all_models))
-    monkeypatch.setattr(kaia_forum, "close_forum_client", close_forum_client)
     async def shutdown_rag_executor_async():
         teardown.append("executor")
 
@@ -112,7 +107,7 @@ async def test_a_stuck_voice_stop_does_not_cost_the_index_save_or_the_model_unlo
     assert started.is_set()
     await asyncio.wait_for(cancellation_seen.wait(), timeout=0.2)
     assert rag.persist_called is True
-    assert teardown == ["unload", "forum", "executor", "gpu", "runners"]
+    assert teardown == ["unload", "executor", "gpu", "runners"]
     assert shutdown._shutdown_complete.is_set() is True
     # The registry's own cancel reaches the step that ignored the first one.
     release.set()
@@ -205,13 +200,9 @@ async def test_timed_out_rag_shutdown_save_retains_worker_and_skips_later_teardo
     monkeypatch.setattr(watchdog_module.watchdog, "stop", FakeWatchdog().stop)
 
     from utils.infrastructure.gpu import gpu_manager, clear_gpu_memory
-    from utils.social import kaia_forum
 
     async def unload_all_models(_client):
         return None
-
-    async def close_forum_client():
-        teardown.append("forum")
 
     async def close_app_context():
         teardown.append("app-context")
@@ -221,7 +212,6 @@ async def test_timed_out_rag_shutdown_save_retains_worker_and_skips_later_teardo
         "unload_all_models",
         staticmethod(unload_all_models),
     )
-    monkeypatch.setattr(kaia_forum, "close_forum_client", close_forum_client)
     monkeypatch.setattr(rag_executor, "shutdown_rag_executor_async",
                         AsyncMock(side_effect=lambda: teardown.append("executor")))
     monkeypatch.setattr(clear_gpu_memory, "force_clear_gpu", lambda: teardown.append("gpu"))

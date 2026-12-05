@@ -29,7 +29,6 @@ def _walk_included():
         if any(p.startswith(".") and p not in (".", "..") for p in n.split("/")):
             continue
         if ("/_quarantine" in n or n.endswith("/_quarantine")
-                or "forum_posts" in n
                 or "/_ingress" in n or n.endswith("/_ingress")):
             continue
         if files:
@@ -54,14 +53,13 @@ def test_nothing_excluded_is_walked_into_the_index():
     for n in walked:
         assert "_quarantine" not in n, n
         assert "_ingress" not in n, n
-        assert "forum_posts" not in n, n
 
 
 @pytest.mark.skipif(not KB.exists(), reason="no corpus in this checkout")
 def test_backup_directories_are_not_indexed():
-    """`.compacted_backup` held 474 files — the raw forum post histories that
-    compaction had just replaced — and was being walked into the index, so she
-    retrieved the compacted profile *and* everything it replaced. The named
+    """`.compacted_backup` held 474 files — raw histories that compaction had
+    just replaced — and was being walked into the index, so she retrieved the
+    compacted profile *and* everything it replaced. The named
     exclusion covered `.test` only; the rule is now the leading dot itself."""
     walked = _walk_included()
     for n in walked:

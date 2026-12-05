@@ -741,17 +741,15 @@ class RAGIndexerMixin:
         indexed before a rule existed stays until something removes it, and the
         only removal condition here was "the file is gone from disk" — which
         these files are not. Adding the dot-directory rule to the scan left 475
-        `.compacted_backup` entries sitting in the manifest: the raw forum post
-        histories that compaction had replaced, still retrievable, still beside
-        the profiles that superseded them.
+        `.compacted_backup` entries sitting in the manifest: the raw histories
+        that compaction had replaced, still retrievable, still beside what
+        superseded them.
 
         So the same predicate governs both ends. A rule added here takes effect
         on the next sweep instead of only on files that have yet to appear.
         """
         n = p.replace('\\', '/')
         return (RAGIndexerMixin._is_excluded_dir(n)
-                or ("/user_logs/forum_" in n
-                    and os.path.basename(n) != "user_profile.md")
                 # The !news quick reference: a condensed copy of the same
                 # day's brief, with no title or date of its own, so indexing it
                 # retrieved each day's news twice and once undated.
@@ -765,16 +763,16 @@ class RAGIndexerMixin:
     def _is_excluded_dir(p: str) -> bool:
         """True for a directory nothing under which is ever indexed.
 
-        Separate from the file rule because a forum user's folder is not
-        excluded — its `user_profile.md` is indexed. Asking the file rule about
-        the folder (basename "") excluded all of it, so a profile was indexed
-        once and never refreshed again: 219 of them were three days stale.
+        Separate from the file rule, which excludes some files in folders
+        that are otherwise indexed. Asking the file rule about a folder
+        (basename "") excluded all of it, so a profile in one was indexed once
+        and never refreshed again.
         """
         n = p.replace('\\', '/').rstrip('/') + '/'
         if any(part.startswith(".") and part not in (".", "..")
                for part in n.split("/")):
             return True
-        return "forum_posts" in n or "/_quarantine/" in n or "/_ingress/" in n
+        return "/_quarantine/" in n or "/_ingress/" in n
 
     _FILENAME_DATE = re.compile(r"(?:^|_)(20\d{2})(\d{2})(\d{2})(?=[_.])")
 
@@ -1153,20 +1151,10 @@ class RAGIndexerMixin:
             # before it existed — see `_prune_deleted_files`.
             if self._is_excluded_dir(norm_root):
                 continue
-            # A forum user's *profile* is worth retrieving; their complete post
-            # history is not. Raw histories and interaction dumps outweigh the
-            # profiles by an order of magnitude and land in the `logs` index
-            # alongside Discord conversation history, where a years-old thread
-            # competes on volume with what someone said yesterday.
-            #
-            # `user_profile.md` is untouched — it goes to the separate
-            # `user_profiles` index. The excluded files stay on disk; forum
-            # drafting reads them directly rather than through RAG.
             for file in files:
                 # The file rule as well as the directory rule: without it a
-                # file-level exclusion (a forum post history, the news quick
-                # reference) was indexed by the scan and only removed by the
-                # next refresh's prune.
+                # file-level exclusion (the news quick reference) was indexed by
+                # the scan and only removed by the next refresh's prune.
                 if self._is_excluded_path(os.path.join(norm_root, file)):
                     continue
                 ext = os.path.splitext(file)[1].lower()

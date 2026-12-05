@@ -1,9 +1,9 @@
 """The inner monologue observes her Discord server — and only that.
 
-For a day and a half every thought she had was about one Project 1999 forum
-poster: twenty consecutive `channel_observation` entries, all opening "i wonder
-if bradzax". Three separate defects stacked up to produce it, and each is
-pinned here.
+For a day and a half every thought she had was about one stranger from an
+outside conversation: twenty consecutive `channel_observation` entries, all
+opening "i wonder if bradzax". Three separate defects stacked up to produce it,
+and each is pinned here.
 """
 import asyncio
 
@@ -47,23 +47,20 @@ def _observe(monologue, channel_memory):
     return ollama.prompts[0] if ollama.prompts else None
 
 
-def test_forum_posts_are_not_mistaken_for_her_discord_server():
-    """`channel_memory` is shared, and forum threads are seeded into it.
-
-    `forum_drafting.seed_thread_history` stores a thread under a key from
-    `conversation_channel_id`, which is a plain int (crc32 % 10**10) — so a
-    thread is indistinguishable from a channel by its key, and its turns are
-    formatted exactly like Discord ones. Live state held 24 Discord turns
-    against 31 forum turns, so "your Discord server" was mostly the forum.
+def test_outside_conversations_are_not_mistaken_for_her_discord_server():
+    """`channel_memory` is shared, and outside conversations are seeded into it
+    under a key from `conversation_channel_id`, a plain int (crc32 % 10**10) —
+    indistinguishable from a channel by its key, with turns formatted exactly
+    like Discord ones.
     """
     channel_memory = {
         "1462239450691145924": _turns(("Ekco", "the reindex finished", 1000.0, None)),
-        "222746109": _turns(("bradzax", "kids today have no idea", 2000.0, "vbulletin")),
-        "1592286285": _turns(("bradzax", "back in ninety eight", 3000.0, "vbulletin")),
+        "222746109": _turns(("bradzax", "kids today have no idea", 2000.0, "agents:moltbook")),
+        "1592286285": _turns(("bradzax", "back in ninety eight", 3000.0, "agents:moltbook")),
     }
     prompt = _observe(InnerMonologue(), channel_memory)
     assert prompt is not None
-    assert "bradzax" not in prompt.lower(), "a forum poster reached the monologue"
+    assert "bradzax" not in prompt.lower(), "an outside poster reached the monologue"
     assert "reindex finished" in prompt
 
 
@@ -106,19 +103,6 @@ def test_different_content_of_the_same_length_is_observed():
         ("Ekco", "three", 3.0, None), ("Ekco", "four", 4.0, None))}
     assert _observe(monologue, first) is not None
     assert _observe(monologue, second) is not None, "same count, new content, skipped"
-
-
-def test_seeded_forum_turns_carry_a_float_timestamp_and_the_external_mark():
-    """`seed_thread_history` wrote `str(time.time())`, so anything sorting the
-    merged history numerically threw or fell back to insertion order."""
-    import inspect
-
-    from utils.social import forum_drafting
-
-    src = inspect.getsource(forum_drafting.seed_thread_history)
-    assert '"timestamp": time.time()' in src, "timestamp is not a float"
-    assert '"external": PLATFORM' in src, "seeded turns are not marked external"
-    assert "str(time.time())" not in src
 
 
 def test_typographic_punctuation_is_folded_to_plain_english():
@@ -164,14 +148,13 @@ def test_the_monologue_normalises_what_it_stores():
 
 
 
-def test_legacy_untagged_forum_turns_are_still_excluded():
+def test_legacy_untagged_outside_turns_are_still_excluded():
     """The `external` marker only covers turns seeded after it was added.
 
-    Two of four forum channels in the live bot_state.json carry no marker —
-    they were persisted before the fix — which is how a thought about a forum
-    poster ("i wonder if bradzax is intentionally trying to trigger reiwa")
-    reached the log hours afterwards. Asking Discord whether the channel
-    exists covers those; a crc32 conversation id can never resolve.
+    Turns persisted before it carry no marker, which is how a thought about an
+    outside poster ("i wonder if bradzax is intentionally trying to trigger
+    reiwa") reached the log hours afterwards. Asking Discord whether the
+    channel exists covers those; a crc32 conversation id can never resolve.
     """
     import asyncio
 
@@ -182,7 +165,7 @@ def test_legacy_untagged_forum_turns_are_still_excluded():
         "1462239450691145924": [
             {"role": "user", "content": "Ekco: the reindex finished",
              "timestamp": 1000.0}],
-        # legacy forum thread: pseudo-id, and crucially NO external marker
+        # legacy outside thread: pseudo-id, and crucially NO external marker
         "1592286285": [
             {"role": "user", "content": "Reiwa: probably meant 1952",
              "timestamp": 2000.0}],
@@ -208,7 +191,7 @@ def test_legacy_untagged_forum_turns_are_still_excluded():
 
     prompt = captured["prompt"]
     assert "reindex finished" in prompt
-    assert "Reiwa" not in prompt, "an untagged forum turn still reached the monologue"
+    assert "Reiwa" not in prompt, "an untagged outside turn still reached the monologue"
 
 
 

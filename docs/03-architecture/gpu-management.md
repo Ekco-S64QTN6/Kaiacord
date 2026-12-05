@@ -65,7 +65,7 @@ Kaia is optimized for continuous presence on a single 12GB GPU. Unlike previous 
 
 ### 3. GPU Semaphore Guard
 The system uses a global `asyncio.Semaphore(1)` to prevent concurrent GPU access:
-- All GPU-bound operations (chat, dream generation, dream consolidation, forum drafting,
+- All GPU-bound operations (chat, dream generation, dream consolidation, board replies,
   metadata enrichment) acquire the semaphore before calling Ollama.
 - Every call carries a `GPUTaskPriority`, but it is only logged: the semaphore is first come,
   first served, so live chat does not jump ahead of queued `BACKGROUND` work. The number waiting
@@ -73,7 +73,7 @@ The system uses a global `asyncio.Semaphore(1)` to prevent concurrent GPU access
 
 **The semaphore does not span processes.** `gpu_semaphore = asyncio.Semaphore(1)` is a
 module-level object, so a standalone tool — `consolidate_dreams.py`, `enrich_metadata.py`,
-`synthesize_technical_knowledge.py`, the news refresh subprocess — gets its *own* semaphore that
+the news refresh subprocess — gets its *own* semaphore that
 coordinates with nothing the bot is doing. Calling `run_with_gpu_guard` there serialises the tool
 against itself and nothing more.
 

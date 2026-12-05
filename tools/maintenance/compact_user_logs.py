@@ -231,8 +231,6 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--apply", action="store_true", help="write the changes")
     ap.add_argument("--user", help="limit to one user directory (substring match)")
-    ap.add_argument("--include-forum", action="store_true",
-                    help="also process forum_* directories")
     args = ap.parse_args()
 
     if not USER_LOGS.exists():
@@ -241,8 +239,6 @@ def main() -> int:
 
     totals, files, touched, saved = Counter(), 0, 0, 0
     for f in sorted(USER_LOGS.glob("*/interactions_*.md")):
-        if f.parent.name.startswith("forum_") and not args.include_forum:
-            continue
         if args.user and args.user.lower() not in f.parent.name.lower():
             continue
         files += 1

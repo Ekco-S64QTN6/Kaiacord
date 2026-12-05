@@ -242,31 +242,10 @@ async def handle_sysmon_command(ctx, msg, send_kaia_response):
         f"• **Knowledge Base:** `{p_stats.get('indexed_files', 0)} files` *({p_stats.get('rag_size', '0 MB')})*"
     )
 
-    # 7. Forum Operations
-    drafts = t_stats.get('forum_drafts', 0)
-    approved = t_stats.get('forum_approved', 0)
-    rejected = t_stats.get('forum_rejected', 0)
-
-    # Say when the subsystem is off. These counters sat at 39/6/22 for four
-    # months after `forum.enabled` was set false, displayed as if current.
-    try:
-        from utils.infrastructure.system.yaml_config import config as _cfg
-        forum_on = bool(_cfg.get('forum.enabled', False))
-    except Exception:
-        forum_on = False
-
-    forum_str = (
-        f"• **Drafts:** `{drafts}`\n"
-        f"• **Approved:** `{approved}`\n"
-        f"• **Rejected:** `{rejected}`"
-        + ("" if forum_on else "\n*(forum integration disabled)*")
-    )
-
     bot_cog_value = (
         f"**Performance:**\n{bot_perf_str}\n\n"
         f"**Cognitive Pipeline:**\n{cog_str}\n\n"
-        f"**RAG & Continuity:**\n{rag_str}\n\n"
-        f"**Forum Operations:**\n{forum_str}"
+        f"**RAG & Continuity:**\n{rag_str}"
     )
 
     embed.add_field(

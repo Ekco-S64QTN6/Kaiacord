@@ -189,9 +189,8 @@ def test_no_example_spans_two_people(builder, tmp_path, monkeypatch):
         assert not ({"did the patch land?"} <= users and {"did the build land?"} <= users)
 
 
-def test_forum_and_her_own_channel_are_not_read(builder, tmp_path, monkeypatch):
+def test_her_own_channel_is_not_read(builder, tmp_path, monkeypatch):
     train, evaluation, _ = _build(builder, tmp_path, monkeypatch, {
-        "forum_someone_9/interactions_20260920.md": LOG,
         "Kaia-Autonomous_channel/interactions_20260920.md": LOG})
     assert train == [] and evaluation == []
 

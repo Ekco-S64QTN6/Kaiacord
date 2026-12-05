@@ -37,7 +37,7 @@ def test_clean_removes_what_broke_explain():
 def test_sources_have_names_people_can_read():
     assert describe_source("user_logs/Tenno_Henka_919782120308752425/interactions_202608_archive.md") \
         == "💬 Tenno Henka · chat · Aug 2026"
-    assert describe_source("user_logs/forum_Ekco_251675/user_profile.md") == "👤 Ekco (forum) · profile"
+    assert describe_source("user_logs/Ekco_177011971818782721/user_profile.md") == "👤 Ekco · profile"
     assert describe_source("news/daily/news_brief_20260923.md") == "📰 News brief · Sep 23"
     assert describe_source("books/Book - Neuromancer by William Gibson.md") == "📖 Neuromancer by William Gibson"
 

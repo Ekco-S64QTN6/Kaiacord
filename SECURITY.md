@@ -1,7 +1,7 @@
 # Security Policy
 
 Kaiacord is a self-hosted Discord bot run by one maintainer. It holds a Discord token,
-third-party API keys, forum credentials and cookie-based social sessions, fetches URLs that
+third-party API keys and cookie-based social sessions, fetches URLs that
 users supply, and parses files they attach, so reports are welcome.
 
 ## Supported versions
@@ -22,7 +22,7 @@ Please include:
 
 - what is affected: the file, command or integration, and the commit you tested
 - what an attacker can do, and what access they need to do it (any Discord user, a server
-  member, someone who can post on a scraped forum, local access to the host)
+  member, someone who can post on a board or feed she reads, local access to the host)
 - steps to reproduce, or a proof of concept
 - any configuration it depends on (which integrations are enabled)
 

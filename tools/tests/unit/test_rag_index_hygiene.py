@@ -2,7 +2,7 @@
 
 A September 2026 audit of the live index found 70% of the knowledge docstore
 was deleted content still searchable by BM25, 3,345 dream vectors from files
-that no longer existed, 3,852 copies of old persona text, forum profiles never
+that no longer existed, 3,852 copies of old persona text, profiles never
 refreshed, and log turns indexed twice on any file with a curly quote.
 """
 import asyncio
@@ -61,7 +61,7 @@ def test_reconcile_removes_what_must_not_be_retrievable(indexer):
     live = kb / "news" / "brief.md"
     live.parent.mkdir()
     live.write_text("x")
-    backup = kb / "user_logs" / ".compacted_backup" / "forum_A_1" / "post_history.md"
+    backup = kb / "user_logs" / ".compacted_backup" / "A_1" / "interactions_20260901.md"
     backup.parent.mkdir(parents=True)
     backup.write_text("x")
 
@@ -84,12 +84,14 @@ def test_reconcile_removes_what_must_not_be_retrievable(indexer):
     assert ix._reconcile_indices() == set()
 
 
-def test_a_forum_profile_is_scanned_but_the_post_history_is_not(indexer):
+def test_a_folder_with_an_excluded_file_still_has_its_profile_scanned(indexer):
+    """The file rule excludes a folder's README; asked about the folder itself it
+    excluded everything in it, so a profile was indexed once and never again."""
     ix, kb = indexer
-    d = kb / "user_logs" / "forum_Videri_125307"
+    d = kb / "user_logs" / "Videri_125307"
     d.mkdir(parents=True)
     (d / "user_profile.md").write_text("profile")
-    (d / "post_history.md").write_text("history")
+    (d / "README.md").write_text("folder guide")
     found = {os.path.basename(p): itype for p, _, _, itype in ix._find_changed_files()}
     assert found == {"user_profile.md": "user_profiles"}
 

@@ -21,9 +21,9 @@ is missing from the broken inner one, and drops the rest. Dry run unless
 --apply, as every corpus writer here must be.
 
 **A flow sequence filled with block entries.** `precision_repair_kb` also wrote
-`keywords: [- camp\n- rules\n- project 1999 wiki]`, which no YAML parser will
+`keywords: [- camp\n- rules\n- class guide]`, which no YAML parser will
 take — a `[...]` flow sequence cannot contain `- ` entries. 1,074 files across
-forum_posts, news, documents, transcripts, wiki and user_logs carry it. The
+news, documents, transcripts and user_logs carried it. The
 indexer reads frontmatter with line regexes rather than a YAML parser, so
 retrieval still works, but nothing that *does* parse the block can read them:
 they are permanently skipped by enrichment and invisible to any metadata pass.
@@ -168,8 +168,8 @@ def reconstruct(raw_yaml: str):
     f-string: a `keywords: [- a` flow sequence, and a double-quoted scalar with
     raw quotes inside it —
 
-        summary: "Forum thread discussion: Can''t Start P99. "Fatal Error: ..."
-        keywords: [- eqmain.dll"
+        summary: "Thread discussion: Can''t Start It. "Fatal Error: ..."
+        keywords: [- main.dll"
 
     Fixing the sequence alone leaves the scalar unreadable, so the block is
     re-read structurally instead: a line that opens with `key:` starts a value,

@@ -41,8 +41,7 @@ def test_uploads_come_first_and_are_not_repeated_as_links():
 
 
 def test_only_discord_messages_have_their_links_read():
-    """The quip, the overnight log and the forum put prompt text in `content`; the
-    forum supplies its pictures as attachments already."""
+    """The quip, the overnight log and the boards put prompt text in `content`."""
     msg = SimpleNamespace(content=CDN, attachments=[], embeds=[], platform="overnight")
     assert linked_images(msg) == []
 

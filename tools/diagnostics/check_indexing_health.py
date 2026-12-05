@@ -29,7 +29,7 @@ def check_health():
     supported_exts = [".pdf", ".txt", ".md", ".docx"]
     
     # The indexer's own exclusion rules, not a copy: skipping only _quarantine
-    # reported every forum thread, the persona and each _ingress or dot-folder
+    # reported the persona and each _ingress or dot-folder
     # file as "not indexed" — 7,230 false alarms beside 1,051 real entries.
     from utils.core.kaia_rag_indexer import RAGIndexerMixin
     for root, dirs, files in os.walk(knowledge_base_dir):

@@ -123,7 +123,6 @@ def test_concurrent_appends_do_not_overwrite_each_other(tmp_path, monkeypatch):
 
 AUTOMATIC_WRITERS = [
     "utils/core/kaia_dream.py",
-    "utils/social/kaia_identities.py",
     "utils/commands/download_handler.py",
     "utils/commands/youtube_handler.py",
     "tools/maintenance/process_ingress.py",

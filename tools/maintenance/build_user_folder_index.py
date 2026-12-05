@@ -89,12 +89,6 @@ def render(user_dir: Path, a: dict) -> str:
     uid = user_dir.name.rsplit("_", 1)[-1]
     first, last = (a["days"][0], a["days"][-1]) if a["days"] else ("—", "—")
 
-    try:
-        from utils.social.kaia_identities import registry
-        forum = registry.get_forum_ids(uid)
-    except Exception:
-        forum = []
-
     out = [
         f"# {name}",
         "",
@@ -107,8 +101,6 @@ def render(user_dir: Path, a: dict) -> str:
         f"| Conversation spans | **{first} → {last}** ({len(a['days'])} days) |",
         f"| Turns on record | **{a['turns']:,}** |",
     ]
-    if forum:
-        out.append(f"| Linked forum accounts | {', '.join(str(f) for f in forum)} |")
     who = ", ".join(f"{s} {c:,}" for s, c in a["speakers"].most_common(4))
     out += [f"| Turns by speaker | {who} |", ""]
 
@@ -143,13 +135,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--apply", action="store_true")
-    ap.add_argument("--include-forum", action="store_true")
     args = ap.parse_args()
 
     written = 0
     for user_dir in sorted(p for p in USER_LOGS.iterdir() if p.is_dir()):
-        if user_dir.name.startswith("forum_") and not args.include_forum:
-            continue
         a = analyse(user_dir)
         if not a["turns"]:
             continue

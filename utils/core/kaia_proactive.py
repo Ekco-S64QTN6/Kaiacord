@@ -390,10 +390,9 @@ class ProactiveEngine:
             for user_dir in user_logs_dir.iterdir():
                 if not user_dir.is_dir() or user_dir.name.startswith('.'):
                     continue
-                # People she has talked with here: not social feeds, forum
-                # posters (whose logs are their public posts, not a
-                # conversation with her) or her own channel log.
-                if user_dir.name.startswith(('social_', 'forum_', 'Kaia-')):
+                # People she has talked with here: not social feeds or her own
+                # channel log.
+                if user_dir.name.startswith(('social_', 'Kaia-')):
                     continue
                 for log_file in user_dir.glob("interactions_*.md"):
                     try:
@@ -810,12 +809,11 @@ class ProactiveEngine:
                 for msg in mem:
                     if msg.get('role') != 'user':
                         continue
-                    # Forum threads are seeded into channel_memory in the same
-                    # shape as Discord turns and tagged `external`. Without this
-                    # filter a proactive opener in Discord could be a follow-up
-                    # to a stranger's P1999 post — the same leak `kaia_monologue`
-                    # already guards against, and the reason a thought about
-                    # someone nobody in the server has heard of turns up mid-chat.
+                    # Board and feed conversations are seeded into channel_memory
+                    # in the same shape as Discord turns and tagged `external`.
+                    # Without this filter an opener in Discord could follow up
+                    # a stranger nobody in the server has heard of, the leak
+                    # `kaia_monologue` guards against too.
                     if msg.get('external'):
                         continue
                     # A DM turn lives in channel memory marked private; an opener

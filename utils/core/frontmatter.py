@@ -6,7 +6,7 @@ produced invalid YAML. `precision_repair_kb` wrote
 flow sequence full of `- ` entries; that single line left 1,074 of 6,741 corpus
 files unparseable. The same shape waits in any `f'summary: "{text}"'` the moment
 the text contains a quote, a backslash or a colon — and the values interpolated
-this way are forum usernames and book titles, which nobody controls.
+this way are display names and book titles, which nobody controls.
 
 Nothing catches it downstream: the RAG indexer reads frontmatter with line
 regexes rather than a parser, so retrieval keeps working while the block is

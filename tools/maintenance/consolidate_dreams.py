@@ -136,12 +136,12 @@ def reads_as_essay(text: str) -> str:
 # ── Reading ──────────────────────────────────────────────────────────
 
 def known_users() -> list:
-    """Her regulars, from the user-log directories. Forum accounts excluded."""
+    """Her regulars, from the user-log directories."""
     if not USER_LOGS.exists():
         return []
     out = []
     for d in USER_LOGS.iterdir():
-        if d.is_dir() and not d.name.startswith("forum_"):
+        if d.is_dir():
             out.append(d.name.rsplit("_", 1)[0])
     return out
 
@@ -298,8 +298,7 @@ def plan(users: list) -> dict:
 def strip_preamble(text: str) -> str:
     """Drop the assistant chatter gemma3 wraps around a piece.
 
-    Same failure as `synthesize_technical_knowledge.strip_model_preamble`: the
-    model opens with "Okay, here's a consolidated reflection..." and closes by
+    The model opens with "Okay, here's a consolidated reflection..." and closes by
     offering to do more. In a document her answers are grounded in, that is
     retrievable text in the wrong voice.
     """

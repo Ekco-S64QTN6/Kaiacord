@@ -13,7 +13,6 @@ the same conversation), `strip_grading_opener`, `without_musing` (a reply built 
 into paragraphs, no word changed) — to:
 
   - Kaia's turns in knowledge_base/user_logs/<person>/interactions_*.md
-    (people only; forum histories are other people's posts)
   - her turns in memory/bot_state.json's channel memory
   - her own posts in memory/agent_boards/state.json
   - the reflections in knowledge_base/kaia_dreams/ (`repair_cut_ellipsis` alone,
@@ -184,7 +183,7 @@ def main() -> int:
     totals["files"] += dreams
 
     logs = ROOT / "knowledge_base" / "user_logs"
-    for person in sorted(p for p in logs.iterdir() if p.is_dir() and not p.name.startswith(("forum_", ".", "_"))):
+    for person in sorted(p for p in logs.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
         previous: list = []
         said: list = []
         for f in sorted(person.glob("interactions_*.md")):

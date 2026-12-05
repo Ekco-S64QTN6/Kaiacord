@@ -13,7 +13,7 @@ def test_external_channel_activity_is_persisted_and_restored(tmp_path):
     stamp = time.time() - 30
     try:
         assert state.replace_channel_memory(channel_id, [
-            {"role": "user", "content": "a forum turn", "timestamp": stamp, "external": "forum"}
+            {"role": "user", "content": "a board turn", "timestamp": stamp, "external": "agents"}
         ])
         state.save()
     finally:
@@ -23,7 +23,7 @@ def test_external_channel_activity_is_persisted_and_restored(tmp_path):
     restored = BotState(state_file=str(path))
     try:
         assert restored.channel_memory_activity[channel_id] == stamp
-        assert restored.channel_memory_snapshot(channel_id)[0]["content"] == "a forum turn"
+        assert restored.channel_memory_snapshot(channel_id)[0]["content"] == "a board turn"
     finally:
         restored.close()
 

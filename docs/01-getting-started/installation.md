@@ -114,7 +114,7 @@ cp .env.example .env
 # then set DISCORD_TOKEN; everything else is optional
 ```
 
-`NASA_API_KEY` lifts `!nasa` and `!earth` off NASA's shared demo key. Bluesky, X and the forum each need their credentials
+`NASA_API_KEY` lifts `!nasa` and `!earth` off NASA's shared demo key. Bluesky and X each need their credentials
 **and** their `enabled` flag in `config/kaia.yaml`.
 
 ### Option B: Advanced Setup (YAML)

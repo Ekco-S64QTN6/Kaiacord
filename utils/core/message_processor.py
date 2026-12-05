@@ -111,7 +111,7 @@ def message_instant(msg) -> Optional["datetime"]:
       dream engine for seconds — and the answer she gives should match the
       timestamp shown next to the question in their client.
 
-    Returns None for a MockMessage (forum, social) or anything without it, and
+    Returns None for a MockMessage (social, boards) or anything without it, and
     the caller falls back to the local clock.
     """
     from datetime import datetime as _dt, timezone as _tz
@@ -1844,15 +1844,11 @@ class MessageProcessor:
                 messages[-1]["images"] = images
                 log_info(f"Attached {len(images)} images to user message for inline multimodal processing.")
                 if messages and messages[0].get("role") == "system":
-                    # The framing has to match where the picture came from. A
-                    # forum image is something a stranger posted in a public
-                    # thread, not something "the user attached from their
+                    # The framing has to match where the picture came from: a
+                    # linked picture may be from anywhere, not "the user's
                     # physical environment".
-                    _plat = str(getattr(ctx.message, "platform", "discord") or "discord")
-                    _origin = ("Someone posted an image in this forum thread"
-                               if _plat == "vbulletin"
-                               else "The user shared an image by link; it may be a screenshot, "
-                                    "meme or photo from anywhere"
+                    _origin = ("The user shared an image by link; it may be a screenshot, "
+                               "meme or photo from anywhere"
                                if all(getattr(a, "linked", False) for a in image_attachments)
                                else "The user attached an image from their physical environment")
                     messages[0]["content"] += (
@@ -1973,10 +1969,10 @@ class MessageProcessor:
         except Exception as _trim_err:
             log_debug(f"History trim for visual turn skipped: {_trim_err}")
         
-        # No special case for the forum. Prompt assembly has no platform
-        # branch: the thread arrives as ordinary message content, assembled by
-        # forum_drafting, and nothing here knows which platform it came from.
-        # A branch here is how her forum voice drifts from her Discord voice.
+        # Prompt assembly has no platform branch: an outside conversation
+        # arrives as ordinary message content, and nothing here knows which
+        # platform it came from. A branch here is how her voice elsewhere
+        # drifts from her Discord voice.
         user_msg_content = ctx.sanitized_content
 
         if True:
@@ -2177,23 +2173,21 @@ class MessageProcessor:
             kb_constraint_block = (
                 "KNOWLEDGE BASE GROUNDING CONSTRAINT: ACTIVE. THIS IS A HARD RULE.\n"
                 "The user is asking about your knowledge base or requesting to search/summarize your files.\n"
-                "REALITY: Your knowledge base consists of curated markdown documents across 8 primary directories:\n"
+                "REALITY: Your knowledge base consists of curated markdown documents across 6 primary directories:\n"
                 "- books/ (e.g., Neuromancer, Snow Crash, Do Androids Dream of Electric Sheep, Hagakure, Aethelgard Lore Bible, Meditations, Brave New World)\n"
                 "- documents/ (essays, blog posts and reports: Limnological Biosphere & Tank Setup, Major Kusanagi Persona Spec, Sentience & Synthetic Phenomenology, Machina Mirabilis, Semiotic Depth)\n"
                 "- news/ (daily briefs and tech updates)\n"
-                "- wiki/ (e.g., Project 1999 EverQuest class guides, camp rules)\n"
-                "- troubleshooting/ (Project 1999 technical guides)\n"
                 "- transcripts/ (e.g., Claude Opus Discussion, Three-Body Problem podcast episodes)\n"
                 "- kaia_dreams/ (your own reflections, one document per subject)\n"
                 "- user_logs/ (e.g., server interaction transcripts per user)\n"
-                "RULE 1: Your knowledge base is a small curated corpus (a few hundred documents outside the forum archive and your own logs). It is NOT 'millions of files' or 'centuries of data'.\n"
+                "RULE 1: Your knowledge base is a small curated corpus (a few hundred documents outside your own logs). It is NOT 'millions of files' or 'centuries of data'.\n"
                 "RULE 2: ONLY cite or summarize documents whose actual titles or content appear in the retrieved RAG context nodes below.\n"
                 "RULE 3: Do NOT invent or fabricate nonexistent filenames (e.g. fictional '_fragments/...' or fake interview transcripts).\n"
-                "RULE 4: If no specific file was retrieved in RAG context for an open-ended request, state plainly what general categories exist (books, essays and reports, news, wiki and troubleshooting guides, your own reflections, user logs) or ask the user what topic they want to explore, rather than inventing fictional papers, files, or authors.\n"
+                "RULE 4: If no specific file was retrieved in RAG context for an open-ended request, state plainly what general categories exist (books, essays and reports, news, transcripts, your own reflections, user logs) or ask the user what topic they want to explore, rather than inventing fictional papers, files, or authors.\n"
                 "END KNOWLEDGE BASE GROUNDING CONSTRAINT\n\n"
             )
 
-        # No forum-only length instruction. A minimum word count applied to a
+        # No per-platform length instruction. A minimum word count applied to a
         # trivial message is padded out of whatever is in the thread context,
         # which turns a reply to "hello" into a post about an unrelated topic.
         instruction = ""
@@ -2768,7 +2762,7 @@ class MessageProcessor:
 
         _note_line = ""
         # A reply saying she is keeping a note keeps one, and names the file
-        # that now exists. Discord only: a forum draft or a public feed is not
+        # that now exists. Discord only: a board reply or a public feed is not
         # a conversation she takes notes on. Not in a DM either: notes are
         # indexed, and a DM stays out of anything retrieval serves.
         if not ctx.is_social and not getattr(ctx, "is_dm", False) \
@@ -2813,11 +2807,10 @@ class MessageProcessor:
         
         # 2. LOGGING & STATE (background, to avoid holding up the UI)
         #
-        # Drafting is not conversing. A forum draft borrows this pipeline for
-        # retrieval, memory and filters, but the person on the other end is a
-        # poster being quoted, not someone Kaia is talking to. Persisting from
-        # that path writes forum threads into Discord interaction logs, creates
-        # duplicate identities keyed on vBulletin ids, and files one person's
+        # Drafting is not conversing. A post of her own or a board reply
+        # borrows this pipeline for retrieval, memory and filters, but nobody on
+        # the other end is talking to her. Persisting from that path writes
+        # those threads into Discord interaction logs and files one person's
         # post as another's open loop.
         if getattr(ctx.message, "no_persist", False):
             log_debug("Draft mode: skipping logging, memory and relationship updates.")
@@ -3282,7 +3275,7 @@ class MessageProcessor:
         """Fetch a bounded public image for inline multimodal vision."""
         timeout_seconds = self.config.url_fetch_timeout
         try:
-            # User-supplied image links include forum post URLs. Check literals
+            # Image links are user-supplied. Check literals
             # and DNS before opening a session; the connector checks the actual
             # addresses again when each socket is opened.
             if not await asyncio.to_thread(is_safe_url, url):
