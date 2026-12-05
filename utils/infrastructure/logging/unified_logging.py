@@ -1,3 +1,4 @@
+import atexit
 import os
 import sys
 import time
@@ -53,6 +54,10 @@ class UnifiedLogger:
         
         # Start background worker
         self._worker_thread.start()
+        # The worker is a daemon thread that writes in batches: a process that
+        # logs and exits must drain it first, or its last lines (a tool's result,
+        # a FATAL before sys.exit) are lost. The bot also stops it on shutdown.
+        atexit.register(self.stop)
         
     @staticmethod
     def _resolve_log_file():

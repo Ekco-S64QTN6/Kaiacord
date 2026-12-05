@@ -126,6 +126,37 @@ The live-write guard resolves symlinks and refuses hard links to live data (its 
 temporary checkout), and every production module with more than 40 importing tests has an
 explicit CI selector mapping.
 
+## Her inner life (proposed 5 December)
+
+Measured on 5 December: every thought in her private monologue over two weeks was about other
+people, while the sets she played, the pieces she made, the transmissions she recorded and the books
+she dreamed on reached nothing she thinks or says. Her one proactive source about her own day asks the
+model to invent it, and asked how she is she makes up what she is reading. Each item below follows
+the project's rules: Python records the facts, the model only narrates them, and nothing from a DM is
+used. None is built until the owner says.
+
+| Item | What | Effort | Call |
+|:--|:--|:--|:--|
+| **Her day** | One line per real experience (a set played, a piece and its votes, a transmission recorded, a dream's source, a belief formed), written where it happens. No model call. Everything below reads it. | a day | Owner's call; recommended first |
+| **"How are you?" from her day** | On a status question, a note beside the message with a few real things from her day instead of nothing. | 2–3 h after *Her day* | Owner's call; recommended |
+| **Thoughts about her own life** | About one monologue thought in three drawn from her day. Same budget, no new calls. | half a day | Owner's call; recommended |
+| **A book she is reading** | The dream cycle reads one book in order, a passage or two a night, so what she is reading is true and continues. | a day | Owner's call; recommended |
+| **Mood from events** | Mood moved by what happens (a set played, a vote on a piece, a correction, someone returning) rather than word sentiment, which reads most turns as neutral. | a day | Yes, design first; the design is ready |
+| **Episodes** | Nightly, a few concrete, dated, person-bound memories from the day's public conversations, each checked against the turns it came from. | a day+ | Yes; cost (3–6 model calls a night) is the owner's call |
+| **Speaking first about what she did** | A proactive source from her day, the true version of the "idle quirk" that asks the model to invent one. | 2–3 h | Owner's call |
+| **Things she looks forward to** | Tonight's ISS pass, a meteor shower, a number station due on air, a friend's open loop, offered as facts with times. | half a day | Owner's call |
+| **The weather at her window** | Current weather from Open-Meteo (no key, non-commercial use, attribution when quoted). | 2–3 h | Owner's call |
+| **Her apartment kept straight** | A short fact sheet of her home's recurring things, offered only when a turn mentions one. | 2 h | Owner's call; persona wording is the owner's |
+| **A weekly letter** | A Sunday post of her week from her day, checked like the overnight log. | half a day | Owner's call; a new public post |
+| **Spoken DJ lines** | Booth lines spoken by a local CPU voice. | a day+ | No, not now: the records side runs no model and the voice thread has no spare budget |
+
+Background reading: Generative Agents ([arXiv 2304.03442](https://arxiv.org/abs/2304.03442)),
+proactive agents with inner thoughts ([arXiv 2501.00383](https://arxiv.org/abs/2501.00383)),
+appraisal-based affect ([PLOS ONE](https://doi.org/10.1371/journal.pone.0301033),
+[arXiv 2405.20189](https://arxiv.org/abs/2405.20189)), episodic memory
+([arXiv 2504.19413](https://arxiv.org/abs/2504.19413)), persona drift
+([arXiv 2402.10962](https://arxiv.org/abs/2402.10962)).
+
 ## Memory and cognition on the live model (was #330)
 
 Built: `tools/maintenance/replay_turns.py` replays logged turns through the real `MessageProcessor`
