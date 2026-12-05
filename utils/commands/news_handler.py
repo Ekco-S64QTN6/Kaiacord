@@ -125,6 +125,13 @@ async def handle_news_command(ctx, msg, send_kaia_response):
             return
 
         category = arg
+        if category not in CATEGORIES:
+            await msg.channel.send(embed=box(
+                "📰  News",
+                f"No feed called `{clean(category, 40)}`. `!news` for today's headlines, "
+                "`!news <n>` for one story, or a feed: "
+                + " ".join(f"`{c}`" for c in CATEGORIES), COLOR_ERROR))
+            return
         log_action(f"News request from {msg.author} (Category: {category})")
         news_items = await ctx.news_manager.get_news_async(category, limit=6)
         items = []

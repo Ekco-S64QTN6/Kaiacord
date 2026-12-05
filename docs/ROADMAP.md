@@ -112,34 +112,19 @@ Listening remains the acceptance (*Audible musicality acceptance*, below).
 
 ## Repository-wide engineering audit (#366)
 
-A tracked-file inventory and status ledger now lives at
+A tracked-file inventory and status ledger lives at
 [`docs/audits/repository-review-ledger.csv`](audits/repository-review-ledger.csv), with its
-status contract and validator in [`docs/audits/README.md`](audits/README.md) and
-`tools/maintenance/check_review_manifest.py`. The baseline `main` tree at
-`b91c34f9807acb3c669b8a85c529dc680b1b63a1` contained 776 tracked file blobs: 684 Python and
-92 non-Python. The ledger gives each inventoried path a blob identity, a triage risk tier and an
-explicit review status. All initial entries are `not_reviewed`; the risk tiers are inventory
-triage only, not audit findings. The validator checks that the ledger still accounts for the
-tracked files and that review evidence is tied to the exact blob reviewed.
+status contract in [`docs/audits/README.md`](audits/README.md). Each tracked file has its blob
+identity, a triage risk tier and a review status; a changed file returns to `not_reviewed`.
+`tools/maintenance/check_review_manifest.py` validates it and prints the current counts.
 
-**#366 is closed (28 Nov); the ledger is the tracker, and it is not a completed audit.** The file-by-file source review, test audit, security/privacy/
-concurrency/persistence analysis, route/API and frontend sink review, shared-sibling review,
-and environment-dependent acceptance remain open. Do not describe the repository as audited
-until each applicable row has evidence and the outstanding runtime checks have been completed.
-
-At the later review baseline `b02b2e18273277c3c7f8df22defff8ae954f178b`, the recursive Git tree
-contains 780 file blobs (686 Python and 94 non-Python). The ledger excludes itself and contains
-779 rows; all 779 remain `not_reviewed`. This preserves the rule that reading a file during a
-targeted investigation does not automatically count as a completed manifest-backed review.
-
-On 3 Dec the ledger covers 822 files, 85 of them reviewed at their current blob (a change sends a file back to not reviewed); the rest wait.
-
-One suspected live-write-guard symlink bypass was checked and disproved: the current guard resolves
-both the checkout root and candidate path with `realpath()`, and its regression tests exercise a
-directory alias, a `.test`-named symlink to a live file, and hard-link creation using a temporary
-checkout. The evidence is in the closed issue #366. A second guard makes the CI import cutoff auditable:
-every tracked production Python module with more than 40 importing unit/integration tests must have
-an explicit selector mapping and an independent required-mapping entry.
+**#366 is closed (28 Nov); the ledger is the tracker, and it is not a completed audit.** The
+file-by-file source review, test audit, security/privacy/concurrency/persistence analysis,
+route/API and frontend sink review, shared-sibling review and environment-dependent acceptance
+remain open. Do not describe the repository as audited until each applicable row has evidence.
+The live-write guard resolves symlinks and refuses hard links to live data (its tests use a
+temporary checkout), and every production module with more than 40 importing tests has an
+explicit CI selector mapping.
 
 ## Memory and cognition on the live model (was #330)
 

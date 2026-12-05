@@ -35,11 +35,11 @@ def test_supported_records_directions_are_typed_and_bounded():
 
 def test_vocal_and_percussion_requests_are_rejected_honestly():
     for text, expected in (
-        ("more vocals", "midrange/presence proxy"),
-        ("vocal forward", "midrange/presence proxy"),
-        ("more percussion", "spectral-change activity"),
-        ("more drums", "spectral-change activity"),
-        ("faster", "matched to the playing tempo"),
+        ("more vocals", "by its vocals"),
+        ("vocal forward", "by its vocals"),
+        ("more percussion", "by its drums"),
+        ("more drums", "by its drums"),
+        ("faster", "matched to the tempo playing"),
     ):
         intent, reason = records_intent.create_request(text, "listener", 1)
         assert intent is None

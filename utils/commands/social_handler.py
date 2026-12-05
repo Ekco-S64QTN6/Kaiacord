@@ -18,7 +18,7 @@ async def handle_quip_command(ctx, msg):
             return
 
         log_action(f"Manual quip request from {msg.author}")
-        await msg.channel.send(embed=notice("okay posting a skeet"))
+        await msg.channel.send(embed=notice("okay, writing a post."))
         
         # Reset quips counter if manual
         ctx.bot_state.reset_quips()

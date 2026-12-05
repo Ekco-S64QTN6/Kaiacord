@@ -290,3 +290,77 @@ def test_non_command_is_not_handled():
     assert asyncio.run(
         registry.dispatch_command(MagicMock(), msg, None, None)
     ) is False
+
+
+def _dispatch_recording(text, owner, monkeypatch):
+    """Dispatch `text` with every handler replaced by a recorder; return
+    (handlers that ran, embeds sent)."""
+    import asyncio
+    from unittest.mock import MagicMock
+
+    ran, sent = [], []
+
+    async def send(content=None, embed=None, **_):
+        sent.append(embed)
+
+    msg = MagicMock()
+    msg.content = text
+    msg.author.name, msg.author.display_name, msg.author.id = "u", "u", 42
+    msg.channel.send = send
+    monkeypatch.setattr(type(config), "is_owner", lambda self, *a, **k: owner)
+    for cmd in COMMANDS:
+        async def recorder(*_a, _name=cmd.name):
+            ran.append(_name)
+        monkeypatch.setattr(cmd, "handler", recorder)
+    assert asyncio.run(registry.dispatch_command(MagicMock(), msg, None, None)) is True
+    return ran, sent
+
+
+@pytest.mark.parametrize("cmd", [c for c in COMMANDS if c.name not in registry.ANSWERS_HELP],
+                         ids=lambda c: c.name)
+def test_asking_a_command_for_help_shows_its_card_and_runs_nothing(cmd, monkeypatch):
+    """`!enrich help` started a write run and `!quip help` posted: a command
+    given "help" is shown its card instead of being run with it."""
+    ran, sent = _dispatch_recording(f"!{cmd.name} help", True, monkeypatch)
+    assert ran == []
+    assert len(sent) == 1 and sent[0].title == f"!{cmd.name}"
+    assert any(f.name == "Usage" for f in sent[0].fields)
+
+
+@pytest.mark.parametrize("name", sorted(registry.ANSWERS_HELP))
+def test_a_command_with_its_own_help_still_answers_it(name, monkeypatch):
+    ran, _sent = _dispatch_recording(f"!{name} help", True, monkeypatch)
+    assert ran == [name]
+
+
+def test_help_does_not_open_an_owner_command_to_a_member(monkeypatch):
+    ran, sent = _dispatch_recording("!enrich help", False, monkeypatch)
+    assert ran == [] and len(sent) == 1 and "restricted" in sent[0].description
+
+
+def test_help_is_only_the_whole_argument(monkeypatch):
+    """`!download https://…/help` and `!news help me` are arguments, not a request for help."""
+    for text, name in (("!download https://example.com/help", "download"), ("!news help me", "news")):
+        ran, _sent = _dispatch_recording(text, True, monkeypatch)
+        assert ran == [name], text
+
+
+def test_an_unknown_news_feed_is_answered_without_fetching():
+    """An unknown feed name used to refresh every feed before saying nothing
+    was filed under it."""
+    import asyncio
+    from unittest.mock import MagicMock
+    from utils.commands.news_handler import CATEGORIES, handle_news_command
+
+    sent = []
+
+    async def send(content=None, embed=None, **_):
+        sent.append(embed)
+
+    ctx, msg = MagicMock(), MagicMock()
+    ctx.news_manager.get_news_async.side_effect = AssertionError("fetched for an unknown feed")
+    msg.content = "!news zzqx"
+    msg.channel.send = send
+    asyncio.run(handle_news_command(ctx, msg, None))
+    assert len(sent) == 1 and "zzqx" in sent[0].description
+    assert all(c in sent[0].description for c in CATEGORIES)

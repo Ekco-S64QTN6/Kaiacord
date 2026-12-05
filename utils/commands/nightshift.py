@@ -28,7 +28,7 @@ THEME = {
     "quake": ("!quake", "the ground moving", "sky"),
     "sky": ("!sky", "tonight overhead", "sky"),
     "overnight": ("!overnight", "what the night shift saw, written up now", "radio"),
-    "scanner": ("!scanner [history | off]", "the local scanner · listen live", "radio"),
+    "scanner": ("!scanner [history | dash | scan | off]", "the local scanner · KAIA//RX · listen live", "radio"),
 }
 
 #: Only commands that exist are advertised; each module adds itself on import.

@@ -52,7 +52,7 @@ def test_strudel_request_behavior_is_preserved_when_records_are_not_active(monke
 def test_unsupported_records_request_is_replied_to_without_falling_through(monkeypatch):
     records_session = SimpleNamespace(
         request=AsyncMock(return_value=records_intent.RecordsRequestResult(
-            False, "I can't identify vocals: the lead curve is only a midrange/presence proxy."
+            False, records_intent._NOT_BY_VOICE
         ))
     )
     monkeypatch.setattr(R, "get_records", lambda _guild: records_session)

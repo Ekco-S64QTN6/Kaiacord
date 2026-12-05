@@ -45,21 +45,18 @@ _LABELS = {
     "calmer": "a calmer passage",
     "harder": "a harder passage",
 }
+#: What a request can steer, said wherever one is turned down.
+_CAN_STEER = "I can steer my next pick toward more/less bass, darker/brighter, a build/drop, or calmer/harder."
+_NOT_BY_VOICE = "I can't pick a record by its vocals. " + _CAN_STEER
+_NOT_BY_DRUMS = "I can't pick a record by its drums. " + _CAN_STEER
+_NOT_BY_TEMPO = ("The incoming record is always matched to the tempo playing, so I can't change "
+                 "the set's tempo from a request. " + _CAN_STEER)
 _UNSUPPORTED = {
-    "vocal": "I can't identify vocals: the lead curve is only a midrange/presence proxy.",
-    "voice": "I can't identify vocals: the lead curve is only a midrange/presence proxy.",
-    "acapella": "I can't identify or separate vocals in these records.",
-    "percussion": "I can't classify percussion from the transient curve; it is only spectral-change activity.",
-    "drum": "I can't classify drums from the transient curve; it is only spectral-change activity.",
-    "kick": "I can't identify kick drums from the transient curve; it is only spectral-change activity.",
-    "snare": "I can't identify snares from the transient curve; it is only spectral-change activity.",
-    "hihat": "I can't identify hi-hats from the transient curve; it is only spectral-change activity.",
-    "cymbal": "I can't identify cymbals from the transient curve; it is only spectral-change activity.",
-    "singer": "I can't identify singers: the lead curve is only a midrange/presence proxy.",
-    "singing": "I can't identify singing: the lead curve is only a midrange/presence proxy.",
-    "faster": "Records mode currently keeps the incoming deck matched to the playing tempo; I can't promise a faster set from a track request.",
-    "slower": "Records mode currently keeps the incoming deck matched to the playing tempo; I can't promise a slower set from a track request.",
-    "tempo": "Records mode currently keeps the incoming deck matched to the playing tempo; I can't promise a tempo change from this request.",
+    "vocal": _NOT_BY_VOICE, "voice": _NOT_BY_VOICE, "acapella": _NOT_BY_VOICE,
+    "singer": _NOT_BY_VOICE, "singing": _NOT_BY_VOICE,
+    "percussion": _NOT_BY_DRUMS, "drum": _NOT_BY_DRUMS, "kick": _NOT_BY_DRUMS,
+    "snare": _NOT_BY_DRUMS, "hihat": _NOT_BY_DRUMS, "cymbal": _NOT_BY_DRUMS,
+    "faster": _NOT_BY_TEMPO, "slower": _NOT_BY_TEMPO, "tempo": _NOT_BY_TEMPO,
 }
 
 
@@ -98,7 +95,7 @@ def create_request(text: str, requested_by: str, request_id: int,
         kind = "harder"
 
     if kind is None:
-        return None, "I can steer the next records pick toward more/less bass, darker/brighter, a build/drop, or calmer/harder. I can't promise vocal or percussion targeting."
+        return None, _CAN_STEER
 
     created = time.time() if now is None else float(now)
     return ListenerIntent(

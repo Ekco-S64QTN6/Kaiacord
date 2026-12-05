@@ -250,6 +250,17 @@ def resolve(content: str):
     return LOOKUP.get(stripped.split(maxsplit=1)[0].lower())
 
 
+#: Commands whose handler answers `help` itself. Every other command is shown
+#: its card for `!<command> help`, never run with "help" as its argument:
+#: `!enrich help` started a write run and `!quip help` posted.
+ANSWERS_HELP = frozenset({"help", "art", "music", "rpg", "nightshift"})
+
+
+def _asks_for_help(content: str) -> bool:
+    parts = (content or "").strip().split()
+    return len(parts) == 2 and parts[1].lower() in ("help", "-h", "--help", "?")
+
+
 async def dispatch_command(ctx, msg, load_persona_async, send_kaia_response):
     """Route a message to its command handler.
 
@@ -260,18 +271,27 @@ async def dispatch_command(ctx, msg, load_persona_async, send_kaia_response):
     if cmd is None:
         return False
 
+    from utils.infrastructure.system.yaml_config import config
+    author = msg.author
+    is_owner = bool(config.is_owner(getattr(author, "name", ""), getattr(author, "display_name", None),
+                                    str(getattr(author, "id", ""))))
+
     # The gate lives here as well as in each handler: a new owner-only command
     # that forgets its own check is still closed.
-    if cmd.owner_only:
-        from utils.infrastructure.system.yaml_config import config
-        author = msg.author
-        if not config.is_owner(getattr(author, "name", ""), getattr(author, "display_name", None),
-                               str(getattr(author, "id", ""))):
-            try:
-                await msg.channel.send(embed=notice("you aren't my architect. restricted.", error=True))
-            except Exception:
-                pass
-            return True
+    if cmd.owner_only and not is_owner:
+        try:
+            await msg.channel.send(embed=notice("you aren't my architect. restricted.", error=True))
+        except Exception:
+            pass
+        return True
+
+    if cmd.name not in ANSWERS_HELP and _asks_for_help(msg.content):
+        from utils.commands.help_handler import command_embed
+        try:
+            await msg.channel.send(embed=command_embed(cmd, is_owner))
+        except Exception as e:
+            log_error(f"Help card for !{cmd.name} failed: {e}")
+        return True
 
     extras = {RESPONDER: send_kaia_response, PERSONA: load_persona_async}
     args = (ctx, msg) if cmd.extra is None else (ctx, msg, extras[cmd.extra])
