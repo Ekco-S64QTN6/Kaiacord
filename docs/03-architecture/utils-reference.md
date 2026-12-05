@@ -14,7 +14,7 @@ Core utility modules used by Kaiacord.
 | `rag_utils.py` | Node text/metadata helpers, `is_news_node` / `is_profile_node`, speaker from a log path, `request_reindex` |
 | `rag_executor.py` | The thread pool retrieval runs in, off the event loop |
 | `kaia_intelligence.py` | Intelligence facade — coordinates intent matching, budgeting and enrichment |
-| `intent_classifier.py` | Intent detection by regex. No model — the `gemma2:2b` second pass was removed in Sept 2026 because its verdict was never read |
+| `intent_classifier.py` | Intent detection by regex (`IntentParser.fast_parse`); no model |
 | `context_optimizer.py` | The one context budget, and the labels retrieved chunks carry into the prompt |
 | `context_enricher.py` | Reply context, embeds, attachments and fetched pages in labelled blocks; attached files, forwarded messages |
 | `pdf_worker.py` | The one PDF parser: a disposable child with memory, CPU, time, page and text limits, one at a time, for links, `!download`, the indexer and the dream |
@@ -264,6 +264,7 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | Module | Purpose |
 |--------|---------|
 | `combat_engine.py` | Combat resolution (DEF soft-cap + global cap) |
+| `dungeon.py` | Room-first dungeon generation: rooms joined by a spanning tree plus loop corridors, roles (boss, shrine, treasure, trap, guard) from the graph |
 | `spine_dungeon.py` | 77-floor Spine of the World mega-dungeon generation |
 | `class_advancement.py`| 10 advanced classes, stat scaling, and proc logic |
 | `character_manager.py`| Per-user character sheet I/O (async, locked) |

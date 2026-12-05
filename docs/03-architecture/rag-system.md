@@ -1,7 +1,7 @@
 # Kaia RAG System Documentation
 
 ## Overview
-The Retrieval-Augmented Generation (RAG) system is the core of Kaia's long-term memory. It allows her to recall past interactions, access uploaded documents, and maintain a consistent persona. After Phase 28, the system was split from a monolith into a modular architecture for better maintenance and performance.
+The Retrieval-Augmented Generation (RAG) system is the core of Kaia's long-term memory. It allows her to recall past interactions, access uploaded documents, and maintain a consistent persona.
 
 ## Architecture
 
@@ -33,9 +33,8 @@ flowchart TD
   sidecar is indexed on the next sweep. A worker skip is not described as an automatic conversion.
 - **Chunking** (`_get_node_parser_for_doc`): documents in 1,024-token chunks with 200 of overlap,
   news briefs split at their `##` headings, conversation logs six turns at a time with one turn
-  of overlap. Smaller book chunks were measured on 26 Sept 2026
-  (`tools/maintenance/compare_book_chunking.py`): 12/16 known answers in the top five at 1024,
-  13/16 at 512, 11/16 at 256 — not enough to justify a rebuild.
+  of overlap. Smaller book chunks measured no better on known answers
+  (`tools/maintenance/compare_book_chunking.py`).
 - **Logs are indexed by their tail**: only what was appended since the last pass, tracked as a byte
   offset with a hash of the indexed prefix; a log rewritten in place is re-indexed whole.
 - **File replacement is staged.** Parse and insert the new nodes before retiring last-good nodes.
@@ -66,13 +65,11 @@ flowchart TD
 - **Scoring**: per-type boosts, recency decay (a half-life per type: chat logs 90 days, news 30,
   dreams 180; knowledge does not age), and penalties for audit-flagged nodes.
 - **No padding** (`without_padding`): cosine alone scores every chunk 0.8 or better, and the best
-  keyword hit ranks first however little it matched, so the top-k used to be topped up with whatever
-  was nearest. On an ordinary turn a document only one of the two searches found is dropped. A
+  keyword hit ranks first however little it matched, so the top-k is not topped up with whatever
+  is nearest. On an ordinary turn a document only one of the two searches found is dropped. A
   question keeps the nearest two by meaning, and a keyword hit that is on its topic
   (`SimpleBM25Retriever.on_topic`: it holds a rare word of the question, and a fair share of what
-  the question says). A document the turn names is kept either way. Measured on 260 real turns
-  (3 Dec 2026): 7.9 chunks a turn down to 5.7, the keyword-only ones from 840 to 221, and the same
-  100 known-answer questions went from 80 right to 84.
+  the question says). A document the turn names is kept either way.
 - **A filename match is on the words that name something**: the question's and the title's common
   words (`_FILENAME_NOISE`), bare numbers and the speaker's own names do not count.
 - **Whose logs**: a question about "me" or about her is scoped to the asker. A question naming
@@ -88,7 +85,7 @@ flowchart TD
 - **"Summarise <file>"** reads that whole file, not a search over it: the name is matched against
   the manifest, a file named outright that the index has not reached yet is read from disk, and a
   named file that does not exist reaches her as `DOCUMENT NOT FOUND` — never the nearest title by
-  word overlap, which once had her summarise one transcript under another's name.
+  word overlap.
 
 ### 3. Into the prompt (`context_optimizer.py`)
 Each retrieved chunk is labelled by what it is, because the label is how she knows whether she
@@ -125,11 +122,8 @@ scoping depend on the wording.
 
 There are four populated indices, not one per folder — `index_types` in
 `kaia_rag_indexer` still creates a fifth, `persona`, which stays empty because the
-persona is injected whole rather than retrieved. An earlier
-version of this table named `knowledge_base/user_profiles/`,
-`knowledge_base/general/` and `knowledge_base/reflections/`, none of which have
-ever existed; the folder layout is in `knowledge_base/README.md` and the code
-wins over both.
+persona is injected whole rather than retrieved. The folder layout is in
+`knowledge_base/README.md`.
 
 Two trees are deliberately **not** indexed — `_ingress/` (staging) and
 `_quarantine/` (pulled out of the corpus) — along with any dot-directory, which is where compaction and consolidation keep
@@ -145,8 +139,8 @@ node's metadata (path, offsets, timestamps, scores) is excluded from the vector.
 - **RRF**: k = 60
 - **Locking**: one refresh at a time; a refresh requested during one runs straight after it.
 - **Vector search** scores every top-k query — filtered ones included — from a cached, normalised
-  matrix of the store's embeddings, rebuilt when the store changes. llama_index's own path built
-  that array per query in one GIL-holding call, which stuttered any music playing.
+  matrix of the store's embeddings, rebuilt when the store changes, so no query holds the GIL long
+  enough to stutter music playing in voice.
 
 
 ## PDF path boundary

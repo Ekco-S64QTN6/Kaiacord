@@ -83,7 +83,7 @@ tools/tests/
 
 When contributing to Kaia, follow these guidelines for new tests:
 
-1. **Respect the Architecture**: Imports must source from the correct domains (`utils.core`, `utils.infrastructure`, `utils.social`, `utils.news`). Do not import from the old flat `utils/` structure.
+1. **Import the real module** from its package (`utils.core`, `utils.infrastructure`, `utils.ttrpg`, …), never a private copy of the code under test.
 2. **Mocking External Services**: Use `unittest.mock` (`patch`, `MagicMock`, `AsyncMock`) to isolate tests from Discord, X, Bluesky, and Ollama. Tests should not require a running Ollama model to pass.
 3. **Async Support**: Mark async tests with `@pytest.mark.asyncio`. The loop scope is pinned in
    `pytest.ini`; the mode is `strict`, so an undecorated `async def` test silently does not run.
@@ -115,18 +115,16 @@ async def test_my_new_feature():
   the fix: a test that passes both ways guards nothing. Do it in a scratch clone, not with `git stash`
   where a bot is running: it imports modules from its checkout as it needs them, and old code put there
   for a minute is old code it may keep until the next restart.
-- **A test that reads the clock pins it.** Two unprompted-gate tests recorded at `time.time()` and
-  checked 70 minutes later, so after about 22:50 they crossed midnight and failed. Anchor to a
-  fixed time of day or pass `now` in.
+- **A test that reads the clock pins it.** A test that records `time.time()` and checks an hour
+  later fails when the run crosses midnight. Anchor to a fixed time of day or pass `now` in.
 - **A test does not stub what it guards.** A lock test that replaced the handler with a stub could
   never see a deadlock inside the real handler. Run the real path, with a timeout if a hang is the
   risk.
 - **Nothing a test writes lands in live state.** `utils/infrastructure/monitoring/telemetry_paths.py`
   redirects telemetry, corpus writes, the RAG store and the TTRPG world state under pytest; a new
-  component that persists anything needs the same. To check the whole suite at once, run it under
-  a `sys.addaudithook` that records writes, renames and removes under `memory/`, `knowledge_base/`
-  and `logs/`, attributed per test — anything without `.test` in its path is a leak. That is how
-  the live world state was found carrying a test's `atk_mod: -5`.
+  component that persists anything needs the same. `tools/tests/live_write_guard.py` is an audit
+  hook over every run: a write, rename or remove under `memory/`, `knowledge_base/` or `logs/`
+  without `.test` in its path fails the run and names the test.
 - **Every command answers.** `test_every_command_answers.py` types every `!` command and alias
   through the real registry, dispatcher and handlers, as an ordinary member and as the owner, with
   no argument, a wrong one, a path with a mass mention, and a full-length message; the copy under

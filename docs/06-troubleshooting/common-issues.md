@@ -50,22 +50,18 @@ halves the KV cache without losing context — see
 
 ---
 
-## 🔴 Missing Startup Logs / kaiacord_startup.log
+## 🔴 Where the startup messages are
 
-**Symptom**: `logs/kaiacord_startup.log` is missing, or you're looking for startup messages.
+Everything the bot logs, from boot on, is in `logs/kaiacord.log`; each boot begins with
+`Unified logging system initialized` (test runs log to `logs/kaiacord.test.log` instead).
 
-**Cause**: all output is consolidated into one log.
-
-**Solution**:
 ```bash
-# All startup and runtime messages are in:
 tail -f logs/kaiacord.log
-
-# Each boot begins with this line (test runs go to logs/kaiacord.test.log instead):
 grep -n "Unified logging system initialized" logs/kaiacord.log
 ```
 
-**Note**: External shell redirection (e.g., `> kaiacord_startup.log`) is no longer necessary as the bot programmatically captures all output.
+A headless start from `bash scripts/kaia-tools.sh` also keeps the process's raw output in
+`logs/kaiacord_startup.log`: look there for a crash that happened before logging started.
 
 ---
 
@@ -228,24 +224,21 @@ venv/bin/python3 tools/maintenance/reindex_rag.py --clear
 
 ## 🔴 Social Media Auth Errors
 
-**Symptom**: X/Twitter login fails, Cloudflare blocks, or posts silently fail
+**Symptom**: X login fails, a Cloudflare challenge, or posts fail
 
-**Cause**: Session expired, Cloudflare challenge, or circuit breaker tripped
+**Cause**: an expired session or a challenge. The session is dropped only on evidence of one
+(a bare 403 is not); a locked account keeps its cookies and is never logged in again automatically.
 
 **Solution**:
 ```bash
-# Check circuit breaker state in logs
-grep "circuit" logs/kaiacord.log
+grep -E "X (post|client|session)|Cloudflare" logs/kaiacord.log | tail
 
-# Clear X cookies and force re-login, then restart the bot
-rm memory/x_cookies.json
-bash scripts/kaia-tools.sh    # → restart
-
-# If Cloudflare blocks direct login:
-# 1. Log into X in Chrome or Firefox manually
-# 2. Kaia will auto-extract browser cookies on next attempt
-# 3. Ensure browser_cookie3 is installed: venv/bin/pip install browser_cookie3
+# Log into X in a browser, then write a fresh session for twikit and restart the bot
+venv/bin/python3 tools/social/export_x_cookies.py
 ```
+
+`export_x_cookies.py` also takes `--cookie-file` (a browser profile's cookie database) or
+`--manual <auth_token> <ct0>`; see [X credentials](../07-security/x-twikit-credentials.md).
 
 ---
 
@@ -267,9 +260,9 @@ holds Python's GIL for tens of milliseconds delays it. A records set logs each l
 
 **Checks**: read the set-end line. If it reports late frames, look at what the log shows at those
 times. To find the holder, sample with `py-spy record --gil --native` while a 20 ms ticker thread
-logs its lateness; vector search, gen-2 garbage collection and the boot's index load (`dataclasses_json`,
-42 s of GIL until 2 Dec; music now waits for it) were the three found so far. Frames on time are not proof
-that it sounds right: a deck whose decoder is behind plays silence on time (`starved`).
+logs its lateness; vector search, gen-2 garbage collection and the boot's index load have each been the
+cause (music waits for the index load now). Frames on time are not proof that it sounds right: a deck
+whose decoder is behind plays silence on time (`starved`).
 
 ---
 
@@ -283,9 +276,9 @@ causes found so far, including several that looked like this one.
 
 ## 🟡 The booth feels slow
 
-It has been, twice, drawing in software: the window runs in a child process and falls back to software only
-when the GPU one dies within 15 s (`app_window._supervise`). Setting `WEBKIT_DISABLE_DMABUF_RENDERER=1` forces
-it, and is 7 frames a second. Measure in WebKit; the same page in Chromium was fast throughout.
+Usually it is drawing in software: the window runs in a child process and falls back to software only
+when the GPU one dies within 15 s (`app_window._supervise`). `WEBKIT_DISABLE_DMABUF_RENDERER=1` forces
+software rendering, at about 7 frames a second. Measure in WebKit; Chromium is not a fair comparison.
 
 ---
 

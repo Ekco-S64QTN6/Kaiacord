@@ -18,11 +18,9 @@ anything that reaches the daemon must carry `ollama`, GPU-dependent work carries
 slow sweeps carry `slow`, and public-internet access carries `network`. Without those
 markers, a suite run can reach a live service or load a model and evict `gemma3:12b` from VRAM.
 
-The same holds anywhere in the tree. `test_embed_device.py` and `test_bm25_cache.py` (since
-removed) sat in `unit/` with no marker and embedded through the bot's own Ollama on every
-"no external services" run; `test_embed_device.py` carries `ollama` now and lives in `integration/`.
-`journalctl -u ollama` during a suite run is the check — it should show no
-`/api/embed` or `/api/chat` at all.
+The directory doesn't decide it: an unmarked test in `unit/` that embeds through the bot's
+Ollama runs on every "no external services" run. `journalctl -u ollama` during a suite run is
+the check — it should show no `/api/embed` or `/api/chat` at all.
 
 ## Running
 
@@ -52,31 +50,22 @@ no-op. Add new ones to `pytest.ini`.
 
 ## Suite hygiene
 
-`unit/test_suite_hygiene.py` enforces properties of the suite itself. The
-September 2026 audit found that **24 of 51 collected test files contained no
-`assert` at all** — they passed by not raising — and several exercised a
-private copy of the implementation rather than the real one
-(`test_rate_limiter.py` defined its own `RateLimiter`; `test_phase7_filters.py`
-defined a `ResponseStyleHarden` class that exists nowhere in the codebase).
+`unit/test_suite_hygiene.py` enforces properties of the suite itself. A test file
+that asserts nothing passes by not raising, and a test of a private copy of the
+implementation tests nothing that ships. The checks:
 
-The checks:
-
-- **Every collected file asserts something.** Smoke tests whose only job is
-  "this runs against a real service without raising" go in
-  `ASSERTLESS_ALLOWLIST` with a one-line reason. That list is a backlog to
+- **Every collected file asserts something.** A smoke test whose only job is
+  "this runs against a real service without raising" goes in
+  `ASSERTLESS_ALLOWLIST` with a one-line reason; the list is a backlog to
   shrink, not a permanent exemption.
-- **No hardcoded home directories.** Nine files contained `/home/<user>/...`,
-  so the suite ran on exactly one machine. `/home/user/...` inside synthetic
-  fixture data is fine — it is a path shape, never opened.
-- **No module-level execution.** A VRAM probe (since deleted) called
-  `asyncio.run(main())` at import, which pytest runs during *collection* — so
-  every suite run unloaded and reloaded `gemma3:12b`, evicting the production
-  model from VRAM. Guard scripts with `if __name__ == "__main__":`.
-- **No writes into `memory/`.** Four tests persisted artifacts into the live
-  memory directory. Use `tmp_path` or `monkeypatch`. The hygiene test sees
-  only what it scans: the TTRPG world state was written live by every run until
-  28 Sept, found by running the suite under an audit hook
-  (`docs/04-development/testing.md`).
+- **No hardcoded home directories,** so the suite runs on any machine.
+  `/home/user/...` inside synthetic fixture data is fine — it is a path shape,
+  never opened.
+- **No module-level execution.** pytest imports every file during collection,
+  so an `asyncio.run(main())` at import runs on every suite run (one unloaded the
+  production model). Guard scripts with `if __name__ == "__main__":`.
+- **No writes into `memory/`.** Use `tmp_path` or `monkeypatch`. The hygiene
+  test sees only what it scans; `live_write_guard.py` sees every write.
 
 ## Notable suites
 
@@ -138,7 +127,7 @@ deleting the test would not.
 
 `conftest.py` holds one, autouse: `_no_live_teardown` replaces the GPU manager's
 `unload_all_models`, `force_clear_gpu` and `kill_orphaned_runners` with recorders, and a test that
-calls one fails the run (two shutdown tests once unloaded the live model). It also installs
+calls one fails the run, so no test can unload the live model. It also installs
 `live_write_guard`, which fails the run and names the test for any write under `memory/`,
 `knowledge_base/` or `logs/` outside a `.test` path. Otherwise use pytest's own `tmp_path` and
 `monkeypatch`, and put a shared fixture in `conftest.py` when a second test needs it.

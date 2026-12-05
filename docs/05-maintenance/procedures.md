@@ -67,8 +67,8 @@ the "My notes" section is kept as written.
 **Usage**: `venv/bin/python3 tools/diagnostics/ask_index.py "who wrote Neuromancer?"`
 
 ### `jspace_probe.py`
-**Purpose**: Jacobian space behavioral probe harness to verify persona boundaries, apology suppression, and RAG grounding.  
-**Usage**: `./scripts/run_jspace_probe.sh full`
+**Purpose**: Replays a fixed battery of prompts, and real turns from her logs, through the model with her persona, without it, and through the LoRA, to show how far each shapes the reply (apologies, persona boundaries, grounding). Run it with the bot stopped; it talks to Ollama directly.  
+**Usage**: `./scripts/run_jspace_probe.sh [full|static-only|replay-only]`
 
 ### `scanner_hardware_check.py`
 **Purpose**: Runs the scanner's own code on the real RTL-SDR and antenna, with NOAA Weather Radio as the only reference (seven fixed channels, a continuous public broadcast). The scanner's tests use synthetic IQ; this is the check that the dongle, tuner, antenna and the device hand-over behave. Receive only.  
