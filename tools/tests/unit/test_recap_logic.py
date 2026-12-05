@@ -157,7 +157,8 @@ def test_a_channel_name_used_as_a_word_is_not_a_channel_question(build_messages)
         return build_messages(text, author="Starkind")[0]["content"]
 
     for words in ("Kaia can you tell me a story set in the Aethelgard universe",
-                  "in general, how are you", "General Sir Rob Magowan named them"):
+                  "in general, how are you", "General Sir Rob Magowan named them",
+                  "kaia what's your #1 album this year", "my top three: #1 dune, #2 neuromancer"):
         assert "CHANNEL GROUNDING" not in system_prompt(words), words
     for words in ("kaia what happened in #general today", "kaia do you feel left out of general chat"):
         assert "CHANNEL GROUNDING" in system_prompt(words), words

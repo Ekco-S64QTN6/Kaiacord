@@ -313,6 +313,19 @@ def _in_private_thread(msg) -> bool:
 UNADDRESSED_PLATFORMS = frozenset(("broadcast", "overnight"))
 
 
+def channel_refs(own_words: str) -> list:
+    """The channels a message names: "#general", or "general chat" / "channel
+    general" for the server's own. A channel name starts with a letter, so
+    "#1" and "#2" are numbers, not channels. A bare name is a word first ("a
+    story set in the Aethelgard universe", "in general") and names nothing."""
+    text = (own_words or "").lower()
+    hashtags = re.findall(r'(?<![\w&])#([a-z][a-z0-9_-]*)', text)
+    named = [a or b for a, b in re.findall(
+        r'\b(kaia-opolis|general|aethelgard|announcements|lobby|off-topic)\s+(?:chat|channel)\b'
+        r'|\bchannel\s+(kaia-opolis|general|aethelgard|announcements|lobby|off-topic)\b', text)]
+    return list(dict.fromkeys(hashtags + named))
+
+
 class MessageProcessor:
     """
     Modular message processor that decomposes the complex on_message logic.
@@ -2037,14 +2050,7 @@ class MessageProcessor:
         _is_channel_recall = False
         _channel_refs = []
         try:
-            _hashtag_refs = re.findall(r'#([a-zA-Z0-9_-]+)', ctx.own_words.lower())
-            # A bare name is a word first: "a story set in the Aethelgard universe",
-            # "in general". Only "<name> chat|channel" or "channel <name>" names one.
-            _named_refs = [a or b for a, b in re.findall(
-                r'\b(kaia-opolis|general|aethelgard|announcements|lobby|off-topic)\s+(?:chat|channel)\b'
-                r'|\bchannel\s+(kaia-opolis|general|aethelgard|announcements|lobby|off-topic)\b',
-                ctx.own_words.lower())]
-            _channel_refs = list(dict.fromkeys(_hashtag_refs + _named_refs))
+            _channel_refs = channel_refs(ctx.own_words)
             if _channel_refs:
                 # Check for channel-sourced markers in node metadata/content.
                 _channel_markers = set()
