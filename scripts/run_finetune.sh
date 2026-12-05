@@ -82,18 +82,20 @@ fi
 # ---------------------------------------------------------------------------
 echo ">>> Step 4/4: Loading into Ollama and running validation"
 echo "---------------------------------------------"
-# create replaces a model of the same name; removing it first left no model at
-# all whenever the create then failed.
-ollama create kaia-lora -f finetune/Modelfile
+# A candidate tag, never `kaia-lora` itself: that name is the one her config can
+# serve, and a create replaces it the moment it succeeds. Serve a candidate only
+# after replay_turns.py has judged it against the stock model:
+#   ollama cp kaia-lora:candidate kaia-lora
+ollama create kaia-lora:candidate -f finetune/Modelfile
 echo ""
-$PYTHON -u finetune/05b_test_ollama.py
+$PYTHON -u finetune/05b_test_ollama.py kaia-lora:candidate
 echo ""
 echo ">>> Persona evaluation — does the fine-tune need the guardrails less?"
 echo "---------------------------------------------"
 # The measurement that matters: how often would the live filter stack have to
 # remove real content? A fine-tune that has internalised the persona scores
 # lower than the base model. 05b prints samples to read; this counts.
-$PYTHON -u finetune/05c_evaluate_persona.py --models kaia-lora gemma3:12b
+$PYTHON -u finetune/05c_evaluate_persona.py --models kaia-lora:candidate kaia-lora gemma3:12b
 echo ""
 echo "============================================="
 echo "  Pipeline complete!"

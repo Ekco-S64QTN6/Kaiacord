@@ -47,6 +47,15 @@ RE_MONTH_FROM_PATH = re.compile(r'(?<!\d)(20\d{2})(\d{2})(?!\d)')
 TIME_ANCHOR_PATTERN = re.compile(r"\bit'?s\s+\d+:\d+\b", re.IGNORECASE)
 
 
+def ratio_model(name):
+    """The model a budget is kept for. The persona LoRA (`finetune/`, served as
+    `kaia-lora`) is gemma3:12b's weights with an adapter merged in, so it takes
+    gemma3:12b's split: under its own name it fell to the default and gave
+    retrieval the share history should have."""
+    name = (name or "").removesuffix(":latest")
+    return "gemma3:12b" if name.split(":")[0] == "kaia-lora" else name
+
+
 @dataclass
 class Intent:
     explicit_intent: str
@@ -136,7 +145,7 @@ class ContextOptimizer:
         remaining_budget = max(effective_max_tokens - current_tokens - fixed_overhead, 0)
 
         # 5. Allocate remainder based on model ratios
-        model_ratios = self.ratios.get(self.model_name, self.ratios['default']).copy()
+        model_ratios = self.ratios.get(ratio_model(self.model_name), self.ratios['default']).copy()
         if strategy == "SUMMARIZATION":
             rag_weight = 0.95
             hist_weight = 0.05

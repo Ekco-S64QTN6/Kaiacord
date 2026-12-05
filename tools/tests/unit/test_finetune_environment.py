@@ -43,3 +43,25 @@ def test_the_served_model_keeps_the_vision_projector():
     froms = [line.split()[1] for line in modelfile.splitlines() if line.startswith("FROM ")]
     assert froms == ["./output/kaia_merged/kaia_merged.Q4_K_M.gguf", "./output/kaia_merged/mmproj.gguf"]
     assert all(name.rsplit("/", 1)[1] in export for name in froms)
+
+
+def test_the_lora_keeps_the_budget_of_the_model_it_was_trained_from():
+    from utils.core.context_optimizer import ratio_model
+
+    assert ratio_model("kaia-lora") == "gemma3:12b"
+    assert ratio_model("kaia-lora:latest") == "gemma3:12b"
+    assert ratio_model("kaia-lora:v2") == "gemma3:12b"
+    assert ratio_model("gemma3:12b") == "gemma3:12b"
+    assert ratio_model("llama3.2") == "llama3.2"
+
+
+def test_the_served_model_samples_as_stock_does():
+    text = (ROOT / "finetune" / "Modelfile").read_text()
+    params = {}
+    for line in text.splitlines():
+        if line.startswith("PARAMETER "):
+            _, key, value = line.split(None, 2)
+            params.setdefault(key, value)
+    assert "num_predict" not in params
+    assert "repeat_penalty" not in params
+    assert params["top_k"] == "64" and params["top_p"] == "0.95" and params["temperature"] == "1"

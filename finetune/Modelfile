@@ -67,13 +67,14 @@ SYSTEM """kaia. late 30s. grew up on library terminals and dial-up. learned syst
 # Set from config/kaia.yaml when the adapter is built; the stock gemma3:12b
 # runner already serves that size on this card. If the model OOMs at load,
 # lower this and performance.max_context_tokens together.
-PARAMETER temperature 0.75
-PARAMETER repeat_penalty 1.08
 PARAMETER num_ctx 32768
-PARAMETER num_predict 400
-PARAMETER top_p 0.9
 
-# Stop tokens — Gemma 3 requires these to prevent infinite generation
+# Sampling is stock gemma3:12b's own (`ollama show gemma3:12b --parameters`), so a
+# swap changes the weights and nothing else. Callers set temperature, num_predict
+# and repeat_penalty where they want them: a cap here cut every caller that does
+# not (a dream synthesis, a summary) at its value, and a repeat penalty here
+# reached JSON extraction, which must have none.
+PARAMETER temperature 1
+PARAMETER top_k 64
+PARAMETER top_p 0.95
 PARAMETER stop "<end_of_turn>"
-PARAMETER stop "<start_of_turn>"
-PARAMETER stop "<endoftext>"

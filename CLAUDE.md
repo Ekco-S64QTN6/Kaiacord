@@ -32,9 +32,10 @@ moved it). A lock regenerated without a pin moves such versions: read every line
 | **News** | `utils/news/` | Daily briefs filed into `knowledge_base/news/`. The generator (`tools/maintenance/update_kaia_news.py`) writes each from public feeds (`utils/news/feeds.py`): a publisher's headline and the opening of its own summary, named, nothing generated and no key. (Gemini with Google Search wrote them until 1 December 2026, when Google ended search for keys without billing.) `brief.py` reads what was filed. |
 | **Radio** | `utils/radio/` | `!skyking` (military EAMs from eam.watch), `!numbers` (number-station schedule from Priyom), `!radio` (scheduled KiwiSDR recording, CPU transcription, live listening in voice), `!scanner` (a local RTL-SDR's nightly waterfall watch and frequency ledger; `!scanner dash` is KAIA//RX, its receiver dashboard). Feeds polled every `radio.poll_hours` (6); history in `memory/radio/`. `!nightshift` is a button panel over all of it. See §7. |
 | **Sky** | `utils/sky/` | `!iss`, `!nasa`, `!earth`, `!spaceweather`, `!rocks`, `!launch`, `!quake`, `!sky`. Public feeds fetched on request and cached per feed; passes and the night sky computed locally (Skyfield). Every radio/sky box ends with the theme's small print from `utils/commands/nightshift.py`. |
-| **LoRA fine-tune** | `finetune/` | Numbered pipeline (`01_convert_logs.py` → `05c_evaluate_persona.py`), driven by `scripts/run_finetune.sh`. Trains a persona adapter on her own logs and exports GGUF for Ollama. Off the runtime path — see [§16](#16-fine-tuning). |
+| **LoRA fine-tune** | `finetune/` | Numbered pipeline (`01_convert_logs.py` → `05c_evaluate_persona.py`), driven by `scripts/run_finetune.sh`. Trains a persona adapter on her own logs and exports GGUF for Ollama; `models.chat: kaia-lora` serves it — see [§16](#16-fine-tuning). |
 
-Models: `gemma3:12b` (GPU), `nomic-embed-text-cpu` (CPU embeddings). **There is no classifier
+Models: the chat model is `models.chat`, `gemma3:12b` or `kaia-lora` (gemma3:12b with her LoRA merged in, §16), on the GPU;
+`nomic-embed-text-cpu` (CPU embeddings). **There is no classifier
 model.** Intent is matched by regex in `IntentParser.fast_parse`. A `gemma2:2b` second pass used
 to run on every ambiguous message and its verdict was never read — `ctx.intent` only ever came
 from the fast path — so the dispatch, the model, its warm-up and its config were removed in
@@ -1971,8 +1972,8 @@ it here.
 ## 16. Fine-Tuning
 
 `finetune/` trains a persona LoRA for `gemma3:12b` on her own logs and exports a GGUF for Ollama.
-It is **off the runtime path** — nothing in `utils/` imports it, and the bot runs the stock model
-until a Modelfile is built and registered. `01_convert_logs.py` builds the dataset from
+Nothing in `utils/` imports it; the bot serves its merged model when `models.chat` names `kaia-lora`, and
+`gemma3:12b` is the way back. `01_convert_logs.py` builds the dataset from
 `knowledge_base/user_logs/` (dry run by default, `--apply` to write); `scripts/run_finetune.sh`
 then trains, and refuses to start unless `01f_check_dataset.py` passes.
 
@@ -2009,14 +2010,36 @@ Added 3 Dec, after reading the targets the gate kept:
 - **Registers that belong to the dataset only** live in `kaia_quality.DATASET_REJECT` and `abstract()`: they decide what is
   worth learning from, and must not move to `persona_register.py`, which the agent boards use at runtime.
 
-The first adapter (3 Dec, 847 targets, r=32) passed `05c` (0 of 19 interventions, stock 2) and was **not** an upgrade:
-replayed on 63 real turns with her full prompt and retrieval it read no more like her, and the fact probes fell from 33/42 to
-27/42 (an invented quote attributed, a false premise accepted, Pixel made biological). Judge an adapter by `replay_turns.py`
-with the probes, the stock model on the same turns, not by `05c` alone. About half of the targets the gate keeps are
-the butler and analyst voice in plain words, which no vocabulary rule names; a model's reading of them goes in
-`review.jsonl` with `"by"` set, and `01g_review.py` still offers those targets to a person, whose decision replaces it.
-The export writes the vision projector (`mmproj.gguf`) beside the model and the Modelfile has two `FROM` lines: a text-only
-merge swapped in for `gemma3:12b` would answer every picture blind.
+**Three adapters, judged on her real turns** (3–4 Dec). `replay_turns.py --probes --seeds 7,8 --per-kind 10` replays 63
+real turns twice through her full prompt and retrieval; the stock model was replayed on the same turns:
+
+| Adapter | Targets | r / alpha / lr | Probes | Interventions | Banned registers | Em dash | p90 words |
+|:--|:--|:--|:--|:--|:--|:--|:--|
+| stock gemma3:12b | | | 32/42 | 22 | 42 | 32 | 121 |
+| v1 (stock 33/42 on its turns) | 847, the gate's | 32 / 64 / 2e-4, eval-best | 27/42 | 14 | 27 | 10 | 115 |
+| v2 | 182, a reading's | 16 / 16 / 1e-4, eval-best | 34/42 | 17 | 35 | 21 | 83 |
+| v3, epoch 2 of 3 (**served**) | the same 182 | 16 / 32 / 2e-4 | 33/42 | 13 | 31 | 11 | 80 |
+| v3, epoch 3 | the same 182 | 16 / 32 / 2e-4 | 31/42 | 12 | 24 | 11 | 78 |
+
+- **The data decides whether she stays grounded; the strength decides how much of her voice shows.** v1 trained on
+  everything the gate kept, half of it the butler and analyst voice in plain words, and it accepted false premises,
+  attributed an invented quote and made Pixel a real cat. On clean targets the same strength kept her grounding.
+- **Choose a checkpoint by replay, not by eval loss.** Held-out loss was lowest at epoch 1; the voice was better at
+  epoch 2, and at epoch 3 grounding slipped. `03_train.py --epochs 3` keeps every checkpoint and
+  `04_merge_export.py --adapter <checkpoint>` merges one. `run_finetune.sh` builds `kaia-lora:candidate`; serving it is
+  `ollama cp kaia-lora:candidate kaia-lora` after it has beaten the stock model in replay. The served adapter and its
+  record are in `finetune/output/kaia_lora_adapter/` (`run.json` says which checkpoint and why).
+- **A model's reading of the targets is recorded as such.** No vocabulary rule names the butler voice in plain words;
+  `review.jsonl` carries a model's keep/drop with `"by"` set, and `01g_review.py` still offers those targets to a person,
+  whose decision replaces it. The 182 behind the served adapter were kept by Claude from 634 read.
+- **The served model differs from stock in its weights only.** The Modelfile samples as `gemma3:12b` does and caps
+  nothing: a `num_predict` there cut every caller that sets none (a dream synthesis, a summary), and a repeat penalty there
+  reached JSON extraction. It exports the vision projector (`mmproj.gguf`) beside the model with a second `FROM`: a
+  text-only merge answers every picture blind. `context_optimizer.ratio_model` gives `kaia-lora` gemma3:12b's budget.
+- **She writes lowercase, and so does what she copies.** Asked to copy a quote "verbatim" the adapter lowercased it, and the
+  self-check, which finds names by their capitals, rejected every contradiction; it now takes the quote's spelling from
+  the passage. Dream extraction, belief verdicts, `!art` menus, transcript name corrections and the digest's quote check
+  were run on the adapter and do not depend on case.
 
 Only `*.py`, `Modelfile` and the directory skeletons are tracked. `dataset/`, `output/`,
 `checkpoints/`, `llama.cpp/` and every `.gguf`/`.safetensors` are git-ignored — the corpus is real
@@ -2037,11 +2060,10 @@ Three constraints that are easy to break and silent when broken:
   size reloads the model, and at 2,048 it discards the oldest ~14k tokens of a real prompt —
   persona, constitution, retrieved context, in that order — with no error. If the model OOMs at
   load, lower both together.
-- **A fine-tuned model is meant to replace the runtime injection, not stack with it.** The
-  `SYSTEM` block is the short prompt the weights were trained against, and the bot overrides it
-  every turn with the full persona plus the constitution — a model that has learned the voice and
-  is then argued out of it by several thousand tokens of instructions. Shrinking the injection is
-  the migration; changing the `SYSTEM` line is not.
+- **The adapter needs her prompt; the `SYSTEM` line is not a substitute.** Replayed with only the short `SYSTEM` it was
+  trained against in place of the persona (5,476 prompt tokens against 9,759), v2 fell from 34 to 31 probes, and asked what
+  model it runs on it named Mistral. Shrinking the injection would be a change to measure like any other, not the plan.
 
-Validation is `05c_evaluate_persona.py` (a count) and `05b_test_ollama.py` (samples to read). Training and the merge both want the GPU to themselves — see
+Validation is `replay_turns.py` with the probes against the stock model (above); `05c_evaluate_persona.py` (a count,
+under the short prompt) and `05b_test_ollama.py` (samples to read) are quick first looks. Training and the merge both want the GPU to themselves — see
 [§4](#4-architecture-rules) on `gpu_semaphore` being process-local.

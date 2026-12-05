@@ -18,7 +18,7 @@ PROMPTS = [
 ]
 
 URL = "http://localhost:11434/api/chat"
-MODEL = "kaia-lora"
+MODEL = sys.argv[1] if len(sys.argv) > 1 else "kaia-lora"
 
 print("="*60)
 print(f"Testing {MODEL} via Ollama Chat API")

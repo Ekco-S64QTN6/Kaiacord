@@ -18,6 +18,16 @@ def test_a_verdict_needs_a_verbatim_quote_with_a_different_fact():
     assert sc.accept(claim, PASSAGE, {"contradicts": False, "quote": "a 1984 science fiction novel"}) is None
 
 
+def test_a_quote_copied_in_lowercase_keeps_the_passages_names():
+    """The persona LoRA writes lowercase, quotes included; the names are what is checked."""
+    quote = "neuromancer is a 1984 science fiction novel by william gibson."
+    found = sc.accept("neuromancer was written by bruce sterling", PASSAGE,
+                      {"contradicts": True, "quote": quote})
+    assert found == "Neuromancer is a 1984 science fiction novel by William Gibson."
+    assert sc.accept("neuromancer won no awards at all", PASSAGE,
+                     {"contradicts": True, "quote": "it was the first novel to win the nebula award"})
+
+
 def test_a_quote_that_repeats_the_claims_numbers_agrees_with_it():
     """Posted on 25 Sept as a correction; the source said the same thing."""
     passage = "so we're not planning uh big 300 megawatts, 1 gigawatt data centers anymore"

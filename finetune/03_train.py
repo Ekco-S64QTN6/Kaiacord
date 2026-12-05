@@ -6,6 +6,8 @@ Tuned for a 12 GB VRAM GPU (e.g. RTX 3060) with 30 GB system RAM.
 
     python finetune/03_train.py            # a fresh run
     python finetune/03_train.py --resume   # continue the newest checkpoint
+    python finetune/03_train.py --epochs 3 # every checkpoint kept; merge one with
+                                           # 04_merge_export.py --adapter <dir>
 
 If OOM occurs, lower MAX_SEQ_LENGTH to 768 before touching LoRA rank (and the
 builder's window with it: kaia_quality.TRAIN_MAX_TOKENS).
@@ -48,10 +50,15 @@ LOAD_IN_4BIT = True
 # LoRA Configuration — tuned for 12 GB VRAM
 # ---------------------------------------------------------------------------
 
-# A style, not a body of knowledge. At r=32, alpha=64 and 2e-4 the adapter followed
-# her prompt less than the stock model did: 27 of 42 fact probes against 33.
+# A style, not a body of knowledge. The data decides whether she stays grounded and
+# the strength decides how much of her voice shows: on the gate's targets (r=32,
+# alpha=64) she made up more than the stock model did, and on the 215 a reading kept,
+# alpha 16 at 1e-4 changed little. The served adapter is these settings, epoch 2 of
+# `--epochs 3`; eval loss was lowest at epoch 1 and grounding slipped at epoch 3.
+# Choose a checkpoint by replay_turns.py, not by eval loss.
 LORA_R = 16
-LORA_ALPHA = 16
+LORA_ALPHA = 32
+LEARNING_RATE = 2e-4
 LORA_DROPOUT = 0         # Optimized for Unsloth fast patching
 LORA_TARGET_MODULES = [
     "q_proj", "k_proj", "v_proj", "o_proj",
@@ -117,7 +124,7 @@ def _environment(md) -> dict:
     return env
 
 
-def write_run_record(trainer, training_args):
+def write_run_record(trainer, training_args, alpha):
     """What produced this adapter, next to it: the dataset (by hash, with the
     builder's report), the settings, the library versions and the eval-loss
     curve. A 05c score means little without knowing which data and which run
@@ -134,7 +141,7 @@ def write_run_record(trainer, training_args):
         "model": MODEL_NAME,
         "dataset": {"train_sha256": sha(TRAIN_FILE), "eval_sha256": sha(EVAL_FILE),
                     "build_report": json.load(open(report)) if os.path.isfile(report) else None},
-        "lora": {"r": LORA_R, "alpha": LORA_ALPHA, "dropout": LORA_DROPOUT,
+        "lora": {"r": LORA_R, "alpha": alpha, "dropout": LORA_DROPOUT,
                  "target_modules": LORA_TARGET_MODULES},
         "training": {k: getattr(training_args, k) for k in (
             "learning_rate", "num_train_epochs", "per_device_train_batch_size",
@@ -155,7 +162,13 @@ def main():
     ap = argparse.ArgumentParser(description="Train the Kaia persona LoRA.")
     ap.add_argument("--resume", action="store_true",
                     help="continue from the newest checkpoint in finetune/checkpoints/")
+    ap.add_argument("--epochs", type=float,
+                    help="train exactly this many epochs and keep the last weights, every "
+                         "checkpoint kept; without it early stopping on eval loss decides")
+    ap.add_argument("--lr", type=float, help=f"learning rate (default {LEARNING_RATE})")
+    ap.add_argument("--alpha", type=int, help=f"LoRA alpha (default {LORA_ALPHA})")
     args = ap.parse_args()
+    alpha = args.alpha or LORA_ALPHA
 
     # Verify dataset files exist
     for fpath in [TRAIN_FILE, EVAL_FILE]:
@@ -193,13 +206,13 @@ def main():
     # -----------------------------------------------------------------
     # 2. Apply LoRA
     # -----------------------------------------------------------------
-    print(f"\nApplying LoRA adapter (r={LORA_R}, alpha={LORA_ALPHA})")
+    print(f"\nApplying LoRA adapter (r={LORA_R}, alpha={alpha})")
 
     model = FastLanguageModel.get_peft_model(
         model,
         r=LORA_R,
         target_modules=LORA_TARGET_MODULES,
-        lora_alpha=LORA_ALPHA,
+        lora_alpha=alpha,
         lora_dropout=LORA_DROPOUT,
         bias="none",
         use_gradient_checkpointing="unsloth",   # Critical for 12 GB
@@ -246,8 +259,8 @@ def main():
         # A ratio, not a step count: a fixed count becomes a different share of
         # the run every time the dataset changes size.
         warmup_ratio=0.05,
-        num_train_epochs=6,                  # a ceiling: early stopping and the best checkpoint decide
-        learning_rate=1e-4,
+        num_train_epochs=args.epochs or 6,   # a ceiling unless --epochs: early stopping decides
+        learning_rate=args.lr or LEARNING_RATE,
         fp16=False,
         bf16=True,                           # RTX 3060 supports bf16
         logging_steps=10,
@@ -257,10 +270,10 @@ def main():
         save_steps=10,                       # Must match eval_steps for best-model tracking
         # Six epochs overfits well before the end (the first run's best was at one);
         # the lowest-eval-loss checkpoint is restored before saving.
-        load_best_model_at_end=True,
+        load_best_model_at_end=not args.epochs,
         metric_for_best_model="eval_loss",
         greater_is_better=False,
-        save_total_limit=3,                  # Keep the disk footprint bounded
+        save_total_limit=None if args.epochs else 3,
         output_dir=CHECKPOINT_DIR,
         optim="adamw_8bit",                  # 8-bit optimizer saves ~2 GB
         weight_decay=0.01,
@@ -303,6 +316,8 @@ def main():
     # load_best_model_at_end the best checkpoint is still what gets exported,
     # so this only saves wall-clock time and reduces overfitting risk.
     try:
+        if args.epochs:
+            raise RuntimeError("a fixed number of epochs was asked for")
         from transformers import EarlyStoppingCallback
         trainer.add_callback(EarlyStoppingCallback(early_stopping_patience=3))
     except Exception as e:
@@ -331,7 +346,7 @@ def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     model.save_pretrained(OUTPUT_DIR)
     tokenizer.save_pretrained(OUTPUT_DIR)
-    write_run_record(trainer, training_args)
+    write_run_record(trainer, training_args, alpha)
     print("Done! Adapter saved successfully.")
 
     # No evaluation here: one run after the best checkpoint is restored came back

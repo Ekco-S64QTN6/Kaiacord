@@ -41,7 +41,13 @@ MIN_FREE_GB = 60
 
 
 def main():
+    import argparse
     import shutil
+    global ADAPTER_DIR
+    ap = argparse.ArgumentParser(description="Merge the LoRA adapter and export GGUF + vision projector.")
+    ap.add_argument("--adapter", default=ADAPTER_DIR,
+                    help="adapter to merge: the trained one by default, or a checkpoint directory")
+    ADAPTER_DIR = os.path.abspath(ap.parse_args().adapter)
     free_gb = shutil.disk_usage(SCRIPT_DIR).free / 1024 ** 3
     if free_gb < MIN_FREE_GB:
         print(f"ERROR: {free_gb:.0f} GB free; the merge and export need about {MIN_FREE_GB} GB.")
@@ -140,7 +146,7 @@ def main():
     for path in (q4_gguf_path, mmproj_path):
         print(f"  {path}  {os.path.getsize(path) / 1024 ** 3:.2f} GB")
     # Both are what finetune/Modelfile's FROM lines name.
-    print("Next: ollama create kaia-lora -f finetune/Modelfile")
+    print("Next: ollama create kaia-lora:candidate -f finetune/Modelfile, and replay it against the stock model before serving it")
 
 
 if __name__ == "__main__":

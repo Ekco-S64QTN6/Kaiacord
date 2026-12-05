@@ -114,8 +114,14 @@ def accept(claim: str, passage: str, verdict: dict) -> Optional[str]:
     if not isinstance(verdict, dict) or verdict.get("contradicts") is not True:
         return None
     quote = " ".join(str(verdict.get("quote", "")).split()).strip(' "')
-    if len(quote) < 8 or quote.lower() not in passage.lower():
+    flat = " ".join((passage or "").split())
+    at = flat.lower().find(quote.lower())
+    if len(quote) < 8 or at < 0:
         return None
+    # The passage's own spelling: the names below are found by their capitals,
+    # and a model that writes lowercase lowercases what it copies too.
+    if len(flat.lower()) == len(flat):
+        quote = flat[at:at + len(quote)]
     # Her replies are lowercased, so compare as lowercase text.
     # A number must match exactly; a name counts as the same if any of its
     # words is in the claim ("the Hugo Award" / "the hugo").
