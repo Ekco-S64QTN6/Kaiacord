@@ -41,7 +41,7 @@ All commands are prefixed with `!`. Admin commands are restricted to the project
 | `!enrich [--category all\|knowledge\|logs] [--limit N] [--dry-run]` | Run metadata enrichment over the knowledge base | Admin |
 | `!reindex [--full]` | Trigger background knowledge base reindexing | Admin |
 | `!selfmodel` | Regenerate Kaia's self-model | Admin |
-| `!stance [scenario\|baseline]` | Pressure-test whether she holds a correct position | Admin |
+| `!stance [scenario\|baseline\|rescore]` | Pressure-test whether she holds a correct position | Admin |
 | `!sysmon` | System monitoring dashboard | Admin |
 | `!explain [n \| back [n]]` | Where the last answer's retrieved context came from; `!explain 2` opens source 2 | All |
 
@@ -327,6 +327,7 @@ Kaia responds naturally to specific phrases when mentioned or addressed — no `
 | **"kaia"** or **"status"** alone | A casual greeting, or a short word on her mood and her day (`!sysmon` has the hardware) |
 | **Dream recall** ("what did you dream about") | Answers from her dream reflections |
 | **"who do you know" / "list profiles"** | Lists known server users from profile store |
+| **"kaia remember this: …"** | Writes the line into her memory of you (public channels only; nothing in a DM) |
 
 The document most recently filed into the knowledge base is offered to her, to mention, when your
 words touch its title.

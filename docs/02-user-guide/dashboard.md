@@ -79,6 +79,23 @@ Runs a background loop fetching system diagnostics. Specifically, a 30-second th
 ### Stats Tracker: `utils/infrastructure/monitoring/stats_tracker.py`
 Provides thread-safe helpers (`StatsTracker.increment_messages()`, `record_response_time()`, `set_stat()`) for the bot's counters.
 
+## KAIA // OPS
+
+A read-only admin view in a browser window of its own, served on `127.0.0.1:47433` by a separate
+process, so a page load never touches the bot's event loop or the voice thread:
+
+```bash
+venv/bin/python3 tools/maintenance/kaia_admin.py              # serve and open the window
+venv/bin/python3 tools/maintenance/kaia_admin.py --no-window  # serve only
+```
+
+(`d` in `scripts/kaia-tools.sh`.) It reads what the bot writes — the log, `memory/`,
+`knowledge_base/`, Ollama, the journal and `/proc` — and has cards for her mood, beliefs, anchors,
+relationships, monologue, generation and voice, the corpus and index, social and the agent boards,
+radio, records, art, Aethelgard and the machine. Every card names its source and has a table of
+the rows behind it. The only thing it runs is the read-only diagnostics on its CHECKS tab, when
+clicked. It logs to `logs/kaia_admin.log`, never to the bot's log.
+
 ## The DJ booth
 
 Separate from the terminal dashboard: while `!music records` plays, a desktop window (GTK/WebKit,

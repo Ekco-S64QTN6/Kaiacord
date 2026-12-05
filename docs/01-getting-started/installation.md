@@ -100,9 +100,9 @@ ollama cp nomic-embed-text nomic-embed-text-cpu
 
 `nomic-embed-text-cpu` is a local name, not a tag in Ollama's library: pulling it directly fails.
 
-Two models, and only two. A `gemma2:2b` classification model used to be listed
-here; it was removed in September 2026 because its verdict was never read. If you
-pulled it for an earlier version, `ollama rm gemma2:2b` reclaims 1.6 GB.
+These two are all the bot needs. Her persona fine-tune, `kaia-lora`, is built from your own
+logs by `scripts/run_finetune.sh` (see `finetune/`) and served by setting `models.chat: kaia-lora`;
+without it she runs on `gemma3:12b`.
 
 ---
 

@@ -115,7 +115,7 @@ Kaia needs access to message content and server members to function correctly.
 
 ### Customize
 - **Persona**: Edit `knowledge_base/kaia_persona.md`
-- **Knowledge Base**: Add files to `knowledge_base/`
+- **Knowledge Base**: Add books with `tools/maintenance/ebook_to_kb_md.py`, or hand her a page with `!download <url>` ([how](../02-user-guide/configuration.md#adding-books-and-documents))
 - **Settings**: Edit `config/kaia.yaml`
 
 ---

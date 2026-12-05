@@ -5,11 +5,13 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 
 | Key | Default | Effect |
 |:--|:--|:--|
+| `models.chat` | `gemma3:12b` | The chat model. `kaia-lora` serves her persona fine-tune (`finetune/`); switching back is this line and a restart. |
 | `performance.max_context_tokens` | `16384` | The context window. Larger costs VRAM; check `nvidia-smi` after changing it. |
 | `features.constitution_injection` | `true` | Injects her constitution, about 2,400 tokens a turn that would otherwise go to retrieval. |
 | `features.self_model_injection` | `false` | Injects her self-model, about 900 tokens a turn. |
 | `generation.max_response_tokens` | `1024` | Reserved for the reply every turn. |
 | `generation.base_temperature` / `rag_temperature` | `0.70` / `0.35` | Conversation, and answers grounded in documents. |
+| `generation.repeat_penalty` | `1.1` | Applied to what she writes (not to JSON extraction); holds back stock phrases and fragment runs. |
 | `unprompted.sources.<name>` | all on | Which kinds of unprompted post may appear. A kind switched off still runs; nobody sees it. |
 | `unprompted.max_per_day` / `min_interval_minutes` | `8` / `90` | Daily posts across every source / each source's own gap. |
 | `unprompted.shared_gap_minutes` | `10` | Spacing between any two posts; a post held by it queues. |

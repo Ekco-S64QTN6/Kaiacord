@@ -2,12 +2,6 @@
 
 Everything Kaia can retrieve, plus the staging areas that she cannot.
 
-Restructured 2026-09-19. It had grown to sixteen top-level folders one at a
-time, and the shape no longer said anything about the contents: `corrupt_files`
-(0 files) sat beside `quarantine` (868), `snapshots` (0) beside `system_logs`
-(1), and `documents/tech_updates` (121) beside a separate `news/` (250). The
-Project 1999 folders (`wiki/`, `troubleshooting/`, `forum_posts/`, forum users'
-logs) were removed in December 2026.
 
 ## Indexed
 
@@ -30,7 +24,7 @@ truncated and never indexed as a document.
 | Folder | Why |
 |:--|:--|
 | `_ingress/` | Staging. `!download` and `!youtube` write here; `process_ingress.py` files each document into an allow-listed folder. The exclusion is what makes those commands safe to leave open to everyone. |
-| `_quarantine/` | Files pulled out of the corpus: unparseable (`corrupt_files/`), and 868 dream files that were chat transcripts and scraped prose rather than reflections. Nothing here is deleted. |
+| `_quarantine/` | Files pulled out of the corpus for a person to look at: unparseable (`corrupt_files/`), dream files that are not reflections (`dreams/`, by `triage_dreams.py`), thin pages (`thin_pages/`, by the corpus audit). No tool deletes from it. |
 | `.compacted_backup/`, `.dream_archive/`, `.test/` | Working data. **Any dot-directory is skipped** — these hold the originals that compaction and consolidation superseded, and indexing them handed her the summary *and* everything it summarised. |
 
 ## The folding tools

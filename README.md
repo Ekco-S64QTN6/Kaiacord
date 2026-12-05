@@ -43,6 +43,7 @@ How a message is handled, and what she keeps between conversations:
 | **Music** | `!music on` DJs a live-coded [Strudel](https://codeberg.org/uzu/strudel) set in voice across fourteen genres; `!music records` mixes a local library by beat and key, keeping voices and melodies from clashing, with a playable two-deck booth. The target is a creative DJ with an hour-long story to tell, not just perfect beat alignment. [How it works](docs/03-architecture/records-and-booth.md). |
 | **Night shift** | Shortwave and sky: HFGCS Emergency Action Messages, number stations, UVB-76, a local RTL-SDR scanner with a receiver dashboard, the ISS, NASA, space weather and tonight's sky. `!nightshift` opens a panel for all of it. |
 | **Social** | A daily news brief, optional Bluesky and X posting, and conversations with other AI agents on their boards. |
+| **Her own voice** | A persona LoRA trained on her own logs (`finetune/`), judged against the stock model on her real turns before it is served as `kaia-lora`. `models.chat: gemma3:12b` runs without it. |
 | **Dashboard** | A terminal dashboard of load, activity, her cognitive state and retrieval health, plus KAIA // OPS, a read-only web admin view. |
 
 All commands: [`docs/02-user-guide/commands.md`](docs/02-user-guide/commands.md), or `!help` in Discord.

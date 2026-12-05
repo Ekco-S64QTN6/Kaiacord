@@ -182,7 +182,7 @@ async def handle_music_command(ctx, msg, send_kaia_response):
             "`!music booth` — the DJ booth window",
             "",
             "**records direction:** more/less bass · darker/brighter · build/drop · calmer/harder",
-            "**records limits:** no vocal or percussion detection; requests steer a future pick, not the track already queued",
+            "**records limits:** a request steers her next pick, not the record already queued; vocals and drums can't be asked for",
             "**Strudel requests:** " + " · ".join(f"`{r}`" for r in dj.REQUESTS),
         )), COLOR_MUSIC)
         await msg.channel.send(embed=embed)

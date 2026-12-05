@@ -124,12 +124,12 @@ COMMANDS = (
             owner_only=True,
             summary="Save a snapshot of the current conversation"),
     Command("stance", handle_stance_command, GROUP_KAIA, extra=RESPONDER,
-            owner_only=True, usage="!stance [scenario|baseline]",
+            owner_only=True, usage="!stance [scenario | baseline | rescore]",
             summary="Pressure-test whether she holds a correct position"),
 
     # ── Knowledge & Ingestion ────────────────────────────────────────
     Command("enrich", handle_enrich_command, GROUP_KNOWLEDGE, extra=RESPONDER,
-            owner_only=True, usage="!enrich [category]",
+            owner_only=True, usage="!enrich [--category all|knowledge|logs] [--limit N] [--dry-run]",
             summary="Auto-enrich knowledge-base metadata via LLM"),
     Command("reindex", handle_reindex_command, GROUP_KNOWLEDGE, extra=RESPONDER,
             owner_only=True, usage="!reindex [--full]",

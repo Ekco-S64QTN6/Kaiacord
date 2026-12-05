@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 3 December 2026. This page is the tracker: the GitHub
+What is open, and the call on each. Updated 5 December 2026. This page is the tracker: the GitHub
 issues it used to point at are closed, and what was left of each is written here.
 
 Each item carries a decision: **Yes** (to build), **Watch** (measure before building), **Owner's
@@ -157,6 +157,16 @@ shape, guard damage confirmed in what was sent) is the latest pass over real tra
 | **Human-scored rubric** | Grounding, attribution, relevance, privacy and tone, scored by the owner on the same cases, compared across model or config changes. | an evening | Owner's call |
 | **False corrections** | Told "Lucky is a calico" she apologises and agrees. Prompting does not reach it: on 28 Nov (gemma3:12b, seeds 7/8/9) the shipped prompt, a note stating the fact, and a note saying the correction is wrong all scored 0/3, the last answering "lucky is a calico." after being told otherwise. Not a guard (no user has reported it); the lever left is the fine-tune data (exchanges that hold a known fact against a correction). | with a retrain | Watch until a retrain |
 
+## Her fine-tune
+
+Served since 5 December: `kaia-lora` is gemma3:12b with a persona LoRA (v3, epoch 2), chosen by replaying 63 real turns
+twice through her full prompt against the stock model. `models.chat: gemma3:12b` and a restart switch back.
+
+| Item | What | Call |
+|:--|:--|:--|
+| **A person's review of the targets** | The 182 targets behind the served adapter were kept by Claude from 634 read. `finetune/01g_review.py` lets the owner keep, drop or rewrite each; a person's decision replaces a model's on every rebuild. That is the next lever, not more strength. | Owner's call |
+| **False corrections in the data** | Exchanges where she holds a known fact against a wrong correction, so the next adapter learns it (see *False corrections* above). | With the next retrain |
+
 ## Aethelgard
 
 | Item | What | Call |
@@ -183,7 +193,6 @@ shape, guard damage confirmed in what was sent) is the latest pass over real tra
 
 | Item | Why not |
 |:--|:--|
-| **Retrain the LoRA** | Not yet. The dataset is rebuilt and gated, but about half the kept replies still read as an assistant. Review it with `finetune/01g_review.py` first, then train overnight. |
 | **Domain-routed retrieval** | Measured over 17 real questions: routing by domain fixed nothing the current fusion missed. |
 | **Chat ahead of queued GPU work** | 2 of 371 chat turns waited for the GPU, the longest 14 s. Revisit if `!sysmon` shows a queue while people talk. |
 | **Smaller book chunks** | 512-token chunks beat 1,024 by one question in sixteen; not worth a full rebuild. |

@@ -3,12 +3,8 @@
 Everything between receiving a message and sending a reply: intent matching,
 context budgeting, enrichment, generation and the guards on the way out.
 
-> **September 2026.** This file described a `gemma2:2b` "deep-dive" classifier
-> running on CPU for nuanced intents. That model was removed entirely — its
-> verdict was dispatched fire-and-forget and never read, so `ctx.intent` only
-> ever came from the regex fast path. The dispatch, the model, its warm-up and
-> its config are all gone. Do not re-add a classification model without also
-> consuming its result.
+> There is no classification model. Intent is regex only; a model pass whose verdict nothing
+> read was removed in September 2026. Do not add one back without also consuming its result.
 
 ## Architecture
 
@@ -105,7 +101,7 @@ inference discarded, nothing delivered.
 
 ### 5 · Model warm pool
 
-Keeps `gemma3:12b` resident in VRAM before the first message, and reloads it if
+Keeps the chat model (`models.chat`) resident in VRAM before the first message, and reloads it if
 an external process evicts it. All Ollama calls go through `gpu_memory_manager`
 with a `GPUTaskPriority`, which is logged but does not reorder anything: the
 semaphore is first come, first served, so a chat turn queued behind a dream waits

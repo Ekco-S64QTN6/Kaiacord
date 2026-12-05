@@ -12,9 +12,9 @@
 | **gemma3:12b** | Chat / Generation / Vision | GPU | 6.8 GiB weights; ~9.5 GiB loaded at 16,384 context (table below) |
 | **nomic-embed-text-cpu** | RAG Embeddings | CPU (`num_gpu: 0`) | 0 GB |
 
-Two models, and only two. A `gemma2:2b` intent classifier was listed here until
-September 2026; it ran on every ambiguous message and its verdict was never read,
-so the model, its dispatch and its warm-up were removed. Intent is regex only.
+Two models, and only two; intent is matched by regex, with no classifier model. The chat model is
+`models.chat`: `gemma3:12b`, or `kaia-lora` (gemma3:12b with her persona LoRA merged in, the same
+size and context budget).
 
 ## VRAM Allocation Strategy
 

@@ -62,7 +62,7 @@ Kaiacord/
 ├── knowledge_base/          # The corpus: books, documents, news, user logs, dreams
 ├── memory/                  # Runtime state: bot_state.json, rag_storage/, radio/
 ├── tools/                   # Maintenance, diagnostics and the test suite (tools/README.md)
-├── finetune/                # Persona LoRA pipeline, off the runtime path
+├── finetune/                # Persona LoRA pipeline (served as kaia-lora), off the runtime path
 ├── scripts/                 # kaia-tools.sh and shell wrappers
 ├── docs/                    # Technical documentation
 └── logs/                    # Consolidated logging (kaiacord.log)
@@ -243,7 +243,7 @@ sequenceDiagram
 
 ## GPU Memory Management Strategy
 
-The chat model (`gemma3:12b`) stays resident in VRAM (`keep_alive: -1`), and every call to it
+The chat model (`models.chat`: `gemma3:12b`, or her fine-tune `kaia-lora`) stays resident in VRAM (`keep_alive: -1`), and every call to it
 sends the same runner options (`gpu_manager.chat_options`) so Ollama never reloads it. Model calls
 inside the bot pass through one semaphore (`run_with_gpu_guard`), first come, first served; the
 `GPUTaskPriority` a caller names is logged, not used to reorder. A standalone tool has its own
