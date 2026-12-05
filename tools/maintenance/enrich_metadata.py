@@ -190,7 +190,7 @@ async def generate_metadata(session: aiohttp.ClientSession, category: str, body:
             import uuid as _uuid
             data = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=MODEL, priority=GPUTaskPriority.BACKGROUND,
-                coro=_post(), task_id=f"enrich_{_uuid.uuid4().hex[:8]}")
+                coro=lambda: _post(), task_id=f"enrich_{_uuid.uuid4().hex[:8]}")
         except ImportError:
             # Running outside the bot's package (a bare checkout); the guard is
             # not available and there is nothing to yield to.

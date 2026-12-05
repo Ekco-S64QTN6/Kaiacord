@@ -2,8 +2,6 @@
 Bluesky Platform Polling — Mention Fetching, History & Replies
 ================================================================
 
-Extracted from kaia_social_responder.py (Phase 28 / CQ-01).
-
 Contains:
 - _reconstruct_bluesky_history: Rebuild thread counts from bot's recent posts
 - _get_bluesky_mentions: Fetch unread mentions with thread limit enforcement

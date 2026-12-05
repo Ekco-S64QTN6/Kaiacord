@@ -90,7 +90,7 @@ Bulk character and housing discovery uses per-file scan reports. Readable player
 when one record is damaged, but the report identifies the skipped path and owner ID; leaderboards
 and player lists built from partial results must say that the result may be incomplete.
 
-Do not build an async read-modify-write by loading a complete world-state snapshot and later passing it to `async_save_world_state()`: the final write lock cannot make the earlier read fresh. Synchronous `save_world_state()` is reserved for isolated tests/bootstrap.
+Do not build a read-modify-write by loading a complete world-state snapshot and saving it later: a lock taken only for the write cannot make the earlier read fresh. Synchronous `save_world_state()` is reserved for isolated tests and bootstrap.
 
 ---
 

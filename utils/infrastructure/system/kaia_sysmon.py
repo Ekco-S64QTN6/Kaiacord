@@ -274,39 +274,6 @@ def collect_system_state() -> dict:
     }
 
 
-def build_system_prompt_block(state: Optional[dict] = None) -> str:
-    """
-    Build the [SYSTEM STATE] block injected into Kaia's system prompt.
-    Kept intentionally compact — one paragraph of facts, no fluff.
-    """
-    if state is None:
-        state = collect_system_state()
-
-    hostname = state.get("hostname", "kaia")
-    uptime = state.get("uptime", "unknown")
-    cpu = state.get("cpu_pct", 0.0)
-    ram_used = state.get("ram_used_gb", 0.0)
-    ram_total = state.get("ram_total_gb", 0.0)
-    vram_used = state.get("vram_used_gb", 0.0)
-    vram_total = state.get("vram_total_gb", 0.0)
-    disk_used = state.get("disk_used_gb", 0.0)
-    disk_total = state.get("disk_total_gb", 0.0)
-    ports = state.get("open_port_count", -1)
-    ufw = state.get("ufw_status", "unknown")
-    gpu = state.get("gpu_name", "GPU")
-
-    ports_str = f"{ports} listening ports" if ports >= 0 else "port count unavailable"
-
-    return (
-        f"[HOST STATE — {hostname}]\n"
-        f"uptime: {uptime} | cpu: {cpu:.0f}% | "
-        f"ram: {ram_used}/{ram_total}GB | "
-        f"vram: {vram_used}/{vram_total}GB ({gpu}) | "
-        f"disk: {disk_used}/{disk_total}GB | "
-        f"network: {ports_str} | firewall: {ufw}"
-    )
-
-
 async def collect_system_state_async() -> dict:
     """Async version — safe to call from the event loop."""
     hostname = socket.gethostname()

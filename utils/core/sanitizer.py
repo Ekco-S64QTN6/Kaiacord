@@ -405,7 +405,6 @@ def is_safe_url(url: str) -> bool:
     loopback, link-local, or cloud metadata IP addresses (SSRF prevention).
     """
     import socket
-    import ipaddress
     from urllib.parse import urlparse
 
     try:

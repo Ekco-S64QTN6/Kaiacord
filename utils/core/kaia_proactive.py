@@ -1463,7 +1463,7 @@ class ProactiveEngine:
                 response = await gpu_memory_manager.run_with_gpu_guard(
                     model_name=chat_model,
                     priority=GPUTaskPriority.CHAT,
-                    coro=asyncio.wait_for(_run_proactive(), timeout=45.0),
+                    coro=lambda: asyncio.wait_for(_run_proactive(), timeout=45.0),
                     task_id=f"proactive_{uuid.uuid4().hex[:8]}",
                 )
 
@@ -1513,9 +1513,9 @@ class ProactiveEngine:
                 return raw
 
             # An opening the channel has already seen twice in her last five
-            # posts is drafted once more, as the quip is: "it's funny, i was
-            # just thinking about..." opened 20 of 40 openers (13-21 Nov), and
-            # Starkind answered "it's not funny. it's repetitive."
+            # posts is drafted once more, as the quip is: one stock opening
+            # ("it's funny, i was just thinking about...") otherwise heads half
+            # her openers, and members notice.
             from utils.social.social_response_generator import repeats_opening
             recent = [e.get("summary", "") for e in self._load_diversity_log()
                       if e.get("channel_id") == trigger.channel_id][-5:]

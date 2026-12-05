@@ -239,12 +239,6 @@ def hunts_remaining(sheet: dict, housing: dict = None) -> int:
     return max(0, get_max_hunts(sheet, housing=housing) - sheet.get("hunts_today", 0))
 
 
-def get_character_title(sheet: dict) -> str:
-    """Return the character's current earned title."""
-    from utils.ttrpg.class_advancement import get_title
-    return get_title(sheet)
-
-
 # ── Kill-reward bonuses ─────────────────────────────────────────────────────
 # A kill is worth anywhere from 4 gil (trivial) to thousands (boss), so a flat
 # bonus means everything at level 1 and nothing at level 15: "+1 gil per kill"

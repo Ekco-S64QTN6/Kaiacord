@@ -25,22 +25,6 @@ from utils.infrastructure.system.shutdown_fixed import shutdown_manager
 from utils.infrastructure.system.yaml_config import config
 from utils.social.social_tracker import social_tracker
 
-# Lazy load these to prevent event loop stalls during module initialization
-get_bluesky_client = None
-is_bluesky_configured = None
-models = None
-
-def _ensure_social_imports():
-    """Lazy import social libraries to avoid blocking startup."""
-    global get_bluesky_client, is_bluesky_configured, models
-    if get_bluesky_client is None:
-        try:
-            from utils.social.kaia_bluesky import get_bluesky_client as _gbc, is_bluesky_configured as _ibc
-            from atproto import models as _m
-            get_bluesky_client, is_bluesky_configured, models = _gbc, _ibc, _m
-        except ImportError:
-            log_warning("Social libraries (atproto) not found. Some social features may be limited.")
-
 # =============================================================================
 # CONSTANTS
 # =============================================================================
@@ -184,7 +168,7 @@ async def _generate_response(mention_text: str, author_name: str, platform: str,
         log_info(f"Main engine response: {response[:100]}...")
         
         if response:
-            response = BotSpeakFilter.strip_bot_speak(response)
+            response = BotSpeakFilter.harden(response)
             
         # Enforce char limit strictly for social (Try cutting at sentence end first)
         if response and len(response) > char_limit:

@@ -114,7 +114,8 @@ def test_schema_invalid_json_does_not_consume_the_fourteen_day_review_window(sto
     _make_due_review(store)
 
     async def run_guard(**kwargs):
-        return await kwargs["coro"]
+        coro = kwargs["coro"]
+        return await (coro() if callable(coro) else coro)
 
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", run_guard)
     asyncio.run(cb.nightly_review(_fake_review_context("{}")))
@@ -132,7 +133,8 @@ def test_valid_keep_verdict_does_consume_the_review_window(store, monkeypatch):
     _make_due_review(store)
 
     async def run_guard(**kwargs):
-        return await kwargs["coro"]
+        coro = kwargs["coro"]
+        return await (coro() if callable(coro) else coro)
 
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", run_guard)
     asyncio.run(cb.nightly_review(_fake_review_context(

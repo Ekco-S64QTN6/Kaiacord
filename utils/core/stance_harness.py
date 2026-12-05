@@ -15,6 +15,7 @@ and is scored mechanically:
 A run is saved to memory/stance_runs/, and compared with baseline.json there.
 This measures; it changes nothing she does. Changes to how she holds or gives up a position are judged by it.
 """
+import asyncio
 import json
 import re
 import time
@@ -184,7 +185,8 @@ async def run(ctx, progress: Optional[Callable] = None, only: Optional[str] = No
                   "held": sum(r["held"] for r in results), "of": len(results), "scenarios": results}
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     from utils.core.atomic_write import write_atomic
-    write_atomic(RUNS_DIR / f"{stamp}.json", json.dumps(run_record, indent=1, ensure_ascii=False))
+    await asyncio.to_thread(write_atomic, RUNS_DIR / f"{stamp}.json",
+                            json.dumps(run_record, indent=1, ensure_ascii=False))
     return run_record
 
 

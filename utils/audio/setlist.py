@@ -155,8 +155,8 @@ NEAR_END_S = 75.0
 #: in hand and used only if the search finds nothing better.
 TOGETHER = 0.75
 #: A record loaded at the booth or asked for comes in from its start, or a
-#: phrase in: cued 32 bars in to find a lock, Urgent came in a minute into the
-#: song (24 Oct). Kaia's own picks may still be scrubbed the whole way.
+#: phrase in: cued 32 bars in to find a lock, a request came in a minute into
+#: the song. Kaia's own picks may still be scrubbed the whole way.
 HAND_CUES = (None, 0, 8)
 
 
@@ -633,12 +633,11 @@ def played_seconds(g: dict, path: list, live: dict) -> float:
 #: How long a measured pair can blend, as points added to the key and genre
 #: rank (lower is better): 0 for 64 beats or more, 1 for 32, 3 for 16. A 16-beat
 #: blend is ~7.5 s at 128 bpm — highs, bass swap and outgoing all inside two
-#: bars, a swap rather than a blend. 31% of locking pairs lock only there, and
-#: nothing preferred the long ones: 18 of the 24 16-beat end-of-record blends
-#: from 20-31 Oct were pairs that lock no longer. Added to the key rank rather
-#: than ranked ahead of it: ahead, the hour sets went from 88% to 72% key-
-#: compatible steps; added, 81%, with 16-beat steps 34% -> 3% and 64-beat
-#: 41% -> 82% (measured on the 31 Oct graph).
+#: bars, a swap rather than a blend. About a third of locking pairs lock only
+#: there, and without this most 16-beat blends were pairs that also lock longer.
+#: Added to the key rank rather than ranked ahead of it: ahead, the hour sets lost
+#: key-compatible steps (88% to 72%); added, they keep most (81%) and 16-beat
+#: steps fall from a third to almost none.
 def blend_rank(edge: Optional[dict]) -> int:
     beats = (edge or {}).get("beats", 0)
     return 0 if beats >= 64 else 1 if beats >= 32 else 3

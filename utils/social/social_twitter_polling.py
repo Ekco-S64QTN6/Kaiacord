@@ -2,8 +2,6 @@
 X/Twitter Platform Polling — Mention Fetching, History & Replies
 ==================================================================
 
-Extracted from kaia_social_responder.py (Phase 28 / CQ-01).
-
 Contains:
 - _reconstruct_x_history: Rebuild thread counts from bot's recent tweets
 - _get_x_mentions: Fetch unread mentions with auth retry

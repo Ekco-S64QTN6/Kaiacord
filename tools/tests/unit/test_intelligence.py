@@ -82,7 +82,7 @@ def test_saved_state_stays_inside_the_configured_dir(tmp_path):
 
 def test_fast_parse_recognises_a_greeting():
     """The fast path is pure pattern matching — no model call, so no marker."""
-    intent = IntentParser(None).fast_parse("hi kaia")
+    intent = IntentParser().fast_parse("hi kaia")
     assert intent is not None
     assert intent.suggested_strategy == "SOCIAL_GREETING"
 
@@ -91,7 +91,7 @@ def test_fast_parse_handles_a_technical_query_without_the_llm():
     """The fast path classifies this outright at confidence 1.0, so the turn
     never pays for an intent round-trip. Asserting it keeps that saving from
     being lost silently."""
-    intent = IntentParser(None).fast_parse("how do I fix a CUDA error in pytorch?")
+    intent = IntentParser().fast_parse("how do I fix a CUDA error in pytorch?")
     assert intent is not None
     assert intent.suggested_strategy == "DIAGNOSTIC_DEEP_DIVE"
     assert intent.confidence == 1.0

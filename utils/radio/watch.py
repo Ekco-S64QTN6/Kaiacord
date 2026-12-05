@@ -357,8 +357,8 @@ async def process(job: dict, wav: Path, receiver: kiwi.Receiver, started: dateti
 
 
 #: The buzz, measured on 22 night samples from five receivers in Finland and
-#: Poland (26 Sept – 3 Oct): a period of 3.0–3.3 s, on about 40% of it, with an
-#: S-meter autocorrelation at that period of 0.42–0.58.
+#: Poland: a period of 3.0–3.3 s, on about 40% of it, with an S-meter
+#: autocorrelation at that period of 0.42–0.58.
 BUZZ_PERIOD_S = (2.6, 3.8)
 BUZZ_STRENGTH = 0.35
 #: Under this spread (p90 − p10 of the S-meter) nothing is on the frequency.
@@ -441,7 +441,7 @@ async def sample_uvb76(job: dict, poster=None) -> Optional[Path]:
         state = buzz_state(readings)
         out = folder / f"{stem}.json"
         from utils.core.atomic_write import write_atomic
-        write_atomic(out, json.dumps({
+        await asyncio.to_thread(write_atomic, out, json.dumps({
             "started": started.isoformat(), "khz": job["khz"], "receiver": r.host,
             "receiver_location": r.location,
             "clip": clip.name if clip else None,

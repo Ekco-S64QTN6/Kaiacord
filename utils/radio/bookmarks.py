@@ -97,15 +97,6 @@ def remove(freq: int, tolerance_hz: int = 1000) -> bool:
         return True
 
 
-def set_tag_color(tag: str, color: str) -> None:
-    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color or ""):
-        raise ValueError("a colour is #rrggbb")
-    with _lock:
-        data = load()
-        data["tags"][tag] = color
-        _save(data)
-
-
 def marks() -> tuple[list[int], list[int]]:
     """(priority frequencies, ignored frequencies)."""
     items = load()["items"]

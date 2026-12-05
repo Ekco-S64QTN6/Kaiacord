@@ -2,8 +2,6 @@
 RAG Indexer Mixin — Document Ingestion & Processing
 =====================================================
 
-Extracted from kaia_rag.py (Phase 28 / CQ-01).
-
 Contains all document-related operations for KaiaRAG:
 - NLTK pre-loading
 - Node parsing and chunking
@@ -703,7 +701,7 @@ class RAGIndexerMixin:
                         "mtime": mtime,
                         "size": size,
                         "nodes": active_nodes,
-                        "itype": resolved_itype,  # Fix #4: inject itype so BM25 cache invalidation works on boot
+                        "itype": resolved_itype,  # inject itype so BM25 cache invalidation works on boot
                         "title": doc_title
                     }
                     if stale_from_nodes:
@@ -810,8 +808,8 @@ class RAGIndexerMixin:
         the embedding goes and the node stays, in the docstore that BM25 is
         built from and the manifest is rebuilt from at boot. Every deletion
         here had gone through that default, so every re-indexed file left its
-        previous version searchable by keyword — 70% of the knowledge docstore
-        by September 2026. Ids the index does not hold are skipped.
+        previous version searchable by keyword, most of the knowledge docstore
+        in the end. Ids the index does not hold are skipped.
         """
         index = self.indices.get(itype)
         if index is None or not node_ids:

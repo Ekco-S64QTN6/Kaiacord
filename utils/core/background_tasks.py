@@ -427,7 +427,7 @@ class CoreTaskManager:
                         resp = await gpu_memory_manager.run_with_gpu_guard(
                             model_name=config.chat_model,
                             priority=GPUTaskPriority.CHAT,
-                            coro=asyncio.wait_for(
+                            coro=lambda: asyncio.wait_for(
                                 self.ctx.ollama_client.chat(
                                     model=config.chat_model,
                                     messages=[
@@ -2207,7 +2207,7 @@ class CoreTaskManager:
                     resp = await gpu_memory_manager.run_with_gpu_guard(
                         model_name=config.chat_model,
                         priority=GPUTaskPriority.CHAT,
-                        coro=asyncio.wait_for(_run_digest_chat(), timeout=60.0),
+                        coro=lambda: asyncio.wait_for(_run_digest_chat(), timeout=60.0),
                         task_id=f"obs_digest_{uuid.uuid4().hex[:8]}"
                     )
                     return finish_cleanly(resp["message"]["content"].strip().replace("`", ""))
@@ -2287,7 +2287,7 @@ class CoreTaskManager:
                 history = history[-5:]
 
                 from utils.core.atomic_write import write_atomic
-                write_atomic(digest_path, json.dumps(history, indent=4))
+                await asyncio.to_thread(write_atomic, digest_path, json.dumps(history, indent=4))
 
                 log_success(f"Generated new passive observation digest: '{digest_text}'")
 
@@ -3675,7 +3675,7 @@ async def run_bard_performance(bot_ctx, channel):
         resp = await gpu_memory_manager.run_with_gpu_guard(
             model_name=config.chat_model,
             priority=GPUTaskPriority.CHAT,
-            coro=asyncio.wait_for(
+            coro=lambda: asyncio.wait_for(
                 bot_ctx.ollama_client.chat(
                     model=config.chat_model,
                     messages=[
@@ -3784,7 +3784,7 @@ Speak as Kaia — the GM narrator.
             resp = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=config.chat_model,
                 priority=GPUTaskPriority.CHAT,
-                coro=asyncio.wait_for(
+                coro=lambda: asyncio.wait_for(
                     ctx.ollama_client.chat(
                         model=config.chat_model,
                         messages=messages,

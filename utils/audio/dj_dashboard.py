@@ -937,9 +937,9 @@ _chromium: Optional[str] = None
 
 def _browser() -> Optional[str]:
     """The browser the booth opens in: `music.dj_browser` if set, else an
-    installed Chromium, Brave, Chrome or Edge — Chromium first: Ekco runs it
-    instead of Google's build, and a Chrome flatpak with wrappers on PATH was
-    found first and opened instead (31 Oct) — else Playwright's Chromium.
+    installed Chromium, Brave, Chrome or Edge — Chromium first, the owner's
+    browser, so a Chrome flatpak's wrappers on PATH are not found ahead of it —
+    else Playwright's Chromium.
     Playwright's build is Chrome for Testing, which pins a "for testing"
     banner across the top of the window; a normal browser in app mode shows
     none."""

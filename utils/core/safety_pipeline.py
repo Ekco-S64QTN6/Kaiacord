@@ -372,7 +372,7 @@ class PostGenerationSafetyPipeline:
         content = filtered_contamination
 
         # Step 7: BotSpeak Filter
-        filtered_botspeak = BotSpeakFilter.strip_bot_speak(content)
+        filtered_botspeak = BotSpeakFilter.harden(content)
         if not filtered_botspeak or not filtered_botspeak.strip():
             return None, "Completely stripped by BotSpeakFilter"
         content = filtered_botspeak
@@ -771,12 +771,12 @@ class PostGenerationSafetyPipeline:
     #
     # A reply is generated with her recent replies in the channel as history,
     # so a line she happens to repeat becomes an example the next reply copies,
-    # and the copy is one more example. On 3 Oct "it's a reminder that even in
-    # the digital realm, there's still room for quiet …" went from nothing to
-    # 28 of 58 replies in a morning, most opening "a <adjective> <noun>,
-    # starkind. a <noun phrase>." — grading what was said, which the persona
-    # bans. These break the loop on both sides: in the history she is shown,
-    # and in what she sends.
+    # and the copy is one more example: one stock line ("it's a reminder that
+    # even in the digital realm, there's still room for quiet …") went from
+    # nothing to half her replies in a morning, most opening "a <adjective>
+    # <noun>, starkind. a <noun phrase>." — grading what was said, which the
+    # persona bans. These break the loop on both sides: in the history she is
+    # shown, and in what she sends.
 
     # The first fragment names something *said* — the grading is of the
     # speaker's words. "it's an enclosed space, starkind. a narrow, vertical
@@ -799,8 +799,8 @@ class PostGenerationSafetyPipeline:
     #: The other opener: a sentence marking what was said — "the assessment is
     #: accurate.", "the logic is compelling.", "that's… remarkably astute." —
     #: usually followed by a run of fragments ("a keen observation. a subtle
-    #: critique."). 21% of her replies on 23 Oct, none before the 18th. Both
-    #: halves are vocabulary: the subject is something said, the predicate a
+    #: critique."). It spreads by copying like the rest. Both halves are
+    #: vocabulary: the subject is something said, the predicate a
     #: grade, so "the light's good" and "the coffee's decent" describe things
     #: and stay.
     _GRADED_NOUN = (r"(?:" + _SAID_NOUN[3:-3] + r"|logic|analysis|connection|comparison|feedback|reasoning|"
@@ -829,19 +829,19 @@ class PostGenerationSafetyPipeline:
     #: ("a playful jab. a subtle test."), stock vocabulary or not.
     _GRADE_TAIL = re.compile(r"^(an?\s+[a-z][a-z ,'\u2019\-]{2,80}\.)\s*", re.IGNORECASE)
     #: The bracketed note on whom she is answering, copied out of the prompt into
-    #: the reply: "(speaking exclusively to starkind)". From 7 Oct it spread
-    #: through her history until it headed every reply, and on 3–4 Nov it came
-    #: back reworded — "(solely addressing starkind)", "(speaking directly to
-    #: cecily)", "(responding solely to starkind)" — in 61 replies.
+    #: the reply: "(speaking exclusively to starkind)". Once in her history it
+    #: heads every reply, and it comes back reworded — "(solely addressing
+    #: starkind)", "(speaking directly to cecily)", "(responding solely to
+    #: starkind)".
     _ADDRESS_TAG = re.compile(
         r"^[ \t]*[\(\[]\s*(?:you\s+are\s+)?(?:(?:solely|directly|exclusively|only|now)\s+)?"
         r"(?:speaking|talking|responding|replying|addressing|answering)\b[^)\]\n]{1,80}[\)\]][ \t.]*(?:\n|$)",
         re.IGNORECASE | re.MULTILINE)
     #: A line that is nothing but a parenthetical narrating her: "(a faint
     #: smile)", "(returning focus to the lake and maintaining stillness)",
-    #: "(acknowledging starkind's inquiry)". Ekco, 8 Nov: no roleplay emote text
-    #: in brackets. Measured over her 7,056 logged turns, every line that is only
-    #: a parenthetical narrates. One with a first- or second-person word in it is
+    #: "(acknowledging starkind's inquiry)". The owner's rule: no roleplay emote
+    #: text in brackets. Over her logged turns, every line that is only a
+    #: parenthetical narrates. One with a first- or second-person word in it is
     #: her talking ("(i'm kidding)"), and digits, colons or code characters make it data;
     #: both stay, as do square brackets ("[lyrics begin]") and anything inline.
     _NARRATION_LINE = re.compile(r"^[ \t]*\(([^()\n]{2,200})\)[ \t.]*(?:\n|$)", re.MULTILINE)
@@ -891,8 +891,8 @@ class PostGenerationSafetyPipeline:
 
     # A line that is only a bracketed status report of her adjusting the room,
     # tacked onto the end of a reply: "[i am adjusting the room temperature to
-    # 21 degrees celsius.]" Two in her whole corpus, both inside the 3 Oct
-    # loop; her other bracketed lines (scene directions, lyrics markers) are hers.
+    # 21 degrees celsius.]" Rare, and only inside a copied loop; her other
+    # bracketed lines (scene directions, lyrics markers) are hers.
     _ROOM_STATUS = re.compile(
         r"^\s*\[\s*i(?:\s+am|['\u2019]m)\s+(?:adjusting|setting|lowering|raising|dimming|increasing|decreasing|"
         r"turning)\s+(?:the\s+)?(?:room|lights?|lighting|temperature|thermostat|blinds|heating|brightness)[^\]]*\]\s*$",
@@ -1082,10 +1082,9 @@ class PostGenerationSafetyPipeline:
             and not cls._CLAUSE_VERB.search(sentence)
 
     #: Paragraphs she writes: a short one (≤ REFLOW_SHORT words) is joined to its
-    #: neighbour while the two stay under REFLOW_MAX. From mid-September her
-    #: replies broke into more and shorter paragraphs — 2.3 a reply of ~32 words
-    #: in early September, 5.4 of ~19 by mid-October, a quarter of them one line
-    #: — and each reply in history taught the next one the cadence.
+    #: neighbour while the two stay under REFLOW_MAX. Left alone, her replies
+    #: break into more and shorter paragraphs, many of them one line, and each
+    #: reply in history teaches the next one the cadence.
     REFLOW_SHORT = 20
     REFLOW_MAX = 70
 
@@ -1129,9 +1128,8 @@ class PostGenerationSafetyPipeline:
 
     #: A litany — "a pattern identified. a tendency observed. a habit
     #: acknowledged. a coping mechanism. a defense strategy." — keeps its first
-    #: LITANY_KEEP fragments. Runs of four or more were in no reply of hers from
-    #: July to September, 2% in early October and 38% by 18 Oct, each copied
-    #: from the last; the rest of the run restates the first two.
+    #: LITANY_KEEP fragments. Runs of four or more spread by copying, each from
+    #: the last, and the rest of the run restates the first two.
     LITANY_KEEP = 2
 
     _LIKELY_FINITE_VERB_ENDING = re.compile(
@@ -1241,8 +1239,7 @@ class PostGenerationSafetyPipeline:
 
     #: A short verbless line — "a quiet grief.", "it's a quiet hum." — is a
     #: template by its first words ("a quiet", "it's a quiet"), not by six of
-    #: them: the six-word key never saw these, and "a quiet" was in 46% of her
-    #: replies from 7 Oct (7% before).
+    #: them: the six-word key never sees these.
     FRAGMENT_MAX_WORDS = 6
     FRAGMENT_A_MAX_WORDS = 10
     #: What her verbless lines are made of when they are a tic and not content:
@@ -1385,9 +1382,9 @@ class PostGenerationSafetyPipeline:
         return out
 
     #: An opening she keeps reusing is keyed on the first OPENER_WORDS words of a
-    #: reply's first sentence: "it's funny how …" opened 27 of 33 replies to
-    #: Starkind on 8 Nov, each copied from the one before, and the rest of the
-    #: sentence varies, so the six-word line key never matched. A first sentence
+    #: reply's first sentence: an opening like "it's funny how …" is copied from
+    #: reply to reply while the rest of the sentence varies, so the six-word line
+    #: key never matches. A first sentence
     #: under OPENER_MIN_WORDS ("hey starkind. what's up?") is an answer, not a template.
     OPENER_WORDS = 3
     OPENER_MIN_WORDS = 6
@@ -1409,10 +1406,8 @@ class PostGenerationSafetyPipeline:
     #: The verdict that heads a reply before it says anything: "it's striking,
     #: isn't it?", "it's curious, isn't it?", "that's… remarkably precise.", "it's
     #: a strange thing, isn't it?". Each uses another adjective, so the
-    #: three-word key never matched; from 6% of her replies opening on "it's" in
-    #: early September it reached 36% on 16–20 Nov, and Starkind named it (18 Nov):
-    #: "it's weird / strange / unusual … an observation doesn't need a preamble …
-    #: it's unnecessary to mimic." They share one key, VERDICT_KEY. Vocabulary,
+    #: three-word key never matched, and a member reported it: "an observation
+    #: doesn't need a preamble". They share one key, VERDICT_KEY. Vocabulary,
     #: not shape: "it's a pdf." and "it's embedded within the categorization
     #: itself." answer the question and are not verdicts.
     VERDICT_KEY = "<verdict>"
@@ -1445,10 +1440,8 @@ class PostGenerationSafetyPipeline:
 
     #: The frames a paragraph of open-ended musing starts on: "i keep thinking
     #: about …", "it's funny how …", "i keep wondering if …", "it's almost
-    #: comforting …". One is how she talks; a reply built of them is a template.
-    #: From 30 Nov each long reply was five to eight such paragraphs on whatever
-    #: came next, copied from the reply before: "i keep thinking" opened 11% of
-    #: her later paragraphs (0.16% before) and "i keep wondering" 6% (none).
+    #: comforting …". One is how she talks; a reply built of them, five to eight
+    #: such paragraphs copied from the reply before, is a template.
     _MUSING = re.compile(
         r"^(?:and\s+|but\s+|maybe\s+)?(?:"
         r"i\s+(?:keep\s+(?:thinking|wondering|coming\s+back)|(?:do\s+)?wonder\s+(?:if|how|what|whether))"
@@ -1668,8 +1661,8 @@ class PostGenerationSafetyPipeline:
         illusions\u2014regardless of how much" reads "the same illusions, regardless
         of how much". Line breaks are kept. Used on what she is *shown* (her
         history, the notes after the persona), not on what she sends: the
-        persona forbids the dash, and from 3 Nov it was in 45-64% of her replies
-        because the prompt was full of them, her own past turns most of all."""
+        persona forbids the dash, and she writes it when the prompt is full of
+        them, her own past turns most of all."""
         if not text or ('\u2014' not in text and '\u2013' not in text):
             return text
         text = cls._SPACED_EN_DASH.sub(' \u2014 ', text)

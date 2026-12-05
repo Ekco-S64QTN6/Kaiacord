@@ -545,7 +545,7 @@ def test_the_monologue_attributes_only_what_the_speaker_typed(monkeypatch):
         return {"message": {"content": "people keep quoting each other lately."}}
 
     async def guard(model_name, priority, coro, task_id):
-        return await coro
+        return await (coro() if callable(coro) else coro)
     from utils.infrastructure.gpu import gpu_manager
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
     memory = {1: [{"role": "user", "timestamp": time.time(),

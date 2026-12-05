@@ -1,8 +1,8 @@
 """When she says she is flagging something for review, it is flagged.
 
 "i'm flagging that for review", "i am logging this incident", "i'll flag it
-for ekco's review" — sixty-one times since March, and nothing stood behind any
-of them. A reply that claims a flag now records one in
+for ekco's review" — said again and again, and nothing stood behind any of
+them. A reply that claims a flag now records one in
 memory/review_flags.jsonl (her sentence, what was said to her, where) and posts
 it to #kaia-opolis, beside the moderation queue, so the review she promised has
 someone to do it. KAIA // OPS lists them with the other checks.

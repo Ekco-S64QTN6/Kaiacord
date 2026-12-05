@@ -1,27 +1,13 @@
 """
-Intent Classification
-=====================
-
-Extracted from kaia_intelligence.py (Phase 28 / CQ-01).
-
-Contains:
-- IntentParser: Advanced intent understanding engine with fast-path triggers and LLM analysis
-- QueryClassifier: Legacy alias for IntentParser
+Intent matching by regex: `IntentParser.fast_parse` labels a message (greeting,
+command, recall, diagnostic, summary…) before retrieval. No model is called.
 """
 
 import re
-import json
 from typing import Optional
 
-from utils.infrastructure.logging.kaia_logger import (
-    log_info, log_success, log_debug
-)
+from utils.infrastructure.logging.kaia_logger import log_success, log_debug
 from utils.core.context_optimizer import Intent
-
-# Pre-compiled regex patterns used by IntentParser
-RE_MD_JSON_BLOCK_START = re.compile(r'```json\s*')
-RE_MD_BLOCK_BACKTICKS = re.compile(r'```')
-RE_THINK_BLOCK = re.compile(r'<think>[\s\S]*?</think>')
 
 
 _SOFTWARE = (r"(?:code|script|python|bot|app|program|software|client|server|install(?:er)?|driver|windows|linux|gpu|cpu|"
@@ -31,28 +17,10 @@ _SOFTWARE = (r"(?:code|script|python|bot|app|program|software|client|server|inst
 
 
 class IntentParser:
-    """
-    Advanced Intent Understanding Engine. 
-    Replaces simple classification with cognitive intent parsing.
-    """
-    
+    """Regex intent matching. No model is loaded and none is called: a model
+    pass is added only together with something that reads its verdict."""
 
-    def __init__(self, ollama_client=None, model=None, logger=None,
-                 host="http://localhost:11434", timeout=120.0):
-        """Regex intent matching. No model is loaded and none is called.
-
-        The arguments are kept so existing call sites and tests keep working;
-        they are ignored. This class used to hold an Ollama client, a
-        `classification_model` (gemma2:2b), CPU option tuning and a pre-warm
-        routine for a second LLM pass — `parse_intent` / `_analyze_with_llm` —
-        that ran on every ambiguous message and whose verdict nothing ever
-        read. `ctx.intent` was only ever assigned from `fast_parse`, so the
-        model was pulled, warmed, held ~1.6 GB of host RAM and answered 135
-        times in one production log, into the void.
-        """
-        self.logger = logger or log_info
-
-
+    def __init__(self):
         # LAYER 1: Fast Pattern Triggers (Precompiled for performance)
         self.fast_triggers = {}
         raw_triggers = {
@@ -173,7 +141,7 @@ class IntentParser:
             return None
         
         # Fast-path for explicit file/document review intent.
-        # Fix #10: Only match explicit file-reference phrases and extensions to avoid
+        # Only match explicit file-reference phrases and extensions to avoid
         # shadowing DIAGNOSTIC_DEEP_DIVE for queries like "check the log file" or
         # "check the error". Generic words like "file"/"doc" are intentionally excluded.
         _FILE_REVIEW_CUES = ["take a look at", "looked at", "read the", "seen the", "go over"]
@@ -221,5 +189,3 @@ class IntentParser:
                         confidence=1.0
                     )
         return None
-
-QueryClassifier = IntentParser

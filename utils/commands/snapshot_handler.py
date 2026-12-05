@@ -6,6 +6,7 @@ Conversation Memory Snapshots
            tagged with participants, date, topic, and channel.
 """
 
+import asyncio
 import os
 from datetime import datetime
 from utils.infrastructure.logging.kaia_logger import log_error, log_success
@@ -114,7 +115,7 @@ async def handle_snapshot_command(ctx, msg, send_kaia_response):
         filepath = os.path.join(snapshot_dir, filename)
 
         from utils.core.atomic_write import write_atomic
-        write_atomic(filepath, snapshot_text)
+        await asyncio.to_thread(write_atomic, filepath, snapshot_text)
 
         log_success(f"Snapshot saved: {filename}")
 

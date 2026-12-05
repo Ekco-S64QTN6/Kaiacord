@@ -41,7 +41,7 @@ async def _handle_rumor(ctx, msg, send, rest, uid, uname, is_owner):
             resp = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=config.chat_model,
                 priority=GPUTaskPriority.CHAT,
-                coro=asyncio.wait_for(
+                coro=lambda: asyncio.wait_for(
                     ctx.ollama_client.chat(model=config.chat_model, messages=messages, options=opts, keep_alive=-1),
                     timeout=30.0
                 ),

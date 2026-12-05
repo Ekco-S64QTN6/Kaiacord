@@ -3,10 +3,9 @@
 discord.py's voice thread has to hand over a frame every 20 ms, and anything
 in the bot's process that holds the GIL for tens of milliseconds makes it late
 — which listeners hear as the music lagging out. The dream cycle is the worst
-of it: each reflection it writes is indexed and the index persisted, and on
-5 Oct a records set ran into it and the voice thread came back 60–170 ms late
-fifteen times in five minutes. Background work that can wait asks this first
-and waits.
+of it: each reflection it writes is indexed and the index persisted, and a
+records set running into it had the voice thread back 60–170 ms late again and
+again. Background work that can wait asks this first and waits.
 
 The other way round, music waits for what cannot (`loading`): a set started into
 the boot's index load opened on 674 dropped buffers. Whatever holds the

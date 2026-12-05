@@ -192,7 +192,7 @@ class InnerMonologue:
                 resp = await gpu_memory_manager.run_with_gpu_guard(
                     model_name=chat_model,
                     priority=GPUTaskPriority.CHAT,
-                    coro=asyncio.wait_for(_run_thought(), timeout=30.0),
+                    coro=lambda: asyncio.wait_for(_run_thought(), timeout=30.0),
                     task_id=f"monologue_{uuid.uuid4().hex[:8]}",
                 )
                 return resp["message"]["content"].strip()

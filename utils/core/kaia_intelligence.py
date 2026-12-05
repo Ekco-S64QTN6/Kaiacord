@@ -2,12 +2,11 @@
 Kaia Intelligence — Compatibility Facade
 ==========================================
 
-Phase 28 / CQ-01: This file was split into focused modules.
-All logic now lives in:
+The logic lives in:
   - utils.core.context_optimizer  (ContextOptimizer, ContextWeaver,
                                    PersonalizationEngine, PersistentStateManager,
                                    Intent, ContextCtx dataclasses)
-  - utils.core.intent_classifier  (IntentParser, QueryClassifier)
+  - utils.core.intent_classifier  (IntentParser)
 
 This facade re-exports all public symbols so that existing imports
 (e.g. `from utils.core.kaia_intelligence import Intent`) continue to work.
@@ -27,7 +26,4 @@ from utils.core.context_optimizer import (                                      
 )
 
 # ── Intent Classification ─────────────────────────────────────────────────
-from utils.core.intent_classifier import (                                          # noqa: F401
-    IntentParser,
-    QueryClassifier,
-)
+from utils.core.intent_classifier import IntentParser                               # noqa: F401

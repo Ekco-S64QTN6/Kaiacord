@@ -151,17 +151,6 @@ async def _async_write_world_state_unlocked(state: Dict[str, Any]) -> None:
     await asyncio.to_thread(_write_world_state, state.copy(), json.dumps(state, indent=2))
 
 
-async def async_save_world_state(state: Dict[str, Any]):
-    """Write a complete snapshot already prepared while owning _transaction_lock.
-
-    Prefer update_world_state() for ordinary mutations: locking only the final
-    write does not make a snapshot loaded before the lock fresh.
-    """
-    async with _transaction_lock:
-        await _async_write_world_state_unlocked(state)
-
-
-
 # Shared transaction lock: individual file locks above only protect one read or
 # write. This lock spans load -> validate -> mutate -> journal -> both commits.
 _transaction_lock = asyncio.Lock()

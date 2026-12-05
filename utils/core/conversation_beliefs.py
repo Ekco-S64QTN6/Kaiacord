@@ -187,6 +187,14 @@ def apply_verdict(topic: str, verdict: dict) -> Optional[dict]:
             "why": str(verdict.get("why", ""))[:200]}
 
 
+def _load_reviewed() -> dict:
+    try:
+        with open(REVIEWED, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
 async def nightly_review(ctx, log_growth=None) -> int:
     """Review each due topic once. Returns how many beliefs moved."""
     from utils.infrastructure.gpu.gpu_manager import GPUTaskPriority, chat_options, gpu_memory_manager
@@ -194,11 +202,7 @@ async def nightly_review(ctx, log_growth=None) -> int:
     if not due:
         return 0
     beliefs = {b.get("topic"): b for b in await asyncio.to_thread(beliefs_store.load)}
-    try:
-        with open(REVIEWED, encoding="utf-8") as f:
-            reviewed = json.load(f)
-    except (OSError, ValueError):
-        reviewed = {}
+    reviewed = await asyncio.to_thread(_load_reviewed)
     moved = 0
     model = ctx.config.chat_model
     for topic, args in due.items():
@@ -208,7 +212,7 @@ async def nightly_review(ctx, log_growth=None) -> int:
         try:
             resp = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=model, priority=GPUTaskPriority.BACKGROUND,
-                coro=asyncio.wait_for(ctx.ollama_client.chat(
+                coro=lambda: asyncio.wait_for(ctx.ollama_client.chat(
                     model=model, messages=[{"role": "user", "content": build_prompt(belief, args)}],
                     options=chat_options(temperature=0.2, num_predict=200), format="json",
                     keep_alive=-1), timeout=120),

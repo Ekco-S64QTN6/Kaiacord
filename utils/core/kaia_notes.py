@@ -136,9 +136,9 @@ _ATTACHED = re.compile(r"\[ATTACHED_FILE_CONTEXT\]|\[shared file\]")
 def note_hint(author: str, own_words: str, enriched: str = "", now: Optional[datetime] = None) -> str:
     """The reminder that her notes are real, on a turn that might deserve one.
 
-    Every note she kept came after a shared link, unprompted: ten from late
-    September to 29 October, none since. Ekco liked it and wants more. No
-    example sentence: an example in the prompt is what comes out."""
+    Every note she kept came after a shared link, unprompted, and the owner
+    wants more of them. No example sentence: an example in the prompt is what
+    comes out."""
     now = now or datetime.now()
     prior = _last.get(author)
     if prior and 0 <= (now - prior[1]).total_seconds() < HINT_GAP_S:

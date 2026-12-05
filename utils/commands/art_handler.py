@@ -228,7 +228,7 @@ async def _comment(ctx, prompt: str, image=None) -> str:
         response = await gpu_memory_manager.run_with_gpu_guard(
             model_name=ctx.config.chat_model,
             priority=GPUTaskPriority.CHAT,
-            coro=asyncio.wait_for(
+            coro=lambda: asyncio.wait_for(
                 ctx.ollama_client.chat(
                     model=ctx.config.chat_model,
                     messages=[{"role": "system", "content": "you are kaia. lowercase only. one or two sentences max. no asterisks."},

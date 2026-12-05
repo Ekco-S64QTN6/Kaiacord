@@ -2,8 +2,6 @@
 RAG Persistence Mixin — Storage, Logging & State Management
 =============================================================
 
-Extracted from kaia_rag.py (Phase 28 / CQ-01).
-
 Contains:
 - add_memory / add_memory_async: Log remembered facts
 - log_user_interaction / log_user_interaction_async: Interaction logging with rotation

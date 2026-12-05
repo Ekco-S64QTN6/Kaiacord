@@ -154,7 +154,7 @@ def _dream_anchor(monkeypatch, anchor):
     from utils.infrastructure.gpu import gpu_manager
 
     async def guard(model_name, coro, task_id=None, priority=None):
-        return await coro
+        return await (coro() if callable(coro) else coro)
 
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
     saved = []

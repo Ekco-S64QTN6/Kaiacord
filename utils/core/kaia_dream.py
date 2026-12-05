@@ -277,7 +277,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             response = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=self.chat_model,
                 priority=GPUTaskPriority.CHAT, 
-                coro=asyncio.wait_for(_run_dream_chat(), timeout=600.0),
+                coro=lambda: asyncio.wait_for(_run_dream_chat(), timeout=600.0),
                 task_id=f"dream_{uuid.uuid4().hex[:8]}"
             )
             
@@ -670,7 +670,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             response = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=self.chat_model,
                 priority=GPUTaskPriority.CHAT,
-                coro=asyncio.wait_for(_run_identity_chat(), timeout=120.0),
+                coro=lambda: asyncio.wait_for(_run_identity_chat(), timeout=120.0),
                 task_id=f"identity_{uuid.uuid4().hex[:8]}"
             )
 
@@ -763,7 +763,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             response = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=self.chat_model,
                 priority=GPUTaskPriority.CHAT,
-                coro=asyncio.wait_for(_run_extraction(), timeout=60.0),
+                coro=lambda: asyncio.wait_for(_run_extraction(), timeout=60.0),
                 task_id=f"extract_{uuid.uuid4().hex[:8]}"
             )
 
@@ -1114,7 +1114,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             response = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=self.chat_model,
                 priority=GPUTaskPriority.CHAT,
-                coro=asyncio.wait_for(_run_selfmodel_chat(), timeout=180.0),
+                coro=lambda: asyncio.wait_for(_run_selfmodel_chat(), timeout=180.0),
                 task_id=f"selfmodel_{uuid.uuid4().hex[:8]}"
             )
 
@@ -1127,7 +1127,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             # Write with header
             header = f"<!-- Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} (auto) -->\n"
             self_model_path.parent.mkdir(parents=True, exist_ok=True)
-            write_atomic(self_model_path, header + result)
+            await asyncio.to_thread(write_atomic, self_model_path, header + result)
             log_success(f"Self-model auto-regenerated ({len(result)} chars).")
 
             # Log to growth arc
@@ -1219,7 +1219,7 @@ TODAY'S CONVERSATIONS:
             response = await gpu_memory_manager.run_with_gpu_guard(
                 model_name=self.chat_model,
                 priority=GPUTaskPriority.CHAT, 
-                coro=asyncio.wait_for(_run_reflection_chat(), timeout=120.0),
+                coro=lambda: asyncio.wait_for(_run_reflection_chat(), timeout=120.0),
                 task_id=f"reflect_{uuid.uuid4().hex[:8]}"
             )
             

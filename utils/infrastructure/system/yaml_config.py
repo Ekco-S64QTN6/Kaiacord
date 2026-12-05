@@ -445,7 +445,7 @@ class YAMLConfig:
 
     @property
     def rag_type_boosts(self) -> dict:
-        # Fix #3: Fallback must mirror the YAML schema exactly.
+        # Fallback must mirror the YAML schema exactly.
         # 'memory' was a dead key — real source_types are 'user_logs' and 'knowledge'.
         return self.get_path('performance.rag_scoring.type_boosts', {
             'persona': 0.40,

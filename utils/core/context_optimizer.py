@@ -2,8 +2,6 @@
 Context Optimization & Personalization
 =======================================
 
-Extracted from kaia_intelligence.py (Phase 28 / CQ-01).
-
 Contains:
 - Intent, ContextCtx dataclasses (shared types)
 - ContextOptimizer: Model-aware token allocation and context trimming
@@ -12,18 +10,17 @@ Contains:
 - PersistentStateManager: State serialization/deserialization
 """
 
-import time
 import os
 import asyncio
 import re
 import json
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import List, Optional, Dict
+from typing import List, Dict
 
 from utils.infrastructure.logging.log_sanitize import summarize_payload
 from utils.infrastructure.logging.kaia_logger import (
-    log_info, log_action, log_success, log_error, log_warning, log_debug
+    log_info, log_success, log_error, log_debug
 )
 
 # Pre-compiled hot-path regex patterns
@@ -519,8 +516,6 @@ class PersonalizationEngine:
         query = user_authored_text(query)
 
         # Simple heuristics for learning
-        word_count = len(response.split())
-        
         # Conciseness: if user gets long responses and doesn't complain, maybe they like them?
         # Or if they ask short questions, they might want short answers.
         query_len = len(query.split())

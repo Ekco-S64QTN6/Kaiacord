@@ -98,8 +98,8 @@ def register_hits(text: str) -> int:
 
 
 _IMAGE = re.compile(r"\b(?:is|are|'s|’s)\s+(?:an?|such\s+an?)\s+(?:[a-z\-]+ly\s+)?([a-z\-]+)")
-#: Words of a stock description, not of a person: five of eight impressions on 2 Nov
-#: opened "<name> is a whirlwind", written minutes apart with no sight of each other.
+#: Words of a stock description, not of a person: impressions written minutes apart,
+#: with no sight of each other, opened "<name> is a whirlwind" alike.
 _NOT_AN_IMAGE = frozenset(("person", "bit", "lot", "little", "kind", "sort", "good", "great", "real", "friend"))
 
 
@@ -141,7 +141,7 @@ async def refresh_all(ctx) -> int:
     async def _write(prompt):
         resp = await gpu_memory_manager.run_with_gpu_guard(
             model_name=model, priority=GPUTaskPriority.BACKGROUND,
-            coro=asyncio.wait_for(ctx.ollama_client.chat(
+            coro=lambda: asyncio.wait_for(ctx.ollama_client.chat(
                 model=model, messages=_messages(prompt),
                 options=chat_options(temperature=0.4, num_predict=120, **voice_sampling()), keep_alive=-1), timeout=120),
             task_id=f"impression_{uuid.uuid4().hex[:8]}")

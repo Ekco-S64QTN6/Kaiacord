@@ -63,7 +63,6 @@ from utils.infrastructure.logging.kaia_logger import (
     log_info, log_debug, log_warning, log_error, log_action,
 )
 from utils.core.message_context import MessageContext
-from utils.core.response_filter import BotSpeakFilter
 from utils.core.rag_executor import run_rag_retrieval
 from utils.infrastructure.monitoring.async_task_registry import task_registry
 from utils.social.kaia_social_responder import load_persona_async
@@ -550,7 +549,7 @@ class MessageProcessor:
             return  # Not addressed to Kaia — no text response
             
         if is_social:
-            log_debug(f"Social message triggger check passed (is_mention={is_mention})")
+            log_debug(f"Social message trigger check passed (is_mention={is_mention})")
         elif is_dm:
             log_debug(f"Direct message trigger check passed (is_dm=True, is_mention={is_mention})")
 
@@ -751,7 +750,7 @@ class MessageProcessor:
         if fast_intent:
             ctx.intent = fast_intent
             ctx.fast_intent_strategy = fast_intent.suggested_strategy
-            ctx.category = self._derive_legacy_category(fast_intent)
+            ctx.category = self._category_of(fast_intent)
             log_info(f"Fast-path intent: {fast_intent.suggested_strategy} ({ctx.category})")
             
             # If high confidence command/greeting/recap, skip full analysis.
@@ -769,18 +768,12 @@ class MessageProcessor:
                     and (ctx.replies_to_her or not getattr(ctx, "parent_context", None))):
                 return
 
-        # Layer 2 is deliberately not dispatched. `ctx.intent` is only ever
-        # assigned from `fast_parse` above, so an LLM second pass has no reader
-        # and its CPU time competes with the embedding model for nothing.
-        #
-        # `IntentParser.parse_intent` is left intact. Wiring Layer 2 back in
-        # means awaiting it where intent is needed and accepting that routing
-        # shifts on the turns the fast path finds nothing — not re-adding a call
-        # whose result is dropped.
+        # There is no second, model-based pass: `ctx.intent` comes only from
+        # `fast_parse`. Add one only together with the code that reads it.
         return
 
-    def _derive_legacy_category(self, intent) -> str:
-        """Map new strategies to old categories for backward compatibility."""
+    def _category_of(self, intent) -> str:
+        """The retrieval category a strategy routes to (`ctx.category`)."""
         strategy = intent.suggested_strategy
         if strategy == "SOCIAL_GREETING": return "greeting"
         if strategy == "COMMAND_EXECUTION": return "command"
@@ -1119,10 +1112,10 @@ class MessageProcessor:
         except Exception:
             pass
 
-        # 8f. No note on how long the conversation has run. "your responses
-        # should be getting shorter" from the fifteenth message was on 41 of 85
-        # replies on 18 Nov, the day Starkind said she seemed off; length is
-        # read from the turn alone (utils/core/turn_shape.py).
+        # 8f. No note on how long the conversation has run: a "your responses
+        # should be getting shorter" note on long conversations made her read
+        # as off to the people talking to her. Length is read from the turn
+        # alone (utils/core/turn_shape.py).
 
         # 8f0. A real reading about her, only at an extreme (behind
         # features.real_telemetry).
@@ -1913,7 +1906,6 @@ class MessageProcessor:
         if self.bot_state:
             self.bot_state.is_generating = True
         try:
-            g_start = time.perf_counter()
             ctx.response_text = await self._call_ollama_with_retries(ctx, messages)
         finally:
             if self.bot_state:
@@ -2472,7 +2464,7 @@ class MessageProcessor:
                 response = await gpu_memory_manager.run_with_gpu_guard(
                     model_name=self.config.chat_model,
                     priority=GPUTaskPriority.CHAT,
-                    coro=asyncio.wait_for(
+                    coro=lambda: asyncio.wait_for(
                         SelfHealingSystem.call_with_fallback(
                             self.ollama_client.chat,
                             model=self.config.chat_model,
@@ -2859,7 +2851,7 @@ class MessageProcessor:
                             resp = await gpu_memory_manager.run_with_gpu_guard(
                                 model_name=self.config.chat_model,
                                 priority=GPUTaskPriority.BACKGROUND,
-                                coro=asyncio.wait_for(
+                                coro=lambda: asyncio.wait_for(
                                     self.ollama_client.chat(
                                         model=self.config.chat_model,
                                         messages=[{"role": "user", "content": summary_prompt}],

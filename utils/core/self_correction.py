@@ -208,6 +208,11 @@ def correction_text(entry: dict) -> str:
             f"{title} says: \"{entry['quote']}\". i had that wrong.")
 
 
+def _append_jsonl(path: str, entry: dict) -> None:
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
 async def check(ctx, now: Optional[float] = None) -> int:
     """Check recent grounded claims against their sources. Returns corrections made."""
     from utils.infrastructure.gpu.gpu_manager import GPUTaskPriority, chat_options, gpu_memory_manager
@@ -242,7 +247,7 @@ async def check(ctx, now: Optional[float] = None) -> int:
             try:
                 resp = await gpu_memory_manager.run_with_gpu_guard(
                     model_name=model, priority=GPUTaskPriority.BACKGROUND,
-                    coro=asyncio.wait_for(ctx.ollama_client.chat(
+                    coro=lambda: asyncio.wait_for(ctx.ollama_client.chat(
                         model=model, messages=[{"role": "user", "content": _prompt(c["claim"], passage)}],
                         options=chat_options(temperature=0.0, num_predict=160), format="json",
                         keep_alive=-1), timeout=120),
@@ -253,8 +258,7 @@ async def check(ctx, now: Optional[float] = None) -> int:
                 continue
             entry.update(source=source, verdict="contradicted" if quote else "consistent",
                          quote=quote or "")
-        with open(CORRECTIONS, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
+        await asyncio.to_thread(_append_jsonl, CORRECTIONS, entry)
         if entry["verdict"] != "contradicted":
             continue
         text = correction_text(entry)

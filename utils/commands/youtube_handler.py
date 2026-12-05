@@ -286,7 +286,7 @@ async def _correct_names(ctx, markdown: str, stats: dict, placeholder):
         resp = await gpu_memory_manager.run_with_gpu_guard(
             model_name=model,
             priority=GPUTaskPriority.BACKGROUND,
-            coro=asyncio.wait_for(
+            coro=lambda: asyncio.wait_for(
                 ctx.ollama_client.chat(
                     model=model,
                     messages=[{"role": "user", "content": prompt}],

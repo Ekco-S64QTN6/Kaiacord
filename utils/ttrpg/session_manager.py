@@ -269,26 +269,3 @@ async def apply_overworld_combat_update(
 
     await save_session(session)
 
-async def create_session(channel_id: str, scene: str) -> dict:
-    session = {
-        "channel_id": channel_id,
-        "active": True,
-        "scene_summary": scene,
-        "participants": [],
-        "monsters": [],
-        "combat_active": False,
-        "turn_order": [],
-        "current_turn_index": 0,
-        "round": 0,
-        "action_log": [],
-        "created_at": time.time(),
-        "last_action_at": time.time(),
-    }
-    await save_session(session)
-    return session
-
-async def end_session(channel_id: str) -> None:
-    session = await load_session(channel_id)
-    if session:
-        session["active"] = False
-        await save_session(session)

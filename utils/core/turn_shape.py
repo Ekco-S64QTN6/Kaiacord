@@ -2,9 +2,9 @@
 
 A person answers in proportion: a remark made in passing gets a line back, a
 quick question gets its answer, and room is taken when room is offered. Her
-replies had stopped doing that. The median reply to a message of twelve words
-or fewer went from 40 words in early September to 69 in early November, and
-44% of those replies ran past 80 words.
+replies had stopped doing that: a message of twelve words or fewer drew a
+reply that grew by half over two months, and almost half of those replies ran
+past 80 words.
 
 Nothing in the prompt read the message for its size. Length advice came from
 the hour ("willing to go longer"), from the average of the speaker's last five
@@ -61,8 +61,8 @@ _QUESTION_OPENER = re.compile(
 
 
 # A social check-in is a passing remark even with a question mark on it. As
-# questions they got no note: "how are you kaia?" drew 407 words (25 Nov);
-# the same check-ins typed without the "?" got 12-58 as asides.
+# questions they got no note, and "how are you kaia?" drew an essay where the
+# same check-in typed without the "?" got a line.
 _CHECK_IN = re.compile(
     r"^(?:(?:hey|hi|hello|yo|ok|so)\s+)?(?:"
     r"how\s+(?:are|r)\s+(?:you|u|ya)(?:\s+(?:doing|feeling|today|tonight|now))?"

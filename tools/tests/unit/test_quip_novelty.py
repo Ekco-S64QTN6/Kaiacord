@@ -102,7 +102,7 @@ async def test_thread_generation_also_uses_the_pipeline():
 
     It loaded the persona a second time, built its own six-rule prompt, called
     `ollama_client.chat` at a hardcoded temperature 0.8, and re-applied
-    `strip_bot_speak` by hand — so a Bluesky thread was written by different
+    `BotSpeakFilter.harden` by hand — so a Bluesky thread was written by different
     code, with none of her channel memory, from the one that answers in
     Discord. Both social paths now go the same way.
     """

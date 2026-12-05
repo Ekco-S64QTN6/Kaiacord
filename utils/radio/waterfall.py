@@ -381,7 +381,7 @@ def carrier_seconds(audio: np.ndarray) -> float:
 def voice_like(audio: np.ndarray) -> bool:
     """Speech under a carrier, from level alone: syllables swing the voice
     band several dB, where a data burst, a tone or a dead carrier holds flat.
-    Measured on the 27 Sept clips, voice spread 4.2–9.7 dB and data 0.4–1.8.
+    Measured on real clips, voice spread 4.2–9.7 dB and data 0.4–1.8.
 
     Only under a full-quieting carrier: a weak signal fading in and out also
     swings, through the noise riding on it, and was followed for five minutes."""
@@ -792,9 +792,9 @@ class Watcher:
     def _over(spec: np.ndarray, floor: np.ndarray, valid: np.ndarray) -> np.ndarray:
         # A transmission is a channel standing over the rest of its slice; a
         # rise in the noise lifts the whole slice. Measured over the slice's
-        # typical rise, not the floor alone: on 27 Sept a household noise
-        # source put the UHF slices 10+ dB over their floors and the watch held
-        # hiss for a minute at a time on frequency after frequency.
+        # typical rise, not the floor alone: a household noise source can put
+        # the UHF slices 10+ dB over their floors, and the watch then held hiss
+        # for a minute at a time on frequency after frequency.
         over = spec - floor
         return over - np.median(over[valid])
 

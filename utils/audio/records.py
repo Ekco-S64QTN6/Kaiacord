@@ -1179,7 +1179,7 @@ PRESENCE_HANDOFF_BEATS = 8.0
 #: The basslines hand over across this many beats, starting on the halfway bar
 #: (where `bass_entry` puts the incoming's bassline), equal-power, and at most a
 #: quarter of the blend. One beat was a switch — the old bass gone and the new one
-#: in within half a second — which Ekco heard as "way too jerky" (31 Oct).
+#: in within half a second — which was heard as "way too jerky".
 #: Equal-power, not complementary amplitude: two different basslines add by
 #: power, and a linear pair dipped the low end 3 dB at its middle.
 BASS_SWAP_BEATS = 8.0
@@ -2118,8 +2118,8 @@ class CrossfadeSource(_AudioSource):
         with self._lock:
             # A skip already on its way stays on its way. Planned again from now,
             # each press moved it a phrase later — and the planner's search and a
-            # fresh decoder ran again every time (24 Oct: six NEXTs in nine
-            # seconds, each pushing the echo 2 s on).
+            # fresh decoder ran again every time: pressed repeatedly, each
+            # press pushed the echo two seconds on.
             pending = self.plan if (self.plan is not None and not self.blend_started()) else None
             if (pending is not None and pending.mode == "skip") or \
                     (self._planning and self.planning_mode == "skip") or \
@@ -4830,8 +4830,8 @@ class RecordsSession:
     def _note_stalls(self) -> None:
         """Log underruns and late voice callbacks since the last look, with the
         time, from the watcher (the voice callback must not log). The set's
-        closing summary had only totals: 59 underruns in a 3-hour set on 25 Nov,
-        and nothing to say when they happened or what else was running then."""
+        closing summary had only totals, with nothing to say when they
+        happened or what else was running then."""
         vs = self.voice_source
         if vs is None:
             return

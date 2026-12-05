@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Validate in-page markdown anchor links against GitHub's slug rules.
 
-Written after Phase 73 claimed the audit report's table of contents was
-verified and it was not: that check collapsed runs of hyphens, which GitHub
-does not do. A heading containing an em dash or an ampersand loses the
-character but keeps the spaces around it, so the anchor gets *two* hyphens.
-All 18 links in audit_report.md were broken as a result.
+GitHub does not collapse runs of hyphens: a heading containing an em dash or
+an ampersand loses the character but keeps the spaces around it, so its anchor
+gets *two* hyphens. A checker that collapses them passes broken links.
 
 Usage:
     python tools/maintenance/check_md_anchors.py [FILE ...]

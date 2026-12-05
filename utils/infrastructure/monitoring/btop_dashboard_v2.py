@@ -1176,24 +1176,6 @@ class BtopDashboardV2:
                     'symbol': symbol
                 })
 
-    def log_system_event(self, event_type: str, message: str):
-        """Compatibility method for kaia_logger"""
-        self.add_log(f"⚡ {event_type}: {message}", log_type=event_type)
-        
-        # Also add as alert if it's high priority
-        if event_type in ["ERROR", "CRITICAL", "WARNING"]:
-            self.add_alert(message, level=event_type)
-        elif event_type == "READY":
-             self.add_alert(message, level="INFO")
-
-    def log_response(self, content: str, tokens_saved: int = 0, response_time: float = 0.0):
-        """Compatibility method for kaia_logger"""
-        msg = f"🤖 Response: {content[:100]}..."
-        if response_time > 0:
-            msg += f" ({response_time:.2f}s)"
-        self.add_log(msg, log_type="INFO")
-
-
 # ==================== STANDALONE RUNNER ====================
 
 def run_standalone():

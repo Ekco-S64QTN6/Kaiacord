@@ -69,10 +69,9 @@ def quote_note(own_words: str, given: str) -> str:
     return QUOTE_NOTE
 
 
-# "when was the last message from jimjam?" She answered "about an hour ago,
-# regarding a philosophical discussion on survival" (25 Nov); he had last
-# talked to her on 6 October. What she does know is when each person last
-# spoke to her (BotState.relationships), so that is the note.
+# "when was the last message from <name>?" draws an invented time and topic
+# when nothing in the prompt answers it. What she does know is when each person
+# last spoke to her (BotState.relationships), so that is the note.
 _NAME = (r"@?(?!(?:the|a|an|that|this|it|he|she|they|you|i|we|someone|anyone|anybody|everyone|kaia)\b)"
          r"([^\W\d_][\w.\-]{1,31})")
 _LAST_SEEN_ASK = re.compile(

@@ -2,8 +2,6 @@
 RAG Retrieval Components
 =========================
 
-Extracted from kaia_rag.py (Phase 28 / CQ-01).
-
 Contains:
 - CircuitOpenError: Exception for circuit breaker state
 - sanitize_log_content: Strip system tags from text before logging

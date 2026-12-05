@@ -230,7 +230,7 @@ _TURN = re.compile(r"^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)\] ([^:\n]{1,60}): ?",
 
 def voice() -> dict:
     """Per day, from her logged turns: replies, words, paragraphs, and the
-    shapes that regressed in October (CLAUDE.md §5)."""
+    shapes the send-side filters guard against (CLAUDE.md §5)."""
     try:
         from utils.core.safety_pipeline import PostGenerationSafetyPipeline as P
     except Exception:

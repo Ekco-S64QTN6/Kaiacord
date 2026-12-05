@@ -100,8 +100,8 @@ def read_json_store(path: PathLike, default, *, kind=None, label: str = ""):
 
     A file that exists but does not parse, or is not a `kind` (dict, list), is
     set aside first (`set_aside`) and logged: answering the default for it and
-    letting the next save replace the file is how nine stores lost everything
-    to one bad write before each was fixed by hand (21 Nov). A file that exists
+    letting the next save replace the file loses the whole store to one bad
+    write. A file that exists
     but cannot be read at all is left where it is and the default answered.
     """
     import copy

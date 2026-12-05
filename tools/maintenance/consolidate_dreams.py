@@ -357,7 +357,7 @@ async def guarded_chat(client, model, prompt, tag):
     from utils.infrastructure.gpu.gpu_manager import chat_options, gpu_memory_manager, GPUTaskPriority
     return await gpu_memory_manager.run_with_gpu_guard(
         model_name=model, priority=GPUTaskPriority.BACKGROUND,
-        coro=asyncio.to_thread(
+        coro=lambda: asyncio.to_thread(
             client.chat, model=model,
             messages=[{"role": "user", "content": prompt}],
             # 900 cut the Do Androids Dream synthesis off mid-clause ("it feels

@@ -179,7 +179,7 @@ async def nightly(ctx, log_growth=None) -> int:
     try:
         resp = await gpu_memory_manager.run_with_gpu_guard(
             model_name=model, priority=GPUTaskPriority.BACKGROUND,
-            coro=asyncio.wait_for(ctx.ollama_client.chat(
+            coro=lambda: asyncio.wait_for(ctx.ollama_client.chat(
                 model=model, messages=[{"role": "user", "content": prompt}],
                 options=chat_options(temperature=0.3, num_predict=900), format="json",
                 keep_alive=-1), timeout=240),

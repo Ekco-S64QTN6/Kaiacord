@@ -266,10 +266,10 @@ def choose(receivers: list[Receiver], khz: float, region: str = "na",
 # ── Receiver health ────────────────────────────────────────────────────────
 # The directory says a receiver is up and has a free slot; it does not say it
 # will talk to us. Ranked by SNR alone, the same few failed night after night:
-# from 12 Oct 2026 the two best north-eastern receivers (Muurame, Elimäki)
-# sent digital silence on 4625 kHz to API clients while their S-meter read the
-# buzz and other frequencies played normally — 49 UVB-76 clips in a row came
-# back empty. Every call through this module now records what happened.
+# a receiver can send digital silence on 4625 kHz to API clients while its
+# S-meter reads the buzz and other frequencies play normally, and every UVB-76
+# clip from it comes back empty. Every call through this module records what
+# happened.
 
 HEALTH_CACHE = "kiwi_health"
 #: A receiver that sent silence on a frequency is left alone there this long.

@@ -2,8 +2,6 @@
 Social Response Generation & Content Formatting
 =================================================
 
-Extracted from kaia_social_responder.py (Phase 28 / CQ-01).
-
 Contains:
 - get_random_memories: Things she has said that stand on their own
 - get_random_dream_reflection: Pick random dream reflections

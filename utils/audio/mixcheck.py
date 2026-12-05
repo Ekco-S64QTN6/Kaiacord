@@ -97,9 +97,9 @@ _agree_share: Optional[float] = None
 def agree_share() -> float:
     """AGREE, or `music.records_lock_agree` where set (read once per process).
 
-    Ekco rated a blend locked on 11 of 16 bars "a little rough on the exit"
-    (25 Nov); at 0.7 that one is refused, and 1,575 of the graph's 10,206 edges
-    (15%) would no longer verify. A setting to try by ear, not a default."""
+    A blend locked on 11 of 16 bars was heard as "a little rough on the exit";
+    at 0.7 that one is refused, and about 15% of the pair graph's edges would no
+    longer verify. A setting to try by ear, not a default."""
     global _agree_share
     if _agree_share is None:
         value = AGREE

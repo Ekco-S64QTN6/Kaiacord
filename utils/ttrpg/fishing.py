@@ -1737,9 +1737,6 @@ for _key, _fish in FISH.items():
                 _FISH_INDEX[_k] = []
             _FISH_INDEX[_k].append((_key, _fish))
 
-def get_fish_by_category(category: str) -> list[tuple[str, dict]]:
-    return _CAT_FALLBACK.get(category, [])
-
 def get_available_fish(season: str, time_of_day: str, bait_key: str) -> dict[str, list[tuple[str, dict]]]:
     """
     Return dict of category → list of (key, fish) tuples eligible for this

@@ -2,8 +2,6 @@
 RAG Query Mixin — Retrieval, Scoring & Search
 ===============================================
 
-Extracted from kaia_rag.py (Phase 28 / CQ-01).
-
 Contains:
 - _route_retrieval_strategy: Strategy routing based on intent/category
 - _get_summarization_nodes: Full-content retrieval for summarization  
@@ -219,7 +217,7 @@ def _whole_document(chunks, query_words, path) -> List[Dict[str, Any]]:
 #: cosine alone, and the best keyword hit ranks first however little it matched, so the
 #: slots left over from a top-k were filled with whatever was nearest: "how many e's are
 #: in strawberry" brought supermarket hacks and Brave New World, "yes." the Hitchhiker's
-#: Guide, and four chunks in ten that real turns were served were of this kind (3 Dec).
+#: Guide.
 #: A question may still get the nearest two by meaning, since it may be asking in other
 #: words than the document's, and (asked with or without its mark) a keyword hit on its topic.
 VECTOR_ONLY_ON_A_QUESTION = 2
@@ -762,7 +760,6 @@ class RAGQueryMixin:
         is_social_identity = routing["is_social_identity"]
         is_dream_query = routing["is_dream_query"]
         is_entity_query = routing["is_entity_query"]
-        is_news_query = routing["is_news_query"]
         is_casual = routing["is_casual"]
         
         target_itypes = ['knowledge', 'logs'] # Default
@@ -992,7 +989,6 @@ class RAGQueryMixin:
                                manifest_stale_ids: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
         """Rank, boost, and filter retrieved nodes based on context and strategy."""
         from utils.core.rag_utils import get_node_text, get_node_metadata, is_news_node, is_profile_node
-        from utils.infrastructure.system.yaml_config import config
 
         # Whose logs and profiles belong on this turn: the asker's, and anyone
         # the question names. "who is starkind" is identity-scoped, and scoped
@@ -1000,13 +996,11 @@ class RAGQueryMixin:
         people = set(relevant_ids) | set(routing.get("named_ids") or ())
 
         scored_nodes = []
-        seen_content_hashes: set = set()  # Fix #1: deduplicate cross-index duplicate chunks
+        seen_content_hashes: set = set()  # deduplicate cross-index duplicate chunks
         query_words = set(re.findall(r'\w+', query_lower))
         own_names = {w for name in routing.get("own_names") or () for w in re.findall(r"\w+", name)}
         strategy = routing["strategy"]
         is_casual = routing["is_casual"]
-        is_dream_query = routing["is_dream_query"]
-        is_social_identity = routing["is_social_identity"]
 
         # The live query path supplies a snapshot copied under _data_lock in
         # a worker thread. Keep the fallback for direct test/tool callers.
@@ -1052,7 +1046,7 @@ class RAGQueryMixin:
             return 1.0
 
 
-        # Fix #5: Compute pool-size ratio ONCE before the per-node loop (O(1) not O(N))
+        # Compute pool-size ratio ONCE before the per-node loop (O(1) not O(N))
         _pool_deflation_factor = 1.0
         if 'logs' in self.indices and 'knowledge' in self.indices:
             # nodes_dict, not docstore.docs: the latter deserialises every
@@ -1075,7 +1069,7 @@ class RAGQueryMixin:
             content = get_node_text(node)
             if not content: continue
 
-            # Fix #1: Deduplicate chunks that appear in multiple index pools
+            # Deduplicate chunks that appear in multiple index pools
             content_hash = hash(content[:200])
             if content_hash in seen_content_hashes:
                 continue
@@ -1107,7 +1101,7 @@ class RAGQueryMixin:
                 except Exception as e:
                     log_debug(f"RAG isolation: path parse failed for node: {file_path} — {e}")
 
-            # Fix #2: Path-based relevance boosting
+            # Path-based relevance boosting
             basename_lower = os.path.basename(file_path).lower()
             filename_words = set(re.findall(r'\w+', basename_lower))
             word_overlap = {w for w in (query_words & filename_words) - _FILENAME_NOISE - own_names
@@ -1175,7 +1169,7 @@ class RAGQueryMixin:
                 
                 # Echo-Dampening: Prevent conversation logs from outranking the original source files
                 # by detecting when a log chunk is merely repeating the query's own terms back.
-                # Fix #7: tokenize content properly (word-boundary split) instead of substring search
+                # tokenize content properly (word-boundary split) instead of substring search
                 # to avoid false matches like "an" matching inside "aquarium" or "plan".
                 query_words_significant = [w for w in query_lower.split() 
                                            if w not in SimpleBM25Retriever.CONVERSATIONAL_STOPWORDS]
@@ -1206,7 +1200,7 @@ class RAGQueryMixin:
                 if source_type == 'user_profile': final_score += 0.4
                 elif source_type == 'user_logs' and node_user_id in relevant_ids: final_score += 0.25
 
-            # Fix #5: Apply Pool Normalization using ratio pre-computed before the loop.
+            # Apply Pool Normalization using ratio pre-computed before the loop.
             if source_type == 'user_logs':
                 final_score *= _pool_deflation_factor
 

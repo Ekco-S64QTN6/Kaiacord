@@ -27,7 +27,7 @@ def test_an_impression_is_written_from_new_events_and_injected(tmp_path, monkeyp
         return {"message": {"content": "the one who argues with me properly, and means it kindly."}}
 
     async def guard(model_name, priority, coro, task_id):
-        return await coro
+        return await (coro() if callable(coro) else coro)
     from utils.infrastructure.gpu import gpu_manager
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
     ctx = SimpleNamespace(
@@ -76,7 +76,7 @@ def test_an_impression_in_the_banned_register_is_written_once_more(tmp_path, mon
         return {"message": {"content": next(drafts)}}
 
     async def guard(model_name, priority, coro, task_id):
-        return await coro
+        return await (coro() if callable(coro) else coro)
     from utils.infrastructure.gpu import gpu_manager
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
     ctx = SimpleNamespace(

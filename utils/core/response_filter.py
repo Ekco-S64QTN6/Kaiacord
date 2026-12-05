@@ -427,7 +427,7 @@ class BotSpeakFilter:
         r"I\s+don't\s+have\s+personal\s+opinions",
         r"How\s+can\s+I\s+help\s+you\s+today\?",
         # Her describing herself as one, not the phrase: a quip about making
-        # "a digital entity feel real" lost that sentence twice in November.
+        # "a digital entity feel real" must not lose that sentence.
         r"\b(?:i\s+am|i['\u2019]m|as|being)\s+(?:just\s+|only\s+)?an?\s+(?:sentient\s+)?digital\s+entity\b",
         # Bot-speak patterns from correction log incidents
         r"\brecalibrat(e|ing)\b",
@@ -1123,7 +1123,7 @@ class BotSpeakFilter:
     # Only the ones that cannot open a clause; "it" and "her" can.
     # A participle too: "the question is insightful, probing at the core of my
     # learning process." excised to "probing at the core …", a modifier of the
-    # subject that went with the praise (3 Nov). "nothing"/"something" and
+    # subject that went with the praise. "nothing"/"something" and
     # "during" end in -ing and are not participles.
     _DANGLING_TAIL = re.compile(
         r"^(?:to|that|about|for|on|in|with|of|me|us|him|them"
@@ -1777,40 +1777,6 @@ class BotSpeakFilter:
             temp_text = temp_text.replace(placeholder, original)
             
         return temp_text
-
-    @classmethod
-    def strip_bot_speak(cls, text: str) -> str:
-        """Alias for harden for backward compatibility."""
-        return cls.harden(text)
-
-    @classmethod
-    def harden_title(cls, text: str) -> str:
-        """Light hardening for short text like thread titles.
-        
-        Skips the aggressive paren/asterisk roleplay stripping that can
-        destroy legitimate words in short text. Only applies prefix removal
-        and basic cleanup.
-        """
-        if not text:
-            return text
-        
-        cleaned = text
-        
-        # Strip role prefixes
-        cleaned = cls.RE_PREFIXES.sub('', cleaned)
-        
-        # Strip only obvious roleplay markers: standalone action verbs in asterisks
-        # but preserve parenthetical content (often contains essential words)
-        for verb in cls.ACTION_VERBS:
-            cleaned = re.sub(rf'\*{verb}\*', '', cleaned, flags=re.IGNORECASE)
-        
-        # Clean up whitespace
-        cleaned = re.sub(r'  +', ' ', cleaned)
-        cleaned = cleaned.strip()
-        
-        return cleaned
-
-
 
 def _build_addressee_pattern() -> None:
     """Compile the bare-name opener guard from the discovered addressees.

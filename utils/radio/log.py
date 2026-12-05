@@ -2,7 +2,7 @@
 
 Lives in memory/radio/ — deliberately outside knowledge_base/, so the RAG
 index never sees it. HF noise, half-heard call signs and base32 strings are
-exactly what would pollute retrieval (Ekco, 24 Sept 2026).
+exactly what would pollute retrieval.
 
     memory/radio/log.json     newest first, capped at MAX_ENTRIES
     memory/radio/clips/       Opus clips, capped at MAX_CLIPS (oldest dropped)

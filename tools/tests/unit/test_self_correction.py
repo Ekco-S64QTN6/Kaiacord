@@ -57,7 +57,7 @@ def test_a_contradiction_is_recorded_and_not_posted_while_the_flag_is_off(tmp_pa
             {"contradicts": True, "quote": "a 1984 science fiction novel"})}}
 
     async def guard(model_name, priority, coro, task_id):
-        return await coro
+        return await (coro() if callable(coro) else coro)
     from utils.infrastructure.gpu import gpu_manager
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
     ctx = SimpleNamespace(config=SimpleNamespace(chat_model="m", get=lambda k, d=None: d),

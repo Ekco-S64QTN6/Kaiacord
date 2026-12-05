@@ -128,31 +128,6 @@ class GPUMonitor:
         return cls._nvml_initialized
     
     @staticmethod
-    def get_gpu_info():
-        """Get current GPU utilization using pynvml."""
-        try:
-            if not GPUMonitor._ensure_nvml():
-                return None
-            import pynvml
-            device_count = pynvml.nvmlDeviceGetCount()
-            gpu_info = []
-            for i in range(device_count):
-                handle = pynvml.nvmlDeviceGetHandleByIndex(i)
-                util = pynvml.nvmlDeviceGetUtilizationRates(handle)
-                mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
-                mem_used_mb = int(mem.used / 1024 / 1024)
-                mem_total_mb = int(mem.total / 1024 / 1024)
-                gpu_info.append({
-                    'utilization': int(util.gpu),
-                    'memory_used': mem_used_mb,
-                    'memory_total': mem_total_mb,
-                    'memory_percent': (mem_used_mb / mem_total_mb) * 100 if mem_total_mb > 0 else 0
-                })
-            return gpu_info if gpu_info else None
-        except Exception:
-            return None
-    
-    @staticmethod
     def is_gpu_available():
         """Check if GPU is available via pynvml."""
         return GPUMonitor._ensure_nvml()
@@ -302,25 +277,6 @@ class GPUMemoryManager:
     Simplified GPU memory status and utility class.
     Consolidated from legacy redundant file.
     """
-    def __init__(self):
-        self._torch = None
-        self._cuda_available = None
-
-    def _lazy_import_torch(self):
-        if self._torch is None:
-            try:
-                import torch
-                self._torch = torch
-                self._cuda_available = torch.cuda.is_available()
-            except ImportError:
-                self._torch = False
-                self._cuda_available = False
-        return self._torch
-    
-    def is_cuda_available(self) -> bool:
-        self._lazy_import_torch()
-        return self._cuda_available
-    
     async def run_with_gpu_guard(self, model_name: str, coro, task_id: str = None, priority: GPUTaskPriority = GPUTaskPriority.CHAT, vram_gb: float = 0.0):
         """Pass-through to the global guard function for backward compatibility."""
         return await run_with_gpu_guard(model_name, coro, task_id=task_id, priority=priority)

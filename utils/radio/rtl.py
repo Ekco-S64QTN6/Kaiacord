@@ -4,7 +4,7 @@ A dongle serves one process. The nightly waterfall watch holds DEVICE while it
 runs; a live `!scanner` listen sets YIELD, the watcher stops within a hop, and
 the listen holds DEVICE for its session.
 
-Measured on a stock RTL-SDR v3 antenna (26 Sept): pure FM noise from
+Measured on a stock RTL-SDR v3 antenna: pure FM noise from
 `rtl_fm` has an RMS near 9,200 with ~52% of its energy above 3 kHz. An FM
 carrier quiets it — NOAA on 162.550 read RMS 4,600 and 32% — and a digital
 voice repeater has its own shape (the Fusion repeater on 444.200: 73%).

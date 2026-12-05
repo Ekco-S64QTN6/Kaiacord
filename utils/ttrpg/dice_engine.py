@@ -84,8 +84,3 @@ def stat_check(stat_value: int, dc: int, advantage: bool = False,
     return success, total, breakdown
 
 
-def roll_initiative(dex: int) -> Tuple[int, str]:
-    mod = STAT_MODIFIER(dex)
-    raw = secrets.randbelow(20) + 1
-    total = raw + mod
-    return total, f"d20({raw}){'+' if mod >= 0 else ''}{mod} = **{total}**"

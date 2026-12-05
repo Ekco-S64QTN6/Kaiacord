@@ -41,7 +41,7 @@ async def ask(query: str, top: int, news: bool, show: int) -> int:
         from utils.core.intent_classifier import IntentParser
         from utils.core.message_processor import MessageProcessor
         intent = IntentParser().fast_parse(query)
-        category = MessageProcessor._derive_legacy_category(None, intent) if intent else "general"
+        category = MessageProcessor._category_of(None, intent) if intent else "general"
         print(f"intent: {intent.suggested_strategy if intent else 'none'} ({category})")
         results = await rag.retrieve(query, top_k=top, include_news=news,
                                      category=category, intent=intent)

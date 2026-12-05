@@ -27,13 +27,13 @@ def test_bait_expansion():
 
     for phrase in problematic_phrases:
         # Test as standalone line
-        result = BotSpeakFilter.strip_bot_speak(phrase)
+        result = BotSpeakFilter.harden(phrase)
         print(f"Testing STANDALONE: '{phrase}' -> '{result}'")
         assert result.strip() == "", f"Failed to strip standalone bait: {phrase}"
 
         # Test as trailing line
         content = f"Interesting point.\n{phrase}"
-        result = BotSpeakFilter.strip_bot_speak(content)
+        result = BotSpeakFilter.harden(content)
         print(f"Testing TRAILING: '{content}' -> '{result}'")
         assert phrase.lower() not in result.lower(), f"Failed to strip trailing bait from: {content}"
         assert "interesting point" in result.lower(), f"Accidentally stripped legitimate content from: {content}"
@@ -69,7 +69,7 @@ def test_whitelisted_questions():
     ]
 
     for content in whitelisted:
-        result = BotSpeakFilter.strip_bot_speak(content)
+        result = BotSpeakFilter.harden(content)
         print(f"Testing WHITELISTED: '{content}' -> '{result}'")
         assert '?' in result, f"Accidentally stripped whitelisted question: {content}"
 
