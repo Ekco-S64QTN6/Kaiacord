@@ -23,6 +23,27 @@ from utils.core.written_style import (sanitize_repetitive_starts as _sanitize_re
                                       sanitize_style_artifacts as _sanitize_style_artifacts)
 
 
+
+#: How far back the identity journal's record of her own days reaches.
+IDENTITY_RECORD_HOURS = 48
+
+
+def identity_record_block(now: float | None = None) -> str:
+    """What she did in the last two days, from her record (`kaia_day`), for the
+    identity journal's prompt. Nothing recorded says so: the journal must not
+    fill the gap with an invented evening."""
+    lines: list = []
+    try:
+        from utils.core import kaia_day
+        lines = [e.line for e in kaia_day.recent(IDENTITY_RECORD_HOURS, now)
+                 if e.kind not in kaia_day.ABOUT_OTHERS][:8]
+    except Exception:
+        pass
+    if not lines:
+        return "WHAT YOU DID IN THE LAST TWO DAYS: nothing is recorded.\n\n"
+    return ("WHAT YOU DID IN THE LAST TWO DAYS (all of it; nothing else happened):\n"
+            + "\n".join(f"- {line}" for line in lines) + "\n\n")
+
 class DreamEngine:
     # Growth log path — append-only JSONL ledger for tracking character evolution
     # Optional path override for focused tests; otherwise resolved dynamically.
@@ -682,15 +703,18 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             )
             if growth_context:
                 prompt += f"{growth_context}\n\n"
+            # The journal is read into every reply as her own history, so what
+            # it says she did must be something she did: it is given her record
+            # of the last two days, and asked for a shift in view, not a deed.
+            prompt += identity_record_block()
             prompt += (
                 f"Write 2-3 sentences in first person about how your perspective or approach may be subtly "
-                f"shifting. Focus on change, not events. Be specific. Lowercase only. "
+                f"shifting. Focus on change, not events: anything you say you did is in the record above. "
+                f"Be specific. Lowercase only. "
                 f"No headers, no labels, no roleplay asterisks. "
                 f"CRITICAL: Do NOT start sentences with 'it's'. Vary your sentence openings. "
                 f"CRITICAL PERSONA BOUNDARY: Your shifts must not violate your core constraints. Do not say you are "
-                f"becoming apologetic, soft, compliant, using bot-speak, or losing skepticism. If you feel no "
-                f"subtle shift has occurred, focus on shifts in interest regarding systems or technical curiosity, "
-                f"rather than behavioral compliance."
+                f"becoming apologetic, soft, compliant, using bot-speak, or losing skepticism."
             )
 
             from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority

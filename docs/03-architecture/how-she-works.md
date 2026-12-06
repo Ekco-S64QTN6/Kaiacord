@@ -77,7 +77,8 @@ flowchart TD
   thoughts, and colour her interest when a conversation touches them.
 - **Dreams.** Between 03:00 and 05:00 she reads over the day, writes reflections, extracts
   beliefs and updates a rolling identity journal. Two of the night's reflections are on the next
-  passages of the one book she is reading, in order.
+  passages of the one book she is reading, in order. The journal is read into every reply as her
+  own history, so its writer is given her record of the last two days: what it says she did, she did.
 
 ### Direct messages stay private
 
