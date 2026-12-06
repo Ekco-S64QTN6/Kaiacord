@@ -41,7 +41,8 @@ def identity_record_block(now: float | None = None) -> str:
     more = 0
     try:
         from utils.core import kaia_day
-        seen, per_kind = set(), {}
+        seen: set = set()
+        per_kind: dict[str, list[str]] = {}
         for e in kaia_day.recent(IDENTITY_RECORD_HOURS, now):          # newest first
             if e.kind in kaia_day.ABOUT_OTHERS:
                 continue
@@ -56,7 +57,7 @@ def identity_record_block(now: float | None = None) -> str:
             for lines in per_kind.values():
                 if depth < len(lines) and len(shown) < IDENTITY_RECORD_LINES:
                     shown.append(lines[depth])
-        more = sum(len(lines) for lines in per_kind.values()) - len(shown)
+        more = sum(len(kind_lines) for kind_lines in per_kind.values()) - len(shown)
     except Exception:
         pass
     if not shown:
