@@ -1157,34 +1157,27 @@ class ProactiveEngine:
         except Exception:
             pass
 
-        # 2. Channel Memory Context — what was recently discussed
+        # 2. What people said in the channel lately. Only theirs: shown her own
+        # lines (her posts, her replies, a summary of both), an opener retold
+        # one of them, its activity, opening and subject, whatever its own
+        # source was.
         try:
             if bot_state and trigger.channel_id:
                 channel_mem = bot_state.channel_memory.get(trigger.channel_id)
                 if channel_mem:
-                    # The conversation, not her own unprompted posts: shown
-                    # those, the next post retold one (its activity, its
-                    # opening, its subject) whatever its own source was.
-                    recent = [m for m in channel_mem if not m.get('unprompted')][-8:]
-                    if recent:
-                        lines = []
-                        for msg in recent:
-                            role = msg.get('role', '')
-                            content = msg.get('content', '')[:200]
-                            if role == 'assistant':
-                                lines.append(f"  Kaia: {content}")
-                            elif role == 'user':
-                                # "Author: <enriched>" — their words, not the quote or page.
-                                author, _, said = msg.get('content', '').partition(': ')
-                                lines.append(f"  {author}: {excerpt(user_authored_text(said), 500)}")
-                            elif role == 'system' and '[summary' in content.lower():
-                                lines.append(f"  {excerpt(content, 150)}")
-                        if lines:
-                            injections.append(
-                                "[recent conversation in this channel:\n"
-                                + "\n".join(lines)
-                                + "\n]"
-                            )
+                    lines = []
+                    for msg in [m for m in channel_mem if m.get('role') == 'user'][-6:]:
+                        # "Author: <enriched>": their words, not the quote or page.
+                        author, _, said = msg.get('content', '').partition(': ')
+                        said = excerpt(user_authored_text(said), 500)
+                        if said.strip():
+                            lines.append(f"  {author}: {said}")
+                    if lines:
+                        injections.append(
+                            "[what people said in this channel lately:\n"
+                            + "\n".join(lines)
+                            + "\n]"
+                        )
         except Exception:
             pass
 

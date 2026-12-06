@@ -56,7 +56,7 @@ docs/02-user-guide/social-media.md,98068c4361e376728601f7b0bec629f91d11bffd,7640
 docs/02-user-guide/user-profiling.md,bc79edf59e9f6a3c68f8ca1c3084d5886f0f40d9,2408,documentation,low,not_reviewed,,,
 docs/03-architecture/gpu-bootstrap-recovery-review.md,60eb827fa96537564ffd50ddff7960636031577a,9607,documentation,low,not_reviewed,,,
 docs/03-architecture/gpu-management.md,9e984752c0af1c866557c3e16d1fe4e05c9e8500,9376,documentation,low,not_reviewed,,,
-docs/03-architecture/how-she-works.md,3940bee01ef4bef442bbb358608d9a0bd569c743,8045,documentation,low,not_reviewed,,,
+docs/03-architecture/how-she-works.md,27bee9dbf88c9b16a209e6e3d305ef29d2c0f14e,8081,documentation,low,not_reviewed,,,
 docs/03-architecture/intelligence-layer.md,f716f06442a24727e40fcc30d499690c56405746,7904,documentation,low,not_reviewed,,,
 docs/03-architecture/overview.md,8ab3fe9c50ad223020e1dbede4b3a7c62f7d8059,14864,documentation,low,not_reviewed,,,
 docs/03-architecture/radio.md,2066c6c1269c29a493b0935fdd102bcebc995811,23289,documentation,low,reviewed,2066c6c1269c29a493b0935fdd102bcebc995811,"Read whole 3 Dec 2026; constants and named functions checked against utils/radio; measurements are dated, not repeated.",
@@ -323,7 +323,7 @@ tools/tests/unit/test_ollama_runner_cleanup.py,c76f10612513993ad79454bb6bb69339f
 tools/tests/unit/test_open_loops.py,dc0109d67591ea1856057e594af132a88ceb97cc,4518,test,medium,not_reviewed,,,
 tools/tests/unit/test_open_threads.py,a4665b65b28aa1c6d07fbb3140dee010578b6aed,2000,test,medium,not_reviewed,,,
 tools/tests/unit/test_opener_subjects.py,99a48467afabb5adfb52acf3648ac1d2d93f947c,3958,test,medium,not_reviewed,,,
-tools/tests/unit/test_own_posts_read_nobody.py,3c83f4bd8343c06ffc57d29e50294a56783e92b3,4417,test,medium,not_reviewed,,,
+tools/tests/unit/test_own_posts_read_nobody.py,89b4fc935cd87207bc9c45c4cc8b1a9f585fd07e,4567,test,medium,not_reviewed,,,
 tools/tests/unit/test_pdf_worker.py,7f009e19ac81d2f94053118d0ecf57711379eb53,13073,test,medium,reviewed,7f009e19ac81d2f94053118d0ecf57711379eb53,"Reviewed the complete 386-line real-process regression suite. It covers extraction; malformed, encrypted and oversized input; invalid limits; resource ceilings; timeout; child termination and reap; queue and active cancellation; bounded file reads; shared semaphore admission.",
 tools/tests/unit/test_persona_vs_filters.py,76b2c05a232ebf909f5874e4aa37ad324a8f5fee,2246,test,medium,not_reviewed,,,
 tools/tests/unit/test_pipeline_parity.py,ec4a3322797e275ac0e99ef24f0a956c638848fc,3459,test,medium,not_reviewed,,,
@@ -625,7 +625,7 @@ utils/core/kaia_monologue.py,e577c3c7e3f0fb7d164c61c34482238dda4d0d62,15632,runt
 utils/core/kaia_mood.py,5ef12b091161232bac43642dd4c9c0bbbfddc39d,15765,runtime_python,high,not_reviewed,,,
 utils/core/kaia_notes.py,a5a2884b7d05626f9983d21d7d3fd8f8debac551,9096,runtime_python,high,not_reviewed,,,
 utils/core/kaia_presence.py,f8726f1933388305e02bed2bc4eddc423ca217f0,12506,runtime_python,high,not_reviewed,,,
-utils/core/kaia_proactive.py,b0d98b89a569619cf24f21f138071ab608d67e85,70683,runtime_python,high,not_reviewed,,,
+utils/core/kaia_proactive.py,57c6063ceec23f7cc7d0911726041bb6eb6e3768,70157,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag.py,8e486d386e7f488d976b50442d292ae35d63f872,14308,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag_indexer.py,40238daf78150aaf1397acbc7a801a2a73470ca8,85996,runtime_python,high,not_reviewed,,,"Only manifest persistence/recovery call sites have been examined; the full 1,689-line module has not yet been reviewed. Keep not_reviewed until the remaining functions are read."
 utils/core/kaia_rag_persistence.py,03bf8987b3262a0f4ea88cb9417370d7cf530a45,23170,runtime_python,high,not_reviewed,,,#486

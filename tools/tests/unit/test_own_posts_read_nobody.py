@@ -62,22 +62,22 @@ def test_nothing_left_means_no_confidence():
     assert without_peoples_words([]) == []
 
 
-def test_an_opener_is_shown_the_conversation_not_her_last_posts(tmp_path, monkeypatch):
+def test_an_opener_is_shown_what_people_said_not_her_own_lines(tmp_path, monkeypatch):
     from utils.core.kaia_proactive import ProactiveEngine, ProactiveTrigger
     monkeypatch.chdir(tmp_path)                       # no identity stream or beliefs file here
     memory = [
+        {"role": "system", "content": "[summary of earlier conversation: kaia found comfort in old notes on pgbackrest]"},
         {"role": "user", "content": "Ekco: the factory just makes furries now, deal with it old man"},
-        {"role": "assistant", "content": "ha. noted."},
-        {"role": "assistant", "content": "it's a quiet morning; reading through some old notes on pgbackrest.",
-         "unprompted": True},
+        {"role": "assistant", "content": "i was just reading through some old notes on pgbackrest, actually."},
         {"role": "assistant", "content": "it's funny, the more you try to control a star system...",
          "unprompted": True},
+        {"role": "user", "content": "Starkind: (replying to Kaia) aawww"},
     ]
     state = SimpleNamespace(channel_memory={7: memory}, relationships={})
-    trigger = ProactiveTrigger(trigger_type="knowledge", channel_id=7, context="LEAN proofs")
+    trigger = ProactiveTrigger(trigger_type="belief_musing", channel_id=7, context="remote work")
     got = ProactiveEngine()._gather_cognitive_injections(trigger, state)
-    assert "deal with it old man" in got and "Kaia: ha. noted." in got
-    assert "pgbackrest" not in got and "star system" not in got
+    assert "Ekco: the factory just makes furries now, deal with it old man" in got
+    assert "pgbackrest" not in got and "star system" not in got and "Kaia:" not in got
 
 
 @pytest.mark.parametrize("post, recent, worn", [
