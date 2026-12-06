@@ -145,11 +145,28 @@ checked against the turns (`kaia_episodes`); an opener about something she did i
 apartment kept straight, the standing facts of the tank, Pixel, the sign and the coffee settled in
 conversation (`knowledge_base/kaia_home.md`), offered beside a message that mentions one (`kaia_home`).
 
+**Fixed 6 December, after a day of it running:** the identity journal was shown the newest eight lines of her
+two days as "all of it", so a night of sets and repeated dreams left the sets out; it now sees every kind. Each event
+moved her mood by its full amount however often it came, so an hour of short sets pinned her valence at the
+ceiling; the same kind again within the mood's half-life now moves her half as much. Her openers were told "it's
+morning" for any hour before noon and posted "a quiet morning" at 2 a.m.; they now get the real hour and the
+weather at her window.
+
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
+| **Which posts people answer** | Nothing records whether anyone answered one of her unprompted posts (her logs keep only what was typed), so which kinds of post land is a guess. Record a reply to one of her posts against its source; show it on KAIA // OPS; later, let the opener's source weights follow it. | 2–3 h | Proposed: yes; owner's call |
+| **Curiosity she follows up** | Her open threads (an idea she has wondered about on two days or more) are only offered back to her; nothing ever looks into one. One of the night's dream sources becomes the document that best answers her top thread (retrieval only, no extra model call), her day records that she looked into it, and the thread closes. | half a day | Proposed: yes; owner's call |
+| **Tonight, in "how are you"** | The note beside "how are you" says what she did and what is coming up outside; it could also say what she will do tonight that a scheduler really will (read on in her book, the Sunday letter). | 1–2 h | Proposed, small; owner's call |
+| **Her own posts in her voice** | The LoRA writes replies only; her quips, openers, letter and dreams are stock gemma3. A retrain with non-reply targets (her own posts, written by stock on her real prompts and kept by the owner) would give them her voice. | a day + review | Owner's call |
+| **Shared references** | Phrases that recur between her and one person, offered as theirs. | — | No: mined over this year's logs, what recurs is topics ("pattern recognition"), not jokes; the nightly episodes already keep shared moments |
+| **A week's view of her life** | "What have you been up to this week" answered from seven days rather than two. | 1 h | No: asked once in a month |
 | **Spoken DJ lines** | Booth lines spoken by a local CPU voice. | a day+ | No, not now: the records side runs no model and the voice thread has no spare budget |
 
 Background reading: Generative Agents ([arXiv 2304.03442](https://arxiv.org/abs/2304.03442)),
+desire-driven daily activity ([arXiv 2412.06435](https://arxiv.org/abs/2412.06435)), curiosity as acting to learn
+([Stanford Digital Economy Lab](https://digitaleconomy.stanford.edu/publication/sampling-is-not-curiosity-why-llm-agents-should-investigate/)),
+shared symbols in long-term human–AI talk ([arXiv 2608.08443](https://arxiv.org/abs/2608.08443)), persona fidelity
+over long dialogues ([arXiv 2512.12775](https://arxiv.org/abs/2512.12775)),
 proactive agents with inner thoughts ([arXiv 2501.00383](https://arxiv.org/abs/2501.00383)),
 appraisal-based affect ([PLOS ONE](https://doi.org/10.1371/journal.pone.0301033),
 [arXiv 2405.20189](https://arxiv.org/abs/2405.20189)), episodic memory
