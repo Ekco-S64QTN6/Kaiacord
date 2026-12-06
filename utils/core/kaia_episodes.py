@@ -45,7 +45,7 @@ _CAPITAL = re.compile(r"\b[A-Z][\w'-]*")
 
 def _folders() -> list:
     """(user id, name, folder) for each person's public log."""
-    out = []
+    out: list = []
     if not LOGS.is_dir():
         return out
     for folder in LOGS.iterdir():
@@ -156,7 +156,8 @@ def check(episode, turns: list, known: set) -> Optional[dict]:
         return None
     # A name not in the day's messages is a guess ("he" taken to be someone):
     # every listed name, and every capitalised word but the first and "I".
-    names = episode.get("names") if isinstance(episode.get("names"), list) else []
+    listed = episode.get("names")
+    names: list = listed if isinstance(listed, list) else []
     capitals = [m.group() for m in _CAPITAL.finditer(text) if m.start() > 0 and m.group() != "I"]
     if any(_flat(str(n)) not in said for n in names + capitals if str(n).strip()):
         return None

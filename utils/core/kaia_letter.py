@@ -66,7 +66,7 @@ def facts(now: Optional[float] = None) -> list:
     from utils.core import kaia_day
     now = time.time() if now is None else now
     week = [e for e in kaia_day.recent(WEEK_H, now) if e.kind not in kaia_day.ABOUT_OTHERS]
-    by = {}
+    by: dict = {}
     for e in week:
         by.setdefault(e.kind, []).append(e)
     out = []

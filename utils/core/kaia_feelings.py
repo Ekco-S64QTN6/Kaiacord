@@ -38,7 +38,8 @@ def _table(config=None) -> dict:
     table = dict(DEFAULTS)
     try:
         if config is None:
-            from utils.infrastructure.system.yaml_config import config
+            from utils.infrastructure.system.yaml_config import config as live
+            config = live
         override = config.get("mood.events", {}) or {}
     except Exception:
         override = {}

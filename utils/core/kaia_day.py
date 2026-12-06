@@ -182,7 +182,7 @@ def _from_creation(row: dict) -> Optional[Experience]:
             line = f"played a {genre} set{span}" if genre else f"played a set{span}"
         return Experience(ts, "set", line, people, detail)
     if row.get("kind") == "art":
-        title = _plain(row.get("title"))
+        title = _plain(row.get("title") or "")
         return Experience(ts, "art", f'made a piece called "{title}"' if title else "made a piece")
     return None
 
@@ -202,10 +202,10 @@ def _scanner_night(now: float, hours: float) -> Optional[Experience]:
     if not caught:
         return None
     voice = sum(1 for c in caught if c.get("kind") == "voice")
-    by_freq: dict = {}
+    by_freq: dict[int, int] = {}
     for c in caught:
         by_freq[c["freq_hz"]] = by_freq.get(c["freq_hz"], 0) + 1
-    busiest = max(by_freq, key=by_freq.get)
+    busiest = max(by_freq, key=lambda f: by_freq[f])
     what = f"{len(caught)} transmission{'s' if len(caught) != 1 else ''}"
     if voice:
         what += f", {voice} of them voice"

@@ -124,7 +124,7 @@ def test_the_status_note_leaves_out_who_came_back(day):
     ("user_logs/Starkind_519557167779676160/interactions_202611_archive.md", "old conversations", ("Starkind",)),
     ("news/archive/news_brief_20261027.md", "the news from 27 October", ()),
     ("transcripts/Transcript - Linux Update October 2026.md", "Linux Update October 2026", ()),
-    ("/home/x/Kaiacord/knowledge_base/user_logs/Ekco_177011971818782721/interactions_202610_archive.md",
+    ("/srv/kaia/knowledge_base/user_logs/Ekco_177011971818782721/interactions_202610_archive.md",
      "old conversations", ("Ekco",)),
     ("interactions_20261202.md", "old conversations", ()),
     ("news/tech/tech_digest_20260927.md", "the tech digest from 27 September", ()),

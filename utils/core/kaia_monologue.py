@@ -186,7 +186,7 @@ class InnerMonologue:
         if raw:
             from utils.core import pronouns as _pronouns
             raw = _pronouns.settle(raw, {t.split(":", 1)[0] for t in window if ":" in t})
-        kept = await self._keep(raw, now, "channel_observation")
+        kept = await self._keep(raw or "", now, "channel_observation")
         if kept:
             # Marked as thought about only once there is a thought. Set before
             # the call, a timeout meant the same conversation was never tried again.
