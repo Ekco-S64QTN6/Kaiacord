@@ -625,7 +625,7 @@ utils/core/kaia_monologue.py,e577c3c7e3f0fb7d164c61c34482238dda4d0d62,15632,runt
 utils/core/kaia_mood.py,5ef12b091161232bac43642dd4c9c0bbbfddc39d,15765,runtime_python,high,not_reviewed,,,
 utils/core/kaia_notes.py,a5a2884b7d05626f9983d21d7d3fd8f8debac551,9096,runtime_python,high,not_reviewed,,,
 utils/core/kaia_presence.py,f8726f1933388305e02bed2bc4eddc423ca217f0,12506,runtime_python,high,not_reviewed,,,
-utils/core/kaia_proactive.py,57c6063ceec23f7cc7d0911726041bb6eb6e3768,70157,runtime_python,high,not_reviewed,,,
+utils/core/kaia_proactive.py,6383618c72152bb3eb0b996450bb625b0d26f5ed,70757,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag.py,8e486d386e7f488d976b50442d292ae35d63f872,14308,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag_indexer.py,40238daf78150aaf1397acbc7a801a2a73470ca8,85996,runtime_python,high,not_reviewed,,,"Only manifest persistence/recovery call sites have been examined; the full 1,689-line module has not yet been reviewed. Keep not_reviewed until the remaining functions are read."
 utils/core/kaia_rag_persistence.py,03bf8987b3262a0f4ea88cb9417370d7cf530a45,23170,runtime_python,high,not_reviewed,,,#486
@@ -818,3 +818,4 @@ utils/ttrpg/world.py,8f0021e1e76161adf0059e4ba49978a3f929bd33,7011,runtime_pytho
 utils/ttrpg/world_state.py,8f2dede2af9385cac8ad1103305c1955d3e17013,12513,runtime_python,high,not_reviewed,,,
 tools/tests/unit/test_identity_stream_record.py,329339a761e392b088784342517b821130b6636a,4351,test,medium,not_reviewed,,,
 tools/tests/unit/test_replies_model.py,49c1f5820cf99cb3a8e0dc0a8394c3990c49c5e9,2649,test,medium,not_reviewed,,,
+tools/tests/unit/test_opener_time_of_day.py,f07d68fb1478db06959de1c1e07c0fe98eeb805f,1130,test,medium,not_reviewed,,,

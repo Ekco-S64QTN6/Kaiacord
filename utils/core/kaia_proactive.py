@@ -203,6 +203,22 @@ def addressed_to(message: str, name: Optional[str]) -> str:
     return f"{name.lower()}, {message}"
 
 
+def time_of_day(now: datetime) -> str:
+    """The hour as she would say it, and the sky at her window when it is
+    known (`kaia_surroundings`): her openers set a scene, and the one they
+    were given said "morning" at two in the morning and nothing of the weather."""
+    hour = now.hour
+    when = ("it's the middle of the night" if hour < 5 else "it's morning" if hour < 12
+            else "it's afternoon" if hour < 17 else "it's evening" if hour < 22 else "it's late at night")
+    try:
+        from utils.core import kaia_surroundings
+        outside = kaia_surroundings.weather_line(now.timestamp())
+    except Exception:
+        outside = ""
+    return f"{when} ({now.strftime('%-I:%M %p').lower()}); {outside}" if outside else \
+        f"{when} ({now.strftime('%-I:%M %p').lower()})"
+
+
 class ProactiveEngine:
     """Evaluates trigger conditions and generates proactive conversation starters."""
 
@@ -1288,14 +1304,7 @@ class ProactiveEngine:
         except Exception:
             pass
 
-        # Time-of-day flavor
-        hour = datetime.now().hour
-        if hour < 12:
-            time_flavor = "it's morning"
-        elif hour < 17:
-            time_flavor = "it's afternoon"
-        else:
-            time_flavor = "it's evening"
+        time_flavor = time_of_day(datetime.now())
 
         # Determine if the target user is the active conversational partner in target channel
         is_active_user = False
