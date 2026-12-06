@@ -8,7 +8,7 @@ repeat it.
 ## Before You Start
 
 1. **Read [`CLAUDE.md`](CLAUDE.md).** Especially §2 (running and validating), §3 (registry
-   integrity), and §12 (paths not to touch).
+   integrity), and §12 (files with live data).
 2. **Read the relevant design doc** before modifying any system:
    - Combat/classes/equipment → `docs/ttrpg/aethelgard_system.md`
    - Lore, NPCs, world → `docs/ttrpg/aethelgard_lore_bible.md`
@@ -122,10 +122,11 @@ Open work, with a decision on each, is in [`docs/ROADMAP.md`](docs/ROADMAP.md). 
 - The command handlers (`utils/ttrpg/rpg_*_handler.py` and their compatibility adapters; high blast radius)
 - New game systems (require design doc approval first)
 
-## Do NOT Touch
+## Files with live data
 
-`.env`, `memory/`, `Kaiacord.py`, `knowledge_base/kaia_persona.md`, `config/`, and
-`knowledge_base/user_logs/`. `CLAUDE.md` §12 has the reason for each.
+`.env`, `memory/`, `Kaiacord.py`, `knowledge_base/kaia_persona.md`, `config/` and
+`knowledge_base/user_logs/` hold secrets, live state, the owner's settings or real messages.
+`CLAUDE.md` §12 says how to change each one safely.
 
 ## Code Review
 

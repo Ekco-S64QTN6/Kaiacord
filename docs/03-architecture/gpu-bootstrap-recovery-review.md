@@ -1,8 +1,7 @@
 # GPU Bootstrap Recovery: Phase 1 Review
 
 **Scope:** evidence-based review and test proposal for the Phase 1 chat-model bootstrap in
-`Kaiacord.py`. This is a design/review document only. `Kaiacord.py` is explicitly listed in
-`CONTRIBUTING.md` under “Do NOT Touch”; no runtime code was changed for this issue.
+`Kaiacord.py`. This is a design/review document only; no runtime code was changed for this issue.
 
 **Reviewed implementation:** `on_ready() → _do_phase1()`, including the pre-warm task,
 `ollama.ps()` residency polling, CPU-resident unload/retry, and delayed pre-warm recovery callback.

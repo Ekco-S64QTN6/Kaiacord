@@ -524,20 +524,18 @@ the same decisions.
 `tools/maintenance/check_review_manifest.py` after adding, removing or changing tracked files. A
 changed blob returns to `not_reviewed`; a file is never marked reviewed for having been opened.
 
-## 12. Do not touch
+## 12. Files with live data
 
-| Path | Why |
+| Path | What it holds |
 |:--|:--|
-| `.env` | Tokens and keys |
-| `memory/` | Live runtime state; never committed |
-| `Kaiacord.py` | The orchestrator; read it whole before any change |
-| `knowledge_base/kaia_persona.md` | Her behavioural baseline; the owner's to edit |
-| `config/` | The owner's settings; never committed by an agent |
-| `knowledge_base/user_logs/` | Real messages. Kaia's turns may be corrected; a person's never |
+| `.env` | Tokens and keys; never put a value in a log, commit or reply |
+| `memory/` | Live state: change it with the bot stopped, or via its owning module |
+| `Kaiacord.py` | The orchestrator: read it whole before changing it |
+| `knowledge_base/kaia_persona.md` | Her baseline, read every turn: replay real turns before and after a change |
+| `config/` | The owner's settings (§1) |
+| `knowledge_base/user_logs/` | Real messages. Corrections go to Kaia's turns; a person's words stay as written |
 
-`.claude/settings.json` enforces this (`deny` for `.env` and secrets, `ask` for the rest); local
-overrides go in the git-ignored `.claude/settings.local.json`. `user_profile.md` has one writer,
-`generate_user_profiles.py`.
+`.claude/settings.json` has no permission rules. `user_profile.md` has one writer, `generate_user_profiles.py`.
 
 ## 13. Commits
 
@@ -547,7 +545,7 @@ overrides go in the git-ignored `.claude/settings.local.json`. `user_profile.md`
   unpushed commit. Don't mix balance changes with bug fixes.
 - **Commit on `main` and push to `origin main`.** If the owner asks for PRs, use a branch and merge
   only when every required check passed on the exact head SHA.
-- **Add files by name.** Never `git commit -a`; never commit `config/` or `memory/`.
+- **Add files by name.** Never `git commit -a`; in `config/`, stage only your own hunks.
 
 ## 14. Why one file
 

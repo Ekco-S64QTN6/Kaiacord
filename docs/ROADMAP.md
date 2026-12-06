@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 5 December 2026. This page is the tracker: the GitHub
+What is open, and the call on each. Updated 6 December 2026. This page is the tracker: the GitHub
 issues it used to point at are closed, and what was left of each is written here.
 
 Each item carries a decision: **Yes** (to build), **Watch** (measure before building), **Owner's
@@ -12,7 +12,6 @@ call**, or **No** (researched and declined, with the reason). Closed work is in 
 |:--|:--|:--|:--|
 | **Twitch chat** | Kaia in the owner's Twitch chat (IRC over TLS/WebSocket with a bot account's OAuth token). | 1–2 days | Yes, when the owner says go |
 | **UV-K5 as a scanner receiver** | The Quansheng UV-K5 alongside or instead of the RTL-SDR. It demodulates inside the radio and sends no IQ, so it needs an audio path (an AIOC, or a cable into a USB sound card). Receive only: Kaia never transmits. | 1 day once the audio path exists | Yes; blocked on hardware |
-| **Verdicts on a member's state of mind** | Asked by one member to assess another, she judged a real person's mental state. The dream rule against diagnosing people does not cover live replies; it needs a grounding fact, not another negative instruction. | 1–2 h | Yes; the owner words it |
 
 ## Records (`!music records`)
 
@@ -108,7 +107,6 @@ Listening remains the acceptance (*Audible musicality acceptance*, below).
 | **Far-moved blends want ears** | A blend moved 0.18 beat or more needs 0.8 of its shared bars (and four) behind it, and one at the edge of the search is refused. | Watch |
 | **One voice at a time** | Built 2 Dec: each record is separated once (`record_stems.py`, about an eighth of its length on the CPU), the old voice goes out between its lines at the swap, the new one comes in at full on a line of its own, and two melodies overlap only where their notes agree; VOCAL and MELODY are in the booth. Records not separated yet mix as before. Listen to a few. | Watch |
 | **Mix-out points need ears** | She leaves a record at its outro or last breakdown where a blend locks there, found from loudness curves. The curves find sections, not taste: a few blends at each kind of point want listening to. | Watch |
-| **Tempo glide audible** | A record stretched 5–6% glides back 0.5% every 8 bars, each a resplice; it can be heard. `music.records_tempo_glide` turns it off. | Owner's call |
 
 ## Repository-wide engineering audit (#366)
 
@@ -126,28 +124,29 @@ The live-write guard resolves symlinks and refuses hard links to live data (its 
 temporary checkout), and every production module with more than 40 importing tests has an
 explicit CI selector mapping.
 
-## Her inner life (proposed 5 December)
+## Her inner life (approved 6 December)
 
 Measured on 5 December: every thought in her private monologue over two weeks was about other
 people, while the sets she played, the pieces she made, the transmissions she recorded and the books
 she dreamed on reached nothing she thinks or says. Her one proactive source about her own day asks the
 model to invent it, and asked how she is she makes up what she is reading. Each item below follows
 the project's rules: Python records the facts, the model only narrates them, and nothing from a DM is
-used. None is built until the owner says.
+used. The owner approved them on 6 December, built in this order: *Her day*, then the status
+note and her own thoughts, the book, mood from events, episodes, then the rest.
 
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
-| **Her day** | One line per real experience (a set played, a piece and its votes, a transmission recorded, a dream's source, a belief formed), written where it happens. No model call. Everything below reads it. | a day | Owner's call; recommended first |
-| **"How are you?" from her day** | On a status question, a note beside the message with a few real things from her day instead of nothing. | 2–3 h after *Her day* | Owner's call; recommended |
-| **Thoughts about her own life** | About one monologue thought in three drawn from her day. Same budget, no new calls. | half a day | Owner's call; recommended |
-| **A book she is reading** | The dream cycle reads one book in order, a passage or two a night, so what she is reading is true and continues. | a day | Owner's call; recommended |
-| **Mood from events** | Mood moved by what happens (a set played, a vote on a piece, a correction, someone returning) rather than word sentiment, which reads most turns as neutral. | a day | Yes, design first; the design is ready |
-| **Episodes** | Nightly, a few concrete, dated, person-bound memories from the day's public conversations, each checked against the turns it came from. | a day+ | Yes; cost (3–6 model calls a night) is the owner's call |
-| **Speaking first about what she did** | A proactive source from her day, the true version of the "idle quirk" that asks the model to invent one. | 2–3 h | Owner's call |
-| **Things she looks forward to** | Tonight's ISS pass, a meteor shower, a number station due on air, a friend's open loop, offered as facts with times. | half a day | Owner's call |
-| **The weather at her window** | Current weather from Open-Meteo (no key, non-commercial use, attribution when quoted). | 2–3 h | Owner's call |
-| **Her apartment kept straight** | A short fact sheet of her home's recurring things, offered only when a turn mentions one. | 2 h | Owner's call; persona wording is the owner's |
-| **A weekly letter** | A Sunday post of her week from her day, checked like the overnight log. | half a day | Owner's call; a new public post |
+| **Her day** | One line per real experience (a set played, a piece and its votes, a transmission recorded, a dream's source, a belief formed), written where it happens. No model call. Everything below reads it. | a day | Yes |
+| **"How are you?" from her day** | On a status question, a note beside the message with a few real things from her day instead of nothing. | 2–3 h after *Her day* | Yes |
+| **Thoughts about her own life** | About one monologue thought in three drawn from her day. Same budget, no new calls. | half a day | Yes |
+| **A book she is reading** | The dream cycle reads one book in order, a passage or two a night, so what she is reading is true and continues. | a day | Yes |
+| **Mood from events** | Mood moved by what happens (a set played, a vote on a piece, a correction, someone returning) rather than word sentiment, which reads most turns as neutral. | a day | Yes |
+| **Episodes** | Nightly, a few concrete, dated, person-bound memories from the day's public conversations, each checked against the turns it came from. | a day+ | Yes (3–6 model calls a night) |
+| **Speaking first about what she did** | A proactive source from her day, the true version of the "idle quirk" that asks the model to invent one. | 2–3 h | Yes |
+| **Things she looks forward to** | Tonight's ISS pass, a meteor shower, a number station due on air, a friend's open loop, offered as facts with times. | half a day | Yes |
+| **The weather at her window** | Current weather from Open-Meteo (no key, non-commercial use, attribution when quoted). | 2–3 h | Yes |
+| **Her apartment kept straight** | A short fact sheet of her home's recurring things, offered only when a turn mentions one. | 2 h | Yes |
+| **A weekly letter** | A Sunday post of her week from her day, checked like the overnight log. | half a day | Yes |
 | **Spoken DJ lines** | Booth lines spoken by a local CPU voice. | a day+ | No, not now: the records side runs no model and the voice thread has no spare budget |
 
 Background reading: Generative Agents ([arXiv 2304.03442](https://arxiv.org/abs/2304.03442)),
@@ -187,8 +186,7 @@ twice through her full prompt against the stock model. `models.chat: gemma3:12b`
 
 | Item | What | Call |
 |:--|:--|:--|
-| **Long fights at levels 10–12, and the endgame gil sink** | After the 9 Nov progression pass, fights at 10–12 run 9–10 rounds (the overworld HP cap is 14 + 7 a level against ~9 damage a round), and Hemlock's rework was used once in eight months. | Ask players after the wipe; lowering the cap slope is a one-line change to re-measure with `progression_sim.py` |
-| **Gameplay rules to confirm** | Rules settled by issues in early November, each documented in the system manual: no overworld co-op assists, a 100-item-type inventory, retired unsupported consumables, five free forest-event rolls a day, re-tuned event rates and boss scaling, floor-scaled Spine guardians, a Shrine blessing that lasts the whole fight, and the RPG stopping on a corrupt world state. | Owner's call; none is a bug |
+| **Long fights at levels 10–12, and the endgame gil sink** | After the 9 Nov progression pass, fights at 10–12 run 9–10 rounds (the overworld HP cap is 14 + 7 a level against ~9 damage a round), and Hemlock's rework was used once in eight months. | Ask the players after the character wipe (owner, 6 Dec); lowering the cap slope is a one-line change to re-measure with `progression_sim.py` |
 | **More Spine creatures** | The 77 stair guardians are floor-scaled with milestone Resonance Wards; more rare spawns per zone would add variety. | Content, optional |
 | **Board games as real game state** | Tic-tac-toe with Python holding the board, about 2 h. | No — one game asked for in five months |
 
@@ -209,6 +207,8 @@ twice through her full prompt against the stock model. `models.chat: gemma3:12b`
 
 | Item | Why not |
 |:--|:--|
+| **A note against verdicts on a member's state of mind** | One case (29 Oct). The owner chose to leave it (6 Dec). |
+| **Turning the tempo glide off** | The owner keeps it on (6 Dec); `music.records_tempo_glide` is the switch. |
 | **Domain-routed retrieval** | Measured over 17 real questions: routing by domain fixed nothing the current fusion missed. |
 | **Chat ahead of queued GPU work** | 2 of 371 chat turns waited for the GPU, the longest 14 s. Revisit if `!sysmon` shows a queue while people talk. |
 | **Smaller book chunks** | 512-token chunks beat 1,024 by one question in sixteen; not worth a full rebuild. |
@@ -216,4 +216,3 @@ twice through her full prompt against the stock model. `models.chat: gemma3:12b`
 | **Durable facts from old logs** | The one step that loses information, for no measured gain. |
 | **A guard on sentences copied from her last reply** | 8 of 1,961 replies since 20 Sept. |
 | **A guard on connective crutches** | "a reminder that", "a testament to": style the persona does not ban; a guard would cut real sentences. |
-| **Persona edits** | A line on concision and a stray fragment under its style rules. `kaia_persona.md` is the owner's to edit; neither is measured as a cause. |
