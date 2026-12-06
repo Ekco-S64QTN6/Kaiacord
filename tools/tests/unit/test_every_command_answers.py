@@ -154,6 +154,14 @@ def offline(tmp_path, monkeypatch):
 
     def blocked(*a, **k):
         raise OSError("no network in this test")
+    # !enrich runs a tool as a child, which the socket block doesn't reach: as
+    # the owner it would enrich the live corpus through the live model. A
+    # stand-in at the same depth answers the way the tool does.
+    from utils.commands import enrich_handler
+    tool = tmp_path / "tools" / "maintenance" / "enrich_metadata.py"
+    tool.parent.mkdir(parents=True)
+    tool.write_text('print("--- ENRICHMENT COMPLETED ---")\nprint("Enriched: 0")\n', encoding="utf-8")
+    monkeypatch.setattr(enrich_handler, "SCRIPT", tool)
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
     monkeypatch.setattr(socket.socket, "connect", blocked)
     monkeypatch.setattr(socket.socket, "connect_ex", blocked)

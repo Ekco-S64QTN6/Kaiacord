@@ -78,3 +78,19 @@ def test_pruning_relationship_events_is_refused_while_the_bot_runs(monkeypatch, 
     monkeypatch.setattr("sys.argv", ["prune", "--apply"])
     assert p.main() == 1 and "Stop it first" in capsys.readouterr().err
     assert "lovely weather" in stored.read_text()
+
+
+def test_the_enrich_tool_refuses_to_run_under_a_test(tmp_path):
+    """A child started by a test inherits PYTEST_CURRENT_TEST and must not reach the model or corpus."""
+    import os
+    import subprocess
+    import sys
+    corpus = tmp_path / "knowledge_base"
+    (corpus / "documents").mkdir(parents=True)
+    doc = corpus / "documents" / "Topic - A Page.md"
+    doc.write_text("# A page\n\n" + "words " * 400, encoding="utf-8")
+    env = dict(os.environ, PYTEST_CURRENT_TEST="x", KAIACORD_LOG_FILE=str(tmp_path / "x.log"))
+    run = subprocess.run([sys.executable, str(ROOT / "tools" / "maintenance" / "enrich_metadata.py"),
+                          "--apply", "--dir", str(corpus)], capture_output=True, text=True, env=env, timeout=60)
+    assert run.returncode == 2 and "refused" in run.stdout
+    assert doc.read_text(encoding="utf-8").startswith("# A page")

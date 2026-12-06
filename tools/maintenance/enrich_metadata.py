@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent.parent))
 from utils.infrastructure.logging.kaia_logger import log_action, log_success, log_error, log_warning, log_info
 from utils.core.atomic_write import rewrite_if_unchanged
+from utils.infrastructure.monitoring.telemetry_paths import is_test_run
 
 OLLAMA_HOST = "http://localhost:11434"
 # Resolve chat model dynamically from configuration
@@ -347,7 +348,12 @@ async def main_async():
     parser.add_argument("--dir", default="./knowledge_base", help="Path to knowledge base root.")
     parser.add_argument("--limit", type=int, default=50, help="Max files to process per run (default 50).")
     args = parser.parse_args()
-    
+    # Started from a test (the suite's environment reaches a child), it would
+    # call the live model and write the live corpus: nothing is scanned.
+    if is_test_run():
+        print("refused: running under pytest, so nothing was scanned or written.")
+        log_warning("enrich_metadata refused: running under pytest.")
+        return 2
     log_info(f"Scanning knowledge base at: {Path(args.dir).absolute()}")
     args.dry_run = args.dry_run or not args.apply
     log_action(f"Starting Metadata Enrichment (Dry Run: {args.dry_run}, Category: {args.category})")
@@ -415,4 +421,4 @@ async def main_async():
                     f"{len(malformed) + stats['malformed']} file(s)")
 
 if __name__ == "__main__":
-    asyncio.run(main_async())
+    sys.exit(asyncio.run(main_async()) or 0)
