@@ -88,7 +88,7 @@ finetune/requirements.txt,4f8420ccea04901dc9c44f6ab60bfe44b1475449,889,repositor
 knowledge_base/README.md,0a0441d8a4da349978e187a7a42a4ab21e313d0b,3179,documentation,low,not_reviewed,,,
 knowledge_base/_ingress/README.md,2a16c45bd727cff0b22a9b5c01f9b342ed9e5250,582,documentation,low,reviewed,2a16c45bd727cff0b22a9b5c01f9b342ed9e5250,Read whole 3 Dec 2026; the menu path corrected.,
 knowledge_base/kaia_dreams/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,
-knowledge_base/kaia_persona.md,d9deb54cc7cbe1463245a5c8b63ffddfdc117dde,18570,documentation,low,not_reviewed,,,
+knowledge_base/kaia_persona.md,dd48459baff0e37aaaae0b6864df8da3d099caa9,18556,documentation,low,not_reviewed,,,
 knowledge_base/news/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,
 knowledge_base/user_logs/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,
 pytest.ini,45228f74ddc1464f9fb8f7a528b7018b72d34e33,972,configuration_or_data,medium,not_reviewed,,,
