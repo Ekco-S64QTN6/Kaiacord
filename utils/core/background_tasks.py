@@ -2549,6 +2549,7 @@ class CoreTaskManager:
             task_registry.register("surroundings_task", self.surroundings_task.get_task())
 
         from utils.core import prompt_prefix
+        prompt_prefix.keep_replies_resident(self.ctx.ollama_client)
         task_registry.register("prompt_prefix_warm", asyncio.create_task(
             prompt_prefix.warm(self.ctx.ollama_client, self.ctx.config.replies_model)))
 

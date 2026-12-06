@@ -12,6 +12,12 @@ Two things keep it working. Nothing in the persona changes from turn to turn:
 the time went in at token 1,231 and cost the whole prefix, so it lives in the
 metadata block now. And the warm-up is repeated when a turn comes back cold, as
 one does after the model is reloaded or the cache rolls over.
+
+When her replies are on another model than the rest of her work
+(`models.replies`), only one of the two fits on the card, and every quip, opener
+or thought evicts the one people talk to. After such work has been quiet for
+`RETURN_AFTER_S`, the replies model is loaded back with the persona, so the swap
+is paid by the background job and not by the next reply.
 """
 from __future__ import annotations
 
@@ -31,8 +37,15 @@ COLD_S_PER_TOKEN = 0.00075
 MIN_TOKENS = 6000
 MIN_GAP_S = 600
 
+#: Quiet this long after other work before the replies model is loaded back:
+#: a batch (a night's dreams) runs as one and swaps back once.
+RETURN_AFTER_S = 30.0
+
 _last_warm = 0.0
 _warming = False
+_client = None            # set by keep_replies_resident(), at boot
+_return_task = None
+_other_used_at = 0.0
 
 
 def warm_messages(persona: str) -> list:
@@ -73,6 +86,42 @@ async def warm(ollama_client, chat_model: str) -> bool:
         return False
     finally:
         _warming = False
+
+
+def keep_replies_resident(ollama_client) -> None:
+    """At boot: after other work evicts the replies model, load it back (see
+    `after_model_use`)."""
+    global _client
+    _client = ollama_client
+
+
+def after_model_use(model_name: str, now=None):
+    """Called by the GPU guard after each model call. Returns the task that will
+    load the replies model back, if one is waiting."""
+    global _return_task, _other_used_at
+    if _client is None or not model_name or "embed" in model_name:
+        return None
+    from utils.infrastructure.system.yaml_config import config
+    replies = config.replies_model
+    if model_name == replies or replies == config.chat_model:
+        return None
+    _other_used_at = time.time() if now is None else now
+    if _return_task is not None and not _return_task.done():
+        return _return_task
+    from utils.infrastructure.monitoring.async_task_registry import task_registry
+    _return_task = asyncio.create_task(_return_when_quiet(replies))
+    task_registry.register(f"replies_back_{uuid.uuid4().hex[:6]}", _return_task)
+    return _return_task
+
+
+async def _return_when_quiet(model: str) -> bool:
+    while (wait := _other_used_at + RETURN_AFTER_S - time.time()) > 0:
+        await asyncio.sleep(wait)
+    from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
+    if ModelContextMonitor._current_model == model:      # a reply got there first
+        return False
+    log_debug(f"[prompt_prefix] other work done; loading {model} back for replies")
+    return await warm(_client, model)
 
 
 def note_turn(response, ollama_client, chat_model: str, now=None):

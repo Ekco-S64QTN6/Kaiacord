@@ -25,7 +25,8 @@ models:
   # The model for her replies to people (chat, social replies, afterthoughts).
   # Empty: the chat model. Her persona fine-tune (`kaia-lora`, finetune/) was
   # trained on replies only, so this is where it goes. On a 12 GB card only one
-  # of the two fits, and Ollama swaps them as the work alternates.
+  # of the two fits: other work evicts it, and it is loaded back once that work
+  # has been quiet for 30 seconds.
   replies: ""
   
   # Embedding model for RAG

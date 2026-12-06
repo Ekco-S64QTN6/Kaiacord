@@ -15,8 +15,9 @@
 Two models, and only two; intent is matched by regex, with no classifier model. The chat model is
 `models.chat` (`gemma3:12b`). Her replies to people can go to another, `models.replies`: `kaia-lora`
 is gemma3:12b with her persona LoRA merged in, the same size and context budget. Only one of the
-two fits in 12 GB, so Ollama swaps them when a reply follows other work (a few seconds, and the
-persona prefix is warmed again).
+two fits in 12 GB: other work (a quip, an opener, a night's dreams) evicts the replies model, and
+once that work has been quiet for 30 s `prompt_prefix.after_model_use` loads it back with the
+persona (about 5 s), so the background job pays the swap and the next reply does not.
 
 ## VRAM Allocation Strategy
 

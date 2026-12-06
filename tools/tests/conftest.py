@@ -106,6 +106,20 @@ def _her_day_per_test(monkeypatch, _her_day_file):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _no_replies_swap_back(monkeypatch):
+    """A test that starts the core tasks hands `prompt_prefix` a client to load
+    the replies model back with; no other test's model call may then queue one."""
+    try:
+        from utils.core import prompt_prefix   # Kaiacord only
+    except ImportError:
+        yield
+        return
+    monkeypatch.setattr(prompt_prefix, "_client", None)
+    monkeypatch.setattr(prompt_prefix, "_return_task", None)
+    yield
+
+
 def pytest_runtest_logstart(nodeid, location):
     if live_write_guard:
         live_write_guard.current_test = nodeid

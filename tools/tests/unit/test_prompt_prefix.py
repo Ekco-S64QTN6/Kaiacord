@@ -54,3 +54,63 @@ def test_a_failed_warm_up_is_not_an_error():
             assert await pp.warm(client, "m") is False
         assert pp._warming is False
     asyncio.run(scenario())
+
+
+def _replies_on(monkeypatch, replies="kaia-lora", chat="gemma3:12b"):
+    from utils.infrastructure.system.yaml_config import config
+    values = {"models.chat": chat, "models.replies": replies}
+    monkeypatch.setattr(config, "get_path", lambda key, default=None: values.get(key, default))
+    monkeypatch.setattr(pp, "_client", object())
+    monkeypatch.setattr(pp, "RETURN_AFTER_S", 0.05)
+
+
+def test_other_work_hands_the_card_back_to_the_replies_model_once_quiet(monkeypatch):
+    """Only one model fits: a quip or a night's dreams on the chat model evicts the
+    one people talk to, and the next reply paid the reload and a cold persona."""
+    from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
+    _replies_on(monkeypatch)
+    monkeypatch.setattr(ModelContextMonitor, "_current_model", "gemma3:12b")
+    warm = AsyncMock(return_value=True)
+    monkeypatch.setattr(pp, "warm", warm)
+
+    async def scenario():
+        first = pp.after_model_use("gemma3:12b")
+        await asyncio.sleep(0.02)
+        assert pp.after_model_use("gemma3:12b") is first      # a batch: one wait, reset
+        assert pp.after_model_use("nomic-embed-text-cpu") is None  # embeds on the CPU, evicts nothing
+        await first
+    asyncio.run(scenario())
+    warm.assert_awaited_once()
+    assert warm.await_args.args[1] == "kaia-lora"
+
+
+def test_no_swap_back_for_a_reply_one_model_or_a_reply_that_got_there_first(monkeypatch):
+    from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
+    warm = AsyncMock(return_value=True)
+    monkeypatch.setattr(pp, "warm", warm)
+    _replies_on(monkeypatch)
+    assert pp.after_model_use("kaia-lora") is None                       # the replies model itself
+    _replies_on(monkeypatch, replies="")
+    assert pp.after_model_use("gemma3:12b") is None                      # replies are on the chat model
+    _replies_on(monkeypatch)
+    monkeypatch.setattr(pp, "_client", None)
+    assert pp.after_model_use("gemma3:12b") is None                      # not started by the bot
+
+    _replies_on(monkeypatch)
+    monkeypatch.setattr(ModelContextMonitor, "_current_model", "kaia-lora")
+
+    async def scenario():
+        return await pp.after_model_use("gemma3:12b")
+    assert asyncio.run(scenario()) is False                              # a reply already loaded it
+    warm.assert_not_awaited()
+
+
+def test_the_gpu_guard_reports_each_model_it_ran(monkeypatch):
+    from utils.infrastructure.gpu import gpu_manager
+    seen = []
+    monkeypatch.setattr(pp, "after_model_use", lambda model: seen.append(model))
+
+    async def job():
+        return "done"
+    assert asyncio.run(gpu_manager.run_with_gpu_guard("gemma3:12b", job, task_id="t")) == "done"
+    assert seen == ["gemma3:12b"]

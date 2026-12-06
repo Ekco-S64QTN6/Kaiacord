@@ -79,6 +79,11 @@ async def run_with_gpu_guard(model_name: str, coro, task_id: str = None, priorit
             return result
         finally:
             gpu_semaphore.release()
+            try:
+                from utils.core import prompt_prefix
+                prompt_prefix.after_model_use(model_name)
+            except Exception:
+                pass
     finally:
         gpu_context_active.reset(token)
 
