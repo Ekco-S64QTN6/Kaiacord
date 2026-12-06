@@ -50,7 +50,8 @@ flowchart TD
    offers room carries none. Her beliefs reach the prompt only when the speaker's own words are
    about them.
 4. **Generation** uses two temperatures: 0.70 for conversation and 0.35 for answers grounded in
-   documents. A reply the guards reject is regenerated; if every attempt is rejected, the best one
+   documents. A reply is written by the replies model (her persona fine-tune, `kaia-lora`, when
+   `models.replies` names it); her own posts, dreams, extractions and summaries by the chat model. A reply the guards reject is regenerated; if every attempt is rejected, the best one
    is repaired and must pass the full pipeline on its own before it is used.
 
 ## What persists between conversations

@@ -96,12 +96,14 @@ social:
 When Kaia posts an idle quip in Discord, she also posts it to the platforms enabled for it under
 `unprompted:`. A quip is a line or two, or now and then several paragraphs, which Bluesky gets as a
 thread split between sentences. It starts from one of her own reflections or something she has said,
-never from anyone else's words, and is written for people who have seen none of that.
+never from anyone else's words, and is written for people who have seen none of that: what it
+retrieves holds nobody's chat lines or profile, and it is written by the chat model, not the
+replies model.
 
 ### Mention Replies
 At the configured polling interval, Kaia checks for mentions on both platforms. When found:
 1. Fetches the mention text and thread context (parent/root posts)
-2. Generates a response using her full AI persona pipeline (RAG, memory, persona)
+2. Generates a response using her full AI persona pipeline (RAG, memory, persona), on the replies model (`models.replies`)
 3. Replies in-thread
 
 ### Thread Safety

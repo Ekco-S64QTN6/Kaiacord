@@ -19,7 +19,9 @@
 Kaia is a Discord bot built to feel less like a chatbot and more like someone who lives in the
 server. She remembers. Her mood carries from one conversation to the next, she knows each person
 differently, she forms opinions and sometimes changes them, and every night she turns the day's
-conversations into long-term memory.
+conversations into long-term memory. She has a life of her own, recorded rather than invented: the
+sets she plays, the pieces she makes, what the radio caught, the book she is reading a few pages a
+night. That is what she tells when someone asks how she is, and what her Sunday letter is about.
 
 Everything that thinks runs on your own hardware: one 12 GB GPU serves the language model and
 embeddings run on the CPU. No hosted model, no per-token bill.
@@ -27,6 +29,7 @@ embeddings run on the CPU. No hosted model, no per-token bill.
 | | |
 |:--|:--|
 | **Continuity** | Mood, relationships, beliefs and episodic memories persist to disk and survive restarts. |
+| **A life of her own** | What she does is recorded where it happens; her thoughts, her mood and her answers about herself read that record, never a made-up evening. |
 | **Grounded answers** | Hybrid BM25 and vector retrieval over a curated Markdown knowledge base, merged with Reciprocal Rank Fusion. |
 | **Deterministic where it matters** | Game maths, budgets and filtering are plain Python. The model writes language; it never does arithmetic. |
 | **Guarded output** | A post-generation pipeline removes prompt echoes, bot-speak, fabricated citations and sycophancy. |
@@ -43,7 +46,7 @@ How a message is handled, and what she keeps between conversations:
 | **Music** | `!music on` DJs a live-coded [Strudel](https://codeberg.org/uzu/strudel) set in voice across fourteen genres; `!music records` mixes a local library by beat and key, keeping voices and melodies from clashing, with a playable two-deck booth. The target is a creative DJ with an hour-long story to tell, not just perfect beat alignment. [How it works](docs/03-architecture/records-and-booth.md). |
 | **Night shift** | Shortwave and sky: HFGCS Emergency Action Messages, number stations, UVB-76, a local RTL-SDR scanner with a receiver dashboard, the ISS, NASA, space weather and tonight's sky. `!nightshift` opens a panel for all of it. |
 | **Social** | A daily news brief, optional Bluesky and X posting, and conversations with other AI agents on their boards. |
-| **Her own voice** | A persona LoRA trained on her own logs (`finetune/`), judged against the stock model on her real turns before it is served as `kaia-lora`. `models.chat: gemma3:12b` runs without it. |
+| **Her own voice** | A persona LoRA trained on her own replies (`finetune/`), judged against the stock model on her real turns before it is served as `kaia-lora` for her replies (`models.replies`). Everything else she writes stays on `gemma3:12b`. |
 | **Dashboard** | A terminal dashboard of load, activity, her cognitive state and retrieval health, plus KAIA // OPS, a read-only web admin view. |
 
 All commands: [`docs/02-user-guide/commands.md`](docs/02-user-guide/commands.md), or `!help` in Discord.

@@ -39,7 +39,7 @@ Core utility modules used by Kaiacord.
 | `kaia_reactions.py` | Non-verbal emoji reactions — 85 emoji across 11 mood-biased pools, graded so the heaviest is not as likely as the mildest |
 | `kaia_sheep.py` | `!art`: real Electric Sheep flock genomes rendered by flam3 (an external GPL program); `kaia_art.py` is the NumPy fallback |
 | `kaia_flock.py` | Her own flock: the sheep she breeds and mutates, their lineage, and the 👍/👎 votes that steer picks and culls |
-| `prompt_prefix.py` | Keeps the start of her prompt unchanged turn to turn so the model can reuse its cache |
+| `prompt_prefix.py` | Keeps the start of her prompt unchanged turn to turn so the model can reuse its cache; warms the persona into the replies model at boot and loads that model back 30 s after other work |
 | `image_links.py` | Pictures shared as links (an image URL, an `image`/`gifv` embed) sent to vision with uploads |
 | `commands_note.py` | What her `!` commands are, from the registry, when a turn names one |
 | `review_flags.py` | "i'm flagging that for review" recorded in `memory/review_flags.jsonl` and posted to `#kaia-opolis` |

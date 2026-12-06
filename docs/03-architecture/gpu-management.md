@@ -12,16 +12,18 @@
 | **gemma3:12b** | Chat / Generation / Vision | GPU | 6.8 GiB weights; ~9.5 GiB loaded at 16,384 context (table below) |
 | **nomic-embed-text-cpu** | RAG Embeddings | CPU (`num_gpu: 0`) | 0 GB |
 
-Two models, and only two; intent is matched by regex, with no classifier model. The chat model is
+Two models on the card at most, one at a time; intent is matched by regex, with no classifier model. The chat model is
 `models.chat` (`gemma3:12b`). Her replies to people can go to another, `models.replies`: `kaia-lora`
 is gemma3:12b with her persona LoRA merged in, the same size and context budget. Only one of the
 two fits in 12 GB: other work (a quip, an opener, a night's dreams) evicts the replies model, and
 once that work has been quiet for 30 s `prompt_prefix.after_model_use` loads it back with the
-persona (about 5 s), so the background job pays the swap and the next reply does not.
+persona (about 5 s), so the background job pays the swap and the next reply does not. The
+warm-up waits its turn behind the GPU semaphore like any other call: the guard reports the model
+only after leaving its own context, so the task it starts does not count as already holding the GPU.
 
 ## VRAM Allocation Strategy
 
-Kaia is optimized for continuous presence on a single 12GB GPU. Unlike previous versions that swapped models in and out, the current architecture keeps the chat model permanently loaded and offloads all auxiliary inference to CPU.
+Kaia is optimized for continuous presence on a single 12GB GPU: one generation model is resident at a time and all auxiliary inference (embeddings, transcription) runs on the CPU. With `models.replies` unset the chat model never leaves; with it set, the two trade places as described above.
 
 ### 1. Residency Policy
 - **Chat Model** (`gemma3:12b`): Stays loaded in VRAM permanently — *provided every request asks

@@ -102,7 +102,10 @@ inference discarded, nothing delivered.
 ### 5 · Model warm pool
 
 Keeps the chat model (`models.chat`) resident in VRAM before the first message, and reloads it if
-an external process evicts it. All Ollama calls go through `gpu_memory_manager`
+an external process evicts it. When her replies are on another model (`models.replies`), the
+persona warm-up loads that one at boot, and after other work (a quip, an opener, the dreams) has
+been quiet for 30 s it is loaded back, so a reply does not wait for the swap
+(`prompt_prefix.after_model_use`). All Ollama calls go through `gpu_memory_manager`
 with a `GPUTaskPriority`, which is logged but does not reorder anything: the
 semaphore is first come, first served, so a chat turn queued behind a dream waits
 for it. See [`gpu-management.md`](gpu-management.md).
@@ -148,7 +151,8 @@ suffixed `.test`, so fixtures are never mistaken for production incidents.
    message names; each chunk is labelled by what it is (her conversation, her dream, her note, a
    document) — see [`rag-system.md`](rag-system.md)
 5. **Budget** — `optimize_context`
-6. **Generate** — up to 3 passes with salvage
+6. **Generate** — up to 3 passes with salvage, on the replies model (`models.replies`, or the chat
+   model when unset); a post of her own (`broadcast`, `overnight`, `letter`) on the chat model
 7. **Filter** — the guards above, then send
 
 ## See also

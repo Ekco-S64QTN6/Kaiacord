@@ -18,6 +18,11 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 | `unprompted.shared_gap_minutes` | `10` | Spacing between any two posts; a post held by it queues. |
 | `unprompted.per_source.<source>` | — | Per-source `min_interval_minutes` and `max_per_day`. |
 | `unprompted.bluesky.<name>` | `quip` only | Which kinds are also posted to Bluesky. |
+| `unprompted.letter_weekday` / `letter_time` | `6` / `11:00` | Her weekly letter: the day (0 = Monday, 6 = Sunday) and the hour it is first tried, for three hours, once a week. |
+| `mood.events` | empty | How far each thing that happens to her (a set, a piece, a vote, someone back after a week…) moves her mood; a kind left out keeps its default from `kaia_feelings.py`. |
+| `dream_mode.read_a_book` | `true` | She reads one book at a time, two passages a night, in order; her place is in `memory/reading.json`. |
+| `dream_mode.episodes` | `true` | After the dreams, a few concrete things that happened with each person she talked with in public, checked against that day's messages. |
+| `sky.surroundings` | `true` | The weather at her window (Open-Meteo, hourly) and the ISS passes she looks forward to, at `sky.location`. She is never told the place. |
 | `desires.gate_enabled` / `initiate_threshold` | `true` / `0.12` | Whether, and how readily, she speaks first. |
 | `bluesky.enabled` / `x_twitter.enabled` | `false` | Turns each integration on. Credentials alone do nothing. |
 | `sky.location` | unset | `"lat, lon"`; a city is enough. ISS passes and `!sky` need it. |
@@ -35,6 +40,7 @@ the chat model and its context.
 | Model | Role | Device | Memory |
 |:--|:--|:--:|:--|
 | `gemma3:12b` | Chat, narration, vision | GPU | about 9.1 GB at 24,576 context, 9.4 GB at 32,768 (q8_0 KV cache) |
+| `kaia-lora` (optional) | Her replies (`models.replies`) | GPU | the same as `gemma3:12b`; only one of the two is loaded at a time, and the replies model is loaded back 30 s after other work |
 | `nomic-embed-text-cpu` | Retrieval embeddings | CPU | about 500 MB of RAM |
 | faster-whisper `large-v3` | Radio transcription (int8) | CPU | about 2.3 GB of RAM while loaded; released after 15 idle minutes |
 

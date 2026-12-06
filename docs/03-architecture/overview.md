@@ -146,10 +146,12 @@ platform with its own prompt would sound like someone else.
 | Module | Purpose |
 |:-------|:--------|
 | `kaia_mood.py` | Persistent emotional state vector (valence/arousal/energy) with 6h decay |
-| `kaia_monologue.py` | Private thought stream from passive channel observation |
+| `kaia_monologue.py` | Private thought stream: channel observations, and about one in three about her own day |
+| `kaia_day.py` | Her day: one line per real experience (a set, a piece and its votes, a recording, a dream's source, the night's reading), written where it happens; what she tells when asked how she is |
+| `kaia_reading.py`, `kaia_feelings.py`, `kaia_episodes.py`, `kaia_surroundings.py`, `kaia_letter.py`, `kaia_home.py` | The book she reads in order, mood moved by what happens to her, concrete memories with each person, the weather and what's coming up, her Sunday letter, her apartment's standing facts — see [utils-reference](utils-reference.md) |
 | `kaia_proactive.py` | Autonomous conversation initiation (10 candidate sources plus the absence check, gated by `kaia_desires`) |
 | `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post) |
-| `memory_anchors.py` | Dream-extracted thematic anchors (100-cap) for cross-session callbacks |
+| `memory_anchors.py` | Dream-extracted thematic anchors and nightly episodes (100-cap) for cross-session callbacks |
 | `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock) |
 | `kaia_presence.py` | Mood-aware Discord status driven by emotional arc + engagement |
 | `bot_state.py` | Relationship stages (stranger→inner_circle), 100-cap beliefs, user dossiers |

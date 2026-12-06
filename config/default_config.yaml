@@ -787,7 +787,8 @@ music:
   enabled: true
 
   # Which genre `!music on` starts with when none is named. One of:
-  # ambient, berlinschool, drumnbass, dub, house, lofi, synthwave, techno, trance
+  # acid, ambient, berlinschool, breakbeat, deephouse, drumnbass, dub, house,
+  # lofi, psytrance, synthwave, techno, trance, triphop
   default_genre: ambient
 
   # One stream at a time. Each session is a browser plus an ffmpeg capture.
@@ -834,9 +835,10 @@ music:
   # Render ahead of Discord's voice callback to absorb brief CPU/GIL stalls.
   # Frames are 20 ms each; 15 frames buffer about 300 ms (clamped to 3–50).
   records_audio_buffer_frames: 15
-  # Kaia rides the mixer through a set — gain staging, trading mids and a bass
-  # kill in long blends, EQ gestures into phrases alone — phrase-locked, deeper
-  # with her energy. The booth's HANDS button toggles it for the set.
+  # Kaia rides the mixer through a set — gain staging and trading the hats in
+  # long blends, the old record's air eased back into the swap, EQ gestures
+  # into phrases alone — phrase-locked, deeper with her energy. The booth's
+  # HANDS button toggles it for the set.
   records_kaia_hands: true
   # A record that clashes in key with the one on air, and fits a semitone up
   # or down, is shifted that semitone (rubberband) as it comes in.
@@ -850,8 +852,8 @@ music:
   # when a set starts. `!music booth` reopens it.
   dj_dashboard: true
   dj_dashboard_port: 47431
-  # The browser the booth opens in (a path or command). Empty: an installed
-  # Chrome, Chromium, Brave or Edge, else Playwright's Chromium.
+  # The browser the booth opens in (a path or command). Empty: the first
+  # installed of Chromium, Brave, Chrome and Edge, else Playwright's Chromium.
   dj_browser: ""
 
 # ============================================================================
