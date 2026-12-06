@@ -11,6 +11,10 @@ amount; the mood's own decay brings it back toward her baseline.
 
 The amounts are the owner's: `mood.events` in the config overrides any of the
 defaults below, kind by kind. Word sentiment still moves her too.
+
+The same thing again soon after moves her less: each kind felt within the
+mood's half-life halves the next one of that kind. A night of a dozen short
+sets at the mixer otherwise pinned her valence at its ceiling for hours.
 """
 from __future__ import annotations
 
@@ -32,6 +36,22 @@ DEFAULTS = {
 
 #: No single event moves either dimension further than this.
 MAX_STEP = 0.3
+#: An event of a kind felt within this long moves her half as much as the one
+#: before it (the mood's half-life).
+HABITUATION_S = 6 * 3600
+
+#: kind -> when each of the recent ones was felt (this process only).
+_felt_at: dict = {}
+
+
+def habituation(kind: str, now: Optional[float] = None) -> float:
+    """The share of its amount the next `kind` moves her: 1, 0.5, 0.25… for
+    each of that kind felt in the last HABITUATION_S. Counts this one."""
+    import time
+    now = time.time() if now is None else now
+    recent = [t for t in _felt_at.get(kind, []) if 0 <= now - t < HABITUATION_S]
+    _felt_at[kind] = recent + [now]
+    return 0.5 ** len(recent)
 
 
 def _table(config=None) -> dict:
@@ -71,6 +91,9 @@ def felt(kind: str, detail: Optional[dict] = None) -> None:
         v, a = appraise(kind, detail)
         if not (v or a):
             return
+        key = ("vote_up" if (detail or {}).get("up", True) else "vote_down") if kind == "vote" else kind
+        share = habituation(key)
+        v, a = v * share, a * share
         from utils.core.kaia_mood import emotional_arc
         emotional_arc.feel(v, a, reason=kind)
     except Exception as e:

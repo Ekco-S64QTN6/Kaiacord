@@ -69,3 +69,27 @@ def test_nothing_recorded_is_said_and_no_subject_is_suggested(tmp_path, monkeypa
     # Told to fall back on "shifts in interest regarding systems or technical
     # curiosity", it wrote of looking over old notes she never opened.
     assert "technical curiosity" not in prompt
+
+
+def test_a_busy_night_shows_every_kind_and_says_it_is_a_selection(tmp_path, monkeypatch):
+    from utils.core.kaia_dream import identity_record_block
+    monkeypatch.chdir(tmp_path)
+    now = time.time()
+    kaia_day.record("art", 'made a piece called "echo"', now=now - 30 * 3600)
+    for i in range(12):                                   # a night at the mixer
+        kaia_day.record("set", f"played {i + 2} records for {i + 5} minutes", now=now - 20 * 3600 + i * 600)
+    kaia_day.record("book", "read on in Neuromancer by William Gibson, about 19% through",
+                    detail={"book": "Neuromancer by William Gibson"}, now=now - 3 * 3600)
+    kaia_day.record("book", "read on in Neuromancer by William Gibson, about 37% through",
+                    detail={"book": "Neuromancer by William Gibson"}, now=now - 3 * 3600 + 60)
+    for i in range(6):
+        kaia_day.record("dream", "dreamed on old conversations", now=now - 2 * 3600 + i)
+    block = identity_record_block(now)
+    # Cut on the newest eight, the dreams and the book filled it: no sets, no
+    # piece, and "nothing else happened".
+    assert 'made a piece called "echo"' in block
+    assert block.count("played ") == 3
+    assert "about 37% through" in block and "about 19%" not in block
+    assert block.count("dreamed on old conversations") == 1
+    assert "the main things, and 9 more of the same kinds; nothing of any other kind happened" in block
+    assert "all of it" not in block

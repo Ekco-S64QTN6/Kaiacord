@@ -26,23 +26,47 @@ from utils.core.written_style import (sanitize_repetitive_starts as _sanitize_re
 
 #: How far back the identity journal's record of her own days reaches.
 IDENTITY_RECORD_HOURS = 48
+#: Lines of each kind, and in all, the journal is shown. A busy night holds a
+#: dozen sets and as many dreams; a cut on the newest alone dropped whole kinds.
+IDENTITY_RECORD_PER_KIND = 3
+IDENTITY_RECORD_LINES = 10
 
 
 def identity_record_block(now: float | None = None) -> str:
     """What she did in the last two days, from her record (`kaia_day`), for the
     identity journal's prompt. Nothing recorded says so: the journal must not
-    fill the gap with an invented evening."""
-    lines: list = []
+    fill the gap with an invented evening. Every kind she did is shown; a
+    repeated line, or an older place in the same book, is not a second thing."""
+    shown: list = []
+    more = 0
     try:
         from utils.core import kaia_day
-        lines = [e.line for e in kaia_day.recent(IDENTITY_RECORD_HOURS, now)
-                 if e.kind not in kaia_day.ABOUT_OTHERS][:8]
+        seen, per_kind = set(), {}
+        for e in kaia_day.recent(IDENTITY_RECORD_HOURS, now):          # newest first
+            if e.kind in kaia_day.ABOUT_OTHERS:
+                continue
+            book = (e.detail or {}).get("book") if e.kind == "book" else None
+            same = ("book", book) if book else (e.kind, e.line)
+            if same in seen:
+                continue
+            seen.add(same)
+            per_kind.setdefault(e.kind, []).append(e.line)
+        # One of each kind first, so no kind is cut for another's volume.
+        for depth in range(IDENTITY_RECORD_PER_KIND):
+            for lines in per_kind.values():
+                if depth < len(lines) and len(shown) < IDENTITY_RECORD_LINES:
+                    shown.append(lines[depth])
+        more = sum(len(lines) for lines in per_kind.values()) - len(shown)
     except Exception:
         pass
-    if not lines:
+    if not shown:
         return "WHAT YOU DID IN THE LAST TWO DAYS: nothing is recorded.\n\n"
+    if more:
+        return ("WHAT YOU DID IN THE LAST TWO DAYS (the main things, and "
+                f"{more} more of the same kinds; nothing of any other kind happened):\n"
+                + "\n".join(f"- {line}" for line in shown) + "\n\n")
     return ("WHAT YOU DID IN THE LAST TWO DAYS (all of it; nothing else happened):\n"
-            + "\n".join(f"- {line}" for line in lines) + "\n\n")
+            + "\n".join(f"- {line}" for line in shown) + "\n\n")
 
 class DreamEngine:
     # Growth log path — append-only JSONL ledger for tracking character evolution

@@ -176,3 +176,21 @@ def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
     assert len(seen) == 3                                   # the passages took two of the three places
     assert [k for k, _ in recorded].count("book") == 2 and [k for k, _ in recorded].count("dream") == 1
     assert json.loads(state.read_text())["offset"] > 0
+
+
+def test_the_same_thing_again_soon_moves_her_less(monkeypatch):
+    moved = []
+    import utils.core.kaia_mood as kaia_mood
+    monkeypatch.setattr(kaia_mood.emotional_arc, "feel", lambda v, a, reason="": moved.append(v))
+    monkeypatch.setattr(kaia_feelings, "_felt_at", {})
+    clock = [1_000_000.0]
+    monkeypatch.setattr("time.time", lambda: clock[0])
+    for _ in range(12):                                   # a night of short sets at the mixer
+        kaia_feelings.felt("set", {})
+        clock[0] += 300
+    kaia_feelings.felt("vote", {"up": True})              # another kind is felt in full
+    assert moved[0] == pytest.approx(0.10) and moved[1] == pytest.approx(0.05)
+    assert sum(moved[:12]) < 0.2 and moved[12] == pytest.approx(0.08)
+    clock[0] += kaia_feelings.HABITUATION_S              # after a quiet half-life, in full again
+    kaia_feelings.felt("set", {})
+    assert moved[-1] == pytest.approx(0.10)
