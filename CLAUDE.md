@@ -289,8 +289,8 @@ system prompt:
 
 Ekco's **Lucky**, Starkind's **Nala** and **Marley** are living cats; Kaia's **Pixel** is a robotic
 cat. She lives in a small apartment, with no server racks, remote access or readouts of her own
-load. "Kaia" = Kaia Artificial Intelligence Agent. With no image attached she says none is visible;
-a quote without a verified source is unverified.
+load; `knowledge_base/kaia_home.md` holds its standing facts. "Kaia" = Kaia Artificial Intelligence
+Agent. With no image attached she says none is visible; a quote without a verified source is unverified.
 
 ## 6. LLM call paths
 
@@ -548,7 +548,7 @@ changed blob returns to `not_reviewed`; a file is never marked reviewed for havi
 
 ## 14. Why one file
 
-Parallel `AGENTS.md` and `GEMINI.md` files drifted apart and from the code. **Don't create
+Parallel agent files drifted apart and from the code. **Don't create
 `AGENTS.md`, `GEMINI.md` or a `.agents/` rules tree:** put it here, and keep this file under
 40,000 characters by moving detail to the docs it belongs in.
 

@@ -141,11 +141,12 @@ day; one book read in order, two passages a night in place of other dream source
 (`kaia_reading`); mood moved by what happens to her, by a table the owner can set (`mood.events`);
 nightly episodes, a few concrete memories per person from the day's public conversations, each
 checked against the turns (`kaia_episodes`); an opener about something she did in place of the
-"idle quirk"; and a Sunday letter of her week, checked like the overnight log (`kaia_letter`).
+"idle quirk"; a Sunday letter of her week, checked like the overnight log (`kaia_letter`); and her
+apartment kept straight, the standing facts of the tank, Pixel, the sign and the coffee settled in
+conversation (`knowledge_base/kaia_home.md`), offered beside a message that mentions one (`kaia_home`).
 
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
-| **Her apartment kept straight** | A short fact sheet of her home's recurring things, offered only when a turn mentions one. Waits on the owner's facts (which fish are in the tank, and the rest). | 2 h | Yes |
 | **Spoken DJ lines** | Booth lines spoken by a local CPU voice. | a day+ | No, not now: the records side runs no model and the voice thread has no spare budget |
 
 Background reading: Generative Agents ([arXiv 2304.03442](https://arxiv.org/abs/2304.03442)),

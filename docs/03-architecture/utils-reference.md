@@ -60,6 +60,7 @@ Core utility modules used by Kaiacord.
 | `kaia_episodes.py` | Nightly, a few concrete things that happened with each person she talked with in public, checked against that day's turns and kept as person-bound anchors |
 | `kaia_letter.py` | Her Sunday letter: the week from her day, drafted through the pipeline; a number no fact holds rejects the draft |
 | `kaia_desires.py` | Needs vector (social/intellectual/creative/rest) driving whether she initiates |
+| `kaia_home.py` | Her apartment kept straight: the section of `knowledge_base/kaia_home.md` (the tank, Pixel, the sign, the coffee, the desk, the bar) a message mentions goes beside it as a note |
 | `kaia_monologue.py` | Private thought stream: channel observations, and about one in three about her own day (`kaia_day`) |
 | `kaia_proactive.py` | Autonomous conversation initiation (10-source trigger engine, gated by `kaia_desires`); opener deduplication uses the first 16 punctuation-normalized lexical words over a one-hour, channel-aware window |
 | `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post) |

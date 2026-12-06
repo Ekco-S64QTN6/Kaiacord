@@ -43,7 +43,7 @@ RELATED_TESTS = {
         "tools/tests/unit/test_fast_vector_query.py",
         "tools/tests/unit/test_rag_retrieval_method_scope.py",
     ),
-    "utils/core/kaia_rag_indexer.py": ("tools/tests/unit/test_rag_index_hygiene.py", "tools/tests/unit/test_rag_persistence_concurrency.py", "tools/tests/unit/test_rag_persistence_safety.py"),
+    "utils/core/kaia_rag_indexer.py": ("tools/tests/unit/test_rag_index_hygiene.py", "tools/tests/unit/test_rag_persistence_concurrency.py", "tools/tests/unit/test_rag_persistence_safety.py", "tools/tests/unit/test_kaia_home.py"),
     "utils/core/rag_executor.py": ("tools/tests/unit/test_rag_executor_lifecycle.py",),
     "utils/core/rag_persistence_lock.py": ("tools/tests/unit/test_rag_persistence_concurrency.py",),
     "utils/core/kaia_proactive.py": ("tools/tests/unit/test_proactive_dedup.py", "tools/tests/unit/test_kaia_day.py"),
@@ -235,7 +235,8 @@ RELATED_TESTS = {
     "utils/core/kaia_monologue.py": ("tools/tests/unit/test_monologue_observation.py",
                                      "tools/tests/unit/test_kaia_day.py"),
     "utils/core/kaia_mood.py": ("tools/tests/unit/test_kaia_reading.py",),
-    "utils/core/grounding_notes.py": ("tools/tests/unit/test_kaia_day.py",),
+    "utils/core/grounding_notes.py": ("tools/tests/unit/test_kaia_day.py", "tools/tests/unit/test_kaia_home.py"),
+    "knowledge_base/kaia_home.md": ("tools/tests/unit/test_kaia_home.py",),
     "utils/radio/log.py": ("tools/tests/unit/test_kaia_day.py",),
     "utils/core/conversation_beliefs.py": ("tools/tests/unit/test_conversation_beliefs.py",),
     "utils/core/relationship_manager.py": (

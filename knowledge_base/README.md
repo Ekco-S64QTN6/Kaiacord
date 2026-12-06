@@ -17,7 +17,10 @@ Everything Kaia can retrieve, plus the staging areas that she cannot.
 | `runtime/` | What the running bot wrote: `snapshots/`, conversations saved by `!snapshot`, retrieved labelled as a conversation snapshot (`system_logs/` is retired — `!sysmon` writes `memory/sysmon/`, which is not indexed) | timestamped |
 
 `kaia_persona.md` sits at the root and is special — the persona is never
-truncated and never indexed as a document.
+truncated and never indexed as a document. `kaia_home.md` beside it holds her
+apartment's standing facts (the tank, Pixel, the sign, the coffee); a message
+that mentions one gets that section beside it (`utils/core/kaia_home.py`), and
+it is never indexed either.
 
 ## Not indexed
 

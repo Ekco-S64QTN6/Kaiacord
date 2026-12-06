@@ -126,4 +126,9 @@ def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given:
         notes.append(kaia_day.status_note(own_words, now))
     except Exception:
         pass
+    try:
+        from utils.core import kaia_home
+        notes.append(kaia_home.home_note(own_words))
+    except Exception:
+        pass
     return "\n".join(n for n in notes if n)

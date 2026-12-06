@@ -755,7 +755,10 @@ class RAGIndexerMixin:
                 # Folder guides: the layout doc and the per-person indexes
                 # build_user_folder_index writes (file tables, link lists) are
                 # for someone browsing the tree, not for retrieval.
-                or os.path.basename(n) == "README.md")
+                or os.path.basename(n) == "README.md"
+                # Her home's standing facts: offered beside a message that
+                # mentions one (kaia_home), never retrieved as a document.
+                or n.endswith("knowledge_base/kaia_home.md"))
 
     @staticmethod
     def _is_excluded_dir(p: str) -> bool:
