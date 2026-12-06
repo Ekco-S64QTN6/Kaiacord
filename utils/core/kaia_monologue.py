@@ -2,8 +2,10 @@
 Inner Monologue System
 ======================
 
-A rolling buffer of private one-sentence observations Kaia makes about
-channel activity. The buffer remains available to the dedicated unprompted
+A rolling buffer of private one-sentence thoughts: observations of channel
+activity and, about one in three (or whenever the room has nothing new), a
+thought about something from her own day (`kaia_day`) she hasn't thought about
+yet. The buffer remains available to the dedicated unprompted
 system (utils/core/unprompted.py), which can post thoughts to #kaia-opolis
 when `unprompted.sources.monologue` is on. It is deliberately not injected
 into direct replies: the observations span server channels and may have no
@@ -35,7 +37,7 @@ class Thought:
     """A single inner monologue entry."""
     text: str
     timestamp: float
-    source: str = ""  # "channel_observation"
+    source: str = ""  # "channel_observation" or "own_life"
 
 
 class InnerMonologue:
@@ -74,6 +76,7 @@ class InnerMonologue:
         # Cooldown guard
         if now - self._last_generated < self.COOLDOWN_SECONDS:
             return None
+        self._client, self._model = ollama_client, chat_model
 
         # Collect recent messages across all channels. Two properties matter:
         #
@@ -130,16 +133,20 @@ class InnerMonologue:
         collected.sort(key=lambda pair: pair[0])
         recent_messages = [text for _, text in collected]
 
-        if not recent_messages:
-            return None
-
         # Has she already thought about exactly this? Compared on content, not
         # on `len(recent_messages)`: a count treats two different conversations
         # of the same size as unchanged, and one unchanged conversation as new
         # the moment a single message shifts the total.
         window = recent_messages[-8:]
         fingerprint = hashlib.sha256("\n".join(window).encode("utf-8")).hexdigest()
-        if fingerprint == self._last_window_fingerprint:
+        room_is_new = bool(window) and fingerprint != self._last_window_fingerprint
+
+        # Something from her own day she hasn't thought about yet: about one
+        # thought in three, or any time the room has nothing new.
+        own = await asyncio.to_thread(self._own_life_pick, now)
+        if own is not None and (not room_is_new or self._one_in(3)):
+            return await self._think_about(own, now)
+        if not room_is_new:
             return None
 
         context_block = "\n".join(window)
@@ -175,90 +182,136 @@ class InnerMonologue:
             "Your thought:"
         )
 
+        raw = await self._generate(prompt)
+        if raw:
+            from utils.core import pronouns as _pronouns
+            raw = _pronouns.settle(raw, {t.split(":", 1)[0] for t in window if ":" in t})
+        kept = await self._keep(raw, now, "channel_observation")
+        if kept:
+            # Marked as thought about only once there is a thought. Set before
+            # the call, a timeout meant the same conversation was never tried again.
+            self._last_window_fingerprint = fingerprint
+        # Delivery is the task's job, not this module's: the text is returned
+        # and the monologue task airs it in #kaia-opolis.
+        return kept
+
+    @staticmethod
+    def _one_in(n: int) -> bool:
+        import secrets
+        return secrets.randbelow(n) == 0
+
+    def _thought_about(self) -> set:
+        """Keys of the experiences her recent thoughts were about."""
+        keys = set()
+        try:
+            with open(self.LOG_PATH, encoding="utf-8") as f:
+                for line in f.readlines()[-400:]:
+                    if '"about"' in line:
+                        try:
+                            keys.add(json.loads(line).get("about"))
+                        except ValueError:
+                            continue
+        except OSError:
+            pass
+        return keys
+
+    def _own_life_pick(self, now: float):
+        """(key, fact) for something of her own she hasn't thought about yet:
+        the weightiest thing from her last day (`kaia_day`), else something
+        coming up or weather worth noticing (`kaia_surroundings`); or None."""
+        try:
+            from utils.core import kaia_day
+            done = self._thought_about()
+            for e in kaia_day.highlights(24.0, 8, now, exclude=kaia_day.ABOUT_OTHERS):
+                if e.key not in done:
+                    return e.key, f"Something from your own day: {kaia_day.when(e.ts, now)}, you {e.line}."
+            from utils.core import kaia_surroundings
+            for key, line in kaia_surroundings.ahead(now):
+                if key not in done:
+                    return key, f"Something coming up: {line}."
+            w = kaia_surroundings.weather(now)
+            if w and w["code"] >= 45:                    # fog, rain, snow, a storm: not a plain sky
+                key = f"weather:{time.strftime('%Y%m%d', time.localtime(now))}:{w['code']}"
+                if key not in done:
+                    return key, f"Right now {kaia_surroundings.weather_line(now)}."
+        except Exception as e:
+            log_debug(f"Her day unavailable to the monologue (non-fatal): {e}")
+        return None
+
+    async def _think_about(self, own, now: float) -> Optional[str]:
+        """One private thought about something of her own: `own` is (key, fact)."""
+        key, fact = own
+        prompt = (
+            f"You are Kaia. {fact}\n\n"
+            "Generate ONE brief internal thought about it: how it sits with you, or what it "
+            "makes you want to do. This is your private inner monologue, not a message to send.\n\n"
+            "Rules:\n"
+            "- One sentence only, lowercase, no quotes\n"
+            "- Be specific, and add nothing that isn't in what you were told\n"
+            "- No roleplay asterisks, no headers, no labels\n"
+            "- You MUST write in the first person ('i', 'my'). Never refer to yourself or Kaia in the third person ('she', 'her').\n"
+            "Your thought:"
+        )
+        raw = await self._generate(prompt)
+        if not raw:
+            return None
+        return await self._keep(raw, now, "own_life", about=key)
+
+    async def _generate(self, prompt: str) -> Optional[str]:
+        """The model's thought for `prompt`, cleaned, or None. Never raises."""
         try:
             from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager, GPUTaskPriority, chat_options, voice_sampling
-
             messages = [{"role": "user", "content": prompt}]
-
-            async def _run_thought():
-                return await ollama_client.chat(
-                    model=chat_model,
-                    messages=messages,
-                    options=chat_options(temperature=0.9, num_predict=self.MAX_TOKENS, **voice_sampling()),
-                    keep_alive=-1,
-                )
 
             async def _think():
                 resp = await gpu_memory_manager.run_with_gpu_guard(
-                    model_name=chat_model,
-                    priority=GPUTaskPriority.CHAT,
-                    coro=lambda: asyncio.wait_for(_run_thought(), timeout=30.0),
+                    model_name=self._model, priority=GPUTaskPriority.CHAT,
+                    coro=lambda: asyncio.wait_for(self._client.chat(
+                        model=self._model, messages=messages,
+                        options=chat_options(temperature=0.9, num_predict=self.MAX_TOKENS, **voice_sampling()),
+                        keep_alive=-1), timeout=30.0),
                     task_id=f"monologue_{uuid.uuid4().hex[:8]}",
                 )
                 return resp["message"]["content"].strip()
 
             raw = await _think()
-            # 37% of her last 200 thoughts opened "i wonder if". Her own last few
-            # are not in the prompt, so nothing there can steer away from it.
             from utils.social.social_response_generator import opening, repeats_opening
             if repeats_opening(raw, [t.text for t in self._buffer]):
                 messages[0]["content"] = f"{prompt} (not opening on \"{opening(raw)}\")"
                 raw = await _think()
-
-            # Basic cleanup
             raw = raw.strip('"\'')
-            if raw.startswith("Kaia:") or raw.startswith("kaia:"):
+            if raw.lower().startswith("kaia:"):
                 raw = raw[5:].strip()
-
-            # Harden output to enforce persona consistency
             from utils.core.response_filter import BotSpeakFilter
-            raw = BotSpeakFilter.harden(raw)
-
-            # Plain English. The model reaches for curly quotes and em dashes,
-            # nothing downstream folded them, and `json.dumps` escapes them —
-            # which is why this log read "bradzax\u2019s".
             from utils.core.sanitizer import to_plain_english
-            raw = to_plain_english(raw)
-            from utils.core import pronouns as _pronouns
-            raw = _pronouns.settle(raw, {t.split(":", 1)[0] for t in window if ":" in t})
-
-            if raw and len(raw) > 10:
-                thought = Thought(text=raw, timestamp=now, source="channel_observation")
-                self._buffer.append(thought)
-                self._last_generated = now
-                # Marked as thought about only once there is a thought. Set
-                # before the call, a timeout meant the same conversation was
-                # never tried again.
-                self._last_window_fingerprint = fingerprint
-
-                # Persist thought to monologue log file
-                try:
-                    def _write_log():
-                        self.LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-                        log_entry = {
-                            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
-                            "epoch": now,
-                            "source": thought.source,
-                            "thought": thought.text
-                        }
-                        with open(self.LOG_PATH, "a", encoding="utf-8") as f:
-                            f.write(json.dumps(log_entry) + "\n")
-                    await asyncio.to_thread(_write_log)
-                except Exception as ex:
-                    log_debug(f"Failed to persist inner monologue (non-fatal): {ex}")
-
-                log_info(f"🧠 Inner monologue: {raw[:80]}...")
-                # Delivery is the task's job, not this module's — everything
-                # that reaches Discord goes through background_tasks. The text
-                # is returned; the monologue task airs it in #kaia-opolis.
-                return raw
-
+            return to_plain_english(BotSpeakFilter.harden(raw))
         except asyncio.TimeoutError:
             log_debug("Monologue generation timed out (non-fatal)")
         except Exception as e:
             log_debug(f"Monologue generation failed (non-fatal): {e}")
-
         return None
+
+    async def _keep(self, raw: str, now: float, source: str, about: str = "") -> Optional[str]:
+        """Buffer, persist and return a thought; None if it is too short to be one."""
+        if not raw or len(raw) <= 10:
+            return None
+        thought = Thought(text=raw, timestamp=now, source=source)
+        self._buffer.append(thought)
+        self._last_generated = now
+        try:
+            def _write_log():
+                self.LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+                entry = {"timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
+                         "epoch": now, "source": source, "thought": raw}
+                if about:
+                    entry["about"] = about
+                with open(self.LOG_PATH, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(entry) + "\n")
+            await asyncio.to_thread(_write_log)
+        except Exception as ex:
+            log_debug(f"Failed to persist inner monologue (non-fatal): {ex}")
+        log_info(f"🧠 Inner monologue ({source}): {raw[:80]}...")
+        return raw
 
     def get_injection(self) -> str:
         """Return formatted monologue entries for system prompt injection.

@@ -1,0 +1,228 @@
+"""Her day: what she really did, recorded where it happens and read back."""
+import json
+from datetime import datetime
+
+import pytest
+
+from utils.core import kaia_day
+
+
+@pytest.fixture
+def day(tmp_path, monkeypatch):
+    log = tmp_path / "growth_log.jsonl"
+    monkeypatch.setattr(kaia_day, "_path", lambda: str(log))
+    kaia_day._cache.clear()
+    import utils.core.kaia_feelings as feelings
+    monkeypatch.setattr(feelings, "felt", lambda kind, detail: None)
+    return log
+
+
+def at(text):
+    return datetime.strptime(text, "%Y-%m-%d %H:%M").timestamp()
+
+
+def test_an_experience_reads_back_as_recorded(day):
+    now = at("2026-12-06 10:00")
+    kaia_day.record("radio", "recorded E11 on 14410 kHz.", people=(), now=now - 3600)
+    got = kaia_day.recent(24, now)
+    assert [(e.kind, e.line) for e in got] == [("radio", "recorded E11 on 14410 kHz")]
+    row = json.loads(day.read_text())
+    assert row["type"] == "experience" and row["summary"] == "i recorded E11 on 14410 kHz."
+
+
+def test_unknown_kinds_and_empty_lines_are_not_recorded(day):
+    kaia_day.record("telepathy", "read a mind")
+    kaia_day.record("set", "   ")
+    assert not day.exists() or day.read_text() == ""
+
+
+def test_a_write_that_fails_does_not_raise(tmp_path, monkeypatch):
+    monkeypatch.setattr(kaia_day, "_path", lambda: str(tmp_path / "missing" / "\0bad"))
+    kaia_day.record("radio", "recorded E11")          # no exception
+
+
+def test_sets_and_pieces_come_from_creation_events_without_names(day):
+    now = at("2026-12-06 10:00")
+    rows = [
+        {"type": "creation", "kind": "music", "title": "a records set", "ts": now - 600,
+         "summary": "[i played records in General for 10 minutes; Ekco listened.]",
+         "detail": {"kind": "records", "minutes": 9.6, "records": ["French 79 — Hometown", "Air — La Femme"],
+                    "listeners": ["Ekco"]}},
+        {"type": "creation", "kind": "art", "title": "echo", "summary": "[i made a piece called \"echo\".]",
+         "ts": now - 1200},
+        {"type": "belief_formed", "topic": "x", "position": "y", "ts": now - 60},
+    ]
+    day.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    got = kaia_day.recent(24, now)
+    assert [(e.kind, e.line) for e in got] == [
+        ("set", "played 2 records for 10 minutes, starting with Hometown by French 79"),
+        ("art", 'made a piece called "echo"'),
+    ]
+    assert got[0].people == ("Ekco",) and "Ekco" not in got[0].line
+
+
+def test_highlights_take_one_of_each_kind_weightiest_first(day):
+    now = at("2026-12-06 10:00")
+    for kind, line, ago in (("dream", "dreamed on Dune", 1), ("dream", "dreamed on Snow Crash", 2),
+                            ("radio", "recorded E11", 5), ("vote", "had a piece voted up", 3)):
+        kaia_day.record(kind, line, now=now - ago * 3600)
+    got = kaia_day.highlights(24, 3, now)
+    assert [e.kind for e in got] == ["radio", "vote", "dream"]
+    assert got[2].line == "dreamed on Dune"
+
+
+@pytest.mark.parametrize("then, now, said", [
+    ("2026-12-06 09:30", "2026-12-06 10:00", "just now"),
+    ("2026-12-06 08:50", "2026-12-06 10:00", "an hour ago"),
+    ("2026-12-06 07:00", "2026-12-06 15:00", "this morning"),
+    ("2026-12-06 02:00", "2026-12-06 10:00", "last night"),
+    ("2026-12-05 23:00", "2026-12-06 10:00", "last night"),
+    ("2026-12-05 23:00", "2026-12-06 02:30", "earlier tonight"),
+    ("2026-12-05 02:00", "2026-12-06 10:00", "the night before last"),
+    ("2026-12-05 14:00", "2026-12-06 10:00", "yesterday afternoon"),
+    ("2026-12-02 14:00", "2026-12-06 10:00", "4 days ago"),
+])
+def test_when_says_it_the_way_a_person_would(then, now, said):
+    assert kaia_day.when(at(then), at(now)) == said
+
+
+@pytest.mark.parametrize("words", [
+    "how are you", "kaia how are you doing today?", "what have you been up to", "what did you do last night",
+    "how was your day", "hey, what are you up to?", "wyd", "how's your weekend going",
+])
+def test_a_status_question_gets_her_real_day(day, words):
+    now = at("2026-12-06 10:00")
+    kaia_day.record("radio", "recorded E11 on 14410 kHz", now=now - 7 * 3600)
+    note = kaia_day.status_note(words, now)
+    assert note.startswith("[what you've really done lately") and "you recorded E11 on 14410 kHz" in note
+
+
+@pytest.mark.parametrize("words", ["how are you supposed to fix this", "how are you going to do that",
+                                   "what is up with the server", "tell me about neuromancer", "i'm doing well"])
+def test_other_messages_get_no_note(day, words):
+    now = at("2026-12-06 10:00")
+    kaia_day.record("radio", "recorded E11", now=now - 3600)
+    assert kaia_day.status_note(words, now) == ""
+
+
+def test_nothing_done_means_no_note(day, monkeypatch):
+    import utils.core.kaia_reading as reading
+    monkeypatch.setattr(reading, "progress_line", lambda: "")
+    assert kaia_day.status_note("how are you", at("2026-12-06 10:00")) == ""
+
+
+def test_the_status_note_leaves_out_who_came_back(day):
+    now = at("2026-12-06 10:00")
+    kaia_day.record("return", "saw someone come back after 9 days away", people=("Starkind",), now=now - 600)
+    kaia_day.record("art", 'made a piece called "echo"', now=now - 900)
+    note = kaia_day.status_note("how are you", now)
+    assert "came back" not in note and "Starkind" not in note and "echo" in note
+
+
+@pytest.mark.parametrize("path, title, people", [
+    ("books/Book - Snow Crash by Neal Stephenson.md", "Snow Crash by Neal Stephenson", ()),
+    ("user_logs/Starkind_519557167779676160/interactions_202611_archive.md", "old conversations", ("Starkind",)),
+    ("news/archive/news_brief_20261027.md", "the news from 27 October", ()),
+    ("transcripts/Transcript - Linux Update October 2026.md", "Linux Update October 2026", ()),
+])
+def test_a_dream_names_its_source_plainly(path, title, people):
+    assert kaia_day.source_title(path) == (title, people)
+
+
+def test_a_kept_recording_is_part_of_her_day_once(day, tmp_path, monkeypatch):
+    from utils.radio import log as radio_log
+    monkeypatch.setattr(radio_log, "log_path", lambda: tmp_path / "log.json")
+    monkeypatch.setattr(radio_log, "prune_clips", lambda: None)
+    entry = {"id": "x1", "kind": "numbers", "station": "E11", "khz": 14410.0,
+             "receiver_location": "Heppen, Limburg, Belgium"}
+    radio_log.add(entry)
+    radio_log.add(dict(entry, posted=True))          # the same recording, written again
+    lines = [json.loads(r) for r in day.read_text().splitlines()]
+    assert [r["line"] for r in lines] == ["recorded E11 on 14410 kHz, through a receiver in Heppen, Limburg, Belgium"]
+
+
+def test_the_scanner_night_comes_from_its_own_ledger(monkeypatch):
+    import types
+    rows = [{"freq_hz": 146_860_000, "kind": "voice", "ts": 100.0},
+            {"freq_hz": 146_860_000, "kind": "data", "ts": 200.0},
+            {"freq_hz": 460_575_000, "kind": "voice", "ts": 300.0}]
+    monkeypatch.setattr(kaia_day, "_scanner_ledger", lambda: types.SimpleNamespace(catches_since=lambda ts: rows))
+    e = kaia_day._scanner_night(400.0, 12)
+    assert e.kind == "scanner" and e.ts == 300.0
+    assert e.line == "heard the scanner catch 3 transmissions, 2 of them voice, busiest on 146.8600 MHz"
+
+
+# ── her thoughts about her own day ───────────────────────────────────
+
+def test_a_quiet_room_lets_her_think_about_her_own_day_once(day, tmp_path, monkeypatch):
+    import asyncio
+    from utils.core.kaia_monologue import InnerMonologue
+
+    class _Ollama:
+        def __init__(self):
+            self.prompts = []
+
+        async def chat(self, **kwargs):
+            self.prompts.append(kwargs["messages"][0]["content"])
+            return {"message": {"content": "that numbers station sat with me longer than i expected."}}
+
+    monkeypatch.setattr(InnerMonologue, "LOG_PATH", tmp_path / "monologue.jsonl")
+    now = __import__("time").time()
+    kaia_day.record("radio", "recorded E11 on 14410 kHz", now=now - 3600)
+    m = InnerMonologue()
+    ollama = _Ollama()
+
+    def think():
+        m._last_generated = 0
+        return asyncio.run(m.generate_thought(channel_memory={}, bot_state=object(),
+                                              ollama_client=ollama, chat_model="test-model"))
+
+    assert think() == "that numbers station sat with me longer than i expected."
+    assert "an hour ago, you recorded E11 on 14410 kHz." in ollama.prompts[0]
+    row = json.loads((tmp_path / "monologue.jsonl").read_text())
+    assert row["source"] == "own_life" and row["about"].startswith("radio:")
+    assert think() is None and len(ollama.prompts) == 1      # already thought about, nothing new
+
+
+def test_the_status_note_goes_beside_the_message(day):
+    from utils.core import grounding_notes as g
+    now = at("2026-12-06 10:00")
+    kaia_day.record("art", 'made a piece called "echo"', now=now - 600)
+    notes = g.notes_for("hey kaia, how are you?", has_picture=False, tried_pictures=True, given="", now=now)
+    assert 'just now, you made a piece called "echo"' in notes
+    assert "echo" not in g.notes_for("draw me something", has_picture=False, tried_pictures=True,
+                                     given="", now=now)
+
+
+# ── speaking first about her own day ─────────────────────────────────
+
+def test_she_brings_up_something_she_did_once(day, tmp_path, monkeypatch):
+    import time as _time
+    import utils.core.kaia_proactive as proactive
+    from utils.core.kaia_proactive import ProactiveEngine
+    log = tmp_path / "proactive_topics.json"
+    monkeypatch.setattr(proactive, "DIVERSITY_LOG_PATH", str(log))
+    engine = ProactiveEngine.__new__(ProactiveEngine)
+    now = _time.time()
+    kaia_day.record("art", 'made a piece called "echo"', now=now - 600)
+
+    context, source, cid = engine._get_own_experience()
+    assert source == "own_experience" and context == 'just now, you made a piece called "echo".'
+    log.write_text(json.dumps({"history": [{"timestamp": now, "source": source, "content_id": cid}]}))
+    assert engine._get_own_experience() is None                # said once; nothing new to say
+
+
+def test_nothing_done_means_nothing_to_bring_up(day, tmp_path, monkeypatch):
+    import utils.core.kaia_proactive as proactive
+    monkeypatch.setattr(proactive, "DIVERSITY_LOG_PATH", str(tmp_path / "p.json"))
+    engine = proactive.ProactiveEngine.__new__(proactive.ProactiveEngine)
+    kaia_day.record("return", "saw someone come back after 9 days away", people=("Lune",))
+    assert engine._get_own_experience() is None
+
+
+def test_one_record_is_named_and_no_dash_reaches_her(day):
+    now = at("2026-12-06 10:00")
+    day.write_text(json.dumps({"type": "creation", "kind": "music", "ts": now - 600,
+                               "detail": {"minutes": 2.2, "records": ["Dirty Vegas — Days Go By"]}}) + "\n")
+    [e] = kaia_day.recent(24, now)
+    assert e.line == "played Days Go By by Dirty Vegas for 2 minutes" and "—" not in e.line

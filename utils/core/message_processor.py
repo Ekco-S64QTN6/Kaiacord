@@ -310,7 +310,7 @@ def _in_private_thread(msg) -> bool:
 
 
 #: Platforms whose "message" is her own prompt, not a person speaking to her.
-UNADDRESSED_PLATFORMS = frozenset(("broadcast", "overnight"))
+UNADDRESSED_PLATFORMS = frozenset(("broadcast", "overnight", "letter"))
 
 
 def channel_refs(own_words: str) -> list:
@@ -2946,6 +2946,18 @@ class MessageProcessor:
                         )
                         # Sentiment estimation (keyword-based, no LLM call)
                         valence = estimate_sentiment(_own)
+                        try:
+                            from utils.core import kaia_day
+                            _prev = (getattr(self.bot_state, "relationships", {}) or {}).get(
+                                str(ctx.author_id), {}).get("last_seen")
+                            _away = (time.time() - float(_prev)) / 86400 if _prev else 0.0
+                            if _away >= kaia_day.RETURN_AFTER_DAYS:
+                                await asyncio.to_thread(
+                                    kaia_day.record, "return",
+                                    f"saw someone come back after {int(_away)} days away",
+                                    people=(ctx.author_name,), detail={"days": int(_away)})
+                        except Exception:
+                            pass
                         self.bot_state.update_relationship(
                             ctx.author_id,
                             valence_sample=valence,

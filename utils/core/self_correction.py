@@ -279,6 +279,13 @@ async def check(ctx, now: Optional[float] = None) -> int:
                     log_warning("Self-correction not posted: Discord refused the message.")
                     continue
                 log_info(f"[SELF_CORRECTION] posted: {text[:160]}")
+                try:
+                    from utils.core import kaia_day
+                    on, _ = kaia_day.source_title(entry["source"])
+                    await asyncio.to_thread(kaia_day.record, "correction",
+                                            f"corrected something said earlier, from {on}")
+                except Exception:
+                    pass
             except Exception as e:
                 log_warning(f"Self-correction not posted: {type(e).__name__}: {e}")
                 continue

@@ -99,8 +99,7 @@ timeout 10 venv/bin/python3 -c "exec(open('$F').read()); print(len(WEAPONS))"   
 `equipment_registry.py` must export `get_equipment` and `get_caravan_stock`. Item properties sit
 at 8-space indent; one at 4 spaces (`"droppable_only": True` is the usual offender) silently
 attaches to the parent. Counts drift — compute them, don't quote them (`len(MONSTERS)`,
-`len(CONSUMABLES)`, …). On 10 Nov: 369 monsters, 395 gear + 58 consumables, 248 fish, 13 quests,
-5 base classes and 10 advanced.
+`len(CONSUMABLES)`, …).
 
 ## 4. Architecture rules
 
@@ -199,6 +198,8 @@ attaches to the parent. Counts drift — compute them, don't quote them (`len(MO
 - **What she says she did, she did:** "adding this to my notes" writes the note
   (`kaia_notes.py`); "flagging this for review" records and posts a flag (`review_flags.py`). Only
   her own first-person act counts. Her commands come from the registry (`commands_note`).
+- **Her own life is recorded, never invented.** What she does records an experience where it
+  happens (`kaia_day.record`); whatever tells of her day reads that record.
 
 ### Notes beside the message
 
@@ -302,10 +303,11 @@ Check this against the real `ollama_client` calls before editing, and fix it whe
 | Afterthought | `background_tasks.py` | Emotional arc + channel memory; full post-generation pipeline |
 | Social responder | `kaia_social_responder.mock_external_mention()` | Through the pipeline (a `MockMessage` into `on_message`) |
 | Quip, agent boards | `process_external_mention(platform=…)` | Through the pipeline |
-| Overnight log | `utils/radio/overnight.py` | Through the pipeline over facts gathered in Python; a number no fact holds rejects the draft |
+| Overnight log, Sunday letter | `utils/radio/overnight.py`, `kaia_letter.py` | Through the pipeline over facts gathered in Python; a number no fact holds rejects the draft |
 | Observation digest | `background_tasks._make_observation_digest_task()` | Direct call; the digest is posted verbatim |
 | Dream engine | `kaia_dream.py` | Direct call: reflection, belief and anchor extraction |
 | Inner monologue | `kaia_monologue.py` | Direct call |
+| Episodes | `kaia_episodes.nightly()` | Direct call per person; each quote, number and name must be in that day's turns |
 
 `utils/audio/` makes no model call.
 
@@ -431,12 +433,9 @@ against `prompt_eval_count`, a log line against the message sent).
 
 ### KAIA // OPS
 
-`tools/maintenance/kaia_admin.py` serves a read-only dashboard on 127.0.0.1:47433 from its own
-process, never the bot's (a log parse holds the GIL). `utils/admin/logscan.py` parses the log;
-`utils/admin/sources.py` reads state, each reader cached on its files' mtimes. Every card names its
-source and shows the rows behind it; nothing is drawn that was not read; SQLite opens `mode=ro`.
-A new reader goes in `sources.py` and
-`server.READERS` with a test on a synthetic tree; check a page by driving it headless.
+`tools/maintenance/kaia_admin.py` serves a read-only dashboard from its own process, never the
+bot's (a log parse holds the GIL). Every card names its source and shows the rows behind it; how to
+add one is in [`dashboard.md`](docs/02-user-guide/dashboard.md#kaia--ops).
 
 ## 10. Knowledge base
 

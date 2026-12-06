@@ -1,0 +1,322 @@
+"""Her day: what Kaia actually did, as one record.
+
+Her private thoughts were all about other people, asked how she was she made
+something up, and the one proactive source about her own day asked the model
+to invent it. What she really did (sets played, pieces made, transmissions
+recorded, dreams, votes on her art) reached none of it. This is that record.
+
+Each experience is one event in the growth log, written in Python where it
+happens and never from a private conversation:
+
+    set, art     kaia_expression.remember ("creation" events)
+    radio        a recording the radio kept (utils/radio/log.add)
+    dream        a dream written, and what it was on (kaia_dream)
+    book         a night's reading, or a book finished (kaia_reading)
+    vote         a 👍 or 👎 on a posted piece (art_handler)
+    return       someone back after a week or more away (message_processor)
+    correction   a correction she posted of something she said (self_correction)
+
+`recent()` reads them back, newest first, with the scanner's night added from
+its own ledger. A line is a past-tense phrase with no subject and no person's
+name ("played records for 10 minutes, starting with ..."), so a reader can put
+"you" or "i" in front of it and a note can go anywhere without carrying who
+was where. Who was involved is kept beside it, in `people`.
+
+Pure Python: no model call, no network, never raises to a caller.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Iterable, Optional
+
+from utils.infrastructure.logging.kaia_logger import log_debug
+from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
+
+#: How much a kind of experience is worth saying when only a few fit. Her own
+#: making and listening first; a dream is one of several every night.
+WEIGHT = {"set": 3, "art": 3, "book": 3, "radio": 3, "scanner": 2, "vote": 2,
+          "correction": 2, "return": 1, "dream": 1}
+
+#: Kinds about someone else rather than her own life.
+ABOUT_OTHERS = frozenset({"return"})
+
+#: Away this long, someone's next message is a return.
+RETURN_AFTER_DAYS = 7
+
+
+@dataclass(frozen=True)
+class Experience:
+    ts: float
+    kind: str
+    line: str
+    people: tuple = ()
+    #: What was recorded with it ({"minutes": …} for a set, {"up": …} for a vote).
+    detail: Optional[dict] = field(default=None, compare=False, hash=False)
+
+    @property
+    def key(self) -> str:
+        """Stable id: the same event reads back with the same key."""
+        return f"{self.kind}:{int(self.ts)}"
+
+
+def _path() -> str:
+    """The growth log (memory/growth_log.jsonl), redirected under tests."""
+    return telemetry_path("memory/growth_log.jsonl")
+
+
+def record(kind: str, line: str, *, people: Iterable[str] = (), detail: Optional[dict] = None,
+           now: Optional[float] = None) -> None:
+    """Add one experience. `line` is a past-tense phrase with no subject and no
+    names ("recorded E11 on 14410 kHz"); the people go in `people`. Never raises."""
+    try:
+        line = " ".join(str(line or "").split()).strip(" .")
+        if not line or kind not in WEIGHT:
+            return
+        event = {"type": "experience", "kind": kind, "line": line, "summary": f"i {line}.",
+                 "people": [str(p) for p in people if p], "ts": time.time() if now is None else now}
+        if detail:
+            event["detail"] = detail
+        from utils.core.growth_log import append_growth_event
+        append_growth_event(event, _path())
+        _cache.clear()
+    except Exception as e:
+        log_debug(f"[her day] not recorded ({kind}): {type(e).__name__}: {e}")
+        return
+    try:
+        from utils.core import kaia_feelings
+        kaia_feelings.felt(kind, detail or {})
+    except Exception as e:
+        log_debug(f"[her day] mood not moved ({kind}): {type(e).__name__}: {e}")
+
+
+def source_title(path: str) -> tuple:
+    """(what a dream was on, the people it involves) for a knowledge-base path:
+    "Snow Crash by Neal Stephenson", "old conversations" (with Starkind)."""
+    rel = str(path).replace("\\", "/")
+    stem = os.path.splitext(os.path.basename(rel))[0]
+    if "user_logs/" in rel:
+        folder = rel.split("user_logs/", 1)[1].split("/", 1)[0]
+        name = folder.rsplit("_", 1)[0] if "_" in folder else folder
+        return "old conversations", ((name,) if name else ())
+    m = re.match(r"news_(?:brief|summary)_(\d{4})(\d\d)(\d\d)$", stem)
+    if m:
+        day = datetime(int(m[1]), int(m[2]), int(m[3]))
+        return f"the news from {day.day} {day:%B}", ()
+    m = re.match(r"(?:Book|Transcript)\s*-\s*(.+)$", stem)
+    if m:
+        return m[1].strip(), ()
+    return stem.replace("_", " ").strip(), ()
+
+
+# ── reading it back ──────────────────────────────────────────────────
+
+_cache: dict = {}
+_cache_lock = threading.Lock()
+
+
+def _rows() -> list:
+    """The growth log's events, cached on the file's size and mtime."""
+    path = _path()
+    try:
+        st = os.stat(path)
+    except OSError:
+        return []
+    stamp = (st.st_size, st.st_mtime_ns)
+    with _cache_lock:
+        if _cache.get("stamp") == stamp:
+            return _cache["rows"]
+    rows = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for raw in f:
+                if '"experience"' not in raw and '"creation"' not in raw:
+                    continue
+                try:
+                    rows.append(json.loads(raw))
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    with _cache_lock:
+        _cache.update(stamp=stamp, rows=rows)
+    return rows
+
+
+def _plain(text: str) -> str:
+    return " ".join(str(text or "").split()).strip("[] .")
+
+
+def _record_name(record) -> str:
+    """"Title by Artist" for the library's "Artist — Title": no dash reaches a
+    note beside her message."""
+    artist, sep, title = str(record).partition(" — ")
+    return f"{title.strip()} by {artist.strip()}" if sep and title.strip() and artist.strip() else str(record).strip()
+
+
+def _from_creation(row: dict) -> Optional[Experience]:
+    """A set or piece, from the event `kaia_expression.remember` wrote."""
+    detail = row.get("detail") or {}
+    ts = float(row.get("ts") or 0)
+    people = tuple(str(p) for p in detail.get("listeners") or ())
+    if row.get("kind") == "music":
+        minutes = detail.get("minutes")
+        span = f" for {round(float(minutes))} minutes" if minutes else ""
+        records = [_record_name(r) for r in detail.get("records") or ()]
+        if len(records) == 1:
+            line = f"played {records[0]}{span}"
+        elif records:
+            line = f"played {len(records)} records{span}, starting with {records[0]}"
+        else:
+            genre = detail.get("genre")
+            line = f"played a {genre} set{span}" if genre else f"played a set{span}"
+        return Experience(ts, "set", line, people, detail)
+    if row.get("kind") == "art":
+        title = _plain(row.get("title"))
+        return Experience(ts, "art", f'made a piece called "{title}"' if title else "made a piece")
+    return None
+
+
+def _scanner_ledger():
+    from utils.radio import ledger
+    return ledger
+
+
+def _scanner_night(now: float, hours: float) -> Optional[Experience]:
+    """What the local scanner caught in the window, from its own ledger."""
+    try:
+        ledger = _scanner_ledger()
+        caught = ledger.catches_since(now - hours * 3600) if ledger else []
+    except Exception:
+        return None
+    if not caught:
+        return None
+    voice = sum(1 for c in caught if c.get("kind") == "voice")
+    by_freq: dict = {}
+    for c in caught:
+        by_freq[c["freq_hz"]] = by_freq.get(c["freq_hz"], 0) + 1
+    busiest = max(by_freq, key=by_freq.get)
+    what = f"{len(caught)} transmission{'s' if len(caught) != 1 else ''}"
+    if voice:
+        what += f", {voice} of them voice"
+    return Experience(float(caught[-1].get("ts") or now), "scanner",
+                      f"heard the scanner catch {what}, busiest on {busiest / 1e6:.4f} MHz")
+
+
+def recent(hours: float = 24.0, now: Optional[float] = None) -> list:
+    """Her experiences in the last `hours`, newest first."""
+    now = time.time() if now is None else now
+    since = now - hours * 3600
+    out = []
+    for row in _rows():
+        try:
+            ts = float(row.get("ts") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not since <= ts <= now:
+            continue
+        if row.get("type") == "creation":
+            e = _from_creation(row)
+        elif row.get("type") == "experience" and row.get("kind") in WEIGHT and row.get("line"):
+            e = Experience(ts, row["kind"], str(row["line"]), tuple(row.get("people") or ()),
+                           row.get("detail") if isinstance(row.get("detail"), dict) else None)
+        else:
+            e = None
+        if e:
+            out.append(e)
+    night = _scanner_night(now, hours)
+    if night:
+        out.append(night)
+    out.sort(key=lambda e: e.ts, reverse=True)
+    return out
+
+
+def highlights(hours: float = 24.0, n: int = 4, now: Optional[float] = None,
+               exclude: Iterable[str] = ()) -> list:
+    """At most `n` experiences, one of each kind, the weightiest and then the
+    newest first."""
+    skip = set(exclude)
+    newest: dict = {}
+    for e in recent(hours, now):
+        if e.kind not in skip and e.kind not in newest:
+            newest[e.kind] = e
+    ranked = sorted(newest.values(), key=lambda e: (WEIGHT.get(e.kind, 0), e.ts), reverse=True)
+    return ranked[:n]
+
+
+def when(ts: float, now: Optional[float] = None) -> str:
+    """"an hour ago", "this morning", "last night", "yesterday afternoon"."""
+    now = time.time() if now is None else now
+    ago = max(0.0, now - ts)
+    if ago < 90 * 60:
+        return "just now" if ago < 45 * 60 else "an hour ago"
+    then, today = datetime.fromtimestamp(ts), datetime.fromtimestamp(now)
+    tonight = "earlier tonight" if today.hour < 5 else "last night"
+    days = (today.date() - then.date()).days
+    if days == 0:
+        if then.hour < 5:
+            return tonight
+        return "this morning" if then.hour < 12 else "this afternoon" if then.hour < 18 else "this evening"
+    if days == 1:
+        if then.hour >= 21:
+            return tonight
+        if then.hour < 5:
+            return "the night before last"
+        return "yesterday morning" if then.hour < 12 else "yesterday afternoon" if then.hour < 18 else "yesterday evening"
+    return f"{days} days ago"
+
+
+# ── "how are you?" ───────────────────────────────────────────────────
+
+#: Asked how she is, or what she has been doing.
+_STATUS = re.compile(
+    r"\bhow\s+(?:are|r)\s+(?:you|u|ya)\b(?!\s+(?:supposed|going|gonna|able|meant|planning|doing\s+(?:that|this|it)))"
+    r"|\bhow(?:['’]?s|\s+is|\s+was)\s+(?:it\s+going|everything|things|life|your\s+(?:day|night|evening|morning|weekend|week))\b"
+    r"|\bhow\s+(?:have\s+you\s+been|(?:you|ya)\s+(?:doing|been))\b"
+    r"|\bwhat\s+(?:are|r|have)\s+(?:you|u)\s+(?:been\s+)?(?:up\s+to|doing)\b"
+    r"|\bwhat\s+did\s+(?:you|u)\s+(?:do|get\s+up\s+to)\b"
+    r"|\bwhat['’]?s\s+new\s+with\s+(?:you|u)\b|^\s*(?:wyd|sup|what['’]?s\s+up)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_after_her(own_words: str) -> bool:
+    return bool(_STATUS.search(own_words or ""))
+
+
+def status_note(own_words: str, now: Optional[float] = None) -> str:
+    """Beside a "how are you" or "what have you been up to": the real things from
+    her last day. "" when it isn't one, or when nothing happened."""
+    if not asks_after_her(own_words):
+        return ""
+    now = time.time() if now is None else now
+    picked = highlights(30.0, 4, now, exclude=ABOUT_OTHERS)
+    items = [f"{when(e.ts, now)}, you {e.line}" for e in picked]
+    if not any(e.kind == "book" for e in picked):
+        try:
+            from utils.core import kaia_reading
+            book = kaia_reading.progress_line()
+            if book:
+                items.append(book)
+        except Exception:
+            pass
+    around = []
+    try:
+        from utils.core import kaia_surroundings
+        weather = kaia_surroundings.weather_line(now)
+        if weather:
+            around.append(f"right now {weather}.")
+        coming = [line for _, line in kaia_surroundings.ahead(now)[:2]]
+        if coming:
+            around.append("coming up: " + "; ".join(coming) + ".")
+    except Exception:
+        pass
+    if not items and not around:
+        return ""
+    done = ("what you've really done lately, from your own record: " + "; ".join(items) + ".") if items else ""
+    return "[" + " ".join(x for x in [done] + around if x) + "]"

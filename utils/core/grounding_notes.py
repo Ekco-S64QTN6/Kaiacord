@@ -121,4 +121,9 @@ def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given:
     if not tried_pictures:
         notes.append(picture_note(own_words, has_picture, shared_recently(history)))
     notes.append(last_seen_note(own_words, last_seen or {}, time.time() if now is None else now))
+    try:
+        from utils.core import kaia_day
+        notes.append(kaia_day.status_note(own_words, now))
+    except Exception:
+        pass
     return "\n".join(n for n in notes if n)

@@ -96,6 +96,11 @@ radio, records, art, Aethelgard and the machine. Every card names its source and
 the rows behind it. The only thing it runs is the read-only diagnostics on its CHECKS tab, when
 clicked. It logs to `logs/kaia_admin.log`, never to the bot's log.
 
+**Changing it.** `utils/admin/logscan.py` parses the log; `utils/admin/sources.py` reads state, each
+reader cached on its files' mtimes. Nothing is drawn that was not read, and SQLite opens `mode=ro`.
+A new reader goes in `sources.py` and `server.READERS` with a test on a synthetic tree; check a
+page by driving it headless.
+
 ## The DJ booth
 
 Separate from the terminal dashboard: while `!music records` plays, a desktop window (GTK/WebKit,

@@ -77,6 +77,35 @@ def _no_live_teardown(monkeypatch, request):
     yield
 
 
+@pytest.fixture(scope="session")
+def _her_day_file(tmp_path_factory):
+    return tmp_path_factory.mktemp("her_day") / "growth_log.jsonl"
+
+
+@pytest.fixture(autouse=True)
+def _her_day_per_test(monkeypatch, _her_day_file):
+    """Her day (`kaia_day`) is read from the growth log and the scanner's ledger,
+    which other tests write to: each test starts with an empty day of its own,
+    so a note or a thought never depends on which tests ran before it."""
+    try:
+        from utils.core import kaia_day   # Kaiacord only
+    except ImportError:
+        yield
+        return
+    _her_day_file.unlink(missing_ok=True)
+    kaia_day._cache.clear()
+    monkeypatch.setattr(kaia_day, "_path", lambda: str(_her_day_file))
+    monkeypatch.setattr(kaia_day, "_scanner_ledger", lambda: None)
+    # Nor on the weather, the date's meteor showers or the radio schedule.
+    from types import SimpleNamespace
+    from utils.core import kaia_surroundings
+    monkeypatch.setattr(kaia_surroundings, "_cache", lambda: SimpleNamespace(
+        read_cache=lambda name: {}, is_stale=lambda cache, age: True))
+    monkeypatch.setattr(kaia_surroundings, "_showers", lambda: [])
+    monkeypatch.setattr(kaia_surroundings, "_stations_she_has_recorded", lambda: set())
+    yield
+
+
 def pytest_runtest_logstart(nodeid, location):
     if live_write_guard:
         live_write_guard.current_test = nodeid

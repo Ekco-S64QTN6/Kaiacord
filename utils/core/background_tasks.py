@@ -318,6 +318,7 @@ class CoreTaskManager:
         self.radio_task = self._make_radio_task()
         self.agent_boards_task = self._make_agent_boards_task()
         self.self_correction_task = self._make_self_correction_task()
+        self.surroundings_task = self._make_surroundings_task()
         
     def _make_news_refresh_task(self):
         @tasks.loop(hours=12)
@@ -1080,6 +1081,12 @@ class CoreTaskManager:
                             await self_claims.nightly(self.ctx, self.ctx.dream_engine._log_growth_event)
                         except Exception as sc_err:
                             log_warning(f"Self-model review skipped: {sc_err}")
+                        if self.ctx.config.get('dream_mode.episodes', True) is not False:
+                            try:
+                                from utils.core import kaia_episodes
+                                await kaia_episodes.nightly(self.ctx)
+                            except Exception as ep_err:
+                                log_warning(f"Episodes skipped: {ep_err}")
                         
                         from utils.core.rag_executor import run_rag as run_rag_func
                         
@@ -1976,6 +1983,41 @@ class CoreTaskManager:
 
         return self_correction_task
 
+    def _make_surroundings_task(self):
+        """Hourly: the weather at her window and the ISS pass ahead
+        (utils/core/kaia_surroundings.py), and her Sunday letter in its hours."""
+        @tasks.loop(hours=1)
+        async def surroundings_task():
+            if shutdown_manager.shutting_down:
+                return
+            try:
+                from utils.core import kaia_surroundings
+                if config.get('sky.surroundings', True) is not False:
+                    await kaia_surroundings.refresh()
+            except Exception as e:
+                log_warning(f"Surroundings refresh failed (non-fatal): {e}")
+            # Her Sunday letter (utils/core/kaia_letter.py), tried in its hours.
+            try:
+                from utils.core import kaia_letter
+                bot = getattr(self.ctx, 'bot', None)
+                if bot and kaia_letter.due(hhmm=str(config.get('unprompted.letter_time', '11:00')),
+                                           weekday=int(config.get('unprompted.letter_weekday', 6))):
+                    import discord
+                    channel = discord.utils.get(bot.get_all_channels(),
+                                                name=config.get('radio.post_channel', 'kaia-opolis'))
+                    if channel is not None:
+                        await kaia_letter.post(self.ctx, channel)
+            except Exception as e:
+                log_warning(f"Sunday letter failed (non-fatal): {e}")
+
+        @surroundings_task.before_loop
+        async def before_surroundings():
+            if getattr(self.ctx, 'bot', None):
+                await self.ctx.bot.wait_until_ready()
+                await asyncio.sleep(120)
+
+        return surroundings_task
+
     def _make_ingress_task(self):
         """File whatever is still staged in knowledge_base/_ingress/.
 
@@ -2501,6 +2543,9 @@ class CoreTaskManager:
         self.self_correction_task.start()
         if self.self_correction_task.get_task():
             task_registry.register("self_correction_task", self.self_correction_task.get_task())
+        self.surroundings_task.start()
+        if self.surroundings_task.get_task():
+            task_registry.register("surroundings_task", self.surroundings_task.get_task())
 
         from utils.core import prompt_prefix
         task_registry.register("prompt_prefix_warm", asyncio.create_task(
@@ -2535,6 +2580,7 @@ class CoreTaskManager:
         self.radio_task.stop()
         self.agent_boards_task.stop()
         self.self_correction_task.stop()
+        self.surroundings_task.stop()
 
 # Helper for backward compatibility
 _task_manager = None

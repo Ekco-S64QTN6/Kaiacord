@@ -53,12 +53,18 @@ Core utility modules used by Kaiacord.
 |--------|---------|
 | `kaia_dream.py` | Dream Engine for nightly associative memory processing |
 | `kaia_mood.py` | Persistent emotional state vector (valence/arousal/energy) with 6h decay |
+| `kaia_feelings.py` | What happens to her moves her mood: a fixed valence/arousal amount per kind of experience, overridable in `mood.events` |
+| `kaia_day.py` | Her day: one line per real experience (a set, a piece and its votes, a recording, a dream's source, the book, a correction), written where it happens; read by "how are you", her thoughts, openers and the letter |
+| `kaia_reading.py` | The book she is reading: one at a time, in order, two passages a night in the dream cycle; her place in `memory/reading.json` |
+| `kaia_surroundings.py` | The weather at her window (Open-Meteo, hourly) and what is coming up (ISS pass, meteor shower, a station she has recorded); read from cache on a turn |
+| `kaia_episodes.py` | Nightly, a few concrete things that happened with each person she talked with in public, checked against that day's turns and kept as person-bound anchors |
+| `kaia_letter.py` | Her Sunday letter: the week from her day, drafted through the pipeline; a number no fact holds rejects the draft |
 | `kaia_desires.py` | Needs vector (social/intellectual/creative/rest) driving whether she initiates |
-| `kaia_monologue.py` | Private thought stream from passive channel observation |
+| `kaia_monologue.py` | Private thought stream: channel observations, and about one in three about her own day (`kaia_day`) |
 | `kaia_proactive.py` | Autonomous conversation initiation (10-source trigger engine, gated by `kaia_desires`); opener deduplication uses the first 16 punctuation-normalized lexical words over a one-hour, channel-aware window |
 | `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post) |
 | `kaia_presence.py` | Mood-aware Discord status driven by emotional arc |
-| `memory_anchors.py` | Dream-extracted thematic anchors (100-cap) for cross-session callbacks; recalled ones kept as they age, faded ones offered as fragments |
+| `memory_anchors.py` | Dream-extracted thematic anchors and nightly episodes (100-cap) for cross-session callbacks; recalled ones kept as they age, faded ones offered as fragments |
 | `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock); `about_a_person` keeps claims about people out of it |
 | `relationship_manager.py` | Per-user relationship event store and staging (100-event cap) |
 | `curiosity_scanner.py` | Unresolved mention detection and follow-up generation |

@@ -1,0 +1,123 @@
+"""Episodes: what happened with whom, kept only when the day's messages show it."""
+import asyncio
+import json
+import types
+from datetime import datetime
+
+import pytest
+
+from utils.core import kaia_episodes as ep
+from utils.core import memory_anchors as ma
+
+
+def at(text):
+    return datetime.strptime(text, "%Y-%m-%d %H:%M").timestamp()
+
+
+NOW = at("2026-12-06 03:30")
+
+STARKIND_DAY = """---
+summary: x
+---
+
+[2026-12-05 20:01:00] Starkind: kaia look, nala fell asleep on the router again
+[2026-12-05 20:01:05] Kaia: she's picked the warmest spot in the flat.
+[2026-12-05 20:03:10] Starkind: the router is at 61 degrees, she loves it
+[2026-12-05 20:03:15] Kaia: 61 is a good heater for a cat.
+[2026-12-05 20:05:00] Starkind: can you play something calm later
+[2026-12-05 20:05:04] Kaia: i'll put a quiet set on tonight.
+"""
+
+
+@pytest.fixture
+def logs(tmp_path, monkeypatch):
+    root = tmp_path / "user_logs"
+    (root / "Starkind_519557167779676160").mkdir(parents=True)
+    (root / "Starkind_519557167779676160" / "interactions_20261205.md").write_text(STARKIND_DAY)
+    (root / "Jimjam_103939159357399040").mkdir()
+    (root / "Jimjam_103939159357399040" / "interactions_20261205.md").write_text(
+        "[2026-12-05 21:00:00] Jimjam: hi\n[2026-12-05 21:00:02] Kaia: hey.\n")
+    (root / "Kaia-Autonomous_channel_1462239450691145924").mkdir()
+    (root / "social_bluesky_someone.bsky.social").mkdir()
+    (root / "Lune_795189031674970132").mkdir()
+    (root / "Lune_795189031674970132" / "interactions_20261201.md").write_text(STARKIND_DAY.replace("Starkind", "Lune"))
+    monkeypatch.setattr(ep, "LOGS", root)
+    monkeypatch.setattr(ma, "ANCHORS_PATH", str(tmp_path / "anchors.json"))
+    return root
+
+
+def test_only_people_she_really_talked_with_today(logs):
+    people = ep.people_today(NOW)
+    assert [(uid, name) for uid, name, _ in people] == [("519557167779676160", "Starkind")]
+    turns = people[0][2]
+    assert turns[0][1:] == ("Starkind", "kaia look, nala fell asleep on the router again") and len(turns) == 6
+
+
+GOOD = {"theme": "nala router", "text": "starkind showed me nala asleep on the router, at 61 degrees.",
+        "quote": "nala fell asleep on the router again"}
+
+
+def _turns(logs):
+    return ep.day_turns(logs / "Starkind_519557167779676160", NOW)
+
+
+def test_an_episode_the_messages_show_is_kept(logs):
+    assert ep.check(GOOD, _turns(logs), {"starkind", "jimjam", "lune"}) == GOOD
+
+
+@pytest.mark.parametrize("change", [
+    {"quote": "nala knocked the router off the shelf"},               # a line nobody wrote
+    {"quote": "nala"},                                                 # too short to show anything
+    {"text": "starkind showed me nala asleep on the router, at 75 degrees."},   # a number not said
+    {"text": "starkind and lune showed me nala asleep on the router."},         # someone not there
+    {"text": "starkind said \"nala is a menace\" about the router."},           # a quote not said
+    {"text": "starkind's need for the cat on the router is a coping mechanism."},   # a diagnosis
+    {"theme": ""},
+])
+def test_an_episode_with_anything_the_messages_dont_show_is_dropped(logs, change):
+    assert ep.check(dict(GOOD, **change), _turns(logs), {"starkind", "jimjam", "lune"}) is None
+
+
+class _Ollama:
+    def __init__(self, reply):
+        self.reply, self.prompts = reply, []
+
+    async def chat(self, **kwargs):
+        self.prompts.append(kwargs["messages"][0]["content"])
+        assert kwargs["keep_alive"] == -1 and kwargs["format"] == "json"
+        return {"message": {"content": json.dumps(self.reply)}}
+
+
+def test_the_night_keeps_true_episodes_as_anchors_for_that_person(logs, monkeypatch):
+    monkeypatch.setattr(ep, "_known_names", lambda: {"starkind", "jimjam", "lune"})
+    bad = dict(GOOD, theme="router fire", quote="the router caught fire")
+    ollama = _Ollama({"episodes": [GOOD, bad]})
+    ctx = types.SimpleNamespace(config=types.SimpleNamespace(chat_model="test-model"), ollama_client=ollama)
+
+    assert asyncio.run(ep.nightly(ctx, now=NOW)) == 1
+    assert len(ollama.prompts) == 1 and "Starkind: can you play something calm later" in ollama.prompts[0]
+    [anchor] = json.loads(open(ma.ANCHORS_PATH).read())
+    assert anchor["kind"] == "episode" and anchor["user_id"] == "519557167779676160"
+    assert anchor["user_name"] == "Starkind" and anchor["theme"] == "nala router"
+    assert anchor["happened_at"] == at("2026-12-05 20:01")
+
+    found = ma.find_matching_anchors("is nala still sleeping on the router?", user_id="519557167779676160")
+    assert found and found[0]["kind"] == "episode"
+    assert ma.find_matching_anchors("is nala still sleeping on the router?", user_id="1") == []
+
+
+def test_an_episode_is_recalled_as_what_happened(monkeypatch):
+    monkeypatch.setattr(ma.time, "time", lambda: NOW + 7 * 3600)
+    line = ma.format_anchor_injection({"kind": "episode", "theme": "nala router", "user_name": "Starkind",
+                                        "anchor_text": GOOD["text"], "happened_at": at("2026-12-05 20:01"),
+                                        "created_at": NOW, "weight": 0.8})
+    assert line.startswith('[something that happened yesterday evening: "starkind showed me nala')
+    assert 'degrees". if it connects' in line
+
+
+def test_a_model_failure_skips_the_person_and_keeps_nothing(logs, monkeypatch):
+    class _Broken:
+        async def chat(self, **kwargs):
+            return {"message": {"content": "not json"}}
+    ctx = types.SimpleNamespace(config=types.SimpleNamespace(chat_model="test-model"), ollama_client=_Broken())
+    assert asyncio.run(ep.nightly(ctx, now=NOW)) == 0

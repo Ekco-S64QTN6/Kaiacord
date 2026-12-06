@@ -303,7 +303,7 @@ dashboard:
 # SPEAKING UNPROMPTED
 # ############################################################################
 # Everything she says that nobody asked for goes through one system
-# (utils/core/unprompted.py). Four sources feed it:
+# (utils/core/unprompted.py). These sources feed it:
 #
 #   proactive     she starts a conversation            most active channel
 #   quip          a remark when a channel goes quiet   most active channel
@@ -311,12 +311,14 @@ dashboard:
 #   observation   a summary of a conversation she      #kaia-opolis
 #                 watched but did not join
 #   monologue     one of her private thoughts          #kaia-opolis
+#   overnight     the night shift's readings (radio:)  radio.post_channel
+#   letter        her week, on Sundays                 radio.post_channel
 #
 # Each source still decides what to say and when to try — the proactive
 # engine's desire gate (desires: below), the quip's idle timer
 # (performance.idle_quip_timeout_minutes), the digest's count of new messages
 # (observation: below), a thought every 15 minutes. Whether anything actually
-# posts is decided once, here, for all four: the switches, one daily limit and
+# posts is decided once, here, for all of them: the switches, one daily limit and
 # one gap shared between them, and one set of posting hours.
 unprompted:
   # Master switch. false = nothing unprompted posts at all.
@@ -330,6 +332,16 @@ unprompted:
     quip: true
     observation: true
     monologue: true
+    letter: true
+
+  # Her Sunday letter (utils/core/kaia_letter.py): the last seven days from
+  # what she really did (sets, the book, the radio and scanner, pieces and their
+  # votes, a belief she changed), drafted through her pipeline; a draft with a
+  # number no fact holds is thrown away. Tried on letter_weekday (0 = Monday,
+  # 6 = Sunday) from letter_time local for three hours, once a week; nothing is
+  # posted in a week with fewer than three things in it.
+  letter_weekday: 6
+  letter_time: "11:00"
 
   # At most max_per_day posts a day across every source (0 removes the limit).
   # Each source waits min_interval_minutes since its *own* last post, so a quip
@@ -433,6 +445,17 @@ desires:
   # over 14 hours, so on an active server the three-need mean tops out around
   # 0.16. A threshold above that silences her entirely.
   initiate_threshold: 0.12
+
+mood:
+  # How far each thing that happens to her moves her mood, as valence (-1..1)
+  # and arousal (0..1); the mood's six-hour decay brings it back. Any kind
+  # listed here replaces its default in utils/core/kaia_feelings.py; one left
+  # out keeps it. Kinds: set, art, book, radio, vote_up, vote_down, return
+  # (someone back after a week or more away), correction (she posted a
+  # correction of her own words). No single event moves either value by more
+  # than 0.3. Example:
+  #   set: {valence: 0.10, arousal: 0.10}
+  events: {}
 
 # ============================================================================
 # Knowledge base maintenance
@@ -616,6 +639,19 @@ dream_mode:
   
   # Minimum age of files to "dream" about (days)
   dream_age_min_days: 2
+
+  # She reads one book from knowledge_base/books/ at a time, in order: each
+  # night two passages of about 700 words, cut on paragraph breaks, take the
+  # place of two of the night's other sources. Her place is kept in
+  # memory/reading.json; a finished book is followed by one she hasn't read.
+  read_a_book: true
+
+  # After the dreams, one model call per person she talked with in public over
+  # the last day (six at most, the busiest first) writes up to three concrete
+  # things that happened, kept as memory anchors tied to that person. Each must
+  # quote a real line from that day, and any number, quoted phrase or name in it
+  # must appear in the day's messages, or it is dropped. DMs are never read.
+  episodes: true
   
   # Mix ratio for trigger responses
   mix_ratio:
@@ -865,6 +901,11 @@ sky:
   enabled: true
   # Observer for passes and tonight's sky, "lat, lon". Empty: commands that need it say so.
   location: ""
+  # The weather at her window (Open-Meteo, hourly, no key) and the ISS passes
+  # she looks forward to, both at `location`, offered when someone asks how she
+  # is and to her private thoughts. She is never told the place. Independent of
+  # `enabled`; false fetches neither.
+  surroundings: true
 
 # ============================================================================
 # Radio — shortwave feeds, KiwiSDR listening, and the local RTL-SDR scanner

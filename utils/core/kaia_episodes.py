@@ -1,0 +1,212 @@
+"""What happened with whom: a few concrete episodes from each day.
+
+Her anchors were reflections: abstract sentences from her dreams, most of them
+about nobody. Nothing kept what actually happened with a person ("starkind
+showed me a picture of nala asleep on the router"), so "do you remember when…"
+had nothing to answer from.
+
+Nightly, after the dreams, one model call per person she talked with in public
+over the last day (at most `MAX_PEOPLE`, the busiest first) writes up to
+`PER_PERSON` short episodes from those turns. Each must quote a line that is
+really in them, and every number, quoted phrase and person's name it uses must
+appear there too, or it is dropped: the same check as the overnight log. One
+that grades or diagnoses the person is dropped as well, as a dream impression
+would be. A kept episode is a person-bound anchor (`memory_anchors`, kind
+"episode"), recalled when that person talks to her about the same thing.
+
+DMs and private threads are logged elsewhere (`memory/dm_logs/`) and are never
+read here.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import List, Optional
+
+from utils.infrastructure.logging.kaia_logger import log_info, log_warning
+
+LOGS = Path(__file__).resolve().parents[2] / "knowledge_base" / "user_logs"
+MAX_PEOPLE = 6
+PER_PERSON = 3
+MIN_THEIR_TURNS = 3
+MAX_PROMPT_LINES = 60
+_FOLDER = re.compile(r"^(?P<name>.+)_(?P<id>\d{15,20})$")
+_TURN = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ([^:\n]{1,64}): (.+)$")
+_NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
+_QUOTED = re.compile(r"\"([^\"]{4,})\"|“([^”]{4,})”")
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _folders() -> list:
+    """(user id, name, folder) for each person's public log."""
+    out = []
+    if not LOGS.is_dir():
+        return out
+    for folder in LOGS.iterdir():
+        m = _FOLDER.match(folder.name)
+        if folder.is_dir() and m and not folder.name.startswith(("Kaia-", "social_", "_", ".")):
+            out.append((m.group("id"), m.group("name"), folder))
+    return out
+
+
+def day_turns(folder: Path, now: float, hours: float = 24.0) -> list:
+    """[(ts, speaker, text)] from `folder`'s day logs over the last `hours`."""
+    since = now - hours * 3600
+    days = {datetime.fromtimestamp(now - d * 86400).strftime("%Y%m%d") for d in range(int(hours // 24) + 2)}
+    turns = []
+    for day in sorted(days):
+        f = folder / f"interactions_{day}.md"
+        try:
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            m = _TURN.match(line.strip())
+            if not m:
+                continue
+            try:
+                ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
+            except ValueError:
+                continue
+            if ts >= since:
+                turns.append((ts, m.group(2).strip(), m.group(3).strip()))
+    turns.sort(key=lambda t: t[0])
+    return turns
+
+
+def people_today(now: float) -> list:
+    """[(user id, name, turns)] for the people she talked with in public over
+    the last day, at most MAX_PEOPLE, the most turns first."""
+    found = []
+    for uid, name, folder in _folders():
+        turns = day_turns(folder, now)
+        theirs = sum(1 for _, who, _ in turns if who != "Kaia")
+        if theirs >= MIN_THEIR_TURNS and any(who == "Kaia" for _, who, _ in turns):
+            found.append((uid, name, turns))
+    found.sort(key=lambda p: -len(p[2]))
+    return found[:MAX_PEOPLE]
+
+
+def _flat(text: str) -> str:
+    return " ".join(str(text).lower().split())
+
+
+def prompt_for(name: str, turns: list) -> str:
+    try:
+        from utils.core import pronouns
+        people_line = pronouns.line({name})
+    except Exception:
+        people_line = f"Refer to {name} by name, or as they/them."
+    shown = "\n".join(f"{who}: {text[:400]}" for _, who, text in turns[-MAX_PROMPT_LINES:])
+    return (
+        f"These are today's messages between you (Kaia) and {name}, in order.\n\n"
+        f"{shown}\n\n"
+        f"Write down up to {PER_PERSON} things that happened in this conversation that you would "
+        "want to remember: something they told you, showed you, asked you for, or did together "
+        "with you. Each is one plain sentence in the first person, lowercase, in the past tense, "
+        "naming them and what happened. Only what is in the messages above: no guesses about why, "
+        "no judgement of them, nothing about how they feel unless they said it. Small talk and "
+        "greetings are not worth remembering; if nothing is, return no episodes.\n"
+        f"PEOPLE: {people_line}\n\n"
+        "Answer in JSON: {\"episodes\": [{\"theme\": two to four words naming what it was about, "
+        "\"text\": the sentence, \"quote\": a line copied exactly from the messages above that "
+        "shows it happened}]}"
+    )
+
+
+def _known_names() -> set:
+    names = {n.lower() for _, n, _ in _folders()}
+    try:
+        from utils.infrastructure.system.bot_state import bot_state
+        for rel in (getattr(bot_state, "relationships", {}) or {}).values():
+            n = (rel or {}).get("display_name") or (rel or {}).get("name")
+            if n:
+                names.add(str(n).lower())
+    except Exception:
+        pass
+    return {n for n in names if len(n) >= 3}
+
+
+def check(episode, turns: list, known: set) -> Optional[dict]:
+    """The episode, cleaned, if everything it says can be found in `turns`; else None."""
+    if not isinstance(episode, dict):
+        return None
+    text = " ".join(str(episode.get("text") or "").split())
+    theme = " ".join(str(episode.get("theme") or "").lower().split()[:4])
+    quote = " ".join(str(episode.get("quote") or "").split()).strip(" \"'“”")
+    if not text or not theme or len(text) > 240 or len(quote) < 12:
+        return None
+    said = "\n".join(_flat(f"{who}: {t}") for _, who, t in turns)
+    if _flat(quote) not in said:
+        return None
+    for m in _QUOTED.finditer(text):
+        if _flat(m.group(1) or m.group(2)) not in said:
+            return None
+    if any(n not in said for n in _NUMBER.findall(text)):
+        return None
+    words = set(_WORD.findall(text.lower()))
+    if any(n not in said for n in known if n in words or (" " in n and n in text.lower())):
+        return None
+    from utils.core.kaia_dream import DreamEngine
+    if DreamEngine.DIAGNOSIS.search(text):
+        return None
+    return {"theme": theme, "text": text, "quote": quote}
+
+
+async def _ask(ctx, prompt: str) -> list:
+    from utils.infrastructure.gpu.gpu_manager import GPUTaskPriority, chat_options, gpu_memory_manager
+    model = ctx.config.chat_model
+    resp = await gpu_memory_manager.run_with_gpu_guard(
+        model_name=model, priority=GPUTaskPriority.BACKGROUND,
+        coro=lambda: asyncio.wait_for(ctx.ollama_client.chat(
+            model=model, messages=[{"role": "user", "content": prompt}],
+            options=chat_options(temperature=0.3, num_predict=600), format="json",
+            keep_alive=-1), timeout=240),
+        task_id=f"episodes_{uuid.uuid4().hex[:8]}")
+    reply = json.loads(resp["message"]["content"])
+    episodes = reply.get("episodes") if isinstance(reply, dict) else None
+    return episodes if isinstance(episodes, list) else []
+
+
+def keep(uid: str, name: str, episode: dict, happened_at: float) -> Optional[str]:
+    from utils.core import memory_anchors, pronouns
+    from utils.core.safety_pipeline import PostGenerationSafetyPipeline
+    text = PostGenerationSafetyPipeline.undash(pronouns.settle(episode["text"], {name}))
+    return memory_anchors.save_anchor(uid, episode["theme"], text, weight=0.8, user_name=name,
+                                      salience=0.7, kind="episode", happened_at=happened_at)
+
+
+async def nightly(ctx, now: Optional[float] = None) -> int:
+    """Write the day's episodes. Returns how many were kept. Never raises."""
+    now = time.time() if now is None else now
+    try:
+        people = await asyncio.to_thread(people_today, now)
+        known = await asyncio.to_thread(_known_names)
+    except Exception as e:
+        log_warning(f"Episodes skipped: {type(e).__name__}: {e}")
+        return 0
+    kept_total = 0
+    for uid, name, turns in people:
+        try:
+            proposed = await _ask(ctx, prompt_for(name, turns))
+        except Exception as e:
+            log_warning(f"Episodes for {name} failed: {type(e).__name__}: {e}")
+            continue
+        kept = 0
+        for raw in proposed[:PER_PERSON]:
+            ep = check(raw, turns, known)
+            if ep is None:
+                continue
+            last = max((ts for ts, who, t in turns if _flat(ep["quote"]) in _flat(f"{who}: {t}")),
+                       default=turns[-1][0])
+            if await asyncio.to_thread(keep, uid, name, ep, last):
+                kept += 1
+        kept_total += kept
+        offered = len(proposed[:PER_PERSON])
+        log_info(f"📌 Episodes for {name}: {kept} kept, {offered - kept} dropped by the fact check")
+    return kept_total

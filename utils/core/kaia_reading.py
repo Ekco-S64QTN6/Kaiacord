@@ -1,0 +1,174 @@
+"""The book she is reading: one at a time, in order, a little each night.
+
+Her dreams took a different source every time: in thirty days, 269 sources and
+a handful of book passages, each from a different book and none continued.
+Asked what she was reading, she named something she had made up. This keeps a
+current book and a place in it. The dream cycle reads on from that place,
+`PASSAGES_PER_NIGHT` passages of about `PASSAGE_WORDS` words, cut on paragraph
+breaks, in place of other sources, so it costs no extra model call. When a book
+ends she starts another she hasn't finished.
+
+What she read goes into her day (`kaia_day`), so "what are you reading" and
+"how are you" have a true answer that carries on from night to night.
+
+    memory/reading.json   {"book": path, "offset": chars read, "started": ts,
+                           "last": a line of last night's reflection,
+                           "finished": [paths]}
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+from typing import Optional
+
+from utils.core.atomic_write import write_atomic
+from utils.infrastructure.logging.kaia_logger import log_info
+from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
+
+STATE = "memory/reading.json"
+BOOKS = Path(__file__).resolve().parents[2] / "knowledge_base" / "books"
+PASSAGE_WORDS = 700
+PASSAGES_PER_NIGHT = 2
+_lock = threading.Lock()
+
+
+def _state_path() -> str:
+    return telemetry_path(STATE)
+
+
+def _load() -> dict:
+    try:
+        data = json.loads(Path(_state_path()).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(state: dict) -> None:
+    write_atomic(_state_path(), json.dumps(state, indent=1))
+
+
+def title_of(path) -> str:
+    stem = Path(path).stem
+    return stem[len("Book - "):] if stem.startswith("Book - ") else stem
+
+
+def library(books_dir: Optional[Path] = None) -> list:
+    """Books with an author ("Book - <Title> by <Author>.md"): the novels and
+    essays she owns, not the game's own reference documents."""
+    d = books_dir or BOOKS
+    return sorted(p for p in d.glob("Book - *.md") if " by " in p.stem)
+
+
+def body(path) -> str:
+    """The book's text without its frontmatter."""
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            text = text[end + 4:]
+    return text
+
+
+def _choose(finished: list, books_dir: Optional[Path] = None) -> Optional[Path]:
+    unread = [p for p in library(books_dir) if str(p) not in finished]
+    if not unread:                                   # read them all: start again
+        unread = library(books_dir)
+    return secrets.choice(unread) if unread else None
+
+
+def passage(text: str, offset: int, words: int = PASSAGE_WORDS) -> tuple:
+    """(passage, end offset): whole paragraphs from `offset` until at least
+    `words` words, never cut inside a paragraph. ("", offset) at the end."""
+    rest = text[offset:]
+    lead = len(rest) - len(rest.lstrip())
+    pos, count = offset + lead, 0
+    for m in re.finditer(r"\n\s*\n", text[pos:]):
+        end = pos + m.end()
+        count = len(text[offset:end].split())
+        if count >= words:
+            return text[offset:end].strip(), end
+    tail = text[offset:].strip()
+    return (tail, len(text)) if tail else ("", offset)
+
+
+def tonight(books_dir: Optional[Path] = None, n: int = PASSAGES_PER_NIGHT) -> list:
+    """The next `n` passages of the current book, in order, as
+    [(display path, passage, end offset)], starting a book if none is open.
+    Nothing moves until `advance` is called for a passage she reflected on."""
+    with _lock:
+        state = _load()
+        book = state.get("book")
+        if not book or not os.path.exists(book):
+            chosen = _choose(state.get("finished", []), books_dir)
+            if chosen is None:
+                return []
+            state.update(book=str(chosen), offset=0, started=time.time(), last="")
+            _save(state)
+            log_info(f"📖 Started reading {title_of(chosen)}.")
+        text = body(state["book"])
+        out, offset = [], int(state.get("offset") or 0)
+        for _ in range(n):
+            chunk, end = passage(text, offset)
+            if not chunk:
+                break
+            out.append((f"books/{Path(state['book']).name}", chunk, end))
+            offset = end
+        return out
+
+
+def lead_in() -> str:
+    """Where she left off, for the first passage of the night."""
+    last = _load().get("last") or ""
+    return f"(Where you left off last night: {last})\n\n" if last else ""
+
+
+def advance(end: int, reflection: str = "") -> None:
+    """She read up to `end`: move the bookmark, and finish the book at its end."""
+    from utils.core import kaia_day
+    with _lock:
+        state = _load()
+        book = state.get("book")
+        if not book:
+            return
+        total = len(body(book))
+        state["offset"] = max(int(state.get("offset") or 0), int(end))
+        if reflection:
+            state["last"] = " ".join(reflection.split())[:300]
+        title = title_of(book)
+        if state["offset"] >= total - 50:
+            state.setdefault("finished", []).append(book)
+            state.update(book=None, offset=0, last="")
+            _save(state)
+            log_info(f"📖 Finished reading {title}.")
+            kaia_day.record("book", f"finished reading {title}", detail={"book": title, "finished": True})
+            return
+        _save(state)
+    kaia_day.record("book", f"read on in {title}, about {round(100 * state['offset'] / max(1, total))}% through",
+                    detail={"book": title})
+
+
+def progress_line() -> str:
+    """"you're partway through Snow Crash by Neal Stephenson (about 40%)", or ""."""
+    state = _load()
+    book = state.get("book")
+    if not book:
+        return ""
+    try:
+        total = len(body(book))
+    except OSError:
+        return ""
+    pct = round(100 * int(state.get("offset") or 0) / max(1, total))
+    if pct <= 0:
+        return f"you've just started reading {title_of(book)}"
+    return f"you're partway through {title_of(book)} (about {pct}%), reading a little each night"
+
+
+def reading_now() -> Optional[str]:
+    book = _load().get("book")
+    return title_of(book) if book else None

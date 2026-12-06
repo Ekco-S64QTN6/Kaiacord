@@ -96,7 +96,7 @@ class DesireEngine:
         "knowledge": "intellectual",
         "anchor_callback": "intellectual",
         "dream_echo": "creative",
-        "idle_quirk": "creative",
+        "own_experience": "creative",
         "mood_reflection": "rest",
     }
 

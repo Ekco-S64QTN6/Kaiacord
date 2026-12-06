@@ -126,7 +126,7 @@ def test_creation_discharges_only_the_creative_need(engine):
 def test_source_multiplier_favours_the_unmet_need(engine):
     engine.state.social, engine.state.creative = 1.0, 0.0
     engine.state.last_updated = time.time()
-    assert engine.source_multiplier("conversation_followup") > engine.source_multiplier("idle_quirk")
+    assert engine.source_multiplier("conversation_followup") > engine.source_multiplier("own_experience")
 
 
 def test_unmapped_sources_are_left_at_their_configured_weight(engine):

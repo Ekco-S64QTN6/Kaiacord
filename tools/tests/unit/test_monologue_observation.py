@@ -142,7 +142,8 @@ def test_the_monologue_normalises_what_it_stores():
 
     from utils.core import kaia_monologue
 
-    src = inspect.getsource(kaia_monologue.InnerMonologue.generate_thought)
+    # Every thought, about the room or about her own day, is made in _generate.
+    src = inspect.getsource(kaia_monologue.InnerMonologue._generate)
     assert "to_plain_english" in src, "the thought is stored unnormalised"
 
 

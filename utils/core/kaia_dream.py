@@ -179,6 +179,14 @@ This happened in the world. React to it honestly.
 - Does this connect to anything you've been noticing lately?
 - Be specific. Vague observations are useless.
 """
+        elif source_type == 'reading':
+            tiered_instructions = """
+DREAM TYPE: READING
+This is tonight's passage of the book you are reading, in order, a little each night.
+- What happens in it, and how does it sit with you?
+- Does it change how you see what came before?
+- You are partway through the book, not reviewing it.
+"""
         elif source_type == 'prior_dream':
             tiered_instructions = """
 DREAM TYPE: META-REFLECTION
@@ -197,7 +205,9 @@ Connect this fragment to your actual world.
 """
 
         # Add NREM/REM specific consolidation instructions
-        if consolidation_phase == 'nrem':
+        if source_type == 'reading':
+            pass
+        elif consolidation_phase == 'nrem':
             tiered_instructions += """
 NREM PHASE: FACTUAL CONSOLIDATION
 - Focus on absolute clarity, direct facts, and high-fidelity representation of events/relationships.
@@ -493,6 +503,24 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         # Sort work_items by salience descending to prioritize factual NREM consolidation on most salient logs
         work_items_sorted = sorted(work_items, key=lambda x: x[2], reverse=True)
         n_nrem = max(1, int(len(work_items_sorted) * 0.4)) if work_items_sorted else 0
+
+        # The book she is reading, read on from where she stopped, last and in
+        # order; each passage takes the place of another source.
+        reading = {}
+        if self.config.get('dream_mode.read_a_book', True) is not False:
+            try:
+                from utils.core import kaia_reading
+                passages = await asyncio.to_thread(kaia_reading.tonight)
+                if passages:
+                    keep = max(0, len(work_items_sorted) - len(passages))
+                    work_items_sorted = work_items_sorted[:keep]
+                    for i, (shown, text, end) in enumerate(passages):
+                        if i == 0:
+                            text = kaia_reading.lead_in() + text
+                        reading[text] = end
+                        work_items_sorted.append((self.kb_dir / shown, text, 0.5))
+            except Exception as e:
+                log_debug(f"Reading skipped tonight (non-fatal): {e}")
         
         # 4. Generation, sequential behind the GPU guard.
         for idx, (file_path, snippet, salience) in enumerate(work_items_sorted):
@@ -509,7 +537,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     
                 # Detect source type for tiered prompting
                 path_str_lower = str(file_path).lower()
-                if 'user_logs' in path_str_lower:
+                if snippet in reading:
+                    dream_source_type = 'reading'
+                elif 'user_logs' in path_str_lower:
                     dream_source_type = 'conversation'
                 elif any(k in path_str_lower for k in ['news', 'daily']):
                     dream_source_type = 'news'
@@ -569,6 +599,16 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     await asyncio.to_thread(self._save_history)
                     new_dreams_count += 1
                     log_success(f"Generated in-depth dream: {dream_filename}")
+                    try:
+                        if snippet in reading:
+                            from utils.core import kaia_reading
+                            await asyncio.to_thread(kaia_reading.advance, reading[snippet], reflection)
+                        else:
+                            from utils.core import kaia_day
+                            on, people = kaia_day.source_title(display_path)
+                            await asyncio.to_thread(kaia_day.record, "dream", f"dreamed on {on}", people=people)
+                    except Exception as e:
+                        log_debug(f"Her day not updated after a dream (non-fatal): {e}")
 
                     # Update the continuity thread with a brief summary of what was just dreamed
                     await self._update_continuity(

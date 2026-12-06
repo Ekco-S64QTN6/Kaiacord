@@ -26,9 +26,10 @@ import time
 from dataclasses import dataclass, asdict
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
+from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
-STATE_PATH = os.path.join("memory", "mood_state.json")
-HISTORY_PATH = os.path.join("memory", "mood_history.jsonl")
+STATE_PATH = telemetry_path(os.path.join("memory", "mood_state.json"))
+HISTORY_PATH = telemetry_path(os.path.join("memory", "mood_history.jsonl"))
 
 # Baseline mood — what Kaia decays toward during idle periods
 BASELINE_VALENCE = 0.1    # Slightly positive
@@ -227,6 +228,19 @@ class EmotionalArc:
             f"🎭 Emotional Arc updated: valence={self._mood.valence:.2f}, "
             f"arousal={self._mood.arousal:.2f}, energy={self._mood.social_energy:.2f}"
         )
+
+    def feel(self, valence_delta: float, arousal_delta: float, reason: str = "") -> None:
+        """Something happened to her (`kaia_feelings`): move valence and arousal
+        by the appraised amounts. Arousal moves toward its bound, not onto it."""
+        self._apply_decay()
+        self._mood.valence = max(-1.0, min(1.0, self._mood.valence + valence_delta))
+        room = (1.0 - self._mood.arousal) if arousal_delta > 0 else self._mood.arousal
+        self._mood.arousal = max(0.0, min(1.0, self._mood.arousal + arousal_delta * room))
+        self._mood.last_updated = time.time()
+        self._save()
+        self._log_snapshot()
+        log_info(f"🎭 Felt {reason or 'something'}: valence={self._mood.valence:.2f}, "
+                 f"arousal={self._mood.arousal:.2f}")
 
     def get_prompt_injection(self) -> str:
         """One consistent line on how she feels, for the system prompt.

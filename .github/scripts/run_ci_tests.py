@@ -46,7 +46,9 @@ RELATED_TESTS = {
     "utils/core/kaia_rag_indexer.py": ("tools/tests/unit/test_rag_index_hygiene.py", "tools/tests/unit/test_rag_persistence_concurrency.py", "tools/tests/unit/test_rag_persistence_safety.py"),
     "utils/core/rag_executor.py": ("tools/tests/unit/test_rag_executor_lifecycle.py",),
     "utils/core/rag_persistence_lock.py": ("tools/tests/unit/test_rag_persistence_concurrency.py",),
-    "utils/core/kaia_proactive.py": ("tools/tests/unit/test_proactive_dedup.py",),
+    "utils/core/kaia_proactive.py": ("tools/tests/unit/test_proactive_dedup.py", "tools/tests/unit/test_kaia_day.py"),
+    "utils/core/unprompted.py": ("tools/tests/unit/test_kaia_letter.py",),
+    "utils/core/memory_anchors.py": ("tools/tests/unit/test_kaia_episodes.py",),
     "utils/infrastructure/system/kaia_sysmon.py": (
         "tools/tests/unit/test_sysmon_subprocess_lifecycle.py",
     ),
@@ -73,6 +75,8 @@ RELATED_TESTS = {
     "utils/commands/sysmon_handler.py": ("tools/tests/unit/test_async_lock_metrics.py",),
     "utils/core/background_tasks.py": (
         "tools/tests/unit/test_rag_refresh_callers.py",
+        "tools/tests/unit/test_kaia_surroundings.py",
+        "tools/tests/unit/test_kaia_letter.py",
         "tools/tests/unit/test_news_manager.py",
         "tools/tests/unit/test_monologue_observation.py",
         "tools/tests/unit/test_news_followup_retry.py",
@@ -127,6 +131,7 @@ RELATED_TESTS = {
     ),
     "utils/core/message_processor.py": (
         "tools/tests/unit/test_channel_memory_scaffolding.py",
+        "tools/tests/unit/test_kaia_letter.py",
         "tools/tests/unit/test_reactions_and_logging.py",
         "tools/tests/unit/test_code_blocks.py",
         "tools/tests/unit/test_speaker_heuristics.py",
@@ -225,8 +230,13 @@ RELATED_TESTS = {
     ),
     "utils/social/agent_board_verify.py": ("tools/tests/unit/test_agent_boards.py",),
     "utils/core/kaia_dream.py": ("tools/tests/unit/test_memory_anchors.py", "tools/tests/unit/test_beliefs_store.py",
-                                 "tools/tests/unit/test_memory_layer_regressions.py"),
-    "utils/core/kaia_monologue.py": ("tools/tests/unit/test_monologue_observation.py",),
+                                 "tools/tests/unit/test_memory_layer_regressions.py",
+                                 "tools/tests/unit/test_kaia_reading.py"),
+    "utils/core/kaia_monologue.py": ("tools/tests/unit/test_monologue_observation.py",
+                                     "tools/tests/unit/test_kaia_day.py"),
+    "utils/core/kaia_mood.py": ("tools/tests/unit/test_kaia_reading.py",),
+    "utils/core/grounding_notes.py": ("tools/tests/unit/test_kaia_day.py",),
+    "utils/radio/log.py": ("tools/tests/unit/test_kaia_day.py",),
     "utils/core/conversation_beliefs.py": ("tools/tests/unit/test_conversation_beliefs.py",),
     "utils/core/relationship_manager.py": (
         "tools/tests/unit/test_memory_anchors.py",

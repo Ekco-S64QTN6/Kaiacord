@@ -62,6 +62,7 @@ DEFAULT_LABELS = {
     "unspooling": "🪡 Unspooling",
     "long_thought": "📜 Long thought",
     "overnight_log": "🌙 Overnight log",
+    "letter": "✉️ Sunday letter",
     "afterthought": "🕰️ Afterthought",
     "correction": "📌 Correction",
 }
@@ -78,6 +79,7 @@ KIND_LABELS = {
     "thread": ["train_of_thought", "long_thought", "rabbit_hole", "unspooling",
                "thinking_out_loud"],
     "overnight": ["overnight_log"],
+    "letter": ["letter"],                     # kaia_letter.py: her week, on Sundays
     # A follow-up to her own reply in the conversation: labelled, but not
     # gated, counted or cross-posted (background_tasks' afterthought task).
     "afterthought": ["afterthought"],
@@ -131,7 +133,7 @@ _SOURCE_LEANS = {
     "belief_musing": "thinking_out_loud",
     "knowledge": "rabbit_hole",
     "mood_reflection": "apropos",
-    "idle_quirk": "apropos",
+    "own_experience": "passing_thought",
     "overheard": "passing_thought",
 }
 
@@ -274,7 +276,7 @@ def compose(label: str, text: str = "", posts: Optional[Iterable[str]] = None,
 
 
 # ── Whether ─────────────────────────────────────────────────────────────────
-SOURCES = ("proactive", "quip", "observation", "monologue", "overnight")
+SOURCES = ("proactive", "quip", "observation", "monologue", "overnight", "letter")
 
 DEFAULTS = {
     "enabled": True,

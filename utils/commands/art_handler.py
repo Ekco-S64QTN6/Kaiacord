@@ -362,6 +362,13 @@ def install_vote_listener(bot) -> None:
             for name, score in counted:
                 log_info(f"[art] vote {emoji}{'' if add else ' taken back'} on {name}: now {score:+d}"
                          + (" — voted out of the flock" if score <= kaia_flock.CULL_AT else ""))
+            if counted and add:
+                from utils.core import kaia_day
+                voter = getattr(getattr(payload, "member", None), "display_name", "") or ""
+                up = emoji == kaia_flock.UP
+                await asyncio.to_thread(
+                    kaia_day.record, "vote", f"had a piece voted {'up' if up else 'down'} ({emoji})",
+                    people=(voter,) if voter else (), detail={"up": up})
         except Exception as e:
             log_warning(f"[art] couldn't count a vote: {e}")
 

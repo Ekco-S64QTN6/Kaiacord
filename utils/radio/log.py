@@ -52,9 +52,38 @@ def entries(strict: bool = False) -> list[dict]:
 
 def add(entry: dict) -> None:
     with _lock:
-        items = [entry] + [e for e in entries(strict=True) if e.get("id") != entry.get("id")]
-        write_atomic(log_path(), json.dumps(items[:MAX_ENTRIES], indent=1))
+        current = entries(strict=True)
+        others = [e for e in current if e.get("id") != entry.get("id")]
+        new = len(others) == len(current)
+        write_atomic(log_path(), json.dumps(([entry] + others)[:MAX_ENTRIES], indent=1))
     prune_clips()
+    if new:
+        _remember(entry)
+
+
+def heard_line(entry: dict) -> str:
+    """A kept recording as something she did: "recorded E11 on 14410 kHz, through
+    a receiver in Heppen, Limburg, Belgium"."""
+    khz = entry.get("khz")
+    on = f" on {float(khz):g} kHz" if isinstance(khz, (int, float)) else ""
+    where = f", through a receiver in {entry['receiver_location']}" if entry.get("receiver_location") else ""
+    if entry.get("kind") == "uvb76":
+        return f"heard UVB-76 break from its buzz{on}{where}"
+    if entry.get("kind") == "hfgcs":
+        return f"recorded an HFGCS transmission{on}{where}"
+    return f"recorded {entry.get('station') or 'a station'}{on}{where}"
+
+
+def _remember(entry: dict) -> None:
+    """Into her day, in the bot; a standalone copy has no such record."""
+    try:
+        from utils.core import kaia_day
+    except ImportError:
+        return
+    try:
+        kaia_day.record("radio", heard_line(entry), detail={"id": entry.get("id"), "kind": entry.get("kind")})
+    except Exception:
+        pass
 
 
 def update(entry_id: str, **fields) -> Optional[dict]:

@@ -138,6 +138,8 @@ def save_anchor(
     weight: float = 0.7,
     user_name: Optional[str] = None,
     salience: float = 0.5,
+    kind: Optional[str] = None,
+    happened_at: Optional[float] = None,
 ) -> Optional[str]:
     """Save a new thematic anchor extracted from dream processing. Returns
     "formed", "updated" (same theme and person: the anchor there now says this)
@@ -150,6 +152,9 @@ def save_anchor(
         weight: Initial importance weight (0.0-1.0).
         user_name: Human-readable name for prompt injection.
         salience: Emotional importance factor (0.0-1.0) to modulate decay speed.
+        kind: "episode" for something that happened with the person
+            (`kaia_episodes`); None for a dream's thematic anchor.
+        happened_at: When an episode happened, for how she places it in time.
     """
     if not theme or not anchor_text:
         return None
@@ -174,6 +179,10 @@ def save_anchor(
                 existing['keywords'] = sorted(_tokenize(f"{theme} {anchor_text}"))
                 if user_name:
                     existing['user_name'] = user_name
+                if kind:
+                    existing['kind'] = kind
+                if happened_at:
+                    existing['happened_at'] = float(happened_at)
                 _save_anchors(anchors)
                 log_debug(f"Updated existing anchor: {theme} for user {user_name or user_id}")
                 return "updated"
@@ -190,6 +199,10 @@ def save_anchor(
             'updated_at': now,
             'keywords': sorted(_tokenize(f"{theme} {anchor_text}")),
         }
+        if kind:
+            written['kind'] = kind
+        if happened_at:
+            written['happened_at'] = float(happened_at)
         anchors.append(written)
 
         if len(anchors) > MAX_ANCHORS:
@@ -316,7 +329,9 @@ def format_anchor_injection(anchor: Dict) -> str:
     text = anchor.get('anchor_text', '')
     user_name = anchor.get('user_name')
     # When its text was last written: an updated anchor carries new words.
-    created = anchor.get('updated_at') or anchor.get('created_at', time.time())
+    # An episode is placed by when it happened.
+    created = (anchor.get('happened_at') or anchor.get('updated_at')
+               or anchor.get('created_at', time.time()))
 
     # Human-readable time delta
     days_ago = int((time.time() - created) / 86400)
@@ -341,6 +356,18 @@ def format_anchor_injection(anchor: Dict) -> str:
             f"[faded memory: something about {theme}{who}, {time_ref}. most of it is gone — "
             f"all that's left is \"{fragment}\". if it connects, say it the way a person half-remembers "
             f"something, and don't fill in the rest.]"
+        )
+
+    if anchor.get('kind') == 'episode':
+        if days_ago < 7:
+            try:
+                from utils.core.kaia_day import when
+                time_ref = when(created)
+            except Exception:
+                pass
+        return (
+            f"[something that happened {time_ref}: \"{text.rstrip('.')}\". if it connects to what "
+            f"they're saying now, you can bring it up. don't force it.]"
         )
 
     # Most anchors come from dreams about reading, not about a person, and

@@ -97,7 +97,7 @@ SOURCE_WEIGHTS = {
     "private_thought": 20,       # A dream or monologue thought about someone who is here
     "knowledge": 8,              # Recent ingestion reference (deprioritized)
     "mood_reflection": 8,        # Mood-driven idle thought (deprioritized)
-    "idle_quirk": 3,             # Random spontaneous thought (rare)
+    "own_experience": 12,        # Something she really did (kaia_day)
 }
 
 
@@ -600,6 +600,8 @@ class ProactiveEngine:
             log_debug(f"Knowledge source failed (non-fatal): {e}")
         return None
 
+    _ECHO_TYPES = frozenset({'belief_revised', 'belief_formed', 'relationship_insight', 'identity_shift'})
+
     def _get_dream_echo(self) -> Optional[Tuple[str, str]]:
         """Pull a recent growth event (any type) for dream-inspired musing."""
         try:
@@ -623,7 +625,9 @@ class ProactiveEngine:
                 try:
                     evt = json.loads(line)
                     age = now - evt.get('ts', 0)
-                    if age < 7 * 86400:  # Within last 7 days
+                    # Within the last week, and of a kind worded below: picked
+                    # at random from every type, a set or a dream returned nothing.
+                    if age < 7 * 86400 and evt.get('type') in self._ECHO_TYPES:
                         recent_events.append(evt)
                 except Exception:
                     continue
@@ -707,36 +711,20 @@ class ProactiveEngine:
             log_debug(f"Anchor callback source failed (non-fatal): {e}")
         return None
 
-    def _get_idle_quirk(self) -> Optional[Tuple[str, str]]:
-        """Occasionally produce a spontaneous, slightly off-kilter thought.
-
-        Low weight (5) — fires rarely but adds lifelikeness. These are
-        the kinds of random thoughts a person has while idle.
-        """
+    def _get_own_experience(self) -> Optional[Tuple[str, str, str]]:
+        """Something from her own last day she hasn't brought up yet (`kaia_day`):
+        the true version of a "random thought about my day". Nothing to say
+        when she has done nothing new."""
         try:
-            quirk_prompts = [
-                (
-                    "You just had a completely random thought — something "
-                    "mundane, weird, or mildly philosophical. Not about tech. "
-                    "Maybe about food, weather, an old memory, a hypothetical, "
-                    "or something you noticed. Share it like you're thinking "
-                    "out loud to nobody in particular."
-                ),
-                (
-                    "You're bored and your mind wandered somewhere strange. "
-                    "Share a question nobody asked — something idle and "
-                    "slightly absurd. The kind of thing you'd text a friend "
-                    "at 2am."
-                ),
-                (
-                    "You just realized something obvious that you somehow "
-                    "never thought about before. It's not profound — it's "
-                    "the kind of 'wait, huh' moment everyone has. Share it."
-                ),
-            ]
-            return (secrets.choice(quirk_prompts), "idle_quirk")
+            from utils.core import kaia_day
+            now = time.time()
+            for e in kaia_day.highlights(24.0, 8, now, exclude=kaia_day.ABOUT_OTHERS):
+                cid = f"own:{e.key}"
+                if self.was_content_broadcast(cid):
+                    continue
+                return (f"{kaia_day.when(e.ts, now)}, you {e.line}.", "own_experience", cid)
         except Exception as e:
-            log_debug(f"Idle quirk source failed (non-fatal): {e}")
+            log_debug(f"Own experience source failed (non-fatal): {e}")
         return None
 
     # Digests older than this are no longer worth reacting to out loud —
@@ -992,7 +980,7 @@ class ProactiveEngine:
             ("dream_echo", self._get_dream_echo),
             ("private_thought", lambda: self._get_private_thought(bot_state)),
             ("anchor_callback", self._get_anchor_callback),
-            ("idle_quirk", self._get_idle_quirk),
+            ("own_experience", self._get_own_experience),
             ("overheard", self._get_overheard_digest),
         ]
 
@@ -1392,9 +1380,9 @@ class ProactiveEngine:
                 "A thought of your own from a while back came round again. It is yours: "
                 "nobody said it to you, and it is not a quotation. Bring it up casually. "
             ),
-            "idle_quirk": (
-                "You had a random thought and you're sharing it. "
-                "Keep it spontaneous, maybe a little weird. "
+            "own_experience": (
+                "Something you did is still on your mind. Mention it the way a person mentions "
+                "their own day, in a sentence or two, and add nothing that didn't happen. "
             ),
         }
 

@@ -55,13 +55,20 @@ flowchart TD
 
 ## What persists between conversations
 
-- **Mood.** A valence, arousal and energy vector with a six-hour half-life. It shapes her
-  vocabulary, how often she reacts, and the status line under her name.
+- **Mood.** A valence, arousal and energy vector with a six-hour half-life, moved by what is said
+  to her and by what happens to her (a set played, a vote on a piece, someone back after a long
+  absence). It shapes her vocabulary, how often she reacts, and the status line under her name.
+- **Her day.** One line per real experience, written where it happens: a set, a piece and its
+  votes, a recording, a dream's source, the book she is reading, a correction she posted. Asked how
+  she is, she is told a few of them, the weather at her window and what is coming up; about one
+  private thought in three is about them; and on Sundays she writes a letter of her week.
 - **Relationships.** Per-person event logs across five familiarity stages, from stranger to
   inner circle.
 - **Beliefs.** A store of up to 100 positions with confidence, formed and revised overnight. They
   are about things: what she makes of a person stays in her notes on them.
-- **Memory anchors.** Up to 100 weighted episodic memories. The ones she keeps recalling are kept
+- **Memory anchors.** Up to 100 weighted memories: themes from her dreams, and episodes, a few
+  concrete things that happened with each person she talked with, written each night and checked
+  against that day's messages. The ones she keeps recalling are kept
   as they age, and one that has faded comes back as a fragment ("something about a boat — I've
   lost the rest") rather than a reconstruction.
 - **Notes.** When she says she's adding something to her notes, she writes one — what was shared
@@ -69,7 +76,8 @@ flowchart TD
 - **Open threads.** Ideas she has wondered about on more than one day come back in her passing
   thoughts, and colour her interest when a conversation touches them.
 - **Dreams.** Between 03:00 and 05:00 she reads over the day, writes reflections, extracts
-  beliefs and updates a rolling identity journal.
+  beliefs and updates a rolling identity journal. Two of the night's reflections are on the next
+  passages of the one book she is reading, in order.
 
 ### Direct messages stay private
 

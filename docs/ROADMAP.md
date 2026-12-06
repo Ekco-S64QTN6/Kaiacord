@@ -128,25 +128,24 @@ explicit CI selector mapping.
 
 Measured on 5 December: every thought in her private monologue over two weeks was about other
 people, while the sets she played, the pieces she made, the transmissions she recorded and the books
-she dreamed on reached nothing she thinks or says. Her one proactive source about her own day asks the
-model to invent it, and asked how she is she makes up what she is reading. Each item below follows
+she dreamed on reached nothing she thinks or says. Her one proactive source about her own day asked
+the model to invent it, and asked how she is she made up what she was reading. Each item follows
 the project's rules: Python records the facts, the model only narrates them, and nothing from a DM is
-used. The owner approved them on 6 December, built in this order: *Her day*, then the status
-note and her own thoughts, the book, mood from events, episodes, then the rest.
+used.
+
+**Built 6 December** (approved that day): *her day*, one line per real experience written where it
+happens (`kaia_day`); a note beside "how are you" with a few real things from it, the weather at her
+window (Open-Meteo, hourly) and what is coming up (a visible ISS pass, a meteor shower near its
+peak, a station she has recorded due on the air); about one monologue thought in three about her own
+day; one book read in order, two passages a night in place of other dream sources
+(`kaia_reading`); mood moved by what happens to her, by a table the owner can set (`mood.events`);
+nightly episodes, a few concrete memories per person from the day's public conversations, each
+checked against the turns (`kaia_episodes`); an opener about something she did in place of the
+"idle quirk"; and a Sunday letter of her week, checked like the overnight log (`kaia_letter`).
 
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
-| **Her day** | One line per real experience (a set played, a piece and its votes, a transmission recorded, a dream's source, a belief formed), written where it happens. No model call. Everything below reads it. | a day | Yes |
-| **"How are you?" from her day** | On a status question, a note beside the message with a few real things from her day instead of nothing. | 2–3 h after *Her day* | Yes |
-| **Thoughts about her own life** | About one monologue thought in three drawn from her day. Same budget, no new calls. | half a day | Yes |
-| **A book she is reading** | The dream cycle reads one book in order, a passage or two a night, so what she is reading is true and continues. | a day | Yes |
-| **Mood from events** | Mood moved by what happens (a set played, a vote on a piece, a correction, someone returning) rather than word sentiment, which reads most turns as neutral. | a day | Yes |
-| **Episodes** | Nightly, a few concrete, dated, person-bound memories from the day's public conversations, each checked against the turns it came from. | a day+ | Yes (3–6 model calls a night) |
-| **Speaking first about what she did** | A proactive source from her day, the true version of the "idle quirk" that asks the model to invent one. | 2–3 h | Yes |
-| **Things she looks forward to** | Tonight's ISS pass, a meteor shower, a number station due on air, a friend's open loop, offered as facts with times. | half a day | Yes |
-| **The weather at her window** | Current weather from Open-Meteo (no key, non-commercial use, attribution when quoted). | 2–3 h | Yes |
-| **Her apartment kept straight** | A short fact sheet of her home's recurring things, offered only when a turn mentions one. | 2 h | Yes |
-| **A weekly letter** | A Sunday post of her week from her day, checked like the overnight log. | half a day | Yes |
+| **Her apartment kept straight** | A short fact sheet of her home's recurring things, offered only when a turn mentions one. Waits on the owner's facts (which fish are in the tank, and the rest). | 2 h | Yes |
 | **Spoken DJ lines** | Booth lines spoken by a local CPU voice. | a day+ | No, not now: the records side runs no model and the voice thread has no spare budget |
 
 Background reading: Generative Agents ([arXiv 2304.03442](https://arxiv.org/abs/2304.03442)),
