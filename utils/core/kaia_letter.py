@@ -25,6 +25,9 @@ PLATFORM = "letter"
 WEEK_H = 7 * 24
 MIN_FACTS = 3
 KEEP_LETTERS = 4
+#: A records start shorter than this was a try at the mixer, not a set: it
+#: counts toward the minutes played, not the number of sets.
+SET_MIN_MINUTES = 5
 
 FRAME = (
     "[You are writing a short letter to the server about the last seven days of your own life, "
@@ -40,6 +43,13 @@ def _minutes(n: float) -> str:
         return f"{n} minutes"
     h, m = divmod(n, 60)
     return f"{h} hour{'s' * (h != 1)}" + (f" {m} minutes" if m else "")
+
+
+def _set_minutes(e) -> float:
+    try:
+        return float(e.detail.get("minutes") or 0) if isinstance(e.detail, dict) else 0.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _growth_rows(since: float) -> list:
@@ -71,18 +81,17 @@ def facts(now: Optional[float] = None) -> list:
         by.setdefault(e.kind, []).append(e)
     out = []
 
-    sets = by.get("set", [])
-    if sets:
-        minutes = 0.0
-        for e in sets:
-            try:
-                minutes += float(e.detail.get("minutes") or 0) if isinstance(e.detail, dict) else 0
-            except (TypeError, ValueError):
-                pass
-        line = f"you played {len(sets)} set{'s' * (len(sets) != 1)}"
-        if minutes >= 1:
-            line += f", {_minutes(minutes)} of music in all"
-        out.append(line + f"; the latest: you {sets[0].line}")
+    started = by.get("set", [])
+    if started:
+        minutes = sum(_set_minutes(e) for e in started)
+        sets = [e for e in started if _set_minutes(e) >= SET_MIN_MINUTES]
+        if sets:
+            line = f"you played {len(sets)} set{'s' * (len(sets) != 1)}"
+            if minutes >= 1:
+                line += f", {_minutes(minutes)} of music in all"
+            out.append(line + f"; the latest: you {sets[0].line}")
+        elif minutes >= 1:
+            out.append(f"you played music for {_minutes(minutes)} in all")
 
     books = by.get("book", [])
     if books:

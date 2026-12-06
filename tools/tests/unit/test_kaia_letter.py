@@ -51,6 +51,29 @@ def test_the_week_is_told_from_her_record(week):
     ]
 
 
+def test_a_try_at_the_mixer_is_minutes_not_a_set(week):
+    """Fifteen of one week's 26 records starts ran a minute or two: mixer tests, told as sets."""
+    with open(kaia_day._path(), "a", encoding="utf-8") as f:
+        for i, minutes in enumerate((1.2, 1.6, 4.9)):
+            f.write(json.dumps({"type": "creation", "kind": "music", "title": "a records set",
+                                "ts": NOW - 3600 - i * 60, "detail": {"minutes": minutes, "records": ["x"]}}) + "\n")
+    kaia_day._cache.clear()
+    assert kaia_letter.facts(NOW)[0] == (
+        "you played 2 sets, 2 hours 10 minutes of music in all; the latest: you played 2 records for 52 minutes, "
+        "starting with La Femme by Air")
+
+
+def test_only_tries_at_the_mixer_are_minutes_played(monkeypatch):
+    import utils.core.kaia_feelings as feelings
+    monkeypatch.setattr(feelings, "felt", lambda kind, detail: None)
+    with open(kaia_day._path(), "a", encoding="utf-8") as f:
+        for i, minutes in enumerate((1.2, 1.6, 4.0)):
+            f.write(json.dumps({"type": "creation", "kind": "music", "title": "a records set",
+                                "ts": NOW - 3600 - i * 60, "detail": {"minutes": minutes, "records": ["x"]}}) + "\n")
+    kaia_day._cache.clear()
+    assert kaia_letter.facts(NOW)[0] == "you played music for 7 minutes in all"
+
+
 def _ctx():
     return types.SimpleNamespace(bot_state=None)
 
