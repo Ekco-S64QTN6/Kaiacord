@@ -101,8 +101,8 @@ ollama cp nomic-embed-text nomic-embed-text-cpu
 `nomic-embed-text-cpu` is a local name, not a tag in Ollama's library: pulling it directly fails.
 
 These two are all the bot needs. Her persona fine-tune, `kaia-lora`, is built from your own
-logs by `scripts/run_finetune.sh` (see `finetune/`) and served by setting `models.chat: kaia-lora`;
-without it she runs on `gemma3:12b`.
+logs by `scripts/run_finetune.sh` (see `finetune/`) and writes her replies when you set
+`models.replies: kaia-lora`; without it she runs on `gemma3:12b`.
 
 ---
 

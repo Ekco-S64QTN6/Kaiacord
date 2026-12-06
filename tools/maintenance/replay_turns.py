@@ -635,14 +635,14 @@ async def run(args: argparse.Namespace) -> None:
                 continue
             entry["arms"][arm] = []
             for seed in seeds:
-                reply, tokens = await generate(client, config.chat_model, variant, seed)
+                reply, tokens = await generate(client, config.replies_model, variant, seed)
                 ok = verdict(score(probes[row["probe"]], reply), source_ok) if row.get("probe") else None
                 entry["arms"][arm].append({"seed": seed, "reply": reply, "prompt_tokens": tokens, "ok": ok})
         results.append(entry)
         write_atomic(out_path, json.dumps(results, indent=1, ensure_ascii=False))
         print(f"[{n}/{len(picked)}] {row['kind']:9} "
               + " ".join(f"{a}={len(g[0]['reply'].split())}w" for a, g in entry["arms"].items() if g), flush=True)
-    run = await run_record(client, config.chat_model, chosen, seeds, args)
+    run = await run_record(client, config.replies_model, chosen, seeds, args)
     write_atomic(run_path(out_path), json.dumps(run, indent=1))
     print(summarise(results, chosen))
     print(f"\nrun: {run['model']} {run.get('model_digest') or '?'}, corpus manifest {run.get('corpus_manifest_sha256') or '?'}")

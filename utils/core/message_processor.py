@@ -2433,7 +2433,12 @@ class MessageProcessor:
         from utils.infrastructure.system.self_healing import SelfHealingSystem
         from utils.core.response_filter import EmergencyContaminationFilter
         
-        gpu_manager = OllamaGPUManager(self.config.chat_model)
+        # A reply to someone is written by the replies model; a post of her own
+        # (a quip, the overnight log, the letter) by the chat model.
+        model = (self.config.chat_model
+                 if getattr(ctx.message, 'platform', 'discord') in UNADDRESSED_PLATFORMS
+                 else self.config.replies_model)
+        gpu_manager = OllamaGPUManager(model)
         options = gpu_manager.get_gpu_options(for_chat=True, num_ctx=self.config.max_context_tokens)
         from utils.infrastructure.gpu.gpu_manager import voice_sampling
         options.update(voice_sampling())
@@ -2494,12 +2499,12 @@ class MessageProcessor:
                 from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager, GPUTaskPriority
                 
                 response = await gpu_memory_manager.run_with_gpu_guard(
-                    model_name=self.config.chat_model,
+                    model_name=model,
                     priority=GPUTaskPriority.CHAT,
                     coro=lambda: asyncio.wait_for(
                         SelfHealingSystem.call_with_fallback(
                             self.ollama_client.chat,
-                            model=self.config.chat_model,
+                            model=model,
                             messages=attempt_messages,
                             options=current_options,
                             keep_alive=-1
@@ -2516,7 +2521,8 @@ class MessageProcessor:
                 log_debug(f"[TOKEN_DEBUG] prompt_eval_count={response.get('prompt_eval_count', 'n/a')} eval_count={response.get('eval_count', 'n/a')} num_ctx={self.config.max_context_tokens} prompt_s={(response.get('prompt_eval_duration') or 0) / 1e9:.1f}")
                 try:
                     from utils.core import prompt_prefix
-                    prompt_prefix.note_turn(response, self.ollama_client, self.config.chat_model)
+                    # Warmed for the next reply, which may be on the other model.
+                    prompt_prefix.note_turn(response, self.ollama_client, self.config.replies_model)
                 except Exception:
                     pass
                 from utils.core.kaia_telemetry import record_prompt

@@ -174,8 +174,11 @@ shape, guard damage confirmed in what was sent) is the latest pass over real tra
 
 ## Her fine-tune
 
-Served since 5 December: `kaia-lora` is gemma3:12b with a persona LoRA (v3, epoch 2), chosen by replaying 63 real turns
-twice through her full prompt against the stock model. `models.chat: gemma3:12b` and a restart switch back.
+`kaia-lora` is gemma3:12b with a persona LoRA (v3, epoch 2), chosen by replaying 63 real turns twice through her full
+prompt against the stock model. It writes her replies (`models.replies: kaia-lora`); everything else she writes stays on
+`models.chat`. Served as the chat model on 5–6 December, it answered every prompt as a message: the Sunday letter, dream
+reflections and the beliefs drawn from them came out as replies, and were removed. An empty `models.replies` and a
+restart switch back.
 
 | Item | What | Call |
 |:--|:--|:--|

@@ -17,8 +17,16 @@
 # Models Configuration
 # ============================================================================
 models:
-  # Main chat model
+  # Main chat model: everything she writes that is not a reply to someone —
+  # her own posts, dreams, extractions, summaries, narration — and her
+  # replies too when `replies` is empty.
   chat: "gemma3:12b"
+
+  # The model for her replies to people (chat, social replies, afterthoughts).
+  # Empty: the chat model. Her persona fine-tune (`kaia-lora`, finetune/) was
+  # trained on replies only, so this is where it goes. On a 12 GB card only one
+  # of the two fits, and Ollama swaps them as the work alternates.
+  replies: ""
   
   # Embedding model for RAG
   # nomic-embed-text-cpu runs CPU-only via num_gpu:0, preserving VRAM for the chat model.

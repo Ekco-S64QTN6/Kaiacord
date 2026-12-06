@@ -243,7 +243,7 @@ sequenceDiagram
 
 ## GPU Memory Management Strategy
 
-The chat model (`models.chat`: `gemma3:12b`, or her fine-tune `kaia-lora`) stays resident in VRAM (`keep_alive: -1`), and every call to it
+The chat model (`models.chat`: `gemma3:12b`; her replies on `models.replies`, her fine-tune `kaia-lora`, when set) stays resident in VRAM (`keep_alive: -1`), and every call to it
 sends the same runner options (`gpu_manager.chat_options`) so Ollama never reloads it. Model calls
 inside the bot pass through one semaphore (`run_with_gpu_guard`), first come, first served; the
 `GPUTaskPriority` a caller names is logged, not used to reorder. A standalone tool has its own

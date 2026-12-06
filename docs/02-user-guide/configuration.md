@@ -5,7 +5,8 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 
 | Key | Default | Effect |
 |:--|:--|:--|
-| `models.chat` | `gemma3:12b` | The chat model. `kaia-lora` serves her persona fine-tune (`finetune/`); switching back is this line and a restart. |
+| `models.chat` | `gemma3:12b` | The chat model: everything she writes, and her replies unless `models.replies` is set. |
+| `models.replies` | empty | The model for her replies to people. `kaia-lora` serves her persona fine-tune (`finetune/`), which was trained on replies only; empty and a restart switch back. |
 | `performance.max_context_tokens` | `16384` | The context window. Larger costs VRAM; check `nvidia-smi` after changing it. |
 | `features.constitution_injection` | `true` | Injects her constitution, about 2,400 tokens a turn that would otherwise go to retrieval. |
 | `features.self_model_injection` | `false` | Injects her self-model, about 900 tokens a turn. |

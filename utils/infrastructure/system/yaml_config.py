@@ -254,6 +254,13 @@ class YAMLConfig:
     @property
     def chat_model(self) -> str:
         return self.get_path('models.chat', 'gemma3:12b')
+
+    @property
+    def replies_model(self) -> str:
+        """The model that writes her replies to people: `models.replies`, or the
+        chat model when that is unset. Everything else she writes (her own posts,
+        dreams, extractions, summaries, narration) stays on `models.chat`."""
+        return self.get_path('models.replies', '') or self.chat_model
     
     @property
     def embedding_model(self) -> str:

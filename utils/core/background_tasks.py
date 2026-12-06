@@ -425,12 +425,13 @@ class CoreTaskManager:
                         import secrets
                         await asyncio.sleep(2.0 + secrets.randbelow(3))
                         
+                        # A follow-up to someone she was talking to: a reply.
                         resp = await gpu_memory_manager.run_with_gpu_guard(
-                            model_name=config.chat_model,
+                            model_name=config.replies_model,
                             priority=GPUTaskPriority.CHAT,
                             coro=lambda: asyncio.wait_for(
                                 self.ctx.ollama_client.chat(
-                                    model=config.chat_model,
+                                    model=config.replies_model,
                                     messages=[
                                         {"role": "system", "content": system_prompt},
                                         {"role": "user", "content": prompt}
@@ -2549,7 +2550,7 @@ class CoreTaskManager:
 
         from utils.core import prompt_prefix
         task_registry.register("prompt_prefix_warm", asyncio.create_task(
-            prompt_prefix.warm(self.ctx.ollama_client, self.ctx.config.chat_model)))
+            prompt_prefix.warm(self.ctx.ollama_client, self.ctx.config.replies_model)))
 
         log_action("Core background tasks started via CoreTaskManager.")
 

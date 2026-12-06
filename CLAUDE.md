@@ -31,7 +31,7 @@ If this file and the code disagree, the code wins: fix this file in the same cha
 | **Monitoring** | `utils/infrastructure/monitoring/`, `utils/admin/` | Curses dashboard; KAIA // OPS, a read-only browser dashboard in its own process (§9). |
 | **Fine-tune** | `finetune/` | Persona LoRA trained on her logs, served as `kaia-lora` (§16). |
 
-**Models:** `models.chat` is `gemma3:12b` or `kaia-lora` (on the GPU); `nomic-embed-text-cpu` embeds on
+**Models:** `models.chat` is `gemma3:12b`, `models.replies` may be `kaia-lora`; `nomic-embed-text-cpu` embeds on
 the CPU. There is no classifier model. Intent is matched by regex (`IntentParser.fast_parse`); do
 not add a model pass without consuming its result.
 
@@ -51,7 +51,7 @@ run without the bot: import Kaiacord-only subsystems inside `try` / `except Impo
 venv/bin/python3 -m pytest -q -m "not ollama and not gpu and not slow and not network"   # the default
 venv/bin/python3 -m pytest tools/tests/unit/test_response_filters.py -q                   # one file
 venv/bin/python3 -m pytest tools/tests/unit/test_response_filters.py::test_harden_is_idempotent
-KAIACORD_LOG_FILE=/tmp/x.log venv/bin/python3 -c "from utils.core.response_filter import BotSpeakFilter as B; print(B.harden('ekco, you\'re right; the cron job did it.'))"
+KAIACORD_LOG_FILE=/tmp/x.log venv/bin/python3 -c "from utils.core.response_filter import BotSpeakFilter as B; print(B.harden('ekco, you\'re right.'))"
 ```
 
 - **Use `venv/bin/python3`.** The system interpreter lacks the dependencies (pytest collects
@@ -360,8 +360,8 @@ watcher is a forked child that holds the one dongle; test it with the simulated 
 
 ## 8. Social operations
 
-- **No Project 1999 forum** — removed in December 2026 when the forum stopped allowing bots. Don't
-  add a forum integration back.
+- **No Project 1999 forum** (removed December 2026: the forum stopped allowing bots). Don't add
+  one back.
 - **A flag gates each integration, never credentials** (`bluesky.enabled`, `x_twitter.enabled`,
   `agent_boards.enabled`). Posting to a public feed needs a literal `True` (`is True`: a MagicMock
   answers every key truthily).
@@ -573,7 +573,7 @@ tracked file (`test_nothing_tracked_links_into_the_git_ignored_reports_tree`).
 ## 16. Fine-tuning
 
 `finetune/` trains a persona LoRA for `gemma3:12b` on her logs and exports a GGUF; nothing in
-`utils/` imports it. `models.chat: kaia-lora` serves it, `gemma3:12b` is the way back.
+`utils/` imports it. It writes replies only (`models.replies`); as the chat model it took every prompt for a message.
 `01_convert_logs.py` builds the dataset (dry run by default); `scripts/run_finetune.sh` trains and
 refuses to start unless `01f_check_dataset.py` passes. The served adapter and its record
 (`run.json`) are in `finetune/output/kaia_lora_adapter/`.
