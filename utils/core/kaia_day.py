@@ -104,11 +104,16 @@ def source_title(path: str) -> tuple:
         folder = rel.split("user_logs/", 1)[1].split("/", 1)[0]
         name = folder.rsplit("_", 1)[0] if "_" in folder else folder
         return "old conversations", ((name,) if name else ())
-    m = re.match(r"news_(?:brief|summary)_(\d{4})(\d\d)(\d\d)$", stem)
+    if stem.startswith("interactions_"):
+        return "old conversations", ()
+    if stem.startswith("dream_"):
+        return "one of your old dreams", ()
+    m = re.match(r"(news_brief|news_summary|global_brief|tech_digest)_(\d{4})(\d\d)(\d\d)$", stem)
     if m:
-        day = datetime(int(m[1]), int(m[2]), int(m[3]))
-        return f"the news from {day.day} {day:%B}", ()
-    m = re.match(r"(?:Book|Transcript)\s*-\s*(.+)$", stem)
+        day = datetime(int(m[2]), int(m[3]), int(m[4]))
+        what = "the tech digest" if m[1] == "tech_digest" else "the news"
+        return f"{what} from {day.day} {day:%B}", ()
+    m = re.match(r"[A-Z][\w&' ]{0,40}?\s+-\s+(.+)$", stem)      # "Book - X by Y", "Philosophy - X"
     if m:
         return m[1].strip(), ()
     return stem.replace("_", " ").strip(), ()

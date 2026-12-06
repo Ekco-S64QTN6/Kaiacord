@@ -40,6 +40,7 @@ _TURN = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ([^:\n]{1,64}): (.+)$
 _NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
 _QUOTED = re.compile(r"\"([^\"]{4,})\"|“([^”]{4,})”")
 _WORD = re.compile(r"[a-z0-9]+")
+_CAPITAL = re.compile(r"\b[A-Z][\w'-]*")
 
 
 def _folders() -> list:
@@ -108,14 +109,15 @@ def prompt_for(name: str, turns: list) -> str:
         f"{shown}\n\n"
         f"Write down up to {PER_PERSON} things that happened in this conversation that you would "
         "want to remember: something they told you, showed you, asked you for, or did together "
-        "with you. Each is one plain sentence in the first person, lowercase, in the past tense, "
-        "naming them and what happened. Only what is in the messages above: no guesses about why, "
-        "no judgement of them, nothing about how they feel unless they said it. Small talk and "
+        "with you. Each is one plain sentence in the first person, in the past tense, naming them "
+        "and what happened, with every name capitalised. Only what is in the messages above: no "
+        "guess about who someone meant, or why, no judgement of them, nothing about how they feel "
+        "unless they said it. Small talk and "
         "greetings are not worth remembering; if nothing is, return no episodes.\n"
         f"PEOPLE: {people_line}\n\n"
         "Answer in JSON: {\"episodes\": [{\"theme\": two to four words naming what it was about, "
         "\"text\": the sentence, \"quote\": a line copied exactly from the messages above that "
-        "shows it happened}]}"
+        "shows it happened, \"names\": every person, place or thing the sentence names}]}"
     )
 
 
@@ -151,6 +153,12 @@ def check(episode, turns: list, known: set) -> Optional[dict]:
         return None
     words = set(_WORD.findall(text.lower()))
     if any(n not in said for n in known if n in words or (" " in n and n in text.lower())):
+        return None
+    # A name not in the day's messages is a guess ("he" taken to be someone):
+    # every listed name, and every capitalised word but the first and "I".
+    names = episode.get("names") if isinstance(episode.get("names"), list) else []
+    capitals = [m.group() for m in _CAPITAL.finditer(text) if m.start() > 0 and m.group() != "I"]
+    if any(_flat(str(n)) not in said for n in names + capitals if str(n).strip()):
         return None
     from utils.core.kaia_dream import DreamEngine
     if DreamEngine.DIAGNOSIS.search(text):

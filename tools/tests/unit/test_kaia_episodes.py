@@ -73,6 +73,8 @@ def test_an_episode_the_messages_show_is_kept(logs):
     {"text": "starkind said \"nala is a menace\" about the router."},           # a quote not said
     {"text": "starkind's need for the cat on the router is a coping mechanism."},   # a diagnosis
     {"theme": ""},
+    {"text": "Starkind said Donald Trump showed me nala asleep on the router."},   # a name nobody wrote
+    {"names": ["Donald Trump"]},                                                  # listed, not in the messages
 ])
 def test_an_episode_with_anything_the_messages_dont_show_is_dropped(logs, change):
     assert ep.check(dict(GOOD, **change), _turns(logs), {"starkind", "jimjam", "lune"}) is None
@@ -121,3 +123,8 @@ def test_a_model_failure_skips_the_person_and_keeps_nothing(logs, monkeypatch):
             return {"message": {"content": "not json"}}
     ctx = types.SimpleNamespace(config=types.SimpleNamespace(chat_model="test-model"), ollama_client=_Broken())
     assert asyncio.run(ep.nightly(ctx, now=NOW)) == 0
+
+
+def test_names_in_the_messages_are_kept_whatever_their_case(logs):
+    ep_ = dict(GOOD, text="Starkind showed me Nala asleep on the router.", names=["Starkind", "Nala"])
+    assert ep.check(ep_, _turns(logs), {"starkind"})["text"] == "Starkind showed me Nala asleep on the router."

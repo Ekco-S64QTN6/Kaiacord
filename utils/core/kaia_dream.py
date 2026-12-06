@@ -605,7 +605,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                             await asyncio.to_thread(kaia_reading.advance, reading[snippet], reflection)
                         else:
                             from utils.core import kaia_day
-                            on, people = kaia_day.source_title(display_path)
+                            on, people = kaia_day.source_title(str(file_path))
                             await asyncio.to_thread(kaia_day.record, "dream", f"dreamed on {on}", people=people)
                     except Exception as e:
                         log_debug(f"Her day not updated after a dream (non-fatal): {e}")
