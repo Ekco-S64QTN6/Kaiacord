@@ -89,6 +89,7 @@ def test_when_says_it_the_way_a_person_would(then, now, said):
 @pytest.mark.parametrize("words", [
     "how are you", "kaia how are you doing today?", "what have you been up to", "what did you do last night",
     "how was your day", "hey, what are you up to?", "wyd", "how's your weekend going",
+    "status kaia", "Status kaia", "kaia status", "status?", "Kaia, status",
 ])
 def test_a_status_question_gets_her_real_day(day, words):
     now = at("2026-12-06 10:00")
@@ -98,7 +99,8 @@ def test_a_status_question_gets_her_real_day(day, words):
 
 
 @pytest.mark.parametrize("words", ["how are you supposed to fix this", "how are you going to do that",
-                                   "what is up with the server", "tell me about neuromancer", "i'm doing well"])
+                                   "what is up with the server", "tell me about neuromancer", "i'm doing well",
+                                   "status of the build kaia", "what's the server status"])
 def test_other_messages_get_no_note(day, words):
     now = at("2026-12-06 10:00")
     kaia_day.record("radio", "recorded E11", now=now - 3600)

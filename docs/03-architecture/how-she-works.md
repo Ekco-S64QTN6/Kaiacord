@@ -103,7 +103,10 @@ go to her Bluesky feed. A dream or a passing thought about someone can become ho
 conversation with them — once a day at most, and only while they're around — and says who it is for.
 Whoever reads a post has none of what prompted it, so she is asked to name what she is talking about,
 and a thought that was hers is credited to nobody. Her idle posts start from one of her reflections or
-from something she has said that stands on its own.
+from something she has said that stands on its own; nothing anyone else said is retrieved for one. An
+opener is shown the channel's conversation, never her own earlier posts, so one post doesn't retell
+the last; and a post that opens like two of her last five, even after a name ("ekco, it's funny"),
+is drafted again.
 
 ### Broadcast deduplication and observation quotes
 

@@ -313,6 +313,30 @@ def _in_private_thread(msg) -> bool:
 UNADDRESSED_PLATFORMS = frozenset(("broadcast", "overnight", "letter"))
 
 
+def _peoples_words(metadata: dict) -> bool:
+    """A node holding what people said: a chat log, a profile, a channel's turns."""
+    from utils.core.rag_utils import is_profile_node
+    path = (metadata.get("file_path") or "").replace("\\", "/")
+    return (metadata.get("source_type") in ("user_logs", "user_profile", "channel_memory")
+            or "/user_logs/" in path or is_profile_node(metadata))
+
+
+def without_peoples_words(nodes):
+    """Retrieved `nodes` for a post of her own: nobody's chat lines or profile.
+
+    A post on her own feed answers nobody, and a retrieved line of someone
+    else's in front of her came back as the post, their words as hers.
+    """
+    from utils.core.kaia_rag_query import RetrievalResults
+    from utils.core.rag_utils import get_node_metadata
+    if not nodes:
+        return nodes
+    kept = [n for n in nodes if not _peoples_words(get_node_metadata(n) or {})]
+    if len(kept) == len(nodes):
+        return nodes
+    return RetrievalResults(kept, confidence=getattr(nodes, "retrieval_confidence", 0.0) if kept else 0.0)
+
+
 def channel_refs(own_words: str) -> list:
     """The channels a message names: "#general", or "general chat" / "channel
     general" for the server's own. A channel name starts with a letter, so
@@ -887,7 +911,9 @@ class MessageProcessor:
         
         # Re-map results back to a dict
         results = dict(zip(task_names, raw_results))
-        
+        if getattr(ctx.message, "platform", "discord") in UNADDRESSED_PLATFORMS and "rag" in results:
+            results["rag"] = without_peoples_words(results["rag"])
+
         # 4. Process Results & Diversify
         await self._process_retrieval_results(ctx, results, ask_whats_new, is_news_query, clean_query)
 

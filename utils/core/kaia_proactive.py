@@ -1162,7 +1162,10 @@ class ProactiveEngine:
             if bot_state and trigger.channel_id:
                 channel_mem = bot_state.channel_memory.get(trigger.channel_id)
                 if channel_mem:
-                    recent = list(channel_mem)[-8:]
+                    # The conversation, not her own unprompted posts: shown
+                    # those, the next post retold one (its activity, its
+                    # opening, its subject) whatever its own source was.
+                    recent = [m for m in channel_mem if not m.get('unprompted')][-8:]
                     if recent:
                         lines = []
                         for msg in recent:

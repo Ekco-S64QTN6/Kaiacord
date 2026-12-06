@@ -209,9 +209,15 @@ def drop_tag_opener(quip: str) -> str:
     return rest if len(rest) >= 40 else quip
 
 
+#: A first word set off by a comma ("ekco, it's funny"): the opening a reader
+#: notices repeating comes after it.
+_LEAD_WORD = re.compile(r"^\W*[a-z]+(?:'[a-z]+)?,\s+(?=\S+\s+\S)")
+
+
 def opening(quip: str) -> str:
     """The first two words, folded: what a reader of the feed notices repeating."""
-    words = re.findall(r"[a-z]+(?:[’'][a-z]+)?", quip.lower().replace("’", "'"))
+    text = _LEAD_WORD.sub("", quip.lower().replace("’", "'"))
+    words = re.findall(r"[a-z]+(?:'[a-z]+)?", text)
     return " ".join(words[:2])
 
 

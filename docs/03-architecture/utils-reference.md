@@ -54,7 +54,7 @@ Core utility modules used by Kaiacord.
 | `kaia_dream.py` | Dream Engine for nightly associative memory processing |
 | `kaia_mood.py` | Persistent emotional state vector (valence/arousal/energy) with 6h decay |
 | `kaia_feelings.py` | What happens to her moves her mood: a fixed valence/arousal amount per kind of experience, overridable in `mood.events` |
-| `kaia_day.py` | Her day: one line per real experience (a set, a piece and its votes, a recording, a dream's source, the book, a correction), written where it happens; read by "how are you", her thoughts, openers and the letter |
+| `kaia_day.py` | Her day: one line per real experience (a set, a piece and its votes, a recording, a dream's source, the book, a correction), written where it happens; read by "how are you" or "status kaia", her thoughts, openers and the letter |
 | `kaia_reading.py` | The book she is reading: one at a time, in order, two passages a night in the dream cycle; her place in `memory/reading.json` |
 | `kaia_surroundings.py` | The weather at her window (Open-Meteo, hourly) and what is coming up (ISS pass, meteor shower, a station she has recorded); read from cache on a turn |
 | `kaia_episodes.py` | Nightly, a few concrete things that happened with each person she talked with in public, checked against that day's turns and kept as person-bound anchors |

@@ -285,7 +285,8 @@ _STATUS = re.compile(
     r"|\bhow\s+(?:have\s+you\s+been|(?:you|ya)\s+(?:doing|been))\b"
     r"|\bwhat\s+(?:are|r|have)\s+(?:you|u)\s+(?:been\s+)?(?:up\s+to|doing)\b"
     r"|\bwhat\s+did\s+(?:you|u)\s+(?:do|get\s+up\s+to)\b"
-    r"|\bwhat['’]?s\s+new\s+with\s+(?:you|u)\b|^\s*(?:wyd|sup|what['’]?s\s+up)\b",
+    r"|\bwhat['’]?s\s+new\s+with\s+(?:you|u)\b|^\s*(?:wyd|sup|what['’]?s\s+up)\b"
+    r"|^\W*(?:kaia\W+)?status(?:\W+kaia)?\W*$",                 # "status kaia", the usual check-in
     re.IGNORECASE,
 )
 

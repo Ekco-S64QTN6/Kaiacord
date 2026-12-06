@@ -134,7 +134,7 @@ the project's rules: Python records the facts, the model only narrates them, and
 used.
 
 **Built 6 December** (approved that day): *her day*, one line per real experience written where it
-happens (`kaia_day`); a note beside "how are you" with a few real things from it, the weather at her
+happens (`kaia_day`); a note beside "how are you" or "status kaia" with a few real things from it, the weather at her
 window (Open-Meteo, hourly) and what is coming up (a visible ISS pass, a meteor shower near its
 peak, a station she has recorded due on the air); about one monologue thought in three about her own
 day; one book read in order, two passages a night in place of other dream sources

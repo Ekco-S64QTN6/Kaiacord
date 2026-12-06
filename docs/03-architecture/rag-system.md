@@ -77,7 +77,9 @@ flowchart TD
   by: their `user_logs/` folder's, the display names heading their newest logs, and the first word
   of a longer name when it is nobody else's (`names_people_go_by`), plus linked accounts in the
   identity registry. Their own lines are read first (`about_person`). A profile only ever reaches a
-  turn about the asker or about someone the turn names.
+  turn about the asker or about someone the turn names. A post of her own (her feed, the overnight
+  log, the Sunday letter) has no asker and reads nobody's logs or profile
+  (`message_processor.without_peoples_words`).
 - **Someone speaking of themselves by name** ("starkind thinks…") is not asking about the documents
   that hold it: the speaker's names are left out of the search of the knowledge index.
 - **News** is left out unless the turn is about news; a turn asking for what is current is also
