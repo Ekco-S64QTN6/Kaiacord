@@ -114,3 +114,26 @@ def test_the_gpu_guard_reports_each_model_it_ran(monkeypatch):
         return "done"
     assert asyncio.run(gpu_manager.run_with_gpu_guard("gemma3:12b", job, task_id="t")) == "done"
     assert seen == ["gemma3:12b"]
+
+
+def test_the_swap_back_waits_its_turn_for_the_gpu(monkeypatch):
+    """Started from inside the guard, the task inherited its "already holding the
+    GPU" flag and ran beside whatever held the semaphore."""
+    from utils.infrastructure.gpu import gpu_manager
+    _replies_on(monkeypatch)
+    monkeypatch.setattr(pp, "RETURN_AFTER_S", 0.0)
+    monkeypatch.setattr(gpu_manager.ModelContextMonitor, "_current_model", None)
+    inside = []
+
+    async def warm(client, model):
+        inside.append(gpu_manager.gpu_context_active.get())
+        return True
+    monkeypatch.setattr(pp, "warm", warm)
+
+    async def scenario():
+        async def job():
+            return "done"
+        await gpu_manager.run_with_gpu_guard("gemma3:12b", job, task_id="t")
+        await pp._return_task
+    asyncio.run(scenario())
+    assert inside == [False]

@@ -79,13 +79,15 @@ async def run_with_gpu_guard(model_name: str, coro, task_id: str = None, priorit
             return result
         finally:
             gpu_semaphore.release()
-            try:
-                from utils.core import prompt_prefix
-                prompt_prefix.after_model_use(model_name)
-            except Exception:
-                pass
     finally:
         gpu_context_active.reset(token)
+        # After the reset: a task started here inherits this context, and one
+        # that still read "inside the guard" would skip the semaphore.
+        try:
+            from utils.core import prompt_prefix
+            prompt_prefix.after_model_use(model_name)
+        except Exception:
+            pass
 
 class ModelContextMonitor:
     """Tracks the currently loaded model in Ollama to prevent rapid swapping."""
