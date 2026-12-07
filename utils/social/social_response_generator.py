@@ -61,6 +61,27 @@ def standing_lines(log: str, names=()) -> list:
     return out
 
 
+def _people(base_dir: Path) -> list:
+    """The folders of people she talks to."""
+    return [d for d in base_dir.iterdir()
+            if d.is_dir() and not d.name.startswith((".", "social_", "Kaia"))]
+
+
+def known_names(base_dir: Path) -> list:
+    """Every name the people she talks to go by: their folder's and each name
+    they spoke under, which is the one she writes."""
+    found = set()
+    for d in _people(base_dir):
+        found.add(d.name.rsplit("_", 1)[0].replace("_", " "))
+        for f in d.glob("interactions_*.md"):
+            try:
+                found |= set(_TURN.findall(f.read_text(encoding="utf-8", errors="replace")))
+            except OSError:
+                continue
+    found.discard("Kaia")
+    return sorted({w for n in found for w in n.split() if len(w) >= 4})
+
+
 async def get_random_memories(limit=20):
     """Things she has said that stand on their own, as seeds for a post.
 
@@ -71,9 +92,8 @@ async def get_random_memories(limit=20):
     def _fetch_memories():
         base_dir = Path(__file__).parent.parent.parent / "knowledge_base" / "user_logs"
         try:
-            people = [d for d in base_dir.iterdir()
-                      if d.is_dir() and not d.name.startswith((".", "social_", "Kaia"))]
-            names = [w for d in people for w in d.name.rsplit("_", 1)[0].split("_") if len(w) >= 4]
+            people = _people(base_dir)
+            names = known_names(base_dir)
             since = time.strftime("%Y%m%d", time.localtime(time.time() - MEMORY_DAYS * 86400))
             files = [f for d in people for f in d.glob("interactions_*.md")
                      if re.sub(r"\D", "", f.stem).ljust(8, "9") >= since]
@@ -133,7 +153,12 @@ async def get_random_dream_reflection(limit=5):
                 return []
                 
             sampled_files = random.sample(all_files, min(limit * 2, len(all_files)))
-            
+            # A reflection about somebody is posted to a public feed as her
+            # passing thought about them, by name: only those naming nobody.
+            logs = project_root / "knowledge_base" / "user_logs"
+            names = known_names(logs) if logs.is_dir() else []
+            naming = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I) if names else None
+
             for dream_file in sampled_files:
                 try:
                     with open(dream_file, 'r', encoding='utf-8') as f:
@@ -156,7 +181,7 @@ async def get_random_dream_reflection(limit=5):
                             reflection = re.sub(r"^\s*#+\s.*$", "", reflection, flags=re.M)
                             reflection = " ".join(reflection.split())
 
-                        if len(reflection) >= 30:
+                        if len(reflection) >= 30 and not (naming and naming.search(reflection)):
                             reflections.append({
                                 "text": reflection,
                                 "source": source,

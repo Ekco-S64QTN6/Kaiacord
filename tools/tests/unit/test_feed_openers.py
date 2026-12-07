@@ -51,6 +51,28 @@ def test_a_quip_is_seeded_with_her_reflection_not_the_source(tmp_path, monkeypat
     assert all(d["text"] == "that one stayed with me longer than i expected it to." for d in got)
 
 
+def test_a_dream_about_somebody_is_not_a_seed_for_a_post(tmp_path, monkeypatch):
+    """Posted on 7 Dec as her passing thought: a dream calling someone's humour
+    a performance, by the name he speaks under, which is not his folder's."""
+    import asyncio
+    from utils.social import social_response_generator as g
+    person = tmp_path / "knowledge_base" / "user_logs" / "GnowmaticFlux_579396554536910859"
+    person.mkdir(parents=True)
+    (person / "interactions_202611_archive.md").write_text(
+        "[2026-11-06 21:04:11] GuardNGnowm: an xbox mini steam deck\n"
+        "[2026-11-06 21:04:30] Kaia: that sounds like a fire hazard.\n")
+    dreams = tmp_path / "knowledge_base" / "kaia_dreams" / "interactions"
+    dreams.mkdir(parents=True)
+    for name, reflection in (
+            ("dream_1.md", "That exchange with GuardNGnowm. it's been looping in my head, a performance."),
+            ("dream_2.md", "The tide tables in that almanac were the calmest thing i read all week.")):
+        (dreams / name).write_text(f"# Dream Reflection: x Source: interactions_20261106.md\n\n"
+                                   f"## Kaia's Reflection\n{reflection}\n")
+    monkeypatch.setattr(g, "__file__", str(tmp_path / "utils" / "social" / "x.py"))
+    got = asyncio.run(g.get_random_dream_reflection(10))
+    assert [d["text"] for d in got] == ["The tide tables in that almanac were the calmest thing i read all week."]
+
+
 def test_a_tag_opener_whose_sentence_goes_on_is_kept():
     """Sent on 3 Dec as "how quickly 'progress' becomes a justification …"."""
     post = "it's funny, isn't it? how quickly progress becomes a justification for something else entirely."
