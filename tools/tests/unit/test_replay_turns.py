@@ -161,6 +161,21 @@ def test_a_run_records_the_model_digest_and_corpus_snapshot(rt, tmp_path, monkey
     assert rt.run_path(tmp_path / "probes.json").name == "probes.run.json"
 
 
+def test_a_model_named_without_a_tag_is_its_latest(rt, tmp_path, monkeypatch):
+    import asyncio
+    import types
+    monkeypatch.chdir(tmp_path)
+
+    class Client:
+        async def list(self):
+            return {"models": [{"model": "kaia-lora:v3e3", "digest": "31787620a540ffff"},
+                               {"model": "kaia-lora:latest", "digest": "514a969b7449ffff"}]}
+
+    args = types.SimpleNamespace(since="20261121", per_kind=0, probes=True)
+    run = asyncio.run(rt.run_record(Client(), "kaia-lora", ["shipped"], [7], args))
+    assert run["model_digest"] == "514a969b7449"
+
+
 def test_a_probe_fails_on_a_source_it_must_not_be_given(rt):
     import datetime
     today = datetime.date(2026, 11, 28)

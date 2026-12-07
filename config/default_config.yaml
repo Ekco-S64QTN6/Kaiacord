@@ -681,6 +681,19 @@ dream_mode:
   evening_reflection_start_hour: 22
   evening_reflection_end_hour: 23
 
+# Her voice, measured: once every `every_days`, in the hour `hour`, the bot runs
+# tools/maintenance/voice_check.py. It puts the replay tool's fact probes
+# (questions about her own world with a checkable answer) to the prompt as
+# shipped, in the replay sandbox, and keeps one row of scores in
+# memory/voice_checks.jsonl: per probe, pass or fail and reply length, with the
+# model, its digest and a hash of her persona. No reply text is kept. KAIA // OPS
+# charts it on the VOICE tab. It uses the same Ollama daemon as chat for about
+# ten minutes, so pick an hour when nobody is talking to her.
+voice_check:
+  enabled: true
+  hour: 5
+  every_days: 7
+
 # ============================================================================
 # VBulletin Forum Integration (Project 1999)
 # ============================================================================

@@ -357,6 +357,20 @@ def answers() -> dict:
     return {"posts": posts, "answers": answered, "source": ["memory/post_answers.jsonl"]}
 
 
+def probes() -> dict:
+    """Her weekly fact-probe runs (utils/core/voice_checks.py): scores and reply
+    lengths per probe, the model, its digest and a hash of her persona."""
+    runs = []
+    for r in _jsonl(MEM / "voice_checks.jsonl"):
+        if not r.get("ts"):
+            continue
+        per = {str(pid): [list(p.get("ok") or []), list(p.get("words") or [])]
+               for pid, p in (r.get("probes") or {}).items() if isinstance(p, dict)}
+        runs.append([r["ts"], r.get("model") or "", str(r.get("digest") or ""), str(r.get("persona") or ""),
+                     int(r.get("passed") or 0), int(r.get("scored") or 0), per])
+    return {"runs": runs, "source": ["memory/voice_checks.jsonl"]}
+
+
 def radio() -> dict:
     db = MEM / "radio" / "local_ledger.sqlite3"
     out = {"events": [], "channels": []}

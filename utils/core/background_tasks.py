@@ -319,6 +319,7 @@ class CoreTaskManager:
         self.agent_boards_task = self._make_agent_boards_task()
         self.self_correction_task = self._make_self_correction_task()
         self.surroundings_task = self._make_surroundings_task()
+        self.voice_check_task = self._make_voice_check_task()
         
     def _make_news_refresh_task(self):
         @tasks.loop(hours=12)
@@ -2019,6 +2020,64 @@ class CoreTaskManager:
 
         return surroundings_task
 
+    def _make_voice_check_task(self):
+        """Weekly, in her quiet hour: her fact probes, scored and kept
+        (`tools/maintenance/voice_check.py`, `utils/core/voice_checks.py`).
+
+        Hourly, it asks the ledger whether a run is due, so a restart neither
+        skips a week nor runs one twice. The probes go to the same Ollama
+        daemon as chat; a turn that arrives meanwhile waits its turn there.
+        """
+        @tasks.loop(hours=1)
+        async def voice_check_task():
+            if shutdown_manager.shutting_down:
+                return
+            if config.get("voice_check.enabled", True) is False:
+                return
+            if not getattr(self.ctx, 'bot_state', None) or \
+                    not getattr(self.ctx.bot_state, 'boot_complete', False):
+                return
+            from utils.core import voice_checks
+            hour = int(config.get("voice_check.hour", 5))
+            every = float(config.get("voice_check.every_days", 7))
+            if not await asyncio.to_thread(voice_checks.due, time.time(), hour, every):
+                return
+            from utils.audio import voice_busy
+            if not await voice_busy.wait_until_quiet("Voice check", max_wait_s=1800):
+                return
+
+            import sys as _sys
+            from pathlib import Path as _Path
+            root = _Path(__file__).resolve().parents[2]
+            script = root / "tools" / "maintenance" / "voice_check.py"
+            log_action("Voice check starting: her fact probes on the prompt as shipped...")
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    _sys.executable, str(script),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    cwd=str(root), start_new_session=True)
+                out, err = await self._communicate_or_kill(proc, "Voice check", timeout=3 * 3600)
+            except Exception as e:                       # noqa: BLE001
+                log_warning(f"Voice check failed to start: {e}")
+                return
+            said = ((out or b"") + (err or b"")).decode(errors="replace").strip().splitlines()
+            if proc.returncode == 0:
+                log_success(said[-1] if said else "Voice check recorded.")
+            else:
+                log_warning(f"Voice check exited {proc.returncode}: {said[-1][:200] if said else 'no output'}")
+
+        @voice_check_task.before_loop
+        async def before_voice_check():
+            if getattr(self.ctx, 'bot', None):
+                await self.ctx.bot.wait_until_ready()
+                await asyncio.sleep(300)
+
+        @voice_check_task.error
+        async def voice_check_error(error):
+            log_error(f"CRITICAL: Voice check task died: {error}")
+
+        return voice_check_task
+
     def _make_ingress_task(self):
         """File whatever is still staged in knowledge_base/_ingress/.
 
@@ -2547,6 +2606,9 @@ class CoreTaskManager:
         self.surroundings_task.start()
         if self.surroundings_task.get_task():
             task_registry.register("surroundings_task", self.surroundings_task.get_task())
+        self.voice_check_task.start()
+        if self.voice_check_task.get_task():
+            task_registry.register("voice_check_task", self.voice_check_task.get_task())
 
         from utils.core import prompt_prefix
         prompt_prefix.keep_replies_resident(self.ctx.ollama_client)
@@ -2583,6 +2645,7 @@ class CoreTaskManager:
         self.agent_boards_task.stop()
         self.self_correction_task.stop()
         self.surroundings_task.stop()
+        self.voice_check_task.stop()
 
 # Helper for backward compatibility
 _task_manager = None

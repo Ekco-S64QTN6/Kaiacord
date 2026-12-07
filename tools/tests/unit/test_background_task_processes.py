@@ -186,7 +186,7 @@ def test_every_background_subprocess_uses_a_dedicated_session():
         and node.func.attr == "create_subprocess_exec"
     ]
 
-    assert len(calls) == 5
+    assert len(calls) == 6
     assert all(
         any(
             kw.arg == "start_new_session"

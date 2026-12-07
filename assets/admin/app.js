@@ -360,8 +360,13 @@ tab("voice", "VOICE", (root, x) => {
   x.cVol = new TimeChart(x.vol.plot, { y: { min: 0 } });
   x.who = card(root, { title: "WHO SHE TALKED WITH · TURNS PER DAY", span: 6, h: 190 });
   x.cWho = new Bars(x.who.plot);
+  sect(root, "FACT PROBES, WEEKLY", "questions about her own world with a checkable answer, put to the prompt as shipped (tools/maintenance/voice_check.py); every run is shown whatever the range; dotted lines mark a new model or persona");
+  x.prb = card(root, { title: "PROBE REPLIES PASSED · % PER RUN", span: 8, h: 400 });
+  x.cPrb = new TimeChart(x.prb.plot, { y: { min: 0, max: 100, fmt: v => v + "%" } });
+  x.prbl = card(root, { title: "EACH PROBE · PASSED IN THE LATEST RUN", span: 4, h: 400 });
+  x.cPrbl = new HBars(x.prbl.plot, { labelW: 130, max: 100, fmt: v => Math.round(v) + "%" });
 }, async x => {
-  const [v, git] = await Promise.all([src("voice"), src("git")]);
+  const [v, git, pr] = await Promise.all([src("voice"), src("git"), src("probes")]);
   const r = range(), P = PAL();
   const days = v.days.map(d => ({ ...d, ts: Stat.dayStart(d.day) + 43200 })).filter(d => r[0] == null || d.ts + 43200 >= r[0]);
   const rv = [r[0], r[1] == null ? null : r[1] + 43200];
@@ -382,6 +387,27 @@ tab("voice", "VOICE", (root, x) => {
   const ev = []; for (const [day, ppl] of Object.entries(v.people_by_day)) for (const [name, n] of Object.entries(ppl)) for (let i = 0; i < n; i++) ev.push([Stat.dayStart(day) + 60, name]);
   const wb = byDay(ev, e => e[0], e => e[1], rank(ev, e => e[1]), r);
   x.cWho.set(wb.cats, wb.series); x.who.legend(wb.series); x.who.source(v, "people's turns, by the log folder they are in");
+  // A run is one row: [ts, model, digest, persona hash, passed, scored, {probe: [oks, words]}].
+  const runs = pr.runs, pmarks = [];
+  runs.forEach((e, i) => { const p = runs[i - 1]; if (!p) return;
+    if (e[1] !== p[1] || e[2] !== p[2]) pmarks.push({ t: e[0], label: `model ${e[1]} ${e[2].slice(0, 8)}` });
+    if (e[3] !== p[3]) pmarks.push({ t: e[0], label: "persona changed" }); });
+  const pdata = runs.filter(e => e[5]).map(e => [e[0], 100 * e[4] / e[5], `${e[4]} of ${e[5]} probe replies · ${e[1]}`]);
+  const ps = [{ name: "passed", color: P[0], data: pdata }, { name: "a run", type: "dots", r: 4, alpha: 1, color: P[0], data: pdata }];
+  x.cPrb.set(ps, { marks: pmarks, y: { min: 0, max: 100, fmt: v => v + "%", tip: v => Fmt.pct(v, 0) } });
+  x.prb.source(pr, `${runs.length} run${runs.length === 1 ? "" : "s"} · a probe reply passes when it says what is true and nothing it must not`);
+  const failed = e => Object.entries(e[6]).filter(([, d]) => d[0].includes(false)).map(([k]) => k).sort().join(", ");
+  x.prb.table([{ h: "run" }, { h: "model" }, { h: "digest" }, { h: "persona" }, { h: "passed", n: 1 }, { h: "scored", n: 1 }, { h: "failed", w: 1 }],
+    runs.map(e => [Fmt.ts(e[0]), e[1], e[2].slice(0, 12), e[3].slice(0, 8), e[4], e[5], failed(e)]).reverse());
+  const last = runs[runs.length - 1], marks2 = d => d[0].map(o => o === true ? "✓" : o === false ? "✗" : "·").join("");
+  const scoredIn = d => d[0].filter(o => o !== null && o !== undefined);
+  const probes = last ? Object.entries(last[6]).filter(([, d]) => scoredIn(d).length) : [];
+  x.cPrbl.set(probes.map(([k, d]) => ({ label: k, value: 100 * scoredIn(d).filter(o => o).length / scoredIn(d).length, color: scoredIn(d).every(o => o) ? P[0] : P[1], note: `${marks2(d)} · ${d[1].join(", ")} words` }))
+    .sort((a, b) => a.value - b.value || a.label.localeCompare(b.label)));
+  x.prbl.source(pr, last ? `latest run ${Fmt.ts(last[0])}` : "no run yet");
+  const weeks = k => { const sc = runs.filter(e => e[6][k] && scoredIn(e[6][k]).length); return `${sc.filter(e => scoredIn(e[6][k]).every(o => o)).length} of ${sc.length}`; };
+  x.prbl.table([{ h: "probe" }, { h: "latest" }, { h: "runs fully passed", n: 1 }, { h: "words" }],
+    (last ? Object.entries(last[6]) : []).map(([k, d]) => [k, marks2(d), weeks(k), d[1].join(", ")]));
 });
 
 // ════════════════════════════════════════════════════════════════════
@@ -774,7 +800,7 @@ tab("checks", "CHECKS", (root, x) => {
   const fv = v => v === true ? '<span class="on-c">● on</span>' : v === false ? '<span class="off-c">○ off</span>' : esc(v ?? "—");
   x.cfg.body.innerHTML = `<div class="kv">${Object.entries(fl).map(([k, v]) => `<div>${esc(k)}</div><div>${fv(v)}</div>`).join("")}${Object.entries(us).map(([k, v]) => `<div>unprompted.sources.${esc(k)}</div><div>${fv(v)}</div>`).join("")}</div>`;
   x.cfg.source(cfg, "defaults merged with kaia.yaml, read-only");
-  const names = ["mood", "desires", "beliefs", "anchors", "growth", "relationships", "monologue", "self", "checks", "generation", "voice", "corpus", "social", "answers", "radio", "records", "art", "ttrpg", "journal", "git", "config"];
+  const names = ["mood", "desires", "beliefs", "anchors", "growth", "relationships", "monologue", "self", "checks", "generation", "voice", "corpus", "social", "answers", "probes", "radio", "records", "art", "ttrpg", "journal", "git", "config"];
   const all = await Promise.all(names.map(n => src(n).catch(() => null)));
   const ls = D.logstats || await logstats();
   const rows = [["logstats", (ls.source || []).join(", "), Fmt.n(ls.lines) + " lines", ls.read_s * 1000, Date.now() / 1000]].concat(names.map((n, i) => { const v = all[i]; if (!v) return [n, "—", "error", null, null]; const size = Object.entries(v).filter(([k, a]) => Array.isArray(a) && !["source"].includes(k)).map(([k, a]) => `${k} ${Fmt.n(a.length)}`).join(" · "); return [n, (v.source || []).join(", "), v.error || size, v.read_ms, v.as_of]; }));

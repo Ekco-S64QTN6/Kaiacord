@@ -661,12 +661,17 @@ async def run_record(client, model: str, arms: list, seeds: list, args) -> dict:
     record = {"when": datetime.datetime.now().isoformat(timespec="seconds"), "model": model,
               "arms": list(arms), "seeds": list(seeds), "since": args.since, "per_kind": args.per_kind,
               "probes": bool(args.probes)}
+    def tagged(name) -> str:
+        """A name without a tag is Ollama's ":latest" ("kaia-lora" is "kaia-lora:latest")."""
+        name = str(name or "")
+        return name if ":" in name else name + ":latest"
+
     try:
         listed = await client.list()
         models = listed.get("models", []) if isinstance(listed, dict) else getattr(listed, "models", [])
         for m in models:
             name = m.get("model") or m.get("name") if isinstance(m, dict) else getattr(m, "model", "")
-            if name == model or str(name).split(":")[0] == model.split(":")[0] and str(name).endswith(model.split(":")[-1]):
+            if tagged(name) == tagged(model):
                 digest = m.get("digest") if isinstance(m, dict) else getattr(m, "digest", "")
                 record["model_digest"] = str(digest)[:12]
                 break
