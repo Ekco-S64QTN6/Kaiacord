@@ -22,7 +22,9 @@ differently, she forms opinions and sometimes changes them, and every night she 
 conversations into long-term memory. She has a life of her own, recorded rather than invented: the
 sets she plays, the pieces she makes, what the radio caught, the book she is reading a few pages a
 night, the questions she keeps coming back to and looks up. That is what she tells when someone asks
-how she is, and what her Sunday letter is about.
+how she is, and what her Sunday letter is about; she notices too what she has been into lately
+against before. Once a week her answers about her own world are scored, so a change to her model or
+persona is judged by numbers.
 
 Everything that thinks runs on your own hardware: one 12 GB GPU serves the language model and
 embeddings run on the CPU. No hosted model, no per-token bill.

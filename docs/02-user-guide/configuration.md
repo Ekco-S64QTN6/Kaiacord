@@ -22,6 +22,7 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 | `mood.events` | empty | How far each thing that happens to her (a set, a piece, a vote, someone back after a week, something she looked up…) moves her mood; a kind left out keeps its default from `kaia_feelings.py`. |
 | `dream_mode.read_a_book` | `true` | She reads one book at a time, two passages a night, in order; her place is in `memory/reading.json`. |
 | `dream_mode.follow_curiosity` | `true` | One more dream source each night goes to what she has wondered about on the most days: the passage in her library that answers it. The thread then closes (`memory/closed_threads.json`). |
+| `voice_check.enabled` / `hour` / `every_days` | `true` / `5` / `7` | Her fact probes put to the prompt as shipped, in this hour once every so many days, the scores kept in `memory/voice_checks.jsonl` and charted on KAIA // OPS. Uses the chat model for about ten minutes. |
 | `dream_mode.episodes` | `true` | After the dreams, a few concrete things that happened with each person she talked with in public, checked against that day's messages. |
 | `sky.surroundings` | `true` | The weather at her window (Open-Meteo, hourly) and the ISS passes she looks forward to, at `sky.location`. She is never told the place. |
 | `desires.gate_enabled` / `initiate_threshold` | `true` / `0.12` | Whether, and how readily, she speaks first. |

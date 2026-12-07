@@ -63,7 +63,7 @@ Core utility modules used by Kaiacord.
 | `kaia_letter.py` | Her Sunday letter: the week from her day, drafted through the pipeline; a number no fact holds rejects the draft |
 | `kaia_desires.py` | Needs vector (social/intellectual/creative/rest) driving whether she initiates |
 | `kaia_home.py` | Her apartment kept straight: the section of `knowledge_base/kaia_home.md` (the tank, Pixel, the sign, the coffee, the desk, the bar) a message mentions goes beside it as a note |
-| `kaia_monologue.py` | Private thought stream: channel observations, and about one in three about her own day (`kaia_day`) |
+| `kaia_monologue.py` | Private thought stream: channel observations, and about one in three about her own life: her day (`kaia_day`), what is coming up, then a change in what she's been into (`kaia_lately`) |
 | `kaia_proactive.py` | Autonomous conversation initiation (10-source trigger engine, gated by `kaia_desires`); opener deduplication uses the first 16 punctuation-normalized lexical words over a one-hour, channel-aware window |
 | `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post) |
 | `kaia_presence.py` | Mood-aware Discord status driven by emotional arc |
@@ -73,7 +73,9 @@ Core utility modules used by Kaiacord.
 | `curiosity_scanner.py` | Unresolved mention detection and follow-up generation |
 | `open_threads.py` | Ideas she has wondered about on several days (not about people), fed back to the monologue and to turns that touch them; one she has looked into closes until she wonders again on new days |
 | `conversation_arc.py` | Where a conversation is: a fresh start, well along, or an explicit goodbye |
-| `kaia_tastes.py` | Her real favourites — most-reflected books, sets played, pieces made — for turns that ask |
+| `kaia_tastes.py` | Her real favourites — most-reflected books, sets and the artists on her records, pieces made, and what changed lately — for turns that ask |
+| `kaia_lately.py` | What she's been into lately: her last two weeks against everything before (artists played more or for the first time, more or less art and music than usual, the book, what she looked up); for her tastes and, one change a fortnight, her monologue |
+| `voice_checks.py` | Her voice measured weekly: one row of fact-probe scores and reply lengths per run, with model, digest and persona hash (`memory/voice_checks.jsonl`, no reply text); when the next run is due; read by KAIA // OPS |
 | `kaia_notes.py` | Writes `knowledge_base/kaia_notes/<name>.md` when a reply says she is keeping a note |
 | `sky_facts.py` | Live space-weather, launch, asteroid, quake and ISS readings for turns that ask about them |
 | `architecture_claims.py` | Notices a user stating how she works, and adds a soft note |

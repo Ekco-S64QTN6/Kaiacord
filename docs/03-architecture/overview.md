@@ -157,7 +157,8 @@ platform with its own prompt would sound like someone else.
 | `bot_state.py` | Relationship stages (stranger→inner_circle), 100-cap beliefs, user dossiers |
 | `timezone_helper.py` | 4-clock Newsroom Wall timezone engine (12-hour format, IANA DST/leap-year safety) |
 | `curiosity_scanner.py` | Unresolved mention detection and follow-up generation |
-| `open_threads.py`, `conversation_arc.py`, `kaia_tastes.py`, `kaia_notes.py`, `sky_facts.py`, `architecture_claims.py` | Open threads, conversation shape, real favourites, notes she keeps, live sky data, claims about how she works — see [utils-reference](utils-reference.md) |
+| `open_threads.py`, `conversation_arc.py`, `kaia_tastes.py`, `kaia_lately.py`, `kaia_notes.py`, `sky_facts.py`, `architecture_claims.py` | Open threads, conversation shape, real favourites and what she's been into lately, notes she keeps, live sky data, claims about how she works — see [utils-reference](utils-reference.md) |
+| `voice_checks.py` | Her weekly fact-probe scores (`tools/maintenance/voice_check.py`), charted on KAIA // OPS |
 
 **Design rule**: Every cognitive injection is wrapped in `try/except Exception: pass`. Cognitive failures never block message generation.
 

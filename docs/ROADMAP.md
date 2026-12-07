@@ -161,14 +161,22 @@ on new days (`kaia_curiosity`, `dream_mode.follow_curiosity`). Nothing in her li
 it up. *What she'll do next*, in the note beside "how are you": tonight's reading and, when it is due within a day,
 the weekly letter, each only when the scheduler that does it is on (`kaia_day.plans`).
 
+**Built 7 December** (the owner said yes): *one check-in per absence*: a check-in to someone who is away is
+ready again only after they are seen again, never on a timer while they stay away (one person gone 61 days had
+had about eight). *Her voice measured weekly*: once a week in her quiet hour the bot runs the replay tool's fact
+probes on the prompt as shipped and keeps the scores and reply lengths, with the model, its digest and a hash of
+her persona (`tools/maintenance/voice_check.py`, `voice_checks`, `voice_check.*`), charted on KAIA // OPS (VOICE
+tab). *What she's been into lately*: her last two weeks against everything before, from her own record (artists
+she plays more than she used to or for the first time, more or less art and music than her usual, the book, what
+she looked up), given to a question about her tastes and, one change a fortnight, to her inner monologue
+(`kaia_lately`).
+
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
 | **Her own posts in her voice** | The LoRA writes replies only; her quips, openers, letter and dreams are stock gemma3. A retrain with non-reply targets (her own posts, written by stock on her real prompts and kept by the owner) would give them her voice. | a day + review | Later: after the owner's review of the existing targets, so it is one retrain |
 | **Posts that lean to what people answer** | Her choice of what to post unprompted weighted by which kinds get replies. | 1–2 h | Watch: a few weeks of replies first |
-| **One check-in per absence** | A check-in to someone who has been away re-arms every 7 days for as long as they stay away: one person gone 61 days had one the day before. One per absence, re-armed when they come back. | 30 min | Proposed: yes; owner's call |
 | **The day's posts spread over the day** | Inside the owner's daily limit, a post waits while the day's count is ahead of an even share of the day so far; on 6 December all 32 were out by 15:12. Changes no setting. | 1–2 h | Owner's call |
-| **Her voice measured weekly** | The replay tool's fact probes, run once a week in the dream window and charted on KAIA // OPS; later a drift measure against a first-week baseline. Needed to judge any retrain or persona change. | half a day | Proposed: yes |
-| **What she's been into lately** | Her tastes are all-time counts; the last two weeks against before (artists she played, palettes, the book), for "what are you into" and a passing thought. | 2–3 h | Proposed: yes, small |
+| **Her voice: drift against a baseline** | The weekly probe replies compared with the first weeks' (the same questions, how far the answers moved), beside the pass rate already charted. | half a day | Later: after a few weeks of runs |
 | **A project of her own** | A week-long theme she picks from her tastes (an artist in the crate, a lineage in the flock), which her choices lean to and her day records. | 1–2 days | Later: after her voice is measured |
 | **Her day offered when someone shares theirs** | Reciprocal self-disclosure. | — | No: closeness rises with it in studies, but heavier disclosure with a companion goes with lower well-being, and she already tells her real day when asked |
 | **Shared references** | Phrases that recur between her and one person, offered as theirs. | — | No: mined over this year's logs, what recurs is topics ("pattern recognition"), not jokes; the nightly episodes already keep shared moments |

@@ -80,6 +80,7 @@ nobody is talking to her.
 | `check_md_anchors.py` | Validates in-page Markdown anchors against GitHub's slug rules. |
 | `migrate_record_identity.py` | Carries the records caches over when the audio identity changes; dry run unless `--apply`. |
 | `replay_turns.py` | Replays logged turns through the real prompt on the live model, one arm per prompt variant; `--probes` scores the fact probes. |
+| `voice_check.py` | Runs the fact probes on the prompt as shipped and keeps the scores in `memory/voice_checks.jsonl` (no reply text); the bot runs it weekly (`voice_check.*`); `--show` lists the runs. |
 | `check_review_manifest.py` | Validates `docs/audits/repository-review-ledger.csv` against the tracked files. |
 | `lock_requirements.py` | Checks `requirements.lock` against `requirements.txt`; `--write` regenerates it (pins one you did not mean to move: read the diff). |
 | `type_ratchet.py`, `changed_line_coverage.py`, `dependency_audit_report.py` | What CI runs: mypy on changed files against their base, coverage of added lines, and the dependency audit's verdict. See [the quality gate](../docs/04-development/quality-gate.md). |

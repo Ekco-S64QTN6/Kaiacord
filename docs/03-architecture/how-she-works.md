@@ -136,4 +136,10 @@ is neither stored nor broadcast.
 A consistency check flags a reply that concedes one of her strongest beliefs just because someone
 pushed back, and strips the capitulation before it is sent. Asked about space weather, launches or
 the ISS, she answers from the live feeds; asked for a favourite, from the books and music she has
-actually spent time with.
+actually spent time with, and asked what she's into, also from what has changed in her last two
+weeks against before (`kaia_lately`).
+
+Once a week, in her quiet hour, the bot puts fixed questions about her own world (Pixel, Lucky, her
+tank, the model she runs on, a quote she can't place, a DM she keeps to herself) to the prompt as
+shipped and keeps the scores (`tools/maintenance/voice_check.py`); KAIA // OPS charts them with each
+change of model or persona marked, so a retrain or a persona edit is judged by numbers.
