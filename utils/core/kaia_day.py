@@ -296,22 +296,61 @@ def asks_after_her(own_words: str) -> bool:
     return bool(_STATUS.search(own_words or ""))
 
 
+def plans(now: Optional[float] = None, book: bool = True) -> list:
+    """What a scheduler of hers will really do next: tonight's reading in the
+    dream cycle (`book`), and the weekly letter when it is due within a day."""
+    now = time.time() if now is None else now
+    out: list[str] = []
+    try:
+        from utils.infrastructure.system.yaml_config import config
+    except Exception:
+        return out
+    today = datetime.fromtimestamp(now)
+    if book:
+        try:
+            from utils.core import kaia_reading
+            title = kaia_reading.reading_now()
+            if (title and config.get('features.dream_mode_enabled', True)
+                    and config.get('dream_mode.read_a_book', True) is not False):
+                start = int(config.get('dream_mode.schedule_start_hour', 3))
+                out.append(f"{'later tonight' if today.hour < start else 'tonight'} you'll read on in {title}")
+        except Exception:
+            pass
+    try:
+        from datetime import timedelta
+        from utils.core import kaia_letter, unprompted
+        if unprompted.source_enabled("letter"):
+            due = kaia_letter.next_due(today, str(config.get('unprompted.letter_time', '11:00')),
+                                       int(config.get('unprompted.letter_weekday', 6)))
+            if due - today <= timedelta(days=1):
+                day = "today" if due.date() == today.date() else "tomorrow"
+                out.append(f"{day} at {due:%-I:%M %p} you're due to write your weekly letter".replace("AM", "am")
+                           .replace("PM", "pm"))
+    except Exception:
+        pass
+    return out
+
+
 def status_note(own_words: str, now: Optional[float] = None) -> str:
     """Beside a "how are you" or "what have you been up to": the real things from
-    her last day. "" when it isn't one, or when nothing happened."""
+    her last day, and what she will really do next. "" when it isn't one, or when
+    there is nothing to say."""
     if not asks_after_her(own_words):
         return ""
     now = time.time() if now is None else now
     picked = highlights(30.0, 4, now, exclude=ABOUT_OTHERS)
     items = [f"{when(e.ts, now)}, you {e.line}" for e in picked]
+    reading_said = False
     if not any(e.kind == "book" for e in picked):
         try:
             from utils.core import kaia_reading
             book = kaia_reading.progress_line()
             if book:
                 items.append(book)
+                reading_said = True                # it says she reads a little each night
         except Exception:
             pass
+    ahead = plans(now, book=not reading_said)
     around = []
     try:
         from utils.core import kaia_surroundings
@@ -323,7 +362,8 @@ def status_note(own_words: str, now: Optional[float] = None) -> str:
             around.append("coming up: " + "; ".join(coming) + ".")
     except Exception:
         pass
-    if not items and not around:
+    if not items and not around and not ahead:
         return ""
     done = ("what you've really done lately, from your own record: " + "; ".join(items) + ".") if items else ""
-    return "[" + " ".join(x for x in [done] + around if x) + "]"
+    nxt = ("next, from your own schedule: " + "; ".join(ahead) + ".") if ahead else ""
+    return "[" + " ".join(x for x in [done, nxt] + around if x) + "]"

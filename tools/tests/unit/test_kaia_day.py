@@ -6,6 +6,8 @@ import pytest
 
 from utils.core import kaia_day
 
+PLANS = kaia_day.plans
+
 
 @pytest.fixture
 def day(tmp_path, monkeypatch):
@@ -14,6 +16,7 @@ def day(tmp_path, monkeypatch):
     kaia_day._cache.clear()
     import utils.core.kaia_feelings as feelings
     monkeypatch.setattr(feelings, "felt", lambda kind, detail: None)
+    monkeypatch.setattr(kaia_day, "plans", lambda now=None, book=True: [])     # see `schedule`
     return log
 
 
@@ -234,3 +237,69 @@ def test_one_record_is_named_and_no_dash_reaches_her(day):
                                "detail": {"minutes": 2.2, "records": ["Dirty Vegas — Days Go By"]}}) + "\n")
     [e] = kaia_day.recent(24, now)
     assert e.line == "played Days Go By by Dirty Vegas for 2 minutes" and "—" not in e.line
+
+
+# ── what she will do next ────────────────────────────────────────────
+
+@pytest.fixture
+def schedule(day, monkeypatch):
+    """Her book, the settings and her letter's record, pinned."""
+    import utils.radio.fetch as fetch
+    from utils.core import kaia_letter, kaia_reading, unprompted
+    from utils.infrastructure.system.yaml_config import config
+    monkeypatch.setattr(kaia_day, "plans", PLANS)
+    values = {"features.dream_mode_enabled": True, "dream_mode.read_a_book": True,
+              "dream_mode.schedule_start_hour": 3, "unprompted.letter_time": "11:00",
+              "unprompted.letter_weekday": 6}
+    monkeypatch.setattr(config, "get", lambda key, default=None: values.get(key, default))
+    monkeypatch.setattr(kaia_reading, "reading_now", lambda: "Neuromancer by William Gibson")
+    monkeypatch.setattr(kaia_reading, "progress_line", lambda: (
+        "you're partway through Neuromancer by William Gibson (about 40%), reading a little each night"))
+    letter = {"on": True, "last": 0.0}
+    monkeypatch.setattr(unprompted, "source_enabled", lambda source: letter["on"] if source == "letter" else True)
+    monkeypatch.setattr(fetch, "read_cache", lambda name: {"last_posted": letter["last"]} if name == kaia_letter.STATE else {})
+    return values, letter
+
+
+def _read_last_night(now):
+    kaia_day.record("book", "read on in Neuromancer by William Gibson, about 40% through",
+                    detail={"book": "Neuromancer by William Gibson"}, now=now - 17 * 3600)
+
+
+def test_how_are_you_says_what_she_will_really_do_next(schedule):
+    now = at("2026-12-12 20:00")                                  # a Saturday evening
+    _read_last_night(now)
+    note = kaia_day.status_note("how are you", now)
+    assert ("next, from your own schedule: tonight you'll read on in Neuromancer by William Gibson; "
+            "tomorrow at 11:00 am you're due to write your weekly letter.") in note
+
+
+def test_before_the_dream_it_is_later_tonight_and_the_letter_is_today(schedule):
+    now = at("2026-12-13 01:00")
+    assert PLANS(now) == ["later tonight you'll read on in Neuromancer by William Gibson",
+                          "today at 11:00 am you're due to write your weekly letter"]
+
+
+def test_a_letter_already_written_or_days_away_is_not_said(schedule):
+    _, letter = schedule
+    letter["last"] = at("2026-12-13 11:05")
+    assert PLANS(at("2026-12-13 12:00")) == ["tonight you'll read on in Neuromancer by William Gibson"]
+    letter["last"] = 0.0
+    assert PLANS(at("2026-12-14 20:00")) == ["tonight you'll read on in Neuromancer by William Gibson"]
+    assert PLANS(at("2026-12-13 14:30")) == ["tonight you'll read on in Neuromancer by William Gibson"]
+
+
+def test_the_book_is_not_said_twice(schedule):
+    note = kaia_day.status_note("how are you", at("2026-12-12 20:00"))       # nothing read in the last day
+    assert "reading a little each night" in note and "you'll read on" not in note
+    assert "tomorrow at 11:00 am you're due to write your weekly letter" in note
+
+
+def test_nothing_that_will_not_run_is_promised(schedule):
+    values, letter = schedule
+    values["dream_mode.read_a_book"] = False
+    letter["on"] = False
+    assert PLANS(at("2026-12-12 20:00")) == []
+    values["dream_mode.read_a_book"] = True
+    values["features.dream_mode_enabled"] = False
+    assert PLANS(at("2026-12-12 20:00")) == []

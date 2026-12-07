@@ -195,6 +195,19 @@ async def post(ctx, channel, manual: bool = False, now: Optional[float] = None) 
     return None
 
 
+def next_due(now: Optional[datetime] = None, hhmm: str = "11:00", weekday: int = 6) -> datetime:
+    """When the next letter's hours begin: this week's, unless they are over or
+    it was written."""
+    from utils.radio.fetch import read_cache
+    now = now or datetime.now()
+    h, m = (int(x) for x in hhmm.split(":"))
+    start = now.replace(hour=h, minute=m, second=0, microsecond=0) + timedelta(days=(weekday - now.weekday()) % 7)
+    last = float(read_cache(STATE).get("last_posted") or 0)
+    if now >= start + timedelta(hours=3) or (last and datetime.fromtimestamp(last) > start - timedelta(days=6)):
+        start += timedelta(days=7)
+    return start
+
+
 def due(now: Optional[datetime] = None, hhmm: str = "11:00", weekday: int = 6) -> bool:
     """On `weekday` (Sunday = 6), from `hhmm` local for three hours, once."""
     from utils.radio.fetch import read_cache

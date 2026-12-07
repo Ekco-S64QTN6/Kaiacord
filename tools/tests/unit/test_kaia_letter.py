@@ -141,3 +141,17 @@ def test_the_letter_is_an_unprompted_source_with_its_own_label():
     from utils.core.message_processor import UNADDRESSED_PLATFORMS
     assert "letter" in unprompted.SOURCES and unprompted.KIND_LABELS["letter"] == ["letter"]
     assert unprompted.DEFAULT_LABELS["letter"] and "letter" in UNADDRESSED_PLATFORMS
+
+
+@pytest.mark.parametrize("when, last, starts", [
+    ("2026-12-06 10:00", 0, "2026-12-06 11:00"),                      # later today
+    ("2026-12-06 12:00", 0, "2026-12-06 11:00"),                      # its hours, not yet written
+    ("2026-12-06 12:00", "2026-12-06 11:05", "2026-12-13 11:00"),     # written
+    ("2026-12-06 14:30", 0, "2026-12-13 11:00"),                      # its hours are over
+    ("2026-12-05 20:00", "2026-11-29 11:05", "2026-12-06 11:00"),     # tomorrow
+])
+def test_the_next_letter_is_this_weeks_until_written_or_past(monkeypatch, when, last, starts):
+    from utils.radio import fetch
+    monkeypatch.setattr(fetch, "read_cache", lambda name: {"last_posted": at(last)} if last else {})
+    got = kaia_letter.next_due(datetime.strptime(when, "%Y-%m-%d %H:%M"))
+    assert got == datetime.strptime(starts, "%Y-%m-%d %H:%M")
