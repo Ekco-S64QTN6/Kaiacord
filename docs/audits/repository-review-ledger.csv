@@ -174,7 +174,7 @@ tools/tests/integration/test_rag_boot.py,0f6495c8462af8edb696d0b65dad72a5758a985
 tools/tests/live_write_guard.py,d4f466d8747abc9f7c45cbdc4f38f30c5c41b8af,2687,test,medium,not_reviewed,,,
 tools/tests/unit/__init__.py,4a5d26360bce3309c1d761d1529117cec7d42e40,21,test,medium,not_reviewed,,,
 tools/tests/unit/conftest.py,cf6bf78d11ce6b42455a044687fa8d43efc882c3,4047,test,medium,not_reviewed,,,
-tools/tests/unit/test_absence_is_absence.py,c55324bbb57136d840e89017b2e5c380aa672eb6,2707,test,medium,not_reviewed,,,
+tools/tests/unit/test_absence_is_absence.py,a7517090c21b0b580e3f7a3618edd83c8102939d,3236,test,medium,not_reviewed,,,
 tools/tests/unit/test_addressee_prompt.py,213c446fc506789400220aca168af4ac3f06c470,5593,test,medium,not_reviewed,,,
 tools/tests/unit/test_admin_dashboard.py,c04380b34384d2dd55537133291a92993d1a54f3,17510,test,medium,not_reviewed,,,
 tools/tests/unit/test_agent_boards.py,799d28e3650b265003109300379b9c7eafaea857,27189,test,medium,not_reviewed,,,
@@ -631,7 +631,7 @@ utils/core/kaia_monologue.py,e577c3c7e3f0fb7d164c61c34482238dda4d0d62,15632,runt
 utils/core/kaia_mood.py,5ef12b091161232bac43642dd4c9c0bbbfddc39d,15765,runtime_python,high,not_reviewed,,,
 utils/core/kaia_notes.py,a5a2884b7d05626f9983d21d7d3fd8f8debac551,9096,runtime_python,high,not_reviewed,,,
 utils/core/kaia_presence.py,f8726f1933388305e02bed2bc4eddc423ca217f0,12506,runtime_python,high,not_reviewed,,,
-utils/core/kaia_proactive.py,6383618c72152bb3eb0b996450bb625b0d26f5ed,70757,runtime_python,high,not_reviewed,,,
+utils/core/kaia_proactive.py,87c4466d63ccbc51fce8394e31e23699ed021ce6,70850,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag.py,8e486d386e7f488d976b50442d292ae35d63f872,14308,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag_indexer.py,40238daf78150aaf1397acbc7a801a2a73470ca8,85996,runtime_python,high,not_reviewed,,,"Only manifest persistence/recovery call sites have been examined; the full 1,689-line module has not yet been reviewed. Keep not_reviewed until the remaining functions are read."
 utils/core/kaia_rag_persistence.py,03bf8987b3262a0f4ea88cb9417370d7cf530a45,23170,runtime_python,high,not_reviewed,,,#486

@@ -68,3 +68,12 @@ def test_only_a_server_post_by_a_person_counts(state, monkeypatch, kind, marked)
 ])
 def test_a_check_in_names_its_person_once(message, out):
     assert addressed_to(message, "Tenno Henka") == out
+
+
+def test_one_check_in_per_absence_however_long_they_stay_away(state, monkeypatch):
+    rel = state.relationships["7"]
+    rel["last_seen"] = time.time() - 62 * DAY                        # gone two months
+    rel["last_proactive_checkin"] = time.time() - 30 * DAY           # checked in on once, a month ago
+    assert _absence(state, monkeypatch) is None
+    rel["last_seen"] = time.time() - 5 * DAY                         # they came back, and left again
+    assert _absence(state, monkeypatch).target_user == "Tenno Henka"

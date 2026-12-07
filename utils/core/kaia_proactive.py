@@ -366,8 +366,9 @@ class ProactiveEngine:
                 if count >= 25 and last_seen > 0:
                     days_absent = (now - last_seen) / 86400
                     if days_absent >= ABSENCE_THRESHOLD_DAYS:
-                        last_proactive_for = rel.get('last_proactive_checkin', 0)
-                        if now - last_proactive_for > 7 * 86400:
+                        # One check-in per absence: it re-arms only when they
+                        # are seen again, never on a timer while they stay away.
+                        if (rel.get('last_proactive_checkin') or 0) < last_seen:
                             user_name = rel.get('display_name') or f'user {user_id[-4:]}'
                             return ProactiveTrigger(
                                 trigger_type="absence",
