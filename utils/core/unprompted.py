@@ -540,12 +540,14 @@ async def speak(ctx, channel, source: str, text: str = "", *,
     label = pick_label(kind or source, body, source=trigger, brief=brief,
                        posts=len(posts) if posts else 1,
                        scope=str(getattr(channel, "id", "") or source))
+    sent: list = []
+
     async def _send_to_channel():
         if embed is not None:
-            await channel.send(embed=embed)
+            sent.append(await channel.send(embed=embed))
         else:
             for message in compose(label, text, posts):
-                await channel.send(message)
+                sent.append(await channel.send(message))
 
     # A send guard is retained in the queue and runs only when Discord delivery
     # is attempted. Its context manager records the broadcast only after sends
@@ -564,6 +566,15 @@ async def speak(ctx, channel, source: str, text: str = "", *,
     # time saw an allowance not yet spent and posted too.
     if not manual and bot_state is not None:
         record(bot_state, source=source)
+
+    # Whether anyone answers it is recorded when they reply (post_answers).
+    try:
+        import asyncio
+        from utils.core import post_answers
+        await asyncio.to_thread(post_answers.posted, [getattr(m, "id", None) for m in sent],
+                                getattr(channel, "id", ""), source, post_answers.about_of(trigger, brief))
+    except Exception as e:
+        log_debug(f"[unprompted] post not recorded for answers: {e}")
 
     # Memory keeps what she said, not the label: the label is framing for the
     # reader. Not the overnight log: a bulletin of readings held as one of her

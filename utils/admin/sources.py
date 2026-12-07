@@ -347,6 +347,16 @@ def social() -> dict:
             "source": ["memory/agent_boards/log.jsonl"]}
 
 
+def answers() -> dict:
+    """Her unprompted posts and the replies to them (utils/core/post_answers.py)."""
+    rows = _jsonl(MEM / "post_answers.jsonl")
+    posts = [[r.get("ts"), r.get("source") or "", r.get("about") or "", str((r.get("ids") or [""])[0])]
+             for r in rows if r.get("type") == "post" and r.get("ts")]
+    answered = [[r.get("ts"), str(r.get("post")), r.get("delay_s"), bool(r.get("first"))]
+                for r in rows if r.get("type") == "answer" and r.get("ts")]
+    return {"posts": posts, "answers": answered, "source": ["memory/post_answers.jsonl"]}
+
+
 def radio() -> dict:
     db = MEM / "radio" / "local_ledger.sqlite3"
     out = {"events": [], "channels": []}

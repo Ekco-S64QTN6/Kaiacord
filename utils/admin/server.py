@@ -62,6 +62,7 @@ READERS = {
     "voice": (S.voice, S._voice_paths),
     "corpus": (S.corpus, lambda: [S.MEM / "rag_storage" / "file_manifest.json", S.KB / "kaia_dreams"]),
     "social": (S.social, lambda: [S.MEM / "agent_boards" / "log.jsonl"]),
+    "answers": (S.answers, lambda: [S.MEM / "post_answers.jsonl"]),
     "radio": (S.radio, lambda: [S.MEM / "radio" / "local_ledger.sqlite3", S.MEM / "radio" / "eam_messages.json"]),
     "records": (S.records, lambda: [S.MEM / "records" / "transitions.jsonl", S.MEM / "records" / "graph.json"]),
     "art": (S.art, lambda: [S.MEM / "art"]),

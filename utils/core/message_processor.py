@@ -420,6 +420,9 @@ class MessageProcessor:
             if (getattr(msg, 'platform', 'discord') == 'discord' and msg.guild is not None
                     and not msg.author.bot and not _in_private_thread(msg)):
                 self.bot_state.mark_posted(msg.author.id)
+                # A reply to one of her own posts is that post answered.
+                from utils.core import post_answers
+                post_answers.note_reply(msg)
         except Exception:
             pass
 

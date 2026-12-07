@@ -593,6 +593,8 @@ tab("world", "WORLD", (root, x) => {
   x.cLab = new HBars(x.lab.plot, { labelW: 170 });
   x.uhr = card(root, { title: "UNPROMPTED · HOUR OF DAY × SOURCE (IN RANGE)", span: 12, h: 150 });
   x.cUhr = new Heat(x.uhr.plot, { labelW: 100, colLabelW: 26 });
+  x.ans = card(root, { title: "WHICH OF HER POSTS PEOPLE ANSWER · SHARE REPLIED TO (IN RANGE)", span: 12, h: 220 });
+  x.cAns = new HBars(x.ans.plot, { labelW: 230, max: 100, fmt: v => Math.round(v) + "%" });
   sect(root, "AGENT BOARDS");
   x.brd = card(root, { title: "BOARD EVENTS PER DAY", span: 8, h: 200 });
   x.cBrd = new Bars(x.brd.plot);
@@ -600,7 +602,7 @@ tab("world", "WORLD", (root, x) => {
   x.cBrdw = new HBars(x.brdw.plot, { labelW: 130 });
   x.brde = card(root, { title: "RECENT BOARD ERRORS AND HOLDS", span: 12, noPlot: true });
 }, async x => {
-  const [ls, soc] = await Promise.all([logstats(true), src("social")]);
+  const [ls, soc, ans] = await Promise.all([logstats(true), src("social"), src("answers")]);
   const r = range(), P = PAL();
   const utop = ["proactive", "quip", "observation", "monologue", "overnight", ...rank(ls.unprompted, e => e[1])].filter((v, i, a) => a.indexOf(v) === i);
   const ub = byDay(ls.unprompted, e => e[0], e => e[1], utop, r);
@@ -612,6 +614,16 @@ tab("world", "WORLD", (root, x) => {
   const srcs = utop.filter(s => u.some(e => e[1] === s));
   x.cUhr.set(srcs, Array.from({ length: 24 }, (_, h) => ({ label: String(h).padStart(2, "0"), title: `${h}:00–${h}:59` })), srcs.map(s => Array.from({ length: 24 }, (_, h) => u.filter(e => e[1] === s && new Date(e[0] * 1000).getHours() === h).length)), { fmt: v => v + " posts" });
   x.uhr.source(ls);
+  // A post counts as answered when someone used Discord's reply on it; the newest may still be.
+  const ap = ans.posts.filter(p => inRange(p[0], r)), kindOf = p => p[1] + (p[2] ? " · " + p[2] : "");
+  const firsts = new Map(ans.answers.filter(a => a[3]).map(a => [a[1], a[2]]));
+  const replies = new Map(); ans.answers.forEach(a => replies.set(a[1], (replies.get(a[1]) || 0) + 1));
+  const kinds = rank(ap, kindOf).map(k => { const ps = ap.filter(p => kindOf(p) === k), got = ps.filter(p => firsts.has(p[3])), ds = got.map(p => firsts.get(p[3])).sort((a, b) => a - b);
+    return { k, n: ps.length, got: got.length, rep: ps.reduce((t, p) => t + (replies.get(p[3]) || 0), 0), med: ds.length ? ds[Math.floor((ds.length - 1) / 2)] : null }; });
+  x.cAns.set(kinds.slice(0, 12).map(g => ({ label: `${g.k} (${g.n})`, value: 100 * g.got / g.n, color: P[0], note: `${g.got} of ${g.n} posts replied to, ${g.rep} replies` })));
+  x.ans.source(ans, `${Fmt.n(ap.length)} posts in range; replies by Discord reply only`);
+  x.ans.table([{ h: "kind of post" }, { h: "posts", n: 1 }, { h: "replied to", n: 1 }, { h: "replies", n: 1 }, { h: "median first reply", n: 1 }],
+    kinds.map(g => [g.k, g.n, g.got, g.rep, g.med == null ? "" : g.med < 3600 ? Math.round(g.med / 60) + " min" : (g.med / 3600).toFixed(1) + " h"]).reverse());
   const b = soc.boards.filter(e => e[2] !== "registered"), etop = ["wrote", "read", "held", "error", "verify_failed", "verify_skipped"];
   const bcol = { wrote: P[0], read: P[5], held: P[2], error: P[1], verify_failed: P[3], verify_skipped: OTHER() };
   const bb = byDay(b, e => e[0], e => e[2], etop, r);
@@ -762,7 +774,7 @@ tab("checks", "CHECKS", (root, x) => {
   const fv = v => v === true ? '<span class="on-c">● on</span>' : v === false ? '<span class="off-c">○ off</span>' : esc(v ?? "—");
   x.cfg.body.innerHTML = `<div class="kv">${Object.entries(fl).map(([k, v]) => `<div>${esc(k)}</div><div>${fv(v)}</div>`).join("")}${Object.entries(us).map(([k, v]) => `<div>unprompted.sources.${esc(k)}</div><div>${fv(v)}</div>`).join("")}</div>`;
   x.cfg.source(cfg, "defaults merged with kaia.yaml, read-only");
-  const names = ["mood", "desires", "beliefs", "anchors", "growth", "relationships", "monologue", "self", "checks", "generation", "voice", "corpus", "social", "radio", "records", "art", "ttrpg", "journal", "git", "config"];
+  const names = ["mood", "desires", "beliefs", "anchors", "growth", "relationships", "monologue", "self", "checks", "generation", "voice", "corpus", "social", "answers", "radio", "records", "art", "ttrpg", "journal", "git", "config"];
   const all = await Promise.all(names.map(n => src(n).catch(() => null)));
   const ls = D.logstats || await logstats();
   const rows = [["logstats", (ls.source || []).join(", "), Fmt.n(ls.lines) + " lines", ls.read_s * 1000, Date.now() / 1000]].concat(names.map((n, i) => { const v = all[i]; if (!v) return [n, "—", "error", null, null]; const size = Object.entries(v).filter(([k, a]) => Array.isArray(a) && !["source"].includes(k)).map(([k, a]) => `${k} ${Fmt.n(a.length)}`).join(" · "); return [n, (v.source || []).join(", "), v.error || size, v.read_ms, v.as_of]; }));
