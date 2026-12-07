@@ -2030,7 +2030,13 @@ class MessageProcessor:
                                     f"the messages above are old. one short casual line: the hello, or a small thing "
                                     f"from where you are right now.]")
             elif not stripped_alpha and not has_attachments:
-                if raw_msg_text:
+                from utils.core.sanitizer import emoji_names
+                felt = emoji_names(raw_msg_text)[:3]
+                if felt:
+                    to = "your line quoted above" if ctx.replies_to_her else "the conversation"
+                    user_msg_content = (f"{raw_msg_text} [{ctx.author_name} answered {to} with an emoji "
+                                        f"({', '.join(felt)}): a reaction, said without words.]")
+                elif raw_msg_text:
                     user_msg_content = f"{raw_msg_text} [User sent non-content/empty formatting characters with no text. Respond in-character.]"
                 else:
                     user_msg_content = "[User sent an empty message with no text. Respond in-character.]"

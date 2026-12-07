@@ -160,6 +160,20 @@ def excerpt(text: str, limit: int) -> str:
     return (cut or text[: limit - 1]) + "…"
 
 
+def emoji_names(text: str) -> list:
+    """The names of the emoji in `text`, each once, in order: "😁" is
+    ["grinning face with smiling eyes"]. A message of nothing else is an answer
+    in itself, and its name keeps 🙁 from being read as a smiley."""
+    import unicodedata
+    names: list = []
+    for ch in text or "":
+        if unicodedata.category(ch) == "So":
+            name = unicodedata.name(ch, "").lower()
+            if name and name not in names:
+                names.append(name)
+    return names
+
+
 def user_authored_text(text: str) -> str:
     """Just the words the user typed, with every enricher block removed.
 

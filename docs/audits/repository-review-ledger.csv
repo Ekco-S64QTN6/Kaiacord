@@ -382,7 +382,7 @@ tools/tests/unit/test_relationship_impressions.py,2650c5868d961f7493a84c66fbecbb
 tools/tests/unit/test_remember_command.py,a47463f05b883f84074c3d14b6c1a767d6e4ec25,1361,test,medium,not_reviewed,,,
 tools/tests/unit/test_replay_turns.py,6e1c3997409c916d3d6b979d560c87303812bc93,12858,test,medium,not_reviewed,,,
 tools/tests/unit/test_replies_model.py,49c1f5820cf99cb3a8e0dc0a8394c3990c49c5e9,2649,test,medium,not_reviewed,,,
-tools/tests/unit/test_reply_context_fast_path.py,26b567f7568361da5535adac96fc3d542e4c13ad,10394,test,medium,not_reviewed,,,
+tools/tests/unit/test_reply_context_fast_path.py,dcdb17990c866f6d13ed0833295816a10448710d,11129,test,medium,not_reviewed,,,
 tools/tests/unit/test_reply_recipient.py,334fc34c89c01ad99f78d800d76b45543bbd24b3,1727,test,medium,not_reviewed,,,
 tools/tests/unit/test_requirements_lock.py,f00008cd37b308766c9edda8c101640a3d58ae32,1194,test,medium,not_reviewed,,,
 tools/tests/unit/test_response_filters.py,3508f7b4f6648f26b55e8b1578bc247463fd8239,75592,test,medium,not_reviewed,,,
@@ -649,7 +649,7 @@ utils/core/kaia_tastes.py,e1069efe748d0d972bf142497007d1381f60a2ee,7342,runtime_
 utils/core/kaia_telemetry.py,de3d1263fe8efc5816dfd054bf68e8495dc07b7b,2805,runtime_python,high,not_reviewed,,,
 utils/core/memory_anchors.py,316c45d52db8ee530aeaac54919ff60b33bef743,15893,runtime_python,high,not_reviewed,,,
 utils/core/message_context.py,3c6f6cae44f9970be641304a8b3cdda28676f303,3298,runtime_python,high,not_reviewed,,,
-utils/core/message_processor.py,da2e8fa7e10259c94b9e21c739501ba1635d4256,196417,runtime_python,high,not_reviewed,,,
+utils/core/message_processor.py,de578f9bf72a190bbe0c7e071f701844e427386b,196858,runtime_python,high,not_reviewed,,,
 utils/core/open_loops.py,87034aa005ecd98370fad5b4207b0837f335d177,1315,runtime_python,high,not_reviewed,,,
 utils/core/open_threads.py,f1d2b19a23171246c502a3b00518b32832a1dc01,9409,runtime_python,high,not_reviewed,,,
 utils/core/pdf_worker.py,c2cc3a8a1e4f6000fd77e24e7a6347bff579c732,14065,runtime_python,high,reviewed,c2cc3a8a1e4f6000fd77e24e7a6347bff579c732,Reviewed the complete 409-line module at main 89a783a: shared admission semaphore; cancellation-aware queue waits; isolated child parser; input/page/text bounds; address-space and CPU limits; wall timeout; output validation; kill and reap. No confirmed defect.,
@@ -666,7 +666,7 @@ utils/core/relationship_manager.py,bf70dec802c082bc830814926d6bcbefa7e4e1f9,1630
 utils/core/response_filter.py,0b509a08abdadda860900f41ca9b3c84e16bee30,96632,runtime_python,high,not_reviewed,,,
 utils/core/review_flags.py,5b55866cc14e0be29ff1bc70e896b67f8c3c3a52,5429,runtime_python,high,not_reviewed,,,
 utils/core/safety_pipeline.py,b98dbe828042dcc429259f2332025590b30d9f1c,85774,runtime_python,high,not_reviewed,,,
-utils/core/sanitizer.py,cae4ba54f56ba7a99a45757ec3ae4077b923fadb,19738,runtime_python,high,not_reviewed,,,#486
+utils/core/sanitizer.py,e6f805a600b09e8fe0bcfdd187bab64a88fb2e57,20261,runtime_python,high,not_reviewed,,,#486
 utils/core/self_claims.py,d111c3624740b651e6a808ea699fef70ae05a755,9085,runtime_python,high,not_reviewed,,,
 utils/core/self_correction.py,4f219096720e3e22c5d3357687e51c9fb416454f,13185,runtime_python,high,not_reviewed,,,
 utils/core/self_model.py,66417a673b91ebbd31e82793fab4a7f45746c6d1,6217,runtime_python,high,not_reviewed,,,

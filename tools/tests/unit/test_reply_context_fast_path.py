@@ -208,6 +208,17 @@ def test_a_question_mark_under_her_line_asks_what_she_meant(build_messages):
     assert "didn't follow" not in build_messages("?")[-1]["content"]
 
 
+def test_an_emoji_is_a_reaction_with_its_name_not_an_empty_message(build_messages):
+    """Starkind answered a line of hers with 😁 and was told the symbols were
+    "a bit pointless": the note called it empty formatting. 🙁 was "a sideways smiley"."""
+    last = build_messages("😁", author="Starkind", parent_context=HERS, replies_to_her=True)[-1]["content"]
+    assert "Starkind answered your line quoted above with an emoji (grinning face with smiling eyes)" in last
+    assert "non-content" not in last
+    last = build_messages("🙁", author="Starkind")[-1]["content"]
+    assert "answered the conversation with an emoji (slightly frowning face)" in last
+    assert "non-content" in build_messages("...")[-1]["content"]
+
+
 def _enricher(target):
     from types import SimpleNamespace
     from utils.core.context_enricher import ContextEnricher
