@@ -51,6 +51,7 @@ signal simply genuinely sort probably possibly rather somehow somewhere perhaps 
 _WORD = re.compile(r"[a-z][a-z'’-]{3,}")
 # "the data breaches are a constant, aren't they?" is a reaction, not a question.
 _TAG = re.compile(r",\s*(?:is|are|was|were|do|does|did|has|have|can|could|would|will)n['’]?t\s+(?:it|they|there|that|he|she|we|you)\s*\?$", re.I)
+_DREAMED = re.compile(r"dream_(\d{8}_\d{6})")
 _cache: tuple[float, Optional[list]] = (0.0, None)
 
 
@@ -110,7 +111,10 @@ def _wonderings(now: float, people: set[str]) -> list[tuple[float, str]]:
         pass
     for f in (KB / "kaia_dreams").glob("*/dream_*.md"):
         try:
-            when = f.stat().st_mtime
+            # A dream is dated by its name: maintenance that rewrites the file
+            # moves its mtime, and a months-old question read as this week's.
+            named = _DREAMED.match(f.name)
+            when = time.mktime(time.strptime(named[1], "%Y%m%d_%H%M%S")) if named else f.stat().st_mtime
             if now - when > WINDOW_S:
                 continue
             body = f.read_text(encoding="utf-8", errors="ignore")

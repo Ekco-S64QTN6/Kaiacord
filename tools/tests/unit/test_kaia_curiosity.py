@@ -106,6 +106,26 @@ def test_looking_it_up_closes_the_thread_until_she_wonders_again(tmp_path, monke
     assert len(open_threads.threads(later + 3 * day)) == 1       # wondered again on two new days
 
 
+def test_a_dream_is_dated_by_its_name_not_by_when_it_was_last_rewritten(tmp_path, monkeypatch):
+    """A September dream's rhetorical question was looked into as something she had
+    wondered this fortnight: a repair had rewritten the file, moving its mtime."""
+    import os
+    now = time.mktime(time.strptime("20261207_032000", "%Y%m%d_%H%M%S"))
+    other = tmp_path / "kaia_dreams" / "other"
+    other.mkdir(parents=True)
+    body = "## Kaia's Reflection\nThe stock market hitting a new high while tech giants tank in Asia? Noise.\n"
+    old = other / "dream_20260910_032019_news_brief_20260806.md"
+    old.write_text(body)
+    os.utime(old, (now - 4 * 86400, now - 4 * 86400))          # rewritten on 3 Dec
+    new = other / "dream_20261205_031500_news_brief_20261204.md"
+    new.write_text(body)
+    monkeypatch.setattr(open_threads, "KB", tmp_path)
+    monkeypatch.setattr(open_threads, "telemetry_path", lambda p: str(tmp_path / "none.jsonl"))
+
+    found = open_threads._wonderings(now, set())
+    assert [time.strftime("%Y%m%d", time.localtime(w)) for w, _ in found] == ["20261205"]
+
+
 def _night(tmp_path, monkeypatch, settings=None):
     """One night's dreams over three news sources; returns (sources dreamed, engine)."""
     from utils.audio import voice_busy
