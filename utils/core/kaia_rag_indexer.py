@@ -1258,6 +1258,9 @@ class RAGIndexerMixin:
             }
             if stale_node_ids:
                 updated["stale_nodes"] = list(dict.fromkeys(stale_node_ids))
+            title = (self.indexed_files.get(abs_path) or {}).get("title")
+            if title:
+                updated["title"] = title
             self.indexed_files[abs_path] = updated
             self._file_to_nodes[abs_path] = updated["nodes"] + updated.get("stale_nodes", [])
 
@@ -1406,6 +1409,11 @@ class RAGIndexerMixin:
                 "nodes": new_node_ids,
                 "itype": itype,
             }
+            # A document asked for by its title is found by this; added while
+            # the bot runs, it was otherwise untitled until the next boot.
+            title = next((d.metadata["title"] for d in docs if d.metadata.get("title")), "")
+            if title:
+                entry["title"] = title
             if stale_nodes:
                 entry["stale_nodes"] = stale_nodes
             self.indexed_files[abs_path] = entry

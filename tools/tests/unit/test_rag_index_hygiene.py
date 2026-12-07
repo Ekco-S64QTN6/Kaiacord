@@ -114,6 +114,41 @@ def test_log_tail_uses_bytes_and_indexes_each_turn_once(indexer):
     assert entry["indexed_prefix_sha1"] == hashlib.sha1(log.read_bytes()).hexdigest()
 
 
+def test_a_document_indexed_while_running_is_found_by_its_title(indexer, monkeypatch):
+    """A transcript filed by !youtube and asked for by its video's title plus
+    ".md" was "not in my knowledge base": indexed at runtime, its manifest entry
+    had no title, so only word overlap matched it, which a named file refuses."""
+    import utils.core.kaia_rag_query as rq
+
+    ix, kb = indexer
+    doc = kb / "transcripts" / "Transcript - Inside a Living Cell at Real Scale and Speed.md"
+    doc.parent.mkdir()
+    doc.write_text('---\ntitle: "Inside a Living Cell at Real Scale and Speed"\ncategory: Transcript\n---\n\n'
+                   "Almost every animation of a living cell leaves almost everything out.\n")
+    ix._index_regular_file(str(doc), str(doc.resolve()), "knowledge")
+    assert ix.indexed_files[str(doc.resolve())]["title"] == "Inside a Living Cell at Real Scale and Speed"
+
+    q = RAGQueryMixin.__new__(RAGQueryMixin)
+    q.indices, q.knowledge_base_dir, q.indexed_files = {}, str(kb), ix.indexed_files
+    seen = []
+    monkeypatch.setattr(rq, "log_action", seen.append)
+    q._get_summarization_nodes("kaia. inside a living cell at real scale and speed.md")
+    assert seen == [f"Summarization target identified: {doc.resolve()}"]
+
+
+def test_a_log_keeps_its_title_as_it_grows(indexer):
+    ix, kb = indexer
+    log = kb / "user_logs" / "Ekco_1" / "interactions_20260922.md"
+    log.parent.mkdir(parents=True)
+    log.write_text("[2026-09-22 01:00:00] Ekco: one\n")
+    ix._index_log_tail(str(log), str(log), "logs")
+    ix.indexed_files[str(log)]["title"] = "Ekco, 22 September"
+    with open(log, "a", encoding="utf-8") as f:
+        f.write("[2026-09-22 01:05:00] Kaia: two\n")
+    assert ix._index_log_tail(str(log), str(log), "logs")
+    assert ix.indexed_files[str(log)]["title"] == "Ekco, 22 September"
+
+
 def test_a_log_rewritten_in_place_is_reindexed_from_the_start(indexer):
     ix, kb = indexer
     log = kb / "user_logs" / "Ekco_1" / "interactions_20260922.md"
