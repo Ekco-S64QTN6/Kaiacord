@@ -165,6 +165,12 @@ the weekly letter, each only when the scheduler that does it is on (`kaia_day.pl
 |:--|:--|:--|:--|
 | **Her own posts in her voice** | The LoRA writes replies only; her quips, openers, letter and dreams are stock gemma3. A retrain with non-reply targets (her own posts, written by stock on her real prompts and kept by the owner) would give them her voice. | a day + review | Later: after the owner's review of the existing targets, so it is one retrain |
 | **Posts that lean to what people answer** | Her choice of what to post unprompted weighted by which kinds get replies. | 1–2 h | Watch: a few weeks of replies first |
+| **One check-in per absence** | A check-in to someone who has been away re-arms every 7 days for as long as they stay away: one person gone 61 days had one the day before. One per absence, re-armed when they come back. | 30 min | Proposed: yes; owner's call |
+| **The day's posts spread over the day** | Inside the owner's daily limit, a post waits while the day's count is ahead of an even share of the day so far; on 6 December all 32 were out by 15:12. Changes no setting. | 1–2 h | Owner's call |
+| **Her voice measured weekly** | The replay tool's fact probes, run once a week in the dream window and charted on KAIA // OPS; later a drift measure against a first-week baseline. Needed to judge any retrain or persona change. | half a day | Proposed: yes |
+| **What she's been into lately** | Her tastes are all-time counts; the last two weeks against before (artists she played, palettes, the book), for "what are you into" and a passing thought. | 2–3 h | Proposed: yes, small |
+| **A project of her own** | A week-long theme she picks from her tastes (an artist in the crate, a lineage in the flock), which her choices lean to and her day records. | 1–2 days | Later: after her voice is measured |
+| **Her day offered when someone shares theirs** | Reciprocal self-disclosure. | — | No: closeness rises with it in studies, but heavier disclosure with a companion goes with lower well-being, and she already tells her real day when asked |
 | **Shared references** | Phrases that recur between her and one person, offered as theirs. | — | No: mined over this year's logs, what recurs is topics ("pattern recognition"), not jokes; the nightly episodes already keep shared moments |
 | **A week's view of her life** | "What have you been up to this week" answered from seven days rather than two. | 1 h | No: asked once in a month |
 | **Spoken DJ lines** | Booth lines spoken by a local CPU voice. | a day+ | No, not now: the records side runs no model and the voice thread has no spare budget |
@@ -172,7 +178,10 @@ the weekly letter, each only when the scheduler that does it is on (`kaia_day.pl
 Background reading: Generative Agents ([arXiv 2304.03442](https://arxiv.org/abs/2304.03442)),
 desire-driven daily activity ([arXiv 2412.06435](https://arxiv.org/abs/2412.06435)), curiosity as acting to learn
 ([Stanford Digital Economy Lab](https://digitaleconomy.stanford.edu/publication/sampling-is-not-curiosity-why-llm-agents-should-investigate/)),
-shared symbols in long-term human–AI talk ([arXiv 2608.08443](https://arxiv.org/abs/2608.08443)), persona fidelity
+shared symbols in long-term human–AI talk ([arXiv 2608.08443](https://arxiv.org/abs/2608.08443)), persona drift
+measures ([arXiv 2604.09212](https://arxiv.org/abs/2604.09212), [arXiv 2511.00222](https://arxiv.org/abs/2511.00222)),
+persistent goals ([arXiv 2512.18202](https://arxiv.org/abs/2512.18202)), reciprocal disclosure and well-being
+([arXiv 2506.12605](https://arxiv.org/abs/2506.12605)), persona fidelity
 over long dialogues ([arXiv 2512.12775](https://arxiv.org/abs/2512.12775)),
 proactive agents with inner thoughts ([arXiv 2501.00383](https://arxiv.org/abs/2501.00383)),
 appraisal-based affect ([PLOS ONE](https://doi.org/10.1371/journal.pone.0301033),
