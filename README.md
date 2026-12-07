@@ -21,7 +21,8 @@ server. She remembers. Her mood carries from one conversation to the next, she k
 differently, she forms opinions and sometimes changes them, and every night she turns the day's
 conversations into long-term memory. She has a life of her own, recorded rather than invented: the
 sets she plays, the pieces she makes, what the radio caught, the book she is reading a few pages a
-night. That is what she tells when someone asks how she is, and what her Sunday letter is about.
+night, the questions she keeps coming back to and looks up. That is what she tells when someone asks
+how she is, and what her Sunday letter is about.
 
 Everything that thinks runs on your own hardware: one 12 GB GPU serves the language model and
 embeddings run on the CPU. No hosted model, no per-token bill.

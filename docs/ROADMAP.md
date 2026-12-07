@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 6 December 2026. This page is the tracker: the GitHub
+What is open, and the call on each. Updated 6 December 2026 (evening). This page is the tracker: the GitHub
 issues it used to point at are closed, and what was left of each is written here.
 
 Each item carries a decision: **Yes** (to build), **Watch** (measure before building), **Owner's
@@ -11,7 +11,6 @@ call**, or **No** (researched and declined, with the reason). Closed work is in 
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
 | **Twitch chat** | Kaia in the owner's Twitch chat (IRC over TLS/WebSocket with a bot account's OAuth token). | 1–2 days | Yes, when the owner says go |
-| **UV-K5 as a scanner receiver** | The Quansheng UV-K5 alongside or instead of the RTL-SDR. It demodulates inside the radio and sends no IQ, so it needs an audio path (an AIOC, or a cable into a USB sound card). Receive only: Kaia never transmits. | 1 day once the audio path exists | Yes; blocked on hardware |
 
 ## Records (`!music records`)
 
@@ -152,12 +151,20 @@ ceiling; the same kind again within the mood's half-life now moves her half as m
 morning" for any hour before noon and posted "a quiet morning" at 2 a.m.; they now get the real hour and the
 weather at her window.
 
+**Built 6 December, evening** (the owner said yes): *which of her posts people answer*: every unprompted post
+is recorded with its message ids and what it was about, and a Discord reply to one is recorded against it with how
+long it took (`post_answers`, no names kept, nothing from a DM or private thread), shown on KAIA // OPS (WORLD tab).
+*Curiosity she follows up*: each night one dream source goes to her strongest open thread, the passage in her
+library that answers it by keyword search (never a conversation, her own writing or a document she dreamed on in
+the last two weeks); her day records what she looked up and where, and the thread closes until she wonders again
+on new days (`kaia_curiosity`, `dream_mode.follow_curiosity`). Nothing in her library on it, and she doesn't look
+it up. *What she'll do next*, in the note beside "how are you": tonight's reading and, when it is due within a day,
+the weekly letter, each only when the scheduler that does it is on (`kaia_day.plans`).
+
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
-| **Which posts people answer** | Nothing records whether anyone answered one of her unprompted posts (her logs keep only what was typed), so which kinds of post land is a guess. Record a reply to one of her posts against its source; show it on KAIA // OPS; later, let the opener's source weights follow it. | 2–3 h | Proposed: yes; owner's call |
-| **Curiosity she follows up** | Her open threads (an idea she has wondered about on two days or more) are only offered back to her; nothing ever looks into one. One of the night's dream sources becomes the document that best answers her top thread (retrieval only, no extra model call), her day records that she looked into it, and the thread closes. | half a day | Proposed: yes; owner's call |
-| **Tonight, in "how are you"** | The note beside "how are you" says what she did and what is coming up outside; it could also say what she will do tonight that a scheduler really will (read on in her book, the Sunday letter). | 1–2 h | Proposed, small; owner's call |
-| **Her own posts in her voice** | The LoRA writes replies only; her quips, openers, letter and dreams are stock gemma3. A retrain with non-reply targets (her own posts, written by stock on her real prompts and kept by the owner) would give them her voice. | a day + review | Owner's call |
+| **Her own posts in her voice** | The LoRA writes replies only; her quips, openers, letter and dreams are stock gemma3. A retrain with non-reply targets (her own posts, written by stock on her real prompts and kept by the owner) would give them her voice. | a day + review | Later: after the owner's review of the existing targets, so it is one retrain |
+| **Posts that lean to what people answer** | Her choice of what to post unprompted weighted by which kinds get replies. | 1–2 h | Watch: a few weeks of replies first |
 | **Shared references** | Phrases that recur between her and one person, offered as theirs. | — | No: mined over this year's logs, what recurs is topics ("pattern recognition"), not jokes; the nightly episodes already keep shared moments |
 | **A week's view of her life** | "What have you been up to this week" answered from seven days rather than two. | 1 h | No: asked once in a month |
 | **Spoken DJ lines** | Booth lines spoken by a local CPU voice. | a day+ | No, not now: the records side runs no model and the voice thread has no spare budget |

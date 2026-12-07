@@ -91,7 +91,8 @@ venv/bin/python3 tools/maintenance/kaia_admin.py --no-window  # serve only
 
 (`d` in `scripts/kaia-tools.sh`.) It reads what the bot writes — the log, `memory/`,
 `knowledge_base/`, Ollama, the journal and `/proc` — and has cards for her mood, beliefs, anchors,
-relationships, monologue, generation and voice, the corpus and index, social and the agent boards,
+relationships, monologue, generation and voice, the corpus and index, her unprompted posts and which
+of them people answer, social and the agent boards,
 radio, records, art, Aethelgard and the machine. Every card names its source and has a table of
 the rows behind it. The only thing it runs is the read-only diagnostics on its CHECKS tab, when
 clicked. It logs to `logs/kaia_admin.log`, never to the bot's log.

@@ -60,9 +60,10 @@ flowchart TD
   to her and by what happens to her (a set played, a vote on a piece, someone back after a long
   absence). It shapes her vocabulary, how often she reacts, and the status line under her name.
 - **Her day.** One line per real experience, written where it happens: a set, a piece and its
-  votes, a recording, a dream's source, the book she is reading, a correction she posted. Asked how
-  she is, she is told a few of them, the weather at her window and what is coming up; about one
-  private thought in three is about them; and on Sundays she writes a letter of her week.
+  votes, a recording, a dream's source, the book she is reading, something she looked up, a
+  correction she posted. Asked how she is, she is told a few of them, what she will really do next
+  (tonight's reading; the weekly letter when it is due), the weather at her window and what is coming
+  up; about one private thought in three is about them; and on Sundays she writes a letter of her week.
 - **Relationships.** Per-person event logs across five familiarity stages, from stranger to
   inner circle.
 - **Beliefs.** A store of up to 100 positions with confidence, formed and revised overnight. They
@@ -75,7 +76,10 @@ flowchart TD
 - **Notes.** When she says she's adding something to her notes, she writes one — what was shared
   and what she made of it — into `knowledge_base/kaia_notes/`, where retrieval finds it again.
 - **Open threads.** Ideas she has wondered about on more than one day come back in her passing
-  thoughts, and colour her interest when a conversation touches them.
+  thoughts, and colour her interest when a conversation touches them. Each night she looks the
+  strongest one up: if her library holds a passage that answers it, one of the night's dreams is on
+  that passage, her day records what she looked up, and the thread closes until she wonders about it
+  again.
 - **Dreams.** Between 03:00 and 05:00 she reads over the day, writes reflections, extracts
   beliefs and updates a rolling identity journal. Two of the night's reflections are on the next
   passages of the one book she is reading, in order. The journal is read into every reply as her
@@ -108,7 +112,9 @@ and a thought that was hers is credited to nobody. Her idle posts start from one
 from something she has said that stands on its own; nothing anyone else said is retrieved for one. An
 opener is shown what people said in the channel, never her own lines (her posts, her replies or a
 summary of them), so a post doesn't retell one; and a post that opens like two of her last five, even after a name ("ekco, it's funny"),
-is drafted again.
+is drafted again. Whether anyone answers is recorded: a Discord reply to one of her posts is kept
+against what kind of post it was and how soon it came (no names), and KAIA // OPS shows the share of
+each kind that people reply to.
 
 ### Broadcast deduplication and observation quotes
 

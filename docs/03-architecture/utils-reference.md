@@ -54,8 +54,10 @@ Core utility modules used by Kaiacord.
 | `kaia_dream.py` | Dream Engine for nightly associative memory processing |
 | `kaia_mood.py` | Persistent emotional state vector (valence/arousal/energy) with 6h decay |
 | `kaia_feelings.py` | What happens to her moves her mood: a fixed valence/arousal amount per kind of experience, overridable in `mood.events` |
-| `kaia_day.py` | Her day: one line per real experience (a set, a piece and its votes, a recording, a dream's source, the book, a correction), written where it happens; read by "how are you" or "status kaia", her thoughts, openers and the letter |
+| `kaia_day.py` | Her day: one line per real experience (a set, a piece and its votes, a recording, a dream's source, the book, something she looked up, a correction), written where it happens; read by "how are you" or "status kaia" (with what her schedulers will do next: tonight's reading, the letter when due), her thoughts, openers and the letter |
 | `kaia_reading.py` | The book she is reading: one at a time, in order, two passages a night in the dream cycle; her place in `memory/reading.json` |
+| `kaia_curiosity.py` | Curiosity she follows up: one dream source a night is the library passage (keyword search, `on_topic`) that answers her strongest open thread; her day records it and the thread closes |
+| `post_answers.py` | Which of her unprompted posts people answer: each post's message ids and kind, and a Discord reply to one with its delay (`memory/post_answers.jsonl`; no names, nothing from a DM); read by KAIA // OPS |
 | `kaia_surroundings.py` | The weather at her window (Open-Meteo, hourly) and what is coming up (ISS pass, meteor shower, a station she has recorded); read from cache on a turn |
 | `kaia_episodes.py` | Nightly, a few concrete things that happened with each person she talked with in public, checked against that day's turns and kept as person-bound anchors |
 | `kaia_letter.py` | Her Sunday letter: the week from her day, drafted through the pipeline; a number no fact holds rejects the draft |
@@ -69,7 +71,7 @@ Core utility modules used by Kaiacord.
 | `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock); `about_a_person` keeps claims about people out of it |
 | `relationship_manager.py` | Per-user relationship event store and staging (100-event cap) |
 | `curiosity_scanner.py` | Unresolved mention detection and follow-up generation |
-| `open_threads.py` | Ideas she has wondered about on several days (not about people), fed back to the monologue and to turns that touch them |
+| `open_threads.py` | Ideas she has wondered about on several days (not about people), fed back to the monologue and to turns that touch them; one she has looked into closes until she wonders again on new days |
 | `conversation_arc.py` | Where a conversation is: a fresh start, well along, or an explicit goodbye |
 | `kaia_tastes.py` | Her real favourites — most-reflected books, sets played, pieces made — for turns that ask |
 | `kaia_notes.py` | Writes `knowledge_base/kaia_notes/<name>.md` when a reply says she is keeping a note |
