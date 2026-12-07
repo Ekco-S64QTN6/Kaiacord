@@ -5,8 +5,9 @@ exist. She has no store of tastes, but she has a record of what she keeps
 coming back to: the books she has spent the most nights reflecting on
 (`kaia_dreams/consolidated/books/`, "*43 reflections about a book*"), the
 library she owns (`knowledge_base/books/`), the sets she has played and the
-pieces she has made (`memory/growth_log.jsonl`). When the speaker asks for a
-favourite or a recommendation, that record goes into the prompt.
+pieces she has made (`memory/growth_log.jsonl`), and what has changed in the
+last two weeks (`kaia_lately`). When the speaker asks for a favourite, a
+recommendation or what she's into, that record goes into the prompt.
 
 Pure Python; read at most once an hour.
 """
@@ -37,7 +38,7 @@ ASKS = re.compile(
     rf"|\bsuggest\s+(?:me\s+)?(?:a|an|some|any)\s+(?:good\s+)?{_MEDIA}\b"
     r"|\bwhat\s+(?:do|are)\s+you\s+(?:into|reading|listening\s+to|playing)\b"
     r"|\bwhat\s+(?:should|would|could)\s+i\s+(?:read|listen\s+to|watch|play)\b"
-    r"|\byour\s+tastes?\b|\bwhat\s+have\s+you\s+been\s+(?:reading|listening\s+to|playing)\b",
+    r"|\byour\s+tastes?\b|\bwhat\s+have\s+you\s+been\s+(?:reading|listening\s+to|playing|into)\b",
     re.IGNORECASE)
 
 _REFLECTIONS = re.compile(r"\*(\d+) reflections? about")
@@ -92,13 +93,18 @@ def _most_reflected(library: dict[str, str]) -> list[tuple[str, int]]:
     return sorted(found, key=lambda t: -t[1])[:TOP_BOOKS]
 
 
-def _made() -> tuple[Counter, Counter, str]:
-    """(genres played, art titles, the last set) from her growth log."""
-    genres, pieces, last_set = Counter(), Counter(), ""
+def _made() -> tuple[Counter[str], Counter[str], Counter[str], str]:
+    """(genres played live, artists on her records, art titles, the last set)
+    from her growth log."""
+    from utils.core import kaia_day
+    genres: Counter[str] = Counter()
+    artists: Counter[str] = Counter()
+    pieces: Counter[str] = Counter()
+    last_set = ""
     try:
         lines = Path(telemetry_path("memory/growth_log.jsonl")).read_text(encoding="utf-8").splitlines()
     except OSError:
-        return genres, pieces, last_set
+        return genres, artists, pieces, last_set
     for line in lines:
         try:
             e = json.loads(line)
@@ -107,13 +113,19 @@ def _made() -> tuple[Counter, Counter, str]:
         if e.get("type") != "creation":
             continue
         if e.get("kind") == "music":
-            genre = (e.get("detail") or {}).get("genre")
-            if genre:
-                genres[genre] += 1
-                last_set = e.get("summary", "").strip("[]")
+            detail = e.get("detail") or {}
+            if detail.get("genre"):
+                genres[detail["genre"]] += 1
+            for record in detail.get("records") or ():
+                artist, sep, title = str(record).partition(" — ")
+                if sep and artist.strip() and title.strip():
+                    artists[artist.strip()] += 1
+            told = kaia_day._from_creation(e)
+            if told:
+                last_set = told.line
         elif e.get("kind") == "art" and e.get("title"):
             pieces[e["title"]] += 1
-    return genres, pieces, last_set
+    return genres, artists, pieces, last_set
 
 
 def tastes() -> dict:
@@ -122,10 +134,10 @@ def tastes() -> dict:
     if value is not None and time.time() - stamp < CACHE_S:
         return value
     library = _library()
-    genres, pieces, last_set = _made()
+    genres, artists, pieces, last_set = _made()
     value = {"books": _most_reflected(library), "library_size": len(library),
-             "genres": genres.most_common(5), "pieces": [t for t, _ in pieces.most_common(4)],
-             "last_set": last_set}
+             "genres": genres.most_common(5), "artists": artists.most_common(5),
+             "pieces": [t for t, _ in pieces.most_common(4)], "last_set": last_set}
     _cache = (time.time(), value)
     return value
 
@@ -143,10 +155,18 @@ def note_for(own_words: str) -> str:
         lines.append(f"You own {t['library_size']} books in your library.")
     if t["genres"]:
         lines.append("Music you've actually played live: "
-                     + ", ".join(f"{g} ({n} set{'s' if n != 1 else ''})" for g, n in t["genres"]) + "."
-                     + (f" Most recently: {t['last_set']}" if t["last_set"] else ""))
+                     + ", ".join(f"{g} ({n} set{'s' if n != 1 else ''})" for g, n in t["genres"]) + ".")
+    if t["artists"]:
+        lines.append("Artists on the records you've played most: "
+                     + ", ".join(f"{a} ({n})" for a, n in t["artists"]) + ".")
+    if t["last_set"]:
+        lines.append(f"Your last set: you {t['last_set']}.")
     if t["pieces"]:
         lines.append("Pieces you've made: " + ", ".join(f'"{p}"' for p in t["pieces"]) + ".")
+    from utils.core import kaia_lately
+    changed = kaia_lately.lines()
+    if changed:
+        lines.append("Lately (your last two weeks, against before): " + "; ".join(changed) + ".")
     if not lines:
         return ""
     return ("[YOUR REAL TASTES — from what you have and have done. A favourite or a recommendation "

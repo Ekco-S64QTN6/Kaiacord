@@ -218,7 +218,8 @@ class InnerMonologue:
     def _own_life_pick(self, now: float):
         """(key, fact) for something of her own she hasn't thought about yet:
         the weightiest thing from her last day (`kaia_day`), else something
-        coming up or weather worth noticing (`kaia_surroundings`); or None."""
+        coming up or weather worth noticing (`kaia_surroundings`), else a
+        change in what she's been into lately (`kaia_lately`); or None."""
         try:
             from utils.core import kaia_day
             done = self._thought_about()
@@ -234,6 +235,10 @@ class InnerMonologue:
                 key = f"weather:{time.strftime('%Y%m%d', time.localtime(now))}:{w['code']}"
                 if key not in done:
                     return key, f"Right now {kaia_surroundings.weather_line(now)}."
+            from utils.core import kaia_lately
+            noticed = kaia_lately.thought(now, done)
+            if noticed:
+                return noticed
         except Exception as e:
             log_debug(f"Her day unavailable to the monologue (non-fatal): {e}")
         return None
