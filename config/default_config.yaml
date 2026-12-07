@@ -461,8 +461,9 @@ mood:
   # listed here replaces its default in utils/core/kaia_feelings.py; one left
   # out keeps it. Kinds: set, art, book, radio, vote_up, vote_down, return
   # (someone back after a week or more away), correction (she posted a
-  # correction of her own words). No single event moves either value by more
-  # than 0.3. Example:
+  # correction of her own words), curiosity (she looked up something she kept
+  # wondering about). No single event moves either value by more than 0.3.
+  # Example:
   #   set: {valence: 0.10, arousal: 0.10}
   events: {}
 
@@ -654,6 +655,13 @@ dream_mode:
   # place of two of the night's other sources. Her place is kept in
   # memory/reading.json; a finished book is followed by one she hasn't read.
   read_a_book: true
+
+  # Each night one more source goes to the thing she has wondered about on the
+  # most days (an open thread): the passage in her library that answers it,
+  # found by keyword search, never a conversation or her own writing. Her day
+  # records what she looked up, and the thread closes. Nothing in her library
+  # on it, and she doesn't look it up that night.
+  follow_curiosity: true
 
   # After the dreams, one model call per person she talked with in public over
   # the last day (six at most, the busiest first) writes up to three concrete

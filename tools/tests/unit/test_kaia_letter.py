@@ -51,6 +51,13 @@ def test_the_week_is_told_from_her_record(week):
     ]
 
 
+def test_what_she_looked_up_is_in_her_week(week):
+    kaia_day.record("curiosity", 'went looking into "what were the early days of web hosting like?" and read '
+                                 "Early Web Hosting", now=NOW - 6 * 3600)
+    got = kaia_letter.facts(NOW)
+    assert got[2] == 'you went looking into "what were the early days of web hosting like?" and read Early Web Hosting'
+
+
 def test_a_try_at_the_mixer_is_minutes_not_a_set(week):
     """Fifteen of one week's 26 records starts ran a minute or two: mixer tests, told as sets."""
     with open(kaia_day._path(), "a", encoding="utf-8") as f:

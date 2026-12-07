@@ -14,6 +14,10 @@ Two rules keep it from failing the way the spec warns:
   version; the prompt line says what she has been turning over and that it
   may colour what catches her interest, nothing more.
 
+A thread she has looked into is closed (`close`): the wonderings before that
+no longer count, and only new ones on new days can open it again
+(`memory/closed_threads.json`).
+
 Pure Python; recomputed at most hourly.
 """
 from __future__ import annotations
@@ -32,6 +36,8 @@ MIN_DAYS = 2
 MIN_SHARED = 2
 CACHE_S = 3600
 KB = Path("knowledge_base")
+CLOSED = "memory/closed_threads.json"
+MAX_CLOSED = 50
 
 _STOP = set("""a an the and or but if then so of to in on at by for with from as is are was were be been
 being it its it's this that these those i me my mine you your we our they their them he she his her
@@ -138,6 +144,30 @@ def _argued(now: float) -> list[dict]:
              "words": _content(t), "days": len(d)} for t, d in topics.items()]
 
 
+def _closed() -> list[dict]:
+    try:
+        rows = json.loads(Path(telemetry_path(CLOSED)).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def _settled(when: float, words: set, closed: list[dict]) -> bool:
+    """A wondering from before she looked into the thread it belongs to."""
+    return any(when <= float(c.get("ts") or 0) and len(words & set(c.get("words") or ())) >= MIN_SHARED
+               for c in closed)
+
+
+def close(thread: dict, now: Optional[float] = None) -> None:
+    """She looked into `thread`: what she wondered before now no longer keeps it open."""
+    global _cache
+    from utils.core.atomic_write import write_atomic
+    now = time.time() if now is None else now
+    rows = _closed() + [{"text": thread.get("text", ""), "words": sorted(thread.get("words") or ()), "ts": now}]
+    write_atomic(telemetry_path(CLOSED), json.dumps(rows[-MAX_CLOSED:], indent=1))
+    _cache = (0.0, None)
+
+
 def threads(now: Optional[float] = None) -> list[dict]:
     """[{kind, text, words, days}], strongest first."""
     global _cache
@@ -145,8 +175,9 @@ def threads(now: Optional[float] = None) -> list[dict]:
     stamp, value = _cache
     if value is not None and now - stamp < CACHE_S:
         return value
+    closed = _closed()
     items = [(when, text, _content(text)) for when, text in _wonderings(now, _people())]
-    items = [i for i in items if len(i[2]) >= MIN_SHARED]
+    items = [i for i in items if len(i[2]) >= MIN_SHARED and not _settled(i[0], i[2], closed)]
     found, used = [], set()
     for i, (when, text, words) in enumerate(items):
         if i in used:

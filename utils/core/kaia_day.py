@@ -12,6 +12,7 @@ happens and never from a private conversation:
     radio        a recording the radio kept (utils/radio/log.add)
     dream        a dream written, and what it was on (kaia_dream)
     book         a night's reading, or a book finished (kaia_reading)
+    curiosity    something she kept wondering about, looked up (kaia_curiosity)
     vote         a 👍 or 👎 on a posted piece (art_handler)
     return       someone back after a week or more away (message_processor)
     correction   a correction she posted of something she said (self_correction)
@@ -40,7 +41,7 @@ from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 #: How much a kind of experience is worth saying when only a few fit. Her own
 #: making and listening first; a dream is one of several every night.
-WEIGHT = {"set": 3, "art": 3, "book": 3, "radio": 3, "scanner": 2, "vote": 2,
+WEIGHT = {"set": 3, "art": 3, "book": 3, "radio": 3, "curiosity": 3, "scanner": 2, "vote": 2,
           "correction": 2, "return": 1, "dream": 1}
 
 #: Kinds about someone else rather than her own life.

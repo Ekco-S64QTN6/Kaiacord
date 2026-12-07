@@ -24,5 +24,6 @@ def test_eager_warm_still_exists():
     node = SimpleNamespace(text="pixel is a robot cat", metadata={}, get_content=lambda: "pixel is a robot cat")
     rag = SimpleNamespace(bm25_cache={}, indices={"knowledge": SimpleNamespace(
         storage_context=SimpleNamespace(docstore=SimpleNamespace(docs={"a": node})))})
+    rag.bm25_for = lambda itype: RAGQueryMixin.bm25_for(rag, itype)
     asyncio.run(RAGQueryMixin.pre_warm(rag))
     assert rag.bm25_cache["knowledge"].bm25 is not None

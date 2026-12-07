@@ -789,41 +789,37 @@ class RAGQueryMixin:
 
         return target_itypes, retrieve_count
 
+    async def bm25_for(self, itype: str) -> Optional[SimpleBM25Retriever]:
+        """The keyword index over one index's current nodes, built on first use.
+
+        Built in memory after each index change: 0.6 s for ~5,800 knowledge
+        nodes, off the loop. There is no disk cache: a rebuild costs about what
+        loading one would."""
+        retriever = self.bm25_cache.get(itype)
+        index = self.indices.get(itype)
+        if retriever or index is None:
+            return retriever
+        nodes = [
+            node for node in index.storage_context.docstore.docs.values()
+            if not (getattr(node, "metadata", {}) or {}).get("_rag_replacement_stale")
+        ]
+        if not nodes:
+            return None
+        retriever = SimpleBM25Retriever(nodes)
+        await retriever.initialize_async()
+        self.bm25_cache[itype] = retriever
+        return retriever
+
     async def pre_warm(self):
         """Build every index's BM25 now rather than on its first query (--eager-rag-warm)."""
-        for itype, index in list(self.indices.items()):
-            if self.bm25_cache.get(itype):
-                continue
-            nodes = [
-                node for node in index.storage_context.docstore.docs.values()
-                if not (getattr(node, "metadata", {}) or {}).get("_rag_replacement_stale")
-            ]
-            if nodes:
-                retriever = SimpleBM25Retriever(nodes)
-                await retriever.initialize_async()
-                self.bm25_cache[itype] = retriever
+        for itype in list(self.indices):
+            await self.bm25_for(itype)
         log_success("BM25 built for every index.")
 
     async def _execute_hybrid_retrieval(self, itype: str, query: str, retrieve_count: int, _retry_count: int = 0):
         """Perform hybrid (Vector + BM25) retrieval for a specific index type."""
         try:
-            index = self.indices[itype]
-            # 1. Load or Build BM25
-            # Built in memory after each index change: 0.6 s for ~5,800
-            # knowledge nodes, off the loop. There is no disk cache — the pickle
-            # this replaced was never once written (it was saved before it was
-            # built) and a rebuild costs about what loading one would.
-            bm25_retriever = self.bm25_cache.get(itype)
-            if not bm25_retriever:
-                index_nodes = [
-                    node for node in index.storage_context.docstore.docs.values()
-                    if not (getattr(node, "metadata", {}) or {}).get("_rag_replacement_stale")
-                ]
-                if index_nodes:
-                    bm25_retriever = SimpleBM25Retriever(index_nodes)
-                    await bm25_retriever.initialize_async()
-                    self.bm25_cache[itype] = bm25_retriever
-            
+            bm25_retriever = await self.bm25_for(itype)
             if bm25_retriever:
                 from utils.infrastructure.system.yaml_config import config
                 hybrid = HybridRetriever(self.indices[itype], bm25_retriever, multiplier=config.rag_base_score_multiplier)

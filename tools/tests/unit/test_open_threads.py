@@ -24,7 +24,8 @@ def setup(tmp_path, monkeypatch):
     kb = tmp_path / "knowledge_base"
     (kb / "user_logs" / "Starkind_519557167779676160").mkdir(parents=True)
     paths = {"memory/monologue_log.jsonl": str(mono), "memory/belief_arguments.jsonl": str(tmp_path / "none"),
-             "memory/bot_state.json": str(tmp_path / "none")}
+             "memory/bot_state.json": str(tmp_path / "none"),
+             "memory/closed_threads.json": str(tmp_path / "closed_threads.json")}
     monkeypatch.setattr(ot, "telemetry_path", lambda p: paths[p])
     monkeypatch.setattr(ot, "KB", kb)
     monkeypatch.setattr(ot, "_cache", (0.0, None))
@@ -45,3 +46,10 @@ def test_the_chat_line_is_not_an_obligation(setup):
 def test_a_tag_question_is_a_reaction_not_a_wondering():
     assert ot._TAG.search("the data breaches are a constant, aren't they?")
     assert not ot._TAG.search("what would it take to stop them?")
+
+
+def test_a_thread_she_looked_into_closes_until_she_wonders_again(setup):
+    [thread] = ot.threads(NOW)
+    ot.close(thread, now=NOW)
+    assert ot.threads(NOW) == []
+    assert ot.note_for("does anyone even remember the early internet?") == ""

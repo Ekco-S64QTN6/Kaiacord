@@ -101,6 +101,10 @@ def facts(now: Optional[float] = None) -> list:
         if reading:
             out.append(f"you {reading[0].line}, reading a little each night")
 
+    looked = by.get("curiosity", [])
+    if looked:
+        out.append("you " + "; you ".join(e.line for e in looked[:2]))
+
     radio = by.get("radio", [])
     if radio:
         out.append(f"you kept {len(radio)} radio recording{'s' * (len(radio) != 1)}; one: you {radio[0].line}")

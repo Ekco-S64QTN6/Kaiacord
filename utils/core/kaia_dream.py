@@ -233,6 +233,13 @@ This is tonight's passage of the book you are reading, in order, a little each n
 - Does it change how you see what came before?
 - You are partway through the book, not reviewing it.
 """
+        elif source_type == 'curiosity':
+            tiered_instructions = """
+DREAM TYPE: LOOKING IT UP
+You went looking into something you have wondered about on several days, and this is what you found.
+- Does it answer what you were wondering, only part of it, or not at all? Say which.
+- What do you think about it now?
+"""
         elif source_type == 'prior_dream':
             tiered_instructions = """
 DREAM TYPE: META-REFLECTION
@@ -251,7 +258,7 @@ Connect this fragment to your actual world.
 """
 
         # Add NREM/REM specific consolidation instructions
-        if source_type == 'reading':
+        if source_type in ('reading', 'curiosity'):
             pass
         elif consolidation_phase == 'nrem':
             tiered_instructions += """
@@ -567,6 +574,23 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         work_items_sorted.append((self.kb_dir / shown, text, 0.5))
             except Exception as e:
                 log_debug(f"Reading skipped tonight (non-fatal): {e}")
+
+        # Something she keeps wondering about, looked up in her library: the
+        # passage that answers it takes the place of one more source.
+        looking = {}
+        if self.config.get('dream_mode.follow_curiosity', True) is not False:
+            try:
+                from utils.core import kaia_curiosity
+                found = await kaia_curiosity.tonight(self.rag, dict(self._history))
+                if found:
+                    path, text, thread, title = found
+                    others = len(work_items_sorted) - len(reading)
+                    if others > 0:
+                        work_items_sorted.pop(others - 1)
+                    work_items_sorted.insert(max(0, others - 1), (path, text, 0.5))
+                    looking[text] = (thread, title)
+            except Exception as e:
+                log_debug(f"Curiosity not followed tonight (non-fatal): {e}")
         
         # 4. Generation, sequential behind the GPU guard.
         for idx, (file_path, snippet, salience) in enumerate(work_items_sorted):
@@ -585,6 +609,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                 path_str_lower = str(file_path).lower()
                 if snippet in reading:
                     dream_source_type = 'reading'
+                elif snippet in looking:
+                    dream_source_type = 'curiosity'
                 elif 'user_logs' in path_str_lower:
                     dream_source_type = 'conversation'
                 elif any(k in path_str_lower for k in ['news', 'daily']):
@@ -649,6 +675,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         if snippet in reading:
                             from utils.core import kaia_reading
                             await asyncio.to_thread(kaia_reading.advance, reading[snippet], reflection)
+                        elif snippet in looking:
+                            from utils.core import kaia_curiosity
+                            await asyncio.to_thread(kaia_curiosity.looked_into, *looking[snippet])
                         else:
                             from utils.core import kaia_day
                             on, people = kaia_day.source_title(str(file_path))
