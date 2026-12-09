@@ -320,6 +320,7 @@ class CoreTaskManager:
         self.self_correction_task = self._make_self_correction_task()
         self.surroundings_task = self._make_surroundings_task()
         self.voice_check_task = self._make_voice_check_task()
+        self.webcam_task = self._make_webcam_task()
         
     def _make_news_refresh_task(self):
         @tasks.loop(hours=12)
@@ -2020,6 +2021,27 @@ class CoreTaskManager:
 
         return surroundings_task
 
+    def _make_webcam_task(self):
+        """A chance every ten minutes for her to glance through the webcam
+        (utils/core/kaia_webcam.py), which decides whether it is time."""
+        @tasks.loop(minutes=10)
+        async def webcam_task():
+            if shutdown_manager.shutting_down:
+                return
+            try:
+                from utils.core import kaia_webcam
+                await kaia_webcam.glance_tick(self.ctx)
+            except Exception as e:
+                log_warning(f"Webcam glance failed (non-fatal): {e}")
+
+        @webcam_task.before_loop
+        async def before_webcam():
+            if getattr(self.ctx, 'bot', None):
+                await self.ctx.bot.wait_until_ready()
+                await asyncio.sleep(120)
+
+        return webcam_task
+
     def _make_voice_check_task(self):
         """Weekly, in her quiet hour: her fact probes, scored and kept
         (`tools/maintenance/voice_check.py`, `utils/core/voice_checks.py`).
@@ -2609,6 +2631,9 @@ class CoreTaskManager:
         self.voice_check_task.start()
         if self.voice_check_task.get_task():
             task_registry.register("voice_check_task", self.voice_check_task.get_task())
+        self.webcam_task.start()
+        if self.webcam_task.get_task():
+            task_registry.register("webcam_task", self.webcam_task.get_task())
 
         from utils.core import prompt_prefix
         prompt_prefix.keep_replies_resident(self.ctx.ollama_client)
@@ -2646,6 +2671,7 @@ class CoreTaskManager:
         self.self_correction_task.stop()
         self.surroundings_task.stop()
         self.voice_check_task.stop()
+        self.webcam_task.stop()
 
 # Helper for backward compatibility
 _task_manager = None

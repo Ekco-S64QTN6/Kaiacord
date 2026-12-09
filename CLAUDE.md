@@ -302,7 +302,7 @@ Check this against the real `ollama_client` calls before editing, and fix it whe
 | Proactive opener | `kaia_proactive.generate_opener()` | Selective injections; `harden()`, contamination filter, style collapsers |
 | Afterthought | `background_tasks.py` | Emotional arc + channel memory; full post-generation pipeline |
 | Social responder | `kaia_social_responder.mock_external_mention()` | Through the pipeline (a `MockMessage` into `on_message`) |
-| Quip, agent boards | `process_external_mention(platform=…)` | Through the pipeline |
+| Quip, agent boards, webcam | `process_external_mention(platform=…)` | Through the pipeline |
 | Overnight log, Sunday letter | `utils/radio/overnight.py`, `kaia_letter.py` | Through the pipeline over facts gathered in Python; a number no fact holds rejects the draft |
 | Observation digest | `background_tasks._make_observation_digest_task()` | Direct call; the digest is posted verbatim |
 | Dream engine | `kaia_dream.py` | Direct call: reflection, belief and anchor extraction |
@@ -372,9 +372,9 @@ watcher is a forked child that holds the one dongle; test it with the simulated 
 ### Speaking unprompted
 
 Everything she says unasked goes through `utils/core/unprompted.py` and one `unprompted:` block.
-Sources (`proactive`, `quip`, `observation`, `monologue`, `overnight`) decide what to say and when
-to try; `unprompted.gate` decides whether it posts: the master switch, per-source switches, one
-shared daily limit, a gap per source, spacing between any two posts, posting hours.
+Sources (`unprompted.SOURCES`) decide what to say and when to try; `unprompted.gate` decides
+whether it posts: the master switch, per-source switches, one shared daily limit, a gap per
+source, spacing between any two posts, posting hours.
 
 - Call `gate` **before generating** (a closed gate costs no model call); `speak` checks again. A
   post held only by spacing is queued (`queued=True` counts as handed off).

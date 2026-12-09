@@ -342,6 +342,7 @@ unprompted:
     observation: true
     monologue: true
     letter: true
+    glance: true
 
   # Her Sunday letter (utils/core/kaia_letter.py): the last seven days from
   # what she really did (sets, the book, the radio and scanner, pieces and their
@@ -423,6 +424,44 @@ unprompted:
     rabbit_hole: "🌀 Down the rabbit hole"
     unspooling: "🪡 Unspooling"
     long_thought: "📜 Long thought"
+
+# ============================================================================
+# Webcam (!look, and a glance of her own)
+# ============================================================================
+# One frame from a USB webcam through ffmpeg, shown to her inline the way an
+# attached picture is, posted with what she says about it. The frame is not
+# kept anywhere. !look is owner only.
+webcam:
+  # Main switch for !look and the glance.
+  enabled: false
+
+  # The camera. "" = the first one under /dev/v4l/by-id (stable across
+  # replugs), else /dev/video0.
+  device: ""
+  # What to ask the camera for ("" lets ffmpeg choose), and the frame size.
+  input_format: "mjpeg"
+  width: 1280
+  height: 720
+  # Frames thrown away first while the camera's auto exposure settles.
+  warmup_frames: 30
+
+  # Where the camera is, as she is told it ("the webcam in <place>").
+  place: "the room"
+
+  # The glance: now and then she looks on her own and posts what she sees, in
+  # this channel. An unprompted post (source "glance" under unprompted: above,
+  # which can switch it off and limits it with everything else); never
+  # cross-posted to Bluesky or X. On average every glance_every_minutes, give
+  # or take half of it.
+  channel: "kaia-opolis"
+  glance_every_minutes: 180
+  # Post the photo with what she says (false: her words only).
+  glance_photo: true
+  # No glance, and no model call, when the picture is darker than this mean
+  # brightness (0-255) or has changed less than min_change grey levels on
+  # average since her last glance (a still room measures about 1).
+  min_brightness: 25
+  min_change: 3.0
 
 # When the observation digest is written. Whether it is posted is decided
 # under unprompted: above.

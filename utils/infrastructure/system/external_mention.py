@@ -19,7 +19,7 @@ def conversation_channel_id(platform: str, conversation_key: Any = None) -> int:
 
 async def process_external_mention(
     ctx: Any, content: str, author_name: str, author_id: Any, platform: str,
-    conversation_key: Any = None, no_persist: bool = False,
+    conversation_key: Any = None, no_persist: bool = False, camera_frames=None,
 ):
     """
     Process mentions from external platforms.
@@ -27,7 +27,8 @@ async def process_external_mention(
 
     `conversation_key` distinguishes separate conversations on one platform —
     a board thread id, say — so that each keeps its own channel memory instead
-    of every thread on the site sharing one history.
+    of every thread on the site sharing one history. `camera_frames` are
+    pictures she took (JPEG bytes), shown to her with the message.
     """
     from utils.infrastructure.system.messaging import MockMessage, MockUser, MockChannel
     
@@ -50,6 +51,7 @@ async def process_external_mention(
         channel=mock_channel,
         platform=platform,
         no_persist=no_persist,
+        camera_frames=camera_frames,
     )
     
     if not ctx.message_processor:

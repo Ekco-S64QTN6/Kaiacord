@@ -1,7 +1,8 @@
 """Everything Kaia says without being asked goes out through here.
 
-Four sources produce unprompted posts — the proactive opener, the idle quip,
-the observation digest and the inner monologue. Each still decides *what* to
+Sources produce unprompted posts — the proactive opener, the idle quip, the
+observation digest, the inner monologue, the overnight log, the Sunday letter
+and a glance through the webcam. Each still decides *what* to
 say and *when to try*: the desire gate, the idle timer, twenty-five new
 messages, a thought every fifteen minutes. Everything after that is shared and
 lives here, under one `unprompted:` block in config:
@@ -65,6 +66,7 @@ DEFAULT_LABELS = {
     "letter": "✉️ Sunday letter",
     "afterthought": "🕰️ Afterthought",
     "correction": "📌 Correction",
+    "glance": "📷 Glance",
 }
 
 # Which labels each kind of post may wear. The first is its home label.
@@ -84,6 +86,7 @@ KIND_LABELS = {
     # gated, counted or cross-posted (background_tasks' afterthought task).
     "afterthought": ["afterthought"],
     "correction": ["correction"],             # self_correction.py; same rules
+    "glance": ["glance"],                     # kaia_webcam.py: what the webcam shows
 }
 
 # The label a kind wore before this module existed, for anyone who set it.
@@ -146,6 +149,12 @@ def _config():
         return config
     except Exception:
         return None
+
+
+def label_text(key: str) -> str:
+    """A label's wording, unrendered ('📷 Glance'), for a post that is a box
+    with its own title."""
+    return _label_text(key)
 
 
 def _label_text(key: str) -> str:
@@ -276,7 +285,7 @@ def compose(label: str, text: str = "", posts: Optional[Iterable[str]] = None,
 
 
 # ── Whether ─────────────────────────────────────────────────────────────────
-SOURCES = ("proactive", "quip", "observation", "monologue", "overnight", "letter")
+SOURCES = ("proactive", "quip", "observation", "monologue", "overnight", "letter", "glance")
 
 DEFAULTS = {
     "enabled": True,
@@ -511,11 +520,14 @@ class Spoken:
 async def speak(ctx, channel, source: str, text: str = "", *,
                 posts: Optional[List[str]] = None, kind: Optional[str] = None,
                 trigger: str = "", brief: str = "", manual: bool = False,
-                cross_post: bool = True, embed=None, send_guard=None) -> Spoken:
+                cross_post: bool = True, embed=None, send_guard=None,
+                image: Optional[tuple] = None) -> Spoken:
     """Gate, label, send, remember and cross-post one unprompted post.
 
     With `embed`, the box is what goes to Discord (it carries its own title,
-    so no label line); `text` is still what is logged and cross-posted."""
+    so no label line); `text` is still what is logged and cross-posted.
+    `image` is (filename, bytes) sent with the box; the file is made at
+    sending time, because a Discord file can be sent only once."""
     from utils.infrastructure.logging.kaia_logger import log_debug, log_success, log_warning
 
     bot_state = getattr(ctx, "bot_state", None)
@@ -529,7 +541,7 @@ async def speak(ctx, channel, source: str, text: str = "", *,
         if not ok and _waitable(why):
             place = _enqueue({"source": source, "ctx": ctx, "channel": channel, "kwargs": dict(
                 text=text, posts=posts, kind=kind, trigger=trigger, brief=brief,
-                cross_post=cross_post, embed=embed, send_guard=send_guard)})
+                cross_post=cross_post, embed=embed, send_guard=send_guard, image=image)})
             _start_drainer()
             log_debug(f"[unprompted] {source} queued ({why}); place {place}")
             return Spoken(False, reason=f"queued, place {place}", queued=True)
@@ -543,7 +555,12 @@ async def speak(ctx, channel, source: str, text: str = "", *,
     sent: list = []
 
     async def _send_to_channel():
-        if embed is not None:
+        if embed is not None and image is not None:
+            import io
+            import discord
+            sent.append(await channel.send(embed=embed, file=discord.File(
+                io.BytesIO(image[1]), filename=image[0])))
+        elif embed is not None:
             sent.append(await channel.send(embed=embed))
         else:
             for message in compose(label, text, posts):

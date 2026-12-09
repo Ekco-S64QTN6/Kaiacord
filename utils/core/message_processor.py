@@ -310,7 +310,7 @@ def _in_private_thread(msg) -> bool:
 
 
 #: Platforms whose "message" is her own prompt, not a person speaking to her.
-UNADDRESSED_PLATFORMS = frozenset(("broadcast", "overnight", "letter"))
+UNADDRESSED_PLATFORMS = frozenset(("broadcast", "overnight", "letter", "glance"))
 
 
 def _peoples_words(metadata: dict) -> bool:
@@ -1909,6 +1909,26 @@ class MessageProcessor:
                     "not loaded; told her so."
                 )
 
+        # 2.55 A picture she took herself (utils/core/kaia_webcam.py): the bytes
+        # are in hand, so nothing is fetched, and the note beside the message
+        # says where it came from.
+        camera_frames = list(getattr(ctx.message, "camera_frames", None) or [])[:self.VISION_MAX_IMAGES]
+        if camera_frames and messages and messages[-1].get("role") == "user":
+            _shot = []
+            for _frame in camera_frames:
+                _b64 = await asyncio.to_thread(self._prepare_image_payload, _frame, False)
+                if _b64:
+                    _shot.append(_b64)
+            if _shot:
+                from utils.core import kaia_webcam
+                _user: dict = messages[-1]          # it carries a list of images too
+                _user["images"] = list(_user.get("images") or []) + _shot
+                _user["content"] += f"\n\n{kaia_webcam.note()}"
+                log_info(f"Attached {len(_shot)} camera frame(s) to the message for inline vision.")
+            elif messages[0].get("role") == "system":
+                messages[0]["content"] += self._unseen_images_note(len(camera_frames), 0)
+                log_warning("Vision: the camera frame could not be prepared; told her so.")
+
         # 2.6 A picture spoken of that never reached her, and a quoted line she
         # was given nothing about: a note beside the message, or she invents
         # the picture and the author (utils/core/grounding_notes.py).
@@ -1923,7 +1943,7 @@ class MessageProcessor:
                     _seen = self.bot_state.last_seen_by_name()
                 _ground = grounding_notes.notes_for(
                     _own, has_picture=bool(messages[-1].get("images")),
-                    tried_pictures=bool(attachments_to_process), given=_given,
+                    tried_pictures=bool(attachments_to_process or camera_frames), given=_given,
                     history=messages[:-1], last_seen=_seen if isinstance(_seen, dict) else {})
                 if _ground:
                     messages[-1]["content"] += f"\n\n{_ground}"

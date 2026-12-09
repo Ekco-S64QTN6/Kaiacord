@@ -159,7 +159,7 @@ class MockChannel:
 class MockMessage:
     def __init__(self, content: str, author: MockUser, channel: MockChannel,
                  platform: str = "discord", no_persist: bool = False,
-                 attachments=None):
+                 attachments=None, camera_frames=None):
         # no_persist: run the pipeline for its output only. Used when drafting
         # a post of her own or a board reply, where nobody is in conversation
         # with her, so writing interaction logs, relationships and open loops
@@ -170,6 +170,9 @@ class MockMessage:
         self.channel = channel
         self.platform = platform
         self.attachments = list(attachments or [])
+        # Pictures she took herself (kaia_webcam), as JPEG bytes: shown to the
+        # model inline, never fetched.
+        self.camera_frames = list(camera_frames or [])
         self.embeds = []
         self.id = 123456789
         self.guild = None

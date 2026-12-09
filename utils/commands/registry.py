@@ -20,6 +20,7 @@ from utils.commands.enrich_handler import handle_enrich_command
 from utils.commands.explain_handler import handle_explain_command
 from utils.commands.help_handler import handle_help_command
 from utils.commands.youtube_handler import handle_youtube_command
+from utils.commands.look_handler import handle_look_command
 from utils.commands.memory_handler import handle_memory_cmd
 from utils.commands.music_handler import handle_music_command
 from utils.commands.news_handler import handle_news_command
@@ -212,6 +213,10 @@ COMMANDS = (
             usage="!music on [--genre] | off | status | <request> | records [query] | skip",
             summary="Kaia DJs a live-coded set in your voice channel; "
                     "take requests with `!music darker`, `!music drop` … (`!music help`)"),
+    # Owner only: the camera looks into somebody's home.
+    Command("look", handle_look_command, GROUP_KAIA, aliases=("webcam", "cam"),
+            owner_only=True, usage="!look [question]",
+            summary="Kaia takes a picture with the webcam and says what's going on in the room"),
     Command("sysmon", handle_sysmon_command, GROUP_KAIA, extra=RESPONDER,
             owner_only=True,
             summary="Live system/hardware monitoring dashboard"),
