@@ -198,3 +198,31 @@ def test_an_actual_duplicate_is_still_blocked():
     post = "The internet is a strange place, and it is easy to forget that."
     repetitive, why = looks_repetitive(post, [post])
     assert repetitive, f"an exact duplicate was allowed through: {why}"
+
+
+@pytest.mark.asyncio
+async def test_a_chat_model_not_yet_loaded_is_not_announced_in_the_channel():
+    """With replies on their own model, the chat model is unloaded between
+    nearly every post, and "just a second, waking up my brain..." went out
+    ahead of each quip, including the ones then held or skipped."""
+    from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
+    channel = AsyncMock()
+    channel.name = "kaia-opolis"
+    bot = AsyncMock()
+    bot.get_channel.return_value = channel
+    with patch('utils.infrastructure.system.yaml_config.config') as cfg, \
+         patch('utils.infrastructure.system.bot_state.bot_state') as state, \
+         patch.object(ModelContextMonitor, "get_current_model", return_value="kaia-lora"), \
+         patch('utils.social.kaia_social_responder.get_random_dream_reflection', new_callable=AsyncMock, return_value=[]), \
+         patch('utils.social.kaia_social_responder.get_random_memories', new_callable=AsyncMock, return_value=[]), \
+         patch("utils.infrastructure.system.external_mention.process_external_mention",
+               new_callable=AsyncMock, return_value="the fallback held."):
+        cfg.chat_model = "gemma3:12b"
+        cfg.blacklisted_channels = []
+        state.get_recent_quips.return_value = []
+        state.last_quip_time = state.last_manual_quip_time = state.last_interaction_time = 0.0
+        ctx = MagicMock(bot=bot, bot_state=state, config=cfg, rag=MagicMock())
+        await generate_quip(ctx, is_manual=True, target_channel=channel)
+    said = [str(getattr(c.kwargs.get("embed"), "description", "")) + str(c.args) for c in channel.send.call_args_list]
+    assert said, "the quip was not posted"
+    assert not any("waking up" in s for s in said), said

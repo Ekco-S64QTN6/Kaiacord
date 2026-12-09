@@ -461,13 +461,9 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         return
 
     try:
-        from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
-        current_model = ModelContextMonitor.get_current_model()
-        if current_model != config.chat_model:
-            log_action(f"ACTION: Model {config.chat_model} is cold. Waking up for quip (this may take a moment)...")
-            from utils.commands.embed_style import notice
-            await channel.send(embed=notice("just a second, waking up my brain..."))
-
+        # A model load is not news to the channel: with replies on their own
+        # model the chat model is unloaded between nearly every post, and a
+        # notice here went out ahead of posts that were then held or skipped.
         log_action(f"Generating quip via main engine in #{channel.name}...")
         
         # 1. MINE DREAMS AND MEMORIES for reflection context
