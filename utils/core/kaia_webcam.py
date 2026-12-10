@@ -3,7 +3,7 @@
 Two ways in, one path:
 
 * ``!look [question]`` (owner only): she takes a picture, looks at it and
-  answers whoever asked, with the photo beside her reply.
+  answers whoever asked.
 * a glance of her own, now and then (``glance_tick``): an unprompted post,
   source ``glance``, held by ``unprompted.gate`` like every other.
 
@@ -16,8 +16,11 @@ A glance costs no model call when there is nothing to see: a frame too dark
 to make anything out, or one that has barely changed since she last looked,
 is dropped in Python (``measure``, ``difference``).
 
-A frame is never written to disk, and a glance is never cross-posted: a
-picture of somebody's home is not for a public feed.
+She sees the picture; a server channel gets only her words, unless
+``webcam.photo_in_channels`` is on (``shows_photo``). A ``!look`` in a DM comes
+with the photo, since only the person asking sees it there. A frame is never
+written to disk, and a glance is never cross-posted: a picture of somebody's
+home is not for a public feed.
 """
 from __future__ import annotations
 
@@ -55,7 +58,7 @@ DEFAULTS = {
     "place": "the room",
     "channel": "kaia-opolis",
     "glance_every_minutes": 180,
-    "glance_photo": True,
+    "photo_in_channels": False,
     "min_brightness": 25,
     "min_change": 3.0,
 }
@@ -228,6 +231,14 @@ async def look(ctx, frame: bytes, content: str, *, author_name: str, author_id,
     return text
 
 
+def shows_photo(channel) -> bool:
+    """Whether the photo goes out with her words in `channel`: in a DM, where
+    only the person she is talking to sees it; in a server channel only when
+    webcam.photo_in_channels is on."""
+    import discord
+    return isinstance(channel, discord.DMChannel) or setting("photo_in_channels") is True
+
+
 def embed_for(text: str, title: str, with_photo: bool):
     """Her words in the house box, the photo under them."""
     from utils.commands.embed_style import box, clean_block
@@ -260,11 +271,13 @@ def _schedule(now: float, first: bool = False) -> None:
     _glance["next"] = now + every * spread
 
 
-def _glance_content() -> str:
+def _glance_content(photo: bool) -> str:
     place = str(setting("place") or DEFAULTS["place"]).strip()
+    seen = ("The picture goes up under your post." if photo else
+            "Nobody in the channel sees the picture, only what you write.")
     return (f"[Nobody asked you anything. You just glanced through the webcam in {place}, and "
             "the picture is attached. Write a short post for the channel, in your own voice, "
-            "about what is going on in it.]")
+            f"about what is going on in it. {seen}]")
 
 
 def _channel(ctx):
@@ -323,8 +336,9 @@ async def glance_tick(ctx, now: Optional[float] = None) -> str:
 
     # A post that opens like her recent ones is drafted again, once.
     from utils.social.social_response_generator import repeats_opening
+    photo = shows_photo(channel)
     for attempt in (1, 2):
-        text = await look(ctx, frame, _glance_content(), author_name="Kaia", author_id=0,
+        text = await look(ctx, frame, _glance_content(photo), author_name="Kaia", author_id=0,
                           platform=GLANCE_PLATFORM)
         if not text:
             log_info("[webcam] glance: nothing came of it; not posted")
@@ -336,7 +350,6 @@ async def glance_tick(ctx, now: Optional[float] = None) -> str:
             log_info(f"[webcam] glance: the redraft still {worn}; not posted")
             return ""
         log_info(f"[webcam] glance {worn}; drafting it again")
-    photo = bool(setting("glance_photo"))
     title = unprompted.label_text("glance") or "📷 Glance"
     spoken = await unprompted.speak(
         ctx, channel, "glance", text, embed=embed_for(text, title, photo),

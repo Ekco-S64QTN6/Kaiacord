@@ -19,6 +19,9 @@ models:
   # Chat model, as named to Ollama.
   chat: "gemma3:12b"
 
+  # Her replies to people: her persona fine-tune (finetune/).
+  replies: "kaia-lora"
+
 # ============================================================================
 # Performance
 # ============================================================================
@@ -192,7 +195,7 @@ bluesky:
   # What she posts there is chosen under unprompted.bluesky above.
 
   # Reply to mentions from strangers. Separate from broadcasting her own posts.
-  reply_to_mentions: false
+  reply_to_mentions: true
 
 # ============================================================================
 # X (Twitter)
@@ -220,22 +223,6 @@ social:
 
   # Handles whose mentions are treated as coming from an operator.
   admin_handles: ["ekco-thewizard.bsky.social", "michaelschellhorn.link"]
-
-# ============================================================================
-# Forum (Project 1999)
-# ============================================================================
-# Every auto-generated post lands in #kaia-opolis as a draft with
-# Accept/Reject buttons; nothing reaches the forum without a human press.
-forum:
-  # Main switch. Gates scraping and Off-Topic posting.
-  enabled: false
-
-  # Reading the forum. Posting depends on it.
-  auto_scrape: false
-
-  # Unsolicited answers in Technical Discussion. The grounding is not
-  # reliable — see default_config.yaml.
-  tech_support_enabled: false
 
 # ============================================================================
 # SKY (!iss passes, !sky)

@@ -455,8 +455,10 @@ webcam:
   # or take half of it.
   channel: "kaia-opolis"
   glance_every_minutes: 180
-  # Post the photo with what she says (false: her words only).
-  glance_photo: true
+  # Post the photo under her words in a server channel, for !look and the
+  # glance. Off, she still sees the picture but only her words go out. A !look
+  # in a DM to her always comes with the photo: only you see it there.
+  photo_in_channels: false
   # No glance, and no model call, when the picture is darker than this mean
   # brightness (0-255) or has changed less than min_change grey levels on
   # average since her last glance (a still room measures about 1).

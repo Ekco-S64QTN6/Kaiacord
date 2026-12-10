@@ -1,8 +1,10 @@
 """!look: Kaia takes a picture with the webcam and says what she sees.
 
 Owner only: the camera looks into somebody's home. `!look` alone asks what is
-going on in the room; `!look <words>` asks her that instead. The photo is
-posted under her reply and is not kept anywhere else.
+going on in the room; `!look <words>` asks her that instead. She sees the
+photo; it goes out under her reply only where `kaia_webcam.shows_photo` allows
+(a DM, or a server channel with webcam.photo_in_channels on), and is not kept
+anywhere else.
 """
 from __future__ import annotations
 
@@ -50,14 +52,15 @@ async def handle_look_command(ctx, msg):
                                       author_name=msg.author.display_name or msg.author.name,
                                       author_id=msg.author.id, platform="look")
 
-    photo = discord.File(io.BytesIO(frame), filename=kaia_webcam.PHOTO_NAME)
+    shown = kaia_webcam.shows_photo(msg.channel)
+    photo = {"file": discord.File(io.BytesIO(frame), filename=kaia_webcam.PHOTO_NAME)} if shown else {}
     if not text:
         # The picture was taken; say that nothing came of looking at it.
         embed = kaia_webcam.embed_for("took the picture, but couldn't put anything about it into words.",
-                                      LOOK_TITLE, True)
-        await msg.channel.send(embed=embed, file=photo)
+                                      LOOK_TITLE, shown)
+        await msg.channel.send(embed=embed, **photo)
         return
-    await msg.channel.send(embed=kaia_webcam.embed_for(text, LOOK_TITLE, True), file=photo)
+    await msg.channel.send(embed=kaia_webcam.embed_for(text, LOOK_TITLE, shown), **photo)
 
     # In the channel's history, so a follow-up about the picture has her
     # answer to go on; a DM's turns are marked private and leave no trace in

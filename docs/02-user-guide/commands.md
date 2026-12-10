@@ -318,9 +318,9 @@ Regenerates Kaia's self-model — a synthesis of interaction logs into `memory/k
 System monitoring — displays GPU VRAM usage, CPU load, memory bars, UFW firewall status, open ports, recent SSH activity, and hallucination log metrics in an interactive Discord card.
 
 ### 📷 Webcam (`!look`)
-Kaia takes one picture with the USB webcam, looks at it through her usual pipeline and posts the photo under her answer. `!look` alone asks what's going on in the room; `!look is the window open?` asks her that. Owner only, because the camera looks into somebody's home. Nothing is saved: the photo exists only in the post.
+Kaia takes one picture with the USB webcam, looks at it through her usual pipeline and answers in words: the photo isn't posted in a server channel unless `webcam.photo_in_channels` is on. In a DM to her, `!look` comes with the photo, since only you see it there. `!look` alone asks what's going on in the room; `!look is the window open?` asks her that. Owner only, because the camera looks into somebody's home. Nothing is saved.
 
-Now and then she also glances on her own (`webcam.glance_every_minutes`, about every three hours by default) and posts what she sees in `webcam.channel`. A glance is an unprompted post, so it shares the daily limit and spacing under `unprompted:`, and `unprompted.sources.glance: false` turns it off. No model call is made when the room is too dark to see or looks the same as last time, and a glance is never cross-posted to Bluesky or X. Everything is under `webcam:` in `config/default_config.yaml`; `webcam.enabled` switches both off.
+Now and then she also glances on her own (`webcam.glance_every_minutes`, about every three hours by default) and posts what she sees in `webcam.channel`, in words (with the photo only if `webcam.photo_in_channels` is on). A glance is an unprompted post, so it shares the daily limit and spacing under `unprompted:`, and `unprompted.sources.glance: false` turns it off. No model call is made when the room is too dark to see or looks the same as last time, and a glance is never cross-posted to Bluesky or X. Everything is under `webcam:` in `config/default_config.yaml`; `webcam.enabled` switches both off.
 
 ---
 

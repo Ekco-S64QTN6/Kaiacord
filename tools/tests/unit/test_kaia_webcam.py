@@ -1,4 +1,4 @@
-"""The webcam: one frame, shown to her inline, posted with what she says.
+"""The webcam: one frame, shown to her inline; a server channel gets her words, not the photo.
 
 `!look` (owner only) and a glance of her own share one path; the glance must
 cost nothing when there is nothing to see and never reach a public feed.
@@ -10,6 +10,7 @@ import sys
 import time
 import types
 
+import discord
 import pytest
 from PIL import Image
 
@@ -220,22 +221,25 @@ def glance(monkeypatch, settings):
                                  voice_busy=voice_busy, monkeypatch=monkeypatch)
 
 
-def test_a_glance_posts_the_photo_and_never_to_a_public_feed(glance):
+def test_a_glance_is_her_words_alone_and_never_to_a_public_feed(glance):
     assert asyncio.run(cam.glance_tick(_Ctx(), now=100.0)) == "the chair's still by the door."
     (content, kw), = glance.calls["look"]
     assert kw["platform"] == cam.GLANCE_PLATFORM and kw["author_id"] == 0
+    assert "Nobody in the channel sees the picture" in content
     (source, text, skw), = glance.calls["speak"]
     assert source == "glance" and skw["cross_post"] is False
-    assert skw["image"] == (cam.PHOTO_NAME, glance.frame["jpeg"])
-    assert skw["embed"].image.url == f"attachment://{cam.PHOTO_NAME}"
+    assert skw["image"] is None and not skw["embed"].image.url
     assert cam._glance["next"] > 100.0                    # the next one is scheduled
 
 
-def test_a_glance_without_the_photo_is_her_words_alone(glance, settings):
-    settings["glance_photo"] = False
+def test_a_glance_posts_the_photo_only_with_photo_in_channels_on(glance, settings):
+    settings["photo_in_channels"] = True
     asyncio.run(cam.glance_tick(_Ctx(), now=100.0))
+    (content, _), = glance.calls["look"]
+    assert "goes up under your post" in content
     (_, _, skw), = glance.calls["speak"]
-    assert skw["image"] is None and not skw["embed"].image.url
+    assert skw["image"] == (cam.PHOTO_NAME, glance.frame["jpeg"])
+    assert skw["embed"].image.url == f"attachment://{cam.PHOTO_NAME}"
 
 
 def test_a_dark_room_costs_no_model_call(glance):
@@ -333,6 +337,17 @@ class _LookChannel:
         return _T()
 
 
+class _LookDM(discord.DMChannel):
+    """A DM, told apart the way the photo rule tells one apart."""
+
+    def __init__(self):
+        self.id = 78
+        self.sent = []
+
+    send = _LookChannel.send
+    typing = _LookChannel.typing
+
+
 def _look_ctx(owner=True):
     turns = []
     cfg = types.SimpleNamespace(is_owner=lambda *a: owner, max_memory_messages=10)
@@ -340,9 +355,9 @@ def _look_ctx(owner=True):
     return types.SimpleNamespace(config=cfg, bot_state=state), turns
 
 
-def _look_msg(content="!look"):
+def _look_msg(content="!look", channel=None):
     author = types.SimpleNamespace(name="ekco", display_name="Ekco", id=1)
-    return types.SimpleNamespace(content=content, author=author, channel=_LookChannel())
+    return types.SimpleNamespace(content=content, author=author, channel=channel or _LookChannel())
 
 
 def test_look_is_refused_to_anyone_but_the_owner_before_the_camera_opens(monkeypatch, settings):
@@ -371,7 +386,7 @@ def test_a_camera_that_fails_says_so_to_whoever_asked(monkeypatch, settings):
     assert "no camera is plugged in" in embed.description
 
 
-def test_look_posts_her_answer_with_the_photo_and_remembers_it(monkeypatch, settings):
+def test_look_answers_in_words_in_a_server_channel_and_remembers_it(monkeypatch, settings):
     from utils.commands import look_handler
     frame = _jpeg(120)
     asked = {}
@@ -393,7 +408,7 @@ def test_look_posts_her_answer_with_the_photo_and_remembers_it(monkeypatch, sett
     assert asked["author_id"] == 1 and asked["jpeg"] is frame
     (embed, file), = msg.channel.sent
     assert "closet full of shirts" in embed.description
-    assert embed.image.url == f"attachment://{cam.PHOTO_NAME}" and file.filename == cam.PHOTO_NAME
+    assert file is None and not embed.image.url          # she saw it; the channel doesn't
     assert [t["role"] for t in turns] == ["user", "assistant"]
     assert turns[0]["content"] == "Ekco: !look is the closet open?" and recorded == [True]
 
@@ -414,3 +429,30 @@ def test_look_alone_asks_what_is_going_on(monkeypatch, settings):
     ctx, _ = _look_ctx()
     asyncio.run(look_handler.handle_look_command(ctx, _look_msg("!look")))
     assert asked["content"] == look_handler.PLAIN_LOOK
+
+
+@pytest.mark.parametrize("where, on, shown", [("server", False, False), ("server", True, True),
+                                              ("dm", False, True)])
+def test_the_look_photo_goes_out_only_in_a_dm_or_with_photo_in_channels_on(monkeypatch, settings,
+                                                                            where, on, shown):
+    from utils.commands import look_handler
+
+    async def capture():
+        return _jpeg(120)
+
+    async def look(ctx, jpeg, content, **kw):
+        return "quiet."
+    monkeypatch.setattr(cam, "capture", capture)
+    monkeypatch.setattr(cam, "look", look)
+    monkeypatch.setattr(cam, "remember_look", lambda: None)
+    settings["photo_in_channels"] = on
+    msg = _look_msg(channel=_LookDM() if where == "dm" else _LookChannel())
+    asyncio.run(look_handler.handle_look_command(_look_ctx()[0], msg))
+    (embed, file), = msg.channel.sent
+    assert (file is not None) is shown and bool(embed.image.url) is shown
+    if shown:
+        assert file.filename == cam.PHOTO_NAME and embed.image.url == f"attachment://{cam.PHOTO_NAME}"
+
+
+def test_the_photo_is_off_in_server_channels_by_default():
+    assert cam.DEFAULTS["photo_in_channels"] is False
