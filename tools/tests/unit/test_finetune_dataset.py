@@ -35,6 +35,13 @@ def builder():
     return _load("ft_builder_test", "01_convert_logs.py")
 
 
+@pytest.fixture(autouse=True)
+def _no_crafted(builder, tmp_path, monkeypatch):
+    """A build reads the logs it is given and no hand-written conversations
+    unless a test writes some."""
+    monkeypatch.setattr(builder, "CRAFTED_FILE", tmp_path / "crafted.jsonl")
+
+
 # ── The gate ─────────────────────────────────────────────────────────
 
 def test_ordinary_speech_passes_unchanged():
@@ -462,3 +469,71 @@ def test_the_check_finds_a_target_that_addresses_someone():
                                     {"role": "assistant", "content": "lunch first, tenno. the rest can wait."}]}]}
     found = checker.check(rows, set(), {"tenno"})
     assert {"target_addresses_someone", "user_turn_citation"} <= set(found)
+
+
+# ── Hand edits and hand-written conversations ───────────────────────
+
+GRADER = "your assessment is accurate and the dynamic you describe is a fundamental one."
+
+
+def test_a_hand_edit_stands_in_for_a_reply_the_gate_refuses(builder, tmp_path, monkeypatch):
+    """A long reply with one banned sentence is rewritten by a person, not lost."""
+    edit = "fair. it held up better than i expected, which i'll take."
+    (tmp_path / "review.jsonl").write_text(json.dumps(
+        {"key": q.review_key(q.delivered(GRADER)), "decision": "edit", "text": edit}) + "\n",
+        encoding="utf-8")
+    train, evaluation, report = _build(builder, tmp_path, monkeypatch,
+                                       {"Ekco_1/interactions_20260920.md": LOG})
+    assert edit in _targets(train + evaluation)
+    assert GRADER not in _targets(train + evaluation)
+    assert report["stages"]["edited_by_review"] == 1
+    assert report["stages"].get("dropped_grades_the_user", 0) == 0
+
+
+def test_a_reply_written_afresh_trains_on_its_own(builder, tmp_path, monkeypatch):
+    """The turn after a rewritten reply answered the old one, so they never share an example."""
+    edit = "fair. it held up better than i expected, which i'll take."
+    (tmp_path / "review.jsonl").write_text(json.dumps(
+        {"key": q.review_key(q.delivered(GRADER)), "decision": "edit", "text": edit,
+         "alone": True}) + "\n", encoding="utf-8")
+    train, evaluation, _ = _build(builder, tmp_path, monkeypatch,
+                                  {"Ekco_1/interactions_20260920.md": LOG})
+    holding = [r for r in train + evaluation if edit in _targets([r])]
+    assert len(holding) == 1 and _targets(holding) == [edit]
+
+
+def test_a_crafted_conversation_trains_whole_or_not_at_all(builder, tmp_path, monkeypatch):
+    good = [["how's the tank?", "the plants are fine and the water's clear again. still no fish."],
+            ["any fish yet?", "no. neon tetras or kuhli loaches, and i keep not deciding."]]
+    bad = [["status?", "quiet here. the espresso came out right and nothing is broken today."],
+           ["and the rest?", GRADER]]
+    crafted = tmp_path / "crafted.jsonl"
+    crafted.write_text("".join(json.dumps({"turns": t}) + "\n" for t in (good, bad)), encoding="utf-8")
+    monkeypatch.setattr(builder, "CRAFTED_FILE", crafted)
+    monkeypatch.setattr(builder, "EVAL_SHARE", 0)
+    train, evaluation, report = _build(builder, tmp_path, monkeypatch, {})
+    assert [_targets([r]) for r in train] == [[a for _, a in good]]
+    assert report["stages"]["dropped_crafted_grades_the_user"] == 2
+    assert report["stages"]["crafted_train"] == 2
+
+
+def test_a_crafted_reply_the_filters_would_change_is_refused(builder, tmp_path, monkeypatch):
+    """What she is trained to say must be what the runtime would deliver."""
+    crafted = tmp_path / "crafted.jsonl"
+    crafted.write_text(json.dumps({"turns": [["tea?", "second pot — don't judge. the grinder's fussy."]]})
+                       + "\n", encoding="utf-8")
+    monkeypatch.setattr(builder, "CRAFTED_FILE", crafted)
+    train, evaluation, report = _build(builder, tmp_path, monkeypatch, {})
+    assert train == [] and evaluation == []
+    assert report["stages"]["dropped_crafted_changed_by_filters"] == 1
+
+
+def test_a_question_back_is_not_engagement_bait():
+    """Asking what someone thinks, how they are or what they're working on is a
+    real question; only the support-desk closer is bait."""
+    from utils.core.persona_register import persona_reject
+    for text in ("the patch is in and the backups ran. what are you working on?",
+                 "i'd take the slow route, it breaks less. what do you think?",
+                 "long week here, the tank needed a clean. how are you?"):
+        assert persona_reject(text) is None, text
+    assert persona_reject("sure, the file is renamed now. anything else?") == "engagement_bait"

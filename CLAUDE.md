@@ -289,8 +289,9 @@ system prompt:
 
 Ekco's **Lucky**, Starkind's **Nala** and **Marley** are living cats; Kaia's **Pixel** is a robotic
 cat. She lives in a small apartment, with no server racks, remote access or readouts of her own
-load; `knowledge_base/kaia_home.md` holds its standing facts. "Kaia" = Kaia Artificial Intelligence
-Agent. With no image attached she says none is visible; a quote without a verified source is unverified.
+load; `knowledge_base/kaia_home.md` holds its standing facts. She is an AI based on a woman in her
+late 30s and says so if asked ("Kaia" = Kaia Artificial Intelligence Agent). With no image attached
+she says none is visible; a quote without a verified source is unverified.
 
 ## 6. LLM call paths
 
@@ -573,10 +574,10 @@ tracked file (`test_nothing_tracked_links_into_the_git_ignored_reports_tree`).
 ## 16. Fine-tuning
 
 `finetune/` trains a persona LoRA for `gemma3:12b` on her logs and exports a GGUF; nothing in
-`utils/` imports it. It writes replies only (`models.replies`); as the chat model it took every prompt for a message.
+`utils/` imports it. It writes replies only (`models.replies`).
 `01_convert_logs.py` builds the dataset (dry run by default); `scripts/run_finetune.sh` trains and
-refuses to start unless `01f_check_dataset.py` passes. The served adapter and its record
-(`run.json`) are in `finetune/output/kaia_lora_adapter/`.
+refuses to start unless `01f_check_dataset.py` passes. The served adapter and its `run.json`
+are in `finetune/output/kaia_lora_adapter/`.
 
 - **The dataset is the fine-tune.** Every target passes `finetune/kaia_quality.py` (the live
   filters plus a gate on each register the persona bans), shared by the builder, the check and
@@ -586,12 +587,12 @@ refuses to start unless `01f_check_dataset.py` passes. The served adapter and it
 - An example holds the message she answered and nothing else (`MERGE_GAP_S`); a turn that only
   cites unseen context or only points is not a prompt. Targets carry no names and no em dash.
 - `01g_review.py` records a person's keep/drop/rewrite; a model's reading is recorded with `"by"`
-  and a person's decision replaces it. Never edit `dataset/*.jsonl` by hand.
+  and a person's decision replaces it. Never edit `dataset/*.jsonl` by hand but
+  `crafted.jsonl`: written conversations, each reply passing the gate unchanged.
 - **Choose a checkpoint by replay, not eval loss:** `tools/maintenance/replay_turns.py --probes`
   against the stock model on her real turns, then `04_merge_export.py --adapter <checkpoint>`.
-  `run_finetune.sh` builds `kaia-lora:candidate`; serve it with `ollama cp` only after it beats
-  stock.
+  `run_finetune.sh` builds `kaia-lora:candidate`; `ollama cp` it only after it beats stock.
 - The Modelfile samples as `gemma3:12b` does, caps nothing, carries the vision projector, renders
   exactly what the trainer saw, and sets `num_ctx` to `performance.max_context_tokens`.
-- Training and merging want the GPU to themselves (§4). Only `*.py`, `Modelfile` and directory
-  skeletons are tracked; the corpus is real messages.
+- Training and merging want the GPU to themselves (§4). Only `*.py`, `Modelfile` and folders are
+  tracked.

@@ -40,8 +40,11 @@ def quiet() -> None:
 
 #: A target shorter than this after cleaning is no longer a usable example.
 MIN_TARGET_CHARS = 24
-#: Longer than this is a pasted article or an essay, not a reply.
-MAX_TARGET_CHARS = 1000
+#: Longer than this is a pasted article or an essay, not a reply. Her real
+#: replies to a real question run to well over a thousand characters; a cap at
+#: 1,000 (with the register gates, which a long reply trips more often) left a
+#: dataset whose longest target was 585 and a LoRA that stopped early.
+MAX_TARGET_CHARS = 2000
 #: MAX_SEQ_LENGTH in 03_train.py. Longer examples are truncated by the trainer,
 #: which cuts the target mid-sentence and teaches the model to stop there.
 TRAIN_MAX_TOKENS = 1024
@@ -109,14 +112,16 @@ from utils.core.persona_register import (  # noqa: E402,F401
 _STRAIGHT = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
 
 
-def clean_target(text: str) -> tuple[str | None, str]:
-    """(cleaned text, "kept") or (None, why it cannot be a target)."""
+def delivered(text: str) -> str | None:
+    """The turn as the live filters would deliver it, before the persona gate;
+    None when the runtime would regenerate it instead. A review decision is keyed
+    by this text, so a hand edit can stand in for a reply the gate refuses."""
     raw = (text or "").strip()
     if not raw:
-        return None, "empty"
+        return ""
     filtered = EmergencyContaminationFilter.filter_response(raw)
     if filtered is None:
-        return None, "runtime_would_regenerate"
+        return None
     # Until nothing changes: one pass can expose what the next removes (a name
     # left alone on its first line once the clause after it is gone).
     cleaned = filtered
@@ -128,6 +133,16 @@ def clean_target(text: str) -> tuple[str | None, str]:
         if again == cleaned:
             break
         cleaned = again
+    return cleaned
+
+
+def clean_target(text: str) -> tuple[str | None, str]:
+    """(cleaned text, "kept") or (None, why it cannot be a target)."""
+    if not (text or "").strip():
+        return None, "empty"
+    cleaned = delivered(text)
+    if cleaned is None:
+        return None, "runtime_would_regenerate"
     if len(cleaned) < MIN_TARGET_CHARS:
         return None, "too_short"
     if len(cleaned) > MAX_TARGET_CHARS:
