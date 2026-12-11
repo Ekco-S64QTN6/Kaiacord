@@ -85,9 +85,9 @@ PERSONA_REJECT = {
         r"my (cpu|gpu|vram|cores|fans|memory banks))\b", re.I),
     "status_trope": re.compile(
         r"battery swap|coffee'?s (almost |nearly )?(gone|cold|lukewarm)", re.I),
-    "engagement_bait": re.compile(
-        r"(how about you|what about you|what do you think|anything else|thoughts|"
-        r"what'?s on your mind|what are you (up to|working on)|how are you( doing)?)\s*\?\s*$", re.I),
+    # Only the support-desk closer. Asking what someone thinks, how they are or
+    # what they're working on is a real question, not bait.
+    "engagement_bait": re.compile(r"\banything else\s*\?\s*$", re.I),
     # Grading what the person said instead of answering it.
     "grades_the_user": re.compile(
         r"^(your (observation|assessment|clarification|point|inquiry|question|description|"
