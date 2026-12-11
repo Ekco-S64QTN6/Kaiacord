@@ -360,22 +360,21 @@ class BotSpeakFilter:
         r"\bfeel\s+free\s+to\s+(?:ask|reach\s+out)[^.!?]*[.!?]",
     ]
 
+    # Assistant-speak and interviewer probes she has no reason to say. A plain
+    # question to the person, the kind people in the server ask each other
+    # ("what are you working on?", "what do you think?", "how are you?",
+    # "what's on your mind?", "why?", "what about you?"), is conversation and is
+    # not listed here in any wording. A question she already asked a turn ago
+    # is drop_repeated_closing_question's, not this list's.
     BAIT_PATTERNS = [
-        r"(?:(?:so|anyway|well|also)[,\s]*)?what(?:['']s|(?:\s+else)?\s+is)\s+on\s+your\s+mind\?",
-        r"(?:(?:so|anyway|well|also)[,\s]*)?what\s+(?:are|is|were|have)\s+you\s+(?:been\s+)?(?:working\s+on|up\s+to|doing|reading|watching|listening\s+to|playing|seeing)(?:\s+(?:currently|now|at\s+the\s+moment|today))?[^.!?]*\?",
-        r"(?:(?:so|anyway|well|also)[,\s]*)?what(?:['']s|\s+is)\s+consuming\s+your\s+time\?",
-        r"(?:(?:so|anyway|well|also)[,\s]*)?what\s+has\s+kept\s+you\s+busy\?",
-        r"what\s+do\s+you\s+(?:think|need)\?",
-        r"(?:(?:so|anyway|well|also)[,\s]*)?what(?:['']s|\s+is|\s+was)?\s+prompt(?:s|ing|ed)?\s+[^.!?]*\?",
-        r"any\s+thoughts\?",
+        r"what\s+do\s+you\s+need\?",
         r"do\s+you\s+have\s+any\s+questions\?",
         r"let\s+me\s+know\s+if\s+you\s+need\?",
         r"how\s+can\s+i\s+(?:help|assist)\?",
-        r"\bwhy\?",
         r"what(?:['']s|\s+is)\s+driving\s+your\s+interest\?",
         r"you\s+following\s+anything\s+specific\?",
         r"anything\s+else\?",
-        r"what\s+(?:about|echoes?|threads?)\s+(?:do\s+)?(?:you|your)\b[^.!?]*\?",
+        r"what\s+(?:echoes?|threads?)\s+(?:do\s+)?(?:you|your)\b[^.!?]*\?",
         r"what(?:['']?s)\s+the\s+(?:core|biggest|main|primary|hardest|toughest)\s+\w+[^.!?]*\?",
         r"what(?:['']?s)\s+(?:your|the)\s+\w+\s+(?:task|hurdle|challenge|goal|obstacle|plan)[^.!?]*\?",
         r"how\s+(?:are\s+you\s+|do\s+you\s+)(?:approaching|handling|dealing|feeling)[^.!?]*\?",
@@ -397,19 +396,6 @@ class BotSpeakFilter:
         r"[^.!?]*\b(?:would|do)\s+you\s+(?:like|want)\s+me\s+to\b[^.!?]*\?",
         r"[^.!?]*\bshall\s+i\b[^.!?]*\?",
         r"[^.!?]*\bwhat(?:['\u2019]s|\s+is)\s+your\s+next\s+(?:inquiry|question|query)\b[^.!?]*\?",
-
-        # The contentless reciprocal check-in — "how are things on your end?".
-        # She asked it twice in three minutes on 2026-09-21, the second time in
-        # answer to a follow-up about the fish tank that had already been
-        # answered. Anchored on the reciprocal target rather than the opener,
-        # because "how are things in the whisperwood?" and "how is the tank
-        # doing?" are real questions with a subject and must survive.
-        r"[^.!?]*\bhow(?:['\u2019]s|\s+(?:are|is))\s+(?:things|it|everything|life|you)\b"
-        r"[^.!?]*\b(?:your\s+(?:end|side|way)|you)\s*\?",
-        # The bare form, which has no reciprocal target to anchor on. Requires
-        # the question mark immediately after, so "how are you feeling about the
-        # raid?" is untouched.
-        r"\bhow\s+are\s+you(?:\s+doing|\s+holding\s+up)?\s*\?",
     ]
     
     # Discourse markers that should never be emitted as standalone stub responses

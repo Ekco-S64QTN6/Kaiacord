@@ -44,10 +44,10 @@ def test_harden_leaves_ordinary_conversation_intact(text):
 
 
 @pytest.mark.parametrize("bait", [
-    "What are you working on now?",
-    "What are you doing today?",
-    "So, what are you working on?",
-    "what are you doing?",
+    "How can I help?",
+    "Do you have any questions?",
+    "Would you like me to look into that?",
+    "anything else?",
 ])
 def test_harden_empties_a_response_that_is_only_engagement_bait(bait):
     """A response consisting solely of a bait question is emptied, which makes
@@ -65,10 +65,24 @@ def test_harden_keeps_content_when_bait_is_only_a_trailing_question():
     """The case that matters for latency: real content plus a trailing bait
     question loses the question, not the answer."""
     result = BotSpeakFilter.harden(
-        "yeah the retry header is wrong. what are you working on now?"
+        "yeah the retry header is wrong. how can i help?"
     )
     assert "retry header is wrong" in result
-    assert "working on" not in result
+    assert "help" not in result
+
+
+@pytest.mark.parametrize("text", [
+    "that's a lot of files. what are you working on?",
+    "the tank's been cycling all week. how are you?",
+    "that's a strange way to put it. why?",
+    "i've been rereading neuromancer. what about you?",
+    "quiet night here. what's on your mind?",
+    "yeah the retry header is wrong. what are you working on now?",
+    "it does make you wonder about the ethics of ai development. what do you think?",
+])
+def test_harden_keeps_a_real_question_to_the_person(text):
+    """Asking what someone is doing or thinks is conversation, not bait."""
+    assert BotSpeakFilter.harden(text) == text
 
 
 def test_harden_does_not_clip_mid_sentence():
@@ -79,9 +93,7 @@ def test_harden_does_not_clip_mid_sentence():
 
 
 @pytest.mark.parametrize("text,expected", [
-    # The trailing filler is not "how are you?": the bait guard removes that by
-    # design now, which made this paren-stripping case fail for an unrelated
-    # reason. The multi-sentence span inside one pair is what is under test.
+    # The multi-sentence span inside one pair is what is under test.
     ("hello. (a long pause. a faint clicking sound, almost imperceptible.) the tank is cycling.",
      "hello. the tank is cycling."),
     ("i *scratches head* don't really know about that.",

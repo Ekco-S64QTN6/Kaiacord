@@ -7,22 +7,11 @@ from utils.core.response_filter import BotSpeakFilter
 def test_bait_expansion():
     # Test instances of problematic AI questions
     problematic_phrases = [
-        "what's consuming your time?",
-        "what are you reading?",
-        "what's on your mind?",
-        "what are you up to?",
-        "what are you working on?",
-        "what are you listening to?",
-        "what have you been playing lately?",
-        "what has kept you busy?",
-        # Capitalisation variant. This read "What's on your mind? (case test)"
-        # and passed only because the stage-direction guard was deleting any
-        # multi-word lowercase parenthetical — the bait phrase alone was never
-        # what made the line empty.
-        "What's On Your Mind?",
-        "So, what are you reading right now?",
-        "what are you reading currently?",
-        "what are you watching today?"
+        "how can i help?",
+        "How Can I Help?",
+        "do you have any questions?",
+        "would you like me to look into it?",
+        "shall i dig further?",
     ]
 
     for phrase in problematic_phrases:
@@ -37,6 +26,35 @@ def test_bait_expansion():
         print(f"Testing TRAILING: '{content}' -> '{result}'")
         assert phrase.lower() not in result.lower(), f"Failed to strip trailing bait from: {content}"
         assert "interesting point" in result.lower(), f"Accidentally stripped legitimate content from: {content}"
+
+def test_asking_about_the_person_is_conversation():
+    """Asking what someone is doing, or what they think, is a real question:
+    people in the server ask each other every one of these.
+    The guard cut "that's a lot of files. what are you working on?" to
+    "that's a lot of files.", a curt reply where a curious one was written."""
+    questions = [
+        "what are you working on?",
+        "what are you up to?",
+        "what are you reading?",
+        "what are you listening to?",
+        "what have you been playing lately?",
+        "what has kept you busy?",
+        "what's consuming your time?",
+        "So, what are you reading right now?",
+        "what are you watching today?",
+        "what do you think?",
+        "any thoughts?",
+        "what's on your mind?",
+        "how are you?",
+        "how are things on your end?",
+        "why?",
+        "what about you?",
+    ]
+    for question in questions:
+        content = f"that's a lot of files. {question}"
+        assert question.lower() in BotSpeakFilter.harden(content).lower(), content
+        assert BotSpeakFilter.harden(question).strip(), question
+
 
 def test_contamination_filters():
     from utils.core.response_filter import EmergencyContaminationFilter
@@ -76,6 +94,7 @@ def test_whitelisted_questions():
 if __name__ == "__main__":
     try:
         test_bait_expansion()
+        test_asking_about_the_person_is_conversation()
         test_contamination_filters()
         test_whitelisted_questions()
         print("\n✅ All bait and trailing question tests passed!")
