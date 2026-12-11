@@ -59,6 +59,27 @@ class MessageContext:
         return user_authored_text(self.sanitized_content)
 
     @property
+    def shows_picture(self) -> bool:
+        """The message carries a picture of its own: a frame she took through
+        the webcam, or an image the speaker attached or linked.
+
+        Such a turn is about the picture, so "what's going on in the room" or
+        "what's happening in this pic" is a question about what it shows, never
+        a recall of the chat."""
+        msg = self.message
+        if msg is None:
+            return False
+        frames = getattr(msg, "camera_frames", None)
+        if isinstance(frames, (list, tuple)) and frames:
+            return True
+        try:
+            from utils.core.image_links import IMAGE_SUFFIXES, vision_sources
+            return any(str(getattr(a, "filename", "") or "").lower().endswith(IMAGE_SUFFIXES)
+                       for a in vision_sources(msg))
+        except Exception:
+            return False
+
+    @property
     def author_id(self) -> str:
         author = getattr(self.message, 'author', None) if self.message else None
         return str(getattr(author, 'id', '0')) if author else "0"

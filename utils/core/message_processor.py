@@ -191,6 +191,12 @@ def _is_observational_query(text: str) -> bool:
             return True
     return False
 
+
+def _asks_what_was_seen(ctx) -> bool:
+    """An observational query about the chat, unless the turn carries a
+    picture: then "what's going on in ..." asks what the picture shows."""
+    return not ctx.shows_picture and _is_observational_query(ctx.own_words)
+
 # ── Knowledge Base Grounding Detection ─────────────────────────────────
 # Catches queries asking what is in the knowledge base or asking Kaia to search/summarize her files.
 # Prevents scale hallucinations (e.g. "3 million files") and fictional file fabrication.
@@ -786,7 +792,14 @@ class MessageProcessor:
         # 1. Fast Path
         # A turn that only points at a message is classified by that message.
         fast_intent = self.intent_parser.fast_parse(ctx.pointed_at or ctx.own_words)
-        
+
+        # A turn with a picture is about the picture: "what's going on in the
+        # room?" over a webcam frame is not a recap of the chat, and the recall
+        # rules a recap brings would forbid her to describe it.
+        if fast_intent and fast_intent.suggested_strategy == "RECAP_QUERY" and ctx.shows_picture:
+            log_info("Fast-path RECAP_QUERY set aside: the turn carries a picture.")
+            fast_intent = None
+
         if fast_intent:
             ctx.intent = fast_intent
             ctx.fast_intent_strategy = fast_intent.suggested_strategy
@@ -1450,7 +1463,7 @@ class MessageProcessor:
         tasks['persona'] = asyncio.create_task(load_persona_async())
         tasks['traits'] = asyncio.create_task(self.personalization_engine.get_user_traits(ctx.author_id))
 
-        is_observational = _is_observational_query(ctx.own_words)
+        is_observational = _asks_what_was_seen(ctx)
         is_recap = (ctx.fast_intent_strategy == "RECAP_QUERY") or (ctx.intent and ctx.intent.suggested_strategy == "RECAP_QUERY")
 
         if is_observational or is_recap:
@@ -2079,7 +2092,7 @@ class MessageProcessor:
 
         # Grounding Enforcement
         grounding_categories = {"identity", "social_identity", "self", "whoami", "entity"}
-        is_observational = _is_observational_query(ctx.own_words)
+        is_observational = _asks_what_was_seen(ctx)
         needs_grounding = ctx.category in grounding_categories or is_observational
 
         if not context_str and needs_grounding:
@@ -2205,7 +2218,7 @@ class MessageProcessor:
         recap_constraint_block = ""
         _needs_recall_constraint = (
             (ctx.intent and ctx.intent.suggested_strategy == "RECAP_QUERY") or
-            _is_observational_query(ctx.own_words)
+            _asks_what_was_seen(ctx)
         )
         if _needs_recall_constraint:
             recap_constraint_block = (

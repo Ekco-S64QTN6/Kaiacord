@@ -456,3 +456,49 @@ def test_the_look_photo_goes_out_only_in_a_dm_or_with_photo_in_channels_on(monke
 
 def test_the_photo_is_off_in_server_channels_by_default():
     assert cam.DEFAULTS["photo_in_channels"] is False
+
+
+# ── A turn with a picture is about the picture ──────────────────────────────
+
+def _turn(words, frames=(), attachments=()):
+    from utils.core.message_context import MessageContext
+    from utils.infrastructure.system.messaging import MockChannel, MockMessage, MockUser
+    msg = MockMessage(words, MockUser(1, "ekco", "Ekco"), MockChannel(2), platform="look",
+                      attachments=list(attachments), camera_frames=list(frames))
+    return MessageContext(message=msg, sanitized_content=words)
+
+
+def _classify(ctx):
+    from utils.core.intent_classifier import IntentParser
+    from utils.core.message_processor import MessageProcessor
+    proc = object.__new__(MessageProcessor)
+    proc.intent_parser = IntentParser()
+    asyncio.run(proc._perform_classification(ctx))
+    return ctx.fast_intent_strategy
+
+
+@pytest.mark.parametrize("words", [
+    "what's going on in the room right now?",           # !look with no words
+    cam._glance_content(False),                         # the glance
+    "what's happening in here?",
+])
+def test_a_camera_frame_is_not_a_recap_of_the_chat(words, settings):
+    """These words ask for a recap of the chat when there is no picture; with
+    one, the recap's recall rules (cite only retrieved chat) would forbid her
+    to describe the frame, and she answered with the last day's talk."""
+    from utils.core.message_processor import _asks_what_was_seen
+    assert _classify(_turn(words)) == "RECAP_QUERY"
+    framed = _turn(words, frames=[_jpeg()])
+    assert framed.shows_picture
+    assert _classify(framed) is None
+    assert not _asks_what_was_seen(framed)
+
+
+def test_an_attached_picture_is_not_a_recap_either():
+    from types import SimpleNamespace
+    from utils.core.message_processor import _asks_what_was_seen
+    pic = SimpleNamespace(filename="IMG_2201.jpg", url="https://cdn.example/IMG_2201.jpg")
+    ctx = _turn("what's going on in this pic?", attachments=[pic])
+    assert ctx.shows_picture and _classify(ctx) is None and not _asks_what_was_seen(ctx)
+    text = SimpleNamespace(filename="notes.txt", url="https://cdn.example/notes.txt")
+    assert not _turn("what's been happening in general?", attachments=[text]).shows_picture
