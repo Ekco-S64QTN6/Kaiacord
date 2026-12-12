@@ -1377,3 +1377,50 @@ def test_a_reflection_is_repaired_and_the_fragment_she_read_is_not(tmp_path, mon
     doc.write_text("## Original Fragment\n> it is.what it is\n\n## Kaia's Reflection\nThe brief is.dense.\n")
     assert tool.clean_dreams(lambda p: None, lambda *a: None, apply=True) == 1
     assert doc.read_text() == "## Original Fragment\n> it is.what it is\n\n## Kaia's Reflection\nThe brief is dense.\n"
+
+
+@pytest.mark.parametrize("text", [
+    "use `a * b` for the area and `2 * r` for the diameter.",
+    "the glob `*.log` and then `rm *.tmp` too.",
+])
+def test_inline_code_keeps_its_asterisks(text):
+    """Two lone `*` in separate code spans paired up as emphasis and were
+    stripped: `a * b` went out as `a b`, `*.log` as ` .log`."""
+    from utils.core.response_filter import BotSpeakFilter
+    assert BotSpeakFilter.harden(text) == text
+
+
+def test_code_keeps_its_indentation_through_harden():
+    """Callers that harden a reply directly (the dataset gate, openers) got
+    code with its indentation collapsed to single spaces."""
+    from utils.core.response_filter import BotSpeakFilter
+    block = "```python\ndef total(nums):\n    if not nums:\n        return 0\n    return nums[0] * total(nums[1:])\n```"
+    out = BotSpeakFilter.harden(f"try this:\n\n{block}\n\nthat recurses once per item.")
+    assert block in out and out.startswith("try this:")
+
+
+@pytest.mark.parametrize("line", [
+    "when i say it, i mean it.",
+    "i say we try again tomorrow.",
+    "i take your point about the cache.",
+    "i lean towards the second one, honestly.",
+    "when i stare at logs all day they blur together.",
+])
+def test_her_speech_is_not_taken_for_narration(line):
+    """The narration pattern matched these verbs anywhere, and a match drops
+    the whole line: "when i say it." cost her a paragraph."""
+    from utils.core.response_filter import EmergencyContaminationFilter
+    assert not EmergencyContaminationFilter._compiled_pattern.search(line)
+    assert EmergencyContaminationFilter.filter_response(f"{line}\nthe rest stays.") == f"{line}\nthe rest stays."
+
+
+@pytest.mark.parametrize("line", [
+    "I lean back in my chair.",
+    "i take a sip of coffee.",
+    "I let out a breath.",
+    "i pause for a moment.",
+    "okay. i say softly that it's fine.",
+])
+def test_narration_is_still_caught(line):
+    from utils.core.response_filter import EmergencyContaminationFilter
+    assert EmergencyContaminationFilter._compiled_pattern.search(line)

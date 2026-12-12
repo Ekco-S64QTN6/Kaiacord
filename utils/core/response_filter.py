@@ -21,12 +21,19 @@ class EmergencyContaminationFilter:
         r"^The\s+\w+.*?is\.\.\.\s+\w+\.\s+The\s+\w+.*?is\.\.\.",
         # Fabricated user observations — invented anecdotes about chat participants
         r"there\s+was\s+one\s+user.{0,20}(who|that)\s+(asked|mentioned|said|brought|posted|shared|noticed)",
-        # Prose roleplay narration (first-person actions)
-        r"\bI\s+(?:pause|sigh|nod|frown|blink|smile|laugh|shrug|lean|stare|murmur|say|let\s+out|take|rub)\s+.*?[.!?]",
+        # First-person narration ("i lean back in my chair.", "i take a sip of
+        # coffee.") opening a sentence. Not the same verbs in speech: "when i
+        # say it", "i take your point", "i lean towards the second one" are her
+        # talking, and a match drops the whole line.
+        r"(?:^|(?<=[.!?])\s+)I\s+(?:pause|sigh|nod|frown|blink|smile|laugh|shrug|stare|murmur)\s+.*?[.!?]",
+        r"(?:^|(?<=[.!?])\s+)I\s+(?:lean\s+(?:back|forward|in\b|closer|against)"
+        r"|take\s+(?:a|another)\s+(?:\w+\s+)?(?:sip|breath|moment|beat|drag|pull|gulp|swig)"
+        r"|let\s+out\s+an?\b|rub\s+(?:my|the\s+bridge)"
+        r"|say\s+(?:softly|quietly|slowly|gently|finally|simply|evenly|flatly|dryly|lightly|wryly|after\s+a)\b)\b.*?[.!?]",
         r"\b(?:A|The)\s+(?:faint|brief|slow|slight|dry|short)\s+(?:flicker|shake|smile|frown|sigh|nod|exhale|laugh|sip|chuckle|puff|murmur)\b.*?[.!?]",
         r"\bThe\s+corners\s+of\s+my\s+mouth\b.*?[.!?]",
-        r"\bI\s+blink\b.*?[.!?]",
-        r"\bI\s+stare\b.*?[.!?]",
+        r"(?:^|(?<=[.!?])\s+)I\s+blink\b.*?[.!?]",
+        r"(?:^|(?<=[.!?])\s+)I\s+stare\b.*?[.!?]",
         # Self-dismissal (Identity Breaks)
         r"futile\s+pursuit",
         r"ghost\s+chase",
@@ -961,7 +968,12 @@ class BotSpeakFilter:
         """Apply all hardening filters to the text to strip roleplay and preserve emphasis."""
         if not text:
             return text
-            
+        # Code is set aside and put back unchanged: the filters below strip a
+        # lone `*`, collapse runs of spaces (indentation) and lowercase.
+        from utils.core import code_blocks
+        text, _blocks = code_blocks.stash(text)
+        text, _spans = code_blocks.stash_inline(text)
+
         # Clean robotic/instruction preambles from LLM (e.g., "Okay, here's a reply...")
         # Matches lines starting with okay/sure/here's/etc. containing keywords like reply/post/write/etc.
         cleaned = re.sub(
@@ -1045,7 +1057,8 @@ class BotSpeakFilter:
         
         # 5. Enforce lowercase on all prose (excluding code, urls, disclaimers)
         cleaned = cls.smart_lowercase(cleaned)
-        
+        cleaned = code_blocks.restore(code_blocks.restore_inline(cleaned, _spans), _blocks)
+
         # Post-harden guard: a response the filters cut to under three characters
         # is nonsense. One she wrote that short is a reply: "?" answering a
         # game of "?" was emptied three times into the drawing-a-blank fallback.

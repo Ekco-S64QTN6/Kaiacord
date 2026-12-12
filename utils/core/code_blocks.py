@@ -60,3 +60,29 @@ def restore(text: str, blocks: List[str]) -> str:
     text = _FOUND.sub(_back, text)
     missing = [b for i, b in enumerate(blocks) if i not in placed]
     return "\n\n".join([text.strip(), *missing]).strip() if missing else text.strip()
+
+
+_INLINE = re.compile(r"(?<!`)`[^`\n]+`(?!`)")
+_INLINE_PLACEHOLDER = "kaiainlinecode{}"
+_INLINE_FOUND = re.compile(r"kaiainlinecode(\d+)")
+
+
+def stash_inline(text: str) -> Tuple[str, List[str]]:
+    """(text with each `inline code` span replaced by a one-word placeholder, the spans).
+
+    The prose filters strip a lone `*`, collapse spaces and lowercase; inside a
+    code span that turns `a * b` into `a b`."""
+    spans: List[str] = []
+
+    def _swap(m):
+        spans.append(m.group(0))
+        return _INLINE_PLACEHOLDER.format(len(spans) - 1)
+
+    return (_INLINE.sub(_swap, text) if "`" in text else text), spans
+
+
+def restore_inline(text: str, spans: List[str]) -> str:
+    """Put the spans back. One whose sentence a filter removed stays removed."""
+    if not spans:
+        return text
+    return _INLINE_FOUND.sub(lambda m: spans[int(m.group(1))] if int(m.group(1)) < len(spans) else m.group(0), text)
