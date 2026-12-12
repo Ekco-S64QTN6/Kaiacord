@@ -218,6 +218,7 @@ _handle_sell = _lazy("utils.ttrpg.rpg_shop_handler", "_handle_sell")
 _handle_sell_all_gear = _lazy("utils.ttrpg.rpg_shop_handler", "_handle_sell_all_gear")
 
 _handle_shop = _lazy("utils.ttrpg.rpg_shop_handler", "_handle_shop")
+_handle_enhance = _lazy("utils.ttrpg.rpg_shop_handler", "_handle_enhance")
 
 _handle_brew = _lazy("utils.ttrpg.rpg_housing_handler", "_handle_brew")
 
@@ -494,6 +495,7 @@ class RPGFullLocationView(StaleSafeView):
             "gamble": _handle_gamble,
             "rumor": _handle_rumor,
             "shop": _handle_shop,
+            "enhance": _handle_enhance,
             "inventory": _handle_inventory,
             "pray": _handle_pray,
             "fountain": _handle_fountain,
@@ -2914,6 +2916,7 @@ _LOCATION_BUTTONS: dict[str, list] = {
     ],
     "hemlocks_store": [
         ("Shop", "🏪", "shop", "", discord.ButtonStyle.blurple, 0),
+        ("Rework Gear", "🔨", "enhance", "", discord.ButtonStyle.green, 0),
         ("Talk Hemlock","🧓","talk", "hemlock", discord.ButtonStyle.secondary, 0),
         ("Look", "🔎", "look", "", discord.ButtonStyle.secondary, 0),
     ],

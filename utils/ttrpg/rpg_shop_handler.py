@@ -1,3 +1,4 @@
+import contextlib
 import discord
 from utils.ttrpg.character_manager import load, save
 from utils.ttrpg.class_advancement import (
@@ -21,6 +22,7 @@ from utils.ttrpg.rpg_views import _make_interaction_send, _InteractionMsg, no_ch
 
 from utils.ttrpg.rpg_views import *
 from utils.ttrpg.session_manager import serialize_user_action
+from utils.commands.stale_view import StaleSafeView
 
 async def _handle_shop(ctx, msg, send, rest, uid, uname, is_owner):
     from utils.ttrpg.shop import get_shop_inventory
@@ -146,6 +148,54 @@ async def _handle_buy(ctx, msg, send, rest, uid, uname, is_owner):
         await msg.channel.send(embed=discord.Embed(description=purchase_msg, color=0xcc4444))
 
 
+def _rework_card(sheet: dict, note: str = "") -> discord.Embed:
+    from utils.ttrpg import enhancement
+    rows = enhancement.summary(sheet)
+    lines = [f"`{slot_:<9}` **{name}** +{n}  ·  " + (f"next: {price:,}g" if price else "maxed")
+             for slot_, name, n, price in rows] or ["Nothing equipped."]
+    head = f"{note}\n\n" if note else ""
+    return discord.Embed(
+        title="🔨 Hemlock's Rework",
+        description=head + "\n".join(lines)
+        + f"\n\nEach level adds +1 defence (a weapon: attack, then damage), up to +{enhancement.MAX_LEVEL}."
+        + f"\nOn hand: {sheet.get('gil', 0):,}g",
+        color=0xaa8844)
+
+
+class ReworkView(StaleSafeView):
+    """One button per equipped item Hemlock can still rework, with its next
+    level and price; a press reworks it and shows the menu again."""
+
+    def __init__(self, ctx, uid: str, uname: str, is_owner: bool, sheet: dict):
+        super().__init__(timeout=120)
+        from utils.ttrpg import enhancement
+        self._ctx, self._uid, self._uname, self._is_owner = ctx, uid, uname, is_owner
+        gil = sheet.get("gil", 0)
+        for slot, name, n, price in enhancement.summary(sheet):
+            if price is None:
+                continue
+            btn = discord.ui.Button(label=f"{name[:40]} → +{n + 1} · {price:,}g", emoji="🔨",
+                                    style=discord.ButtonStyle.green, disabled=gil < price,
+                                    row=min(4, len(self.children) // 3))
+            btn.callback = self._press(slot)
+            self.add_item(btn)
+
+    def _press(self, slot: str):
+        async def cb(interaction: discord.Interaction):
+            if str(interaction.user.id) != self._uid:
+                with contextlib.suppress(discord.NotFound):
+                    await interaction.response.send_message("these aren't your buttons.", ephemeral=True)
+                return
+            try:
+                await interaction.response.defer()
+            except discord.NotFound:
+                return
+            await _handle_enhance(self._ctx, _InteractionMsg(interaction), _make_interaction_send(interaction),
+                                  slot, self._uid, self._uname, self._is_owner)
+        return cb
+
+
+@serialize_user_action
 async def _handle_enhance(ctx, msg, send, rest, uid, uname, is_owner):
     """!rpg enhance [slot] — Hemlock reworks equipped gear, +1 to +5."""
     from utils.ttrpg import enhancement
@@ -155,18 +205,15 @@ async def _handle_enhance(ctx, msg, send, rest, uid, uname, is_owner):
         return await msg.channel.send(embed=discord.Embed(
             description="Hemlock does the reworking, at his store. `!rpg go hemlocks_store`", color=0xcc4444))
     slot = rest.strip().lower()
-    if not slot:
-        rows = enhancement.summary(sheet)
-        lines = [f"`{slot_:<9}` **{name}** +{n}  ·  " + (f"next: {price:,}g" if price else "maxed")
-                 for slot_, name, n, price in rows] or ["Nothing equipped."]
-        return await msg.channel.send(embed=discord.Embed(
-            title="🔨 Hemlock's Rework",
-            description="\n".join(lines) + f"\n\n`!rpg enhance <slot>` · on hand: {sheet.get('gil', 0):,}g",
-            color=0xaa8844))
-    ok, text = enhancement.enhance(sheet, slot)
-    if ok:
-        await save(sheet)
-    await msg.channel.send(embed=discord.Embed(description=text, color=0x44aa44 if ok else 0xcc4444))
+    note = ""
+    if slot:
+        ok, note = enhancement.enhance(sheet, slot)
+        if ok:
+            await save(sheet)
+        else:
+            note = f"❌ {note}"
+    await msg.channel.send(embed=_rework_card(sheet, note),
+                           view=ReworkView(ctx, uid, uname, is_owner, sheet))
 
 
 async def _handle_donate(ctx, msg, send, rest, uid, uname, is_owner):

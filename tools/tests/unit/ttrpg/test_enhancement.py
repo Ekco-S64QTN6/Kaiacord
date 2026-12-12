@@ -67,3 +67,52 @@ def test_the_sheet_shows_the_rework_combat_uses(monkeypatch):
     assert f"{WEAPONS[key]['name']} +2" in reworked and f"{WEAPONS[key]['name']} +2" not in plain
     assert plain != reworked.replace(" +2", "")         # the attack figure moved too
 
+
+
+def test_hemlocks_store_has_a_rework_button():
+    """Players didn't know the rework existed: it was a typed command only."""
+    from utils.ttrpg.rpg_views import _LOCATION_BUTTONS
+    assert any(cmd == "enhance" for _, _, cmd, *_ in _LOCATION_BUTTONS["hemlocks_store"])
+
+
+def test_the_rework_menu_has_a_press_per_item_and_a_press_reworks_it(monkeypatch):
+    import asyncio
+    import types
+    from utils.ttrpg import rpg_shop_handler as shop
+
+    key = next(iter(ARMOR))
+    sheet = dict(_sheet(key), location="hemlocks_store", user_id="7")
+    saved, cards = [], []
+
+    async def load(uid):
+        return sheet
+
+    async def save(s):
+        saved.append(dict(s.get("enhancements") or {}))
+
+    class Channel:
+        async def send(self, embed=None, view=None, **kw):
+            cards.append((embed, view))
+
+    monkeypatch.setattr(shop, "load", load)
+    monkeypatch.setattr(shop, "save", save)
+    msg = types.SimpleNamespace(channel=Channel())
+
+    async def run(slot):
+        await shop._handle_enhance(None, msg, None, slot, "7", "Tester", False)
+
+    asyncio.run(run(""))
+    embed, view = cards[-1]
+    assert "Hemlock's Rework" in embed.title and isinstance(view, shop.ReworkView)
+    presses = [b for b in view.children if not b.disabled]
+    assert len(presses) == 1 and "+1" in presses[0].label
+
+    asyncio.run(run("armor"))
+    embed, view = cards[-1]
+    assert saved == [{key: 1}] and "+1" in embed.description
+    assert "+2" in view.children[0].label
+
+
+def test_a_rework_holds_the_players_lock():
+    from utils.ttrpg import rpg_shop_handler as shop
+    assert getattr(shop._handle_enhance, "_serialized", False)

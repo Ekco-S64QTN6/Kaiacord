@@ -91,7 +91,7 @@ Key subcommands:
 - `!rpg go <place>` — Travel (`!rpg map` for the world map)
 - `!rpg dungeon enter` — Enter a dungeon or Spine of the World floor
 - `!rpg buy/sell` — Shop at Hemlock's store and the traveling caravan (each sells only its own stock)
-- `!rpg enhance [slot]` — At Hemlock's: rework equipped gear +1 to +5 for escalating gil
+- `!rpg enhance [slot]` (or **🔨 Rework Gear** at Hemlock's) — rework equipped gear +1 to +5 for escalating gil; the menu has a button per item with its next price
 - `!rpg bank` / `bank_deposit` / `bank_withdraw` — Balance anywhere; deposits and withdrawals at the Oakhaven Bank, or at home with a vault chest
 - `!rpg donate <gil>` — At the town square: pool gil toward reinforcing the walls (a week of +2 defence in noon raids)
 - `!rpg home` — Your estate; farming and pets open from its buttons (`farm_view`, `plant_crop`, `pet_shop`)

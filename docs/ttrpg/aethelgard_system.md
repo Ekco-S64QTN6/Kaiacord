@@ -512,7 +512,7 @@ Retired consumables: **Eye Drops** and **Trap Kit** are no longer sold, craftabl
 
 Two sinks stay worth paying for at the cap.
 
-- **Hemlock's rework** (`!rpg enhance [slot]`, `utils/ttrpg/enhancement.py`): equipped gear goes
+- **Hemlock's rework** (`!rpg enhance [slot]` or the 🔨 Rework Gear button at his store, `utils/ttrpg/enhancement.py`): equipped gear goes
   +1 to +5. Each level costs half the item's value (at least 1,000g) times the level being bought —
   top gear to +5 is 150,000g. Armour, headgear, boots and accessories gain +1 DEF per level, through
   the gear soft-cap and the global DEF cap; weapons alternate +1 ATK and +1 damage. Levels belong to
