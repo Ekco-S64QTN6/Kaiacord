@@ -427,3 +427,66 @@ def test_a_set_does_not_walk_to_music_its_first_record_would_not_go_into():
     ("Post-Punk", "Synthwave & New Wave"), ("Big Beat", "Drum & Bass"), ("Dubstep", "Electronic"), ("Metal", setlist.ROCK)])
 def test_the_family_a_genre_is_in(genre, family):
     assert setlist.family(Record("/m/a.mp3", "A", "a", 124.0, "8A", genre)) == family
+
+
+def _flow_graph():
+    """From every record two measured partners: one in key and close in tempo
+    (C), one whose phrases score a little better but clashes in key and jumps
+    6% (X)."""
+    recs, edges = {}, {}
+    for i in range(N):
+        recs[f"/m/C{i}.mp3"] = Record(f"/m/C{i}.mp3", "C", f"C{i}", 124.0, "8A", "house")
+        recs[f"/m/X{i}.mp3"] = Record(f"/m/X{i}.mp3", "X", f"X{i}", 131.5, "11B", "house")
+    for i in range(N - 1):
+        for own in "CX":
+            edges[f"/m/{own}{i}.mp3"] = {
+                f"/m/C{i + 1}.mp3": {"beats": 64, "back": 0, "cue": 0, "agree": 16},
+                f"/m/X{i + 1}.mp3": {"beats": 64, "back": 0, "cue": 0, "agree": 16},
+            }
+    return {"records": {p: {"seconds": 420.0} for p in recs}, "edges": edges}, recs
+
+
+def _x_phrases_better(monkeypatch):
+    from utils.audio import musical_plan
+
+    def assess(a, b, *rest):
+        return musical_plan.MusicalAssessment(True, 0.1 if b.artist == "X" else 0.0, "neutral", "", None, None,
+                                              "unknown", False, False, {}, ())
+    monkeypatch.setattr(musical_plan, "assess_transition", assess)
+
+
+def test_a_set_keeps_its_keys_and_tempo_over_a_slightly_better_phrase(monkeypatch):
+    """Key and stretch were ranked behind the phrase preference and decided
+    almost nothing: half the saved sets' steps clashed in key."""
+    _x_phrases_better(monkeypatch)
+    g, live = _flow_graph()
+    sets = setlist.make_sets(g, live, random.Random(1))
+    steps = [b for s in sets if live[s[0]].artist == "C" for b in s[1:]]
+    assert steps and sum(live[b].artist == "C" for b in steps) > 0.8 * len(steps)
+
+
+def test_without_the_flow_cost_the_better_phrase_wins(monkeypatch):
+    """The test above would pass vacuously if the walk preferred C anyway."""
+    _x_phrases_better(monkeypatch)
+    monkeypatch.setattr(setlist, "flow_cost", lambda current, shift, candidate, edge, key_sync=True: (0.0, 0))
+    g, live = _flow_graph()
+    sets = setlist.make_sets(g, live, random.Random(1))
+    steps = [b for s in sets if live[s[0]].artist == "C" for b in s[1:]]
+    assert steps and sum(live[b].artist == "X" for b in steps) > 0.5 * len(steps)
+
+
+def test_what_a_step_costs_for_key_tempo_and_half_time():
+    a = Record("/a", "A", "a", 124.0, "8A", "house")
+    same = Record("/b", "B", "b", 125.0, "8A", "house")
+    clash = Record("/c", "C", "c", 125.0, "11B", "house")                 # no semitone brings it near
+    far = Record("/d", "D", "d", 131.0, "8A", "house")
+    half = Record("/e", "E", "e", 63.0, "8A", "house")
+    edge = {"beats": 64}
+    assert setlist.flow_cost(a, 0, same, edge)[0] == 0.0
+    assert setlist.flow_cost(a, 0, clash, edge)[0] >= setlist.KEY_CLASH
+    assert setlist.flow_cost(a, 0, far, edge)[0] > 0.3                    # 5.5% of stretch
+    assert setlist.flow_cost(a, 0, half, edge)[0] >= setlist.FLIP_COST    # half time
+    assert setlist.flow_cost(a, 0, same, {"beats": 16})[0] > setlist.flow_cost(a, 0, same, edge)[0]
+    shifted = Record("/f", "F", "f", 124.0, "3A", "house")                 # a fifth away: a semitone fixes it
+    cost, moved = setlist.flow_cost(a, 0, shifted, edge)
+    assert moved != 0 and cost == setlist.KEY_SHIFTED

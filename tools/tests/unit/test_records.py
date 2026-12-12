@@ -1054,6 +1054,69 @@ def test_the_mix_out_point_is_the_last_beat_not_the_end_of_the_file(tmp_path):
     assert 68.5 < last < 70.1
 
 
+def _scripted_source(scripted):
+    first = Deck(rec("one", 120, "8A"), 1.0, 20.0, tone(1000, 20.0))
+    queue = [nxt(STEADY)]
+    src = CrossfadeSource(first, lambda deck: queue.pop() if queue else None,
+                          stream_factory=tone(-1000, 20.0), grid_at=lambda record, start, seconds: STEADY,
+                          mix_beats=16, scripted=scripted)
+    wait_for(first, 100)
+    assert wait_until(lambda: src._queued is not None)
+    return src
+
+
+def test_a_blend_planned_ahead_of_time_is_replayed_not_searched_for(monkeypatch):
+    """A set's blend judged and heard offline (`set_script`) is played as it
+    was planned: nothing is searched for, and the journal says it was replayed."""
+    from utils.audio import setlist
+    searched = []
+    monkeypatch.setattr(setlist, "find_blend", lambda *a, **k: searched.append(a) or None)
+    made = []
+
+    def scripted(deck, n):
+        made.append(R.Plan("blend", 10.0, 10.5, 4.0, 0.5, 1.0, n, 0.0, mode="end", check="locked; planned ahead"))
+        return made[-1]
+    src = _scripted_source(scripted)
+    try:
+        assert src.current.script_start == pytest.approx(10.0)       # known as soon as the next record is
+        plan = _plan(src, "end")
+        assert searched == [] and plan is made[-1] and plan.drop == pytest.approx(10.5)
+        assert src.history[-1]["scripted"] is True
+    finally:
+        src.cleanup()
+
+
+def test_without_a_stored_blend_or_on_a_skip_the_blend_is_searched_for(monkeypatch):
+    """The test above would pass vacuously if nothing ever searched."""
+    from utils.audio import setlist
+    searched = []
+    monkeypatch.setattr(setlist, "find_blend", lambda *a, **k: searched.append(a) or None)
+    src = _scripted_source(lambda deck, n: None)
+    try:
+        _plan(src, "end")
+        assert searched and src.history[-1]["scripted"] is False
+    finally:
+        src.cleanup()
+    searched.clear()
+    src = _scripted_source(lambda deck, n: R.Plan("blend", 10.0, 10.5, 4.0, 0.5, 1.0, n, 0.0, mode="end"))
+    try:
+        _plan(src, "skip")
+        assert searched and src.history[-1]["scripted"] is False
+    finally:
+        src.cleanup()
+
+
+def test_the_mixer_plans_early_enough_for_a_blend_planned_ahead_of_time():
+    src = _scripted_source(lambda deck, n: None)
+    try:
+        deck = src.current
+        usual = src._plan_ahead(deck)
+        deck.script_start = 2.0                                       # own seconds: 18 s before its end
+        assert src._plan_ahead(deck) == pytest.approx(max(usual, deck.end - 2.0 + R.SCRIPT_AHEAD_S))
+    finally:
+        src.cleanup()
+
+
 def test_a_skip_calls_off_a_blend_planned_for_the_end_of_the_record():
     src, _ = _source()
     src._begin_planning("end")

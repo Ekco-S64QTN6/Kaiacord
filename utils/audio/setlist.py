@@ -37,7 +37,7 @@ VERSION = 2
 #: edge from another method is not evidence, and neither is its absence.
 METHOD = 6
 # Playlist taste changes rebuild paths, not the expensive measured audio graph.
-SET_METHOD = 6
+SET_METHOD = 7
 MAX_SETS = 16
 #: A set runs about an hour: it is walked until it reaches SET_TARGET_S of
 #: played time, and one that cannot reach SET_MIN_S is not a set.
@@ -50,9 +50,24 @@ MAX_USES = 2
 #: Records the walk may visit looking for an hour, per set.
 WALK_BUDGET = 4000
 #: What each step away from a set's kind of music costs against the phrase
-#: preference (about -0.8 to 0.3): enough that a set leaves its family when the
-#: phrases inside it are poor or run out, not for a slightly better phrase.
-STYLE_WEIGHT = 0.5
+#: preference (about -0.8 to 0.3) and the step's flow (`flow_cost`): enough that
+#: a set leaves its family when the phrases inside it are poor or run out, not
+#: for a slightly better phrase or a key that fits a little better.
+STYLE_WEIGHT = 0.8
+#: What a step costs in the walk besides its style and phrases (`flow_cost`), on
+#: the same scale: a key that fits only once key sync has moved the incoming a
+#: semitone, one that clashes even then, or a key unknown; each 1% of stretch
+#: past TEMPO_FREE; a jump to half or double time; and each point of
+#: `blend_rank`. Ranked behind the phrase preference instead, they decided
+#: almost nothing: the saved sets had half their steps in clashing keys and a
+#: third stretching the incoming more than 4%.
+KEY_SHIFTED = 0.15
+KEY_CLASH = 0.6
+KEY_UNKNOWN = 0.2
+TEMPO_FREE = 0.025
+TEMPO_PER_PCT = 0.12
+FLIP_COST = 0.4
+BLEND_WEIGHT = 0.15
 #: Genre families a set is held to where it can be, first match wins.
 FAMILIES = (
     ("Drum & Bass", ("drum & bass", "drum and bass", "dnb", "jungle", "breakbeat", "breaks", "big beat")),
@@ -643,6 +658,37 @@ def blend_rank(edge: Optional[dict]) -> int:
     return 0 if beats >= 64 else 1 if beats >= 32 else 3
 
 
+def flow_cost(current, shift: int, candidate, edge: Optional[dict], key_sync: bool = True) -> tuple[float, int]:
+    """(cost, the incoming's key shift) of playing `candidate` after `current`
+    heard `shift` semitones from its own key: key, tempo and blend length, as
+    the mixer will play them (key sync, the stretch, the measured blend)."""
+    from utils.audio import library
+    heard = library.shift_key(current.key, shift)
+    moved = library.key_sync(heard, candidate.key) if key_sync else 0
+    step = library.key_step(heard, library.shift_key(candidate.key, moved))
+    if not (library._camelot(heard) and library._camelot(candidate.key)):
+        cost = KEY_UNKNOWN
+    elif step in (0, 1):
+        cost = KEY_SHIFTED if moved else 0.0
+    else:
+        cost = KEY_CLASH
+    measured = (edge or {}).get("ratio")
+    ratio: Optional[float]
+    try:
+        ratio = float(measured) if measured is not None else None
+    except (TypeError, ValueError):
+        ratio = None
+    if ratio is None:
+        ratio = library.tempo_ratio(current.bpm, candidate.bpm)
+    if ratio and ratio > 0:
+        cost += TEMPO_PER_PCT * max(0.0, abs(math.log(ratio)) - TEMPO_FREE) * 100.0
+    raw = (candidate.bpm or 0) / (current.bpm or 1)
+    if raw > 1.5 or (0 < raw < 0.67):
+        cost += FLIP_COST
+    cost += BLEND_WEIGHT * blend_rank(edge)
+    return round(cost, 3), moved
+
+
 def transition_rank(current, candidate, edge: Optional[dict], *, history=(),
                      start_family: Optional[str] = None, onward: int = 0,
                      rng: Optional[random.Random] = None) -> tuple:
@@ -696,7 +742,7 @@ def transition_rank(current, candidate, edge: Optional[dict], *, history=(),
 
 
 def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
-              *, profiles: Optional[dict] = None) -> list:
+              *, profiles: Optional[dict] = None, key_sync: bool = True) -> list:
     """Build measured-lock sets, with profile preference and set-arc context.
 
     Technical feasibility remains the measured graph's hard boundary.
@@ -741,6 +787,7 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
         best, best_len = [start], length([start])
         budget = [WALK_BUDGET]
         path = [start]
+        shifts = [0]                     # each record's key as key sync will play it
 
         def options(cur):
             out = [b for b in edges.get(cur, {}) if used.get(b, 0) < MAX_USES
@@ -761,10 +808,12 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
                 ]
                 candidate_assessment = assessment(cur, b)
                 preference, _ = musical_plan.contextual_score(candidate_assessment, recent_roles)
-                # The kind of music and the phrases decide together; the rank is
-                # the tie-breaker. All options here are still measured locks.
+                # The kind of music, the phrases, the keys and the tempo decide
+                # together; the rank is the tie-breaker. All options here are
+                # still measured locks.
                 style = style_step(live[start], live[b])
-                return (round(STYLE_WEIGHT * style - preference, 3), rank[:-1], used.get(b, 0), rng.random())
+                flow, _ = flow_cost(live[cur], shifts[-1], live[b], edges[cur][b], key_sync)
+                return (round(STYLE_WEIGHT * style - preference + flow, 3), rank[:-1], used.get(b, 0), rng.random())
             # Keep the whole ranked frontier. The bounded DFS below widens
             # from the best five to further candidates when preferred paths
             # dead-end; truncating here made backtracking unable to see them.
@@ -790,9 +839,11 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
                         return False
                     budget[0] -= 1
                     path.append(b)
+                    shifts.append(flow_cost(live[path[-2]], shifts[-1], live[b], edges[path[-2]][b], key_sync)[1])
                     if dfs():
                         return True
                     path.pop()
+                    shifts.pop()
                 offset = end
                 width = min(len(ranked), max(width + 1, width * 2))
             return False
@@ -1004,12 +1055,14 @@ def next_set(g: dict, crate: list) -> Optional[list]:
 
 def build_in_background(crate: list, budget_s: Optional[float] = None,
                         on_done: Optional[Callable[[dict], None]] = None,
-                        sets_only: bool = False) -> bool:
-    """Rebuild graph measurements, or only derived set paths, in a niced process.
+                        sets_only: bool = False, scripts_only: bool = False) -> bool:
+    """Rebuild graph measurements, or only derived set paths, in a niced process,
+    then plan the sets' blends ahead of time (`set_script`).
 
     Full measurement is numpy-heavy and would hold the bot's GIL against the
     voice thread. `sets_only` is safe only when the audio graph is current and
-    all compatible pairs have already been checked. `on_done` receives the graph.
+    all compatible pairs have already been checked; `scripts_only` leaves the
+    graph and sets as they are. `on_done` receives the graph.
     """
     import subprocess
     import sys
@@ -1024,7 +1077,9 @@ def build_in_background(crate: list, budget_s: Optional[float] = None,
         json.dump([asdict(r) for r in crate], fh)
     cmd = [sys.executable, str(root / "tools" / "maintenance" / "records_graph.py"), "--apply", "--quiet", "--jobs", "3",
            "--crate", rows]
-    if sets_only:
+    if scripts_only:
+        cmd.append("--scripts-only")
+    elif sets_only:
         cmd.append("--sets-only")
     if budget_s:
         cmd += ["--budget-min", f"{budget_s / 60:.2f}"]

@@ -308,6 +308,9 @@ class Deck:
         #: earliest of them is: the mix out of it is planned that much sooner.
         self.outs: Optional[list] = None
         self.out_lead = 0.0
+        #: Where a blend out of it planned ahead of time starts (own seconds),
+        #: once the record after it is known: planning begins early enough for it.
+        self.script_start: Optional[float] = None
         self._scouting = False
         self.slot = 1                                       # which CDJ: records alternate 1, 2, 1…
         self.loaded_at = time.time()
@@ -1461,6 +1464,12 @@ BREAK_ENERGY = 0.65
 BREAK_EARLY_S = 150.0
 GLIDE_BARS = 8
 GLIDE_AFTER_BARS = 16
+#: Seconds before a blend planned ahead of time starts that the mixer plans it,
+#: how long it waits for the incoming's decoder to fill, and how many times it
+#: tries before the blend is searched for live.
+SCRIPT_AHEAD_S = 15.0
+SCRIPT_FILL_S = 4.0
+SCRIPT_TRIES = 2
 
 
 def mix_frames(out_parts, in_parts, g, uo=IDENTITY, ui=IDENTITY, master: float = 1.0, pres=None) -> bytes:
@@ -1933,7 +1942,8 @@ class CrossfadeSource(_AudioSource):
     def __init__(self, first: Deck, pick: Callable[[Deck], Optional[Next]],
                  stream_factory=open_pcm, on_change: Optional[Callable[[library.Record], None]] = None,
                  mix_beats: int = MIX_BEATS, grid_at: Optional[Callable] = None,
-                 verify: Optional[Callable] = None):
+                 verify: Optional[Callable] = None,
+                 scripted: Optional[Callable[[Deck, Next], Optional[Plan]]] = None):
         self.current: Optional[Deck] = first
         self.incoming: Optional[Deck] = None
         self.plan: Optional[Plan] = None
@@ -1948,6 +1958,9 @@ class CrossfadeSource(_AudioSource):
         #: Other records to try, readied, when her pick will not lock with the
         #: record on air (`RecordsSession._alternatives`).
         self.alternatives: Optional[Callable[[Deck, Next], Iterable[Next]]] = None
+        #: The blend from the record on air into the one queued, planned ahead
+        #: of time (`set_script.lookup`), or None: searched live as always.
+        self.scripted = scripted
         self._queued: Optional[Next] = None
         self._picking = False
         self._exhausted = False             # the last pick found nothing to play
@@ -2049,8 +2062,14 @@ class CrossfadeSource(_AudioSource):
 
     def _plan_ahead(self, cur: Deck) -> float:
         """Seconds before the end of `cur` its way out is planned: room for the
-        blend and the search, and for leaving at its outro or last breakdown."""
-        return self._mix_beats * 0.6 + 90 + getattr(cur, "out_lead", 0.0) / (cur.ratio * getattr(cur, "pitch_rate", 1.0))
+        blend and the search, and for leaving at its outro or last breakdown —
+        or for a blend planned ahead of time that starts earlier than that."""
+        rate = cur.ratio * getattr(cur, "pitch_rate", 1.0)
+        ahead = self._mix_beats * 0.6 + 90 + getattr(cur, "out_lead", 0.0) / rate
+        own = getattr(cur, "script_start", None)
+        if own is not None:
+            ahead = max(ahead, cur.end - own / rate + SCRIPT_AHEAD_S)
+        return ahead
 
     def _swaps(self, deck: Deck) -> list:
         """Where the bass swap out of `deck` is tried before the end of its
@@ -2080,6 +2099,9 @@ class CrossfadeSource(_AudioSource):
             picked = None
             try:
                 picked = self._pick(deck)
+                if picked is not None and self.scripted is not None:
+                    stored = self.scripted(deck, picked)
+                    deck.script_start = stored.start * deck.ratio if stored is not None else None
             except Exception as e:
                 log_warning(f"[records] could not choose the next record: {e}")
             finally:
@@ -3081,17 +3103,38 @@ class CrossfadeSource(_AudioSource):
                 from utils.audio import setlist
                 verify = self._verify or _default_verify
                 swapped_from = None
+                # Planned ahead of time, judged and heard (`set_script`): replayed
+                # as it was planned, unless something has been touched since.
+                scripted = None
+                if mode == "end" and self.cue is None and self.scripted is not None:
+                    try:
+                        scripted = self.scripted(deck, nxt)
+                    except Exception as e:
+                        log_debug(f"[records] stored blend not read: {e}")
+                replayed = False
                 for attempt in range(4):
                     lead = 2.0 + attempt                     # room to check the kicks, start ffmpeg, fill
-                    # Every place it could lock, measured: the planned spot, the
-                    # incoming cued at another phrase, the outgoing mixed out
-                    # earlier (a skip: later), a shorter blend.
-                    found = setlist.find_blend(deck.at(), deck.record.path, deck.ratio, out_grid,
-                                               music_end, nxt, mode, self._mix_beats, lead=lead,
-                                               verify_fn=verify, budget_s=SEARCH_S.get(mode, 3.0),
-                                               lengths=blend_lengths(self._mix_beats, deck.key, incoming_key(nxt)),
-                                               swaps=self._swaps(deck) if mode == "end" else (),
-                                               out_rate=deck.pitch_rate)
+                    if attempt and replayed:
+                        # Its decoder was slow to fill: the same plan, while it
+                        # is still far enough ahead (a fresh copy: the last one
+                        # carries its latency correction).
+                        try:
+                            scripted = self.scripted(deck, nxt) if attempt < SCRIPT_TRIES else None
+                        except Exception:
+                            scripted = None
+                    replayed = scripted is not None
+                    if replayed:
+                        found = (scripted, None, 0.0, {})
+                    else:
+                        # Every place it could lock, measured: the planned spot, the
+                        # incoming cued at another phrase, the outgoing mixed out
+                        # earlier (a skip: later), a shorter blend.
+                        found = setlist.find_blend(deck.at(), deck.record.path, deck.ratio, out_grid,
+                                                   music_end, nxt, mode, self._mix_beats, lead=lead,
+                                                   verify_fn=verify, budget_s=SEARCH_S.get(mode, 3.0),
+                                                   lengths=blend_lengths(self._mix_beats, deck.key, incoming_key(nxt)),
+                                                   swaps=self._swaps(deck) if mode == "end" else (),
+                                                   out_rate=deck.pitch_rate)
                     if found is None and attempt == 0 and nxt.source not in ("hand", "request") and self.alternatives:
                         # Her own pick does not lock anywhere: another record that does.
                         until = time.time() + ALTERNATIVE_S.get(mode, 6.0)
@@ -3133,7 +3176,13 @@ class CrossfadeSource(_AudioSource):
                     incoming = Deck(nxt.record, plan.ratio, nxt.seconds, self._factory,
                                     gain=nxt.gain, pad=max(0, pad), offset=plan.offset,
                                     semitones=self._semitones(deck, nxt))
-                    deadline = time.time() + 1.0
+                    # A plan made seconds ahead has a second to fill its decoder;
+                    # one planned ahead of time usually starts far later, and
+                    # waits longer for it rather than be searched for again.
+                    wait = 1.0
+                    if replayed:
+                        wait = max(1.0, min(SCRIPT_FILL_S, (k - deck.played) * FRAME_MS / 1000.0 - 1.0))
+                    deadline = time.time() + wait
                     while not incoming.ready() and time.time() < deadline:
                         time.sleep(0.02)
                     if k > deck.played + 2 and incoming.ready():
@@ -3177,11 +3226,11 @@ class CrossfadeSource(_AudioSource):
                 if swapped_from is not None:
                     why += f"; {swapped_from.record.name} locked nowhere, so {nxt.record.name} instead"
                 plan.why = why.lstrip("; ")
-                self._journal(deck, nxt, plan, out_grid, music_end, mode)
+                self._journal(deck, nxt, plan, out_grid, music_end, mode, scripted=replayed)
                 self.history.append({"ts": time.time(), "kind": plan.kind, "mode": mode,
                                      "from": deck.record.name, "to": nxt.record.name,
                                      "at": round(plan.drop, 2), "ratio": round(plan.ratio, 4),
-                                     "why": plan.why})
+                                     "why": plan.why, "scripted": replayed})
                 del self.history[:-50]
                 shift = (f", key sync {incoming.semitones:+d} ({nxt.record.key} → {incoming.key} against {deck.key})"
                          if incoming.semitones else "")
@@ -3194,7 +3243,8 @@ class CrossfadeSource(_AudioSource):
                     except Exception as e:
                         log_debug(f"[records] chatter: {e}")
                 log_action(f"[records] planned: {plan.kind} into {nxt.record.name} at {plan.drop:.2f}s "
-                           f"(stretch {plan.ratio:.4f}, {mode}{why}{shift})")
+                           f"(stretch {plan.ratio:.4f}, {mode}{why}{shift}"
+                           f"{', planned ahead' if replayed else ''})")
             except Exception as e:
                 log_warning(f"[records] transition not planned: {e}")
             finally:
@@ -3217,7 +3267,8 @@ class CrossfadeSource(_AudioSource):
         except Exception as e:
             log_debug(f"[records] transition not journalled: {e}")
 
-    def _journal(self, deck: Deck, nxt: Next, plan: Plan, out_grid, music_end: float, mode: str) -> None:
+    def _journal(self, deck: Deck, nxt: Next, plan: Plan, out_grid, music_end: float, mode: str,
+                 scripted: bool = False) -> None:
         """Every transition planned, with what it was decided from, in
         memory/records/transitions.jsonl — the record to read back when a mix
         sounded wrong. A plan is `planned`; a later row says it was `called_off`
@@ -3233,7 +3284,7 @@ class CrossfadeSource(_AudioSource):
                    "out_grid": g(out_grid), "in_grid": g(nxt.grid), "controls_flat": self.controls.flat(),
                    "bass_in": nxt.bass_in, "keys": [deck.key, nxt.record.key], "rides": self.rides,
                    "semitones": self.incoming.semitones if self.incoming else 0, "check": plan.check,
-                   "source": nxt.source, "where": plan.where,
+                   "source": nxt.source, "where": plan.where, "scripted": scripted,
                    "swap": round(plan.drop + plan.length / 2, 2) if plan.kind == "blend" else None,
                    "gone": round(plan.done, 2), "voices": _voices_row(plan)}
             self._journal_row(row)
@@ -3747,6 +3798,7 @@ class CrossfadeSource(_AudioSource):
                 return
             new.grid, new.slot = cur.grid, cur.slot
             new.outs, new.out_lead = getattr(cur, "outs", None), getattr(cur, "out_lead", 0.0)
+            new.script_start = getattr(cur, "script_start", None)
             self._splice = (new, k_pre, k_cut)
 
     def _cancel_splice(self) -> None:
@@ -3967,6 +4019,22 @@ def _music_end(deck: Deck) -> float:
     return deck.end
 
 
+def _configured_mix_beats() -> int:
+    try:
+        from utils.infrastructure.system.yaml_config import config
+        return int(config.get("music.records_mix_beats", MIX_BEATS))
+    except Exception:
+        return MIX_BEATS
+
+
+def _configured_key_sync() -> bool:
+    try:
+        from utils.infrastructure.system.yaml_config import config
+        return bool(config.get("music.records_key_sync", True))
+    except Exception:
+        return True
+
+
 def _out_side(deck: Deck, grid_at: Callable) -> tuple:
     """(where its music ends, its grid there) — what a blend at its end is planned from."""
     music_end = _music_end(deck)
@@ -4055,6 +4123,12 @@ class RecordsSession:
         from utils.audio import setlist
         self._by_path = {r.path: r for r in crate}
         self.graph = setlist.load()
+        try:
+            from utils.audio import set_script
+            self.scripts = set_script.load()
+        except Exception as e:
+            log_debug(f"[records] stored blends not read: {e}")
+            self.scripts = {}
         self.set_list: Optional[list] = None
 
         def check_graph():
@@ -4068,6 +4142,13 @@ class RecordsSession:
                 log_warning(f"[records] stems not checked: {e}")
             try:
                 if not setlist.needs_build(self.graph, crate):
+                    # The graph and its sets are current: any of the sets'
+                    # blends not yet planned ahead are planned now.
+                    from utils.audio import set_script
+                    live = {r.path: r for r in crate}
+                    if set_script.needs_build(self.scripts, self.graph, setlist.live_sets(self.graph, crate),
+                                              live, _configured_mix_beats(), key_sync=_configured_key_sync()):
+                        setlist.build_in_background(crate, on_done=self._graph_built, scripts_only=True)
                     return
                 pending = setlist.pending(self.graph, crate)
                 sets_only = (
@@ -4535,6 +4616,19 @@ class RecordsSession:
 
     def _graph_built(self, graph: dict) -> None:
         self.graph = graph
+        try:
+            from utils.audio import set_script
+            self.scripts = set_script.load()
+        except Exception as e:
+            log_debug(f"[records] stored blends not read: {e}")
+
+    def _scripted(self, deck: Deck, nxt: Next) -> Optional[Plan]:
+        """The blend into `nxt` planned ahead of time for this pair, if there is
+        one for these files at the blend length on the mixer now."""
+        from utils.audio import set_script
+        src = self.source
+        return set_script.lookup(self.scripts, self.graph, deck, nxt,
+                                 src._mix_beats if src is not None else MIX_BEATS)
 
     def play_set(self, index: int) -> Optional[tuple]:
         """Follow set `index` (of `setlist.live_sets`) from here on: its first
@@ -5040,7 +5134,7 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
                 log_debug(f"[records] chatter: {e}")
         session._changed(first)
         session.source = CrossfadeSource(deck, session._choose, on_change=session._changed,
-                                         mix_beats=int(mix_beats))
+                                         mix_beats=int(mix_beats), scripted=session._scripted)
         session.source.say = session.say
         session.source.alternatives = session._alternatives
         session.source._on_picked = session._listener_intent_selected

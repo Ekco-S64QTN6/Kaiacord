@@ -9,7 +9,13 @@ records the graph has not measured; run it by hand after adding music:
     venv/bin/python3 tools/maintenance/records_graph.py                 # what would be measured
     venv/bin/python3 tools/maintenance/records_graph.py --apply         # measure, rebuild the sets
     venv/bin/python3 tools/maintenance/records_graph.py --sets-only --apply
+    venv/bin/python3 tools/maintenance/records_graph.py --scripts-only --apply
     venv/bin/python3 tools/maintenance/records_graph.py --md ~/Downloads/kaia_dj_sets.md
+
+Every --apply ends by planning each set's blends ahead of time
+(`set_script`): every place each one could go, measured, judged and the best
+few rendered through the mixer, the winner kept for the set to replay. Only
+pairs not yet planned on the same files and blend length cost anything.
 
 New records need their beats tracked first (`beat_ticks.py`, system Python);
 the build tracks any it finds without them. Only one build runs at a time,
@@ -47,9 +53,10 @@ def _crate(args):
 
 def write_listing(g: dict, crate: list, path: Path) -> int:
     """The sets as a Markdown track listing."""
-    from utils.audio import setlist
+    from utils.audio import set_script, setlist
     live = {r.path: r for r in crate}
     sets = setlist.live_sets(g, crate)
+    scripts = set_script.load()
     lines = ["# Kaia's DJ sets", "",
              f"{len(sets)} sets, every transition measured to lock. Written {time.strftime('%Y-%m-%d %H:%M')}.", ""]
     for i, st in enumerate(sets, 1):
@@ -58,10 +65,34 @@ def write_listing(g: dict, crate: list, path: Path) -> int:
         lines += [f"## Set {i} · {d['family']} · {bpm} · about {d['minutes']} min", ""]
         for j, p in enumerate(st, 1):
             r = live[p]
-            lines.append(f"{j}. {r.name} — {r.bpm or '?':g} bpm, {r.key or '?'}" if r.bpm else f"{j}. {r.name}")
+            line = f"{j}. {r.name} — {r.bpm or '?':g} bpm, {r.key or '?'}" if r.bpm else f"{j}. {r.name}"
+            e = set_script.entry(scripts, st[j - 2], p) if j > 1 else None
+            if e and e.get("kind") == "blend":
+                how = f"{e['beats']}-beat blend" + (f" at its {e['where']}" if e.get("where") else "")
+                notes = [n for n in e.get("notes") or () if not n.startswith("swap ")]
+                line += f" ({how}{'; ' + '; '.join(notes) if notes else ''})"
+            lines.append(line)
         lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
     return len(sets)
+
+
+def _script(g: dict, crate: list, args) -> None:
+    """Plan every set's blends ahead of time (`set_script.build`)."""
+    from utils.audio import set_script, setlist
+    try:
+        from utils.infrastructure.system.yaml_config import config
+        mix_beats = args.mix_beats or int(config.get("music.records_mix_beats", 64))
+        key_sync = bool(config.get("music.records_key_sync", True))
+    except ImportError:
+        mix_beats, key_sync = args.mix_beats or 64, True
+    live = {r.path: r for r in crate}
+    sets = setlist.live_sets(g, crate)
+    progress = None if args.quiet else (lambda line: print(line, flush=True))
+    scripts = set_script.build(g, sets, live, mix_beats, render=not args.no_render, jobs=args.jobs,
+                               progress=progress, key_sync=key_sync)
+    s = set_script.summary(scripts, sets)
+    print(f"{s['stored']} of {s['pairs']} blends planned ahead (median {s['points']} points)")
 
 
 def main() -> int:
@@ -70,6 +101,12 @@ def main() -> int:
     ap.add_argument("--crate", help=argparse.SUPPRESS)       # the bot's crate, as JSON rows
     ap.add_argument("--apply", action="store_true", help="measure and write the graph")
     ap.add_argument("--sets-only", action="store_true", help="rebuild the sets from the graph as it is")
+    ap.add_argument("--scripts-only", action="store_true",
+                    help="only plan the sets' blends ahead of time, from the graph and sets as they are")
+    ap.add_argument("--no-render", action="store_true",
+                    help="judge each blend's places without rendering the best through the mixer")
+    ap.add_argument("--mix-beats", type=int, default=None,
+                    help="blend length the sets are planned at (default: music.records_mix_beats)")
     ap.add_argument("--budget-min", type=float, default=None, help="stop measuring after this many minutes")
     ap.add_argument("--jobs", type=int, default=max(1, min(6, (os.cpu_count() or 2) // 2)),
                     help="processes measuring at once (default: half the cores, at most 6)")
@@ -90,7 +127,11 @@ def main() -> int:
         print("no records: the catalog is missing or empty", file=sys.stderr)
         return 2
     g = setlist.load()
-    if args.sets_only:
+    if args.scripts_only:
+        if not args.apply:
+            print("planning the sets' blends needs --apply", file=sys.stderr)
+            return 2
+    elif args.sets_only:
         live = {r.path: r for r in crate if r.bpm}
         profiles = setlist.build_profiles(live, g)
         g["sets"] = setlist.make_sets(g, live, profiles=profiles)
@@ -108,6 +149,8 @@ def main() -> int:
             print("another build is running; nothing done", file=sys.stderr)
             return 3
         print(f"{sum(len(e) for e in g['edges'].values())} locking transitions, {len(g['sets'])} sets")
+    if args.apply:
+        _script(g, crate, args)
     if args.md:
         n = write_listing(g, crate, args.md.expanduser())
         print(f"wrote {n} sets to {args.md}")

@@ -19,6 +19,16 @@ def test_a_pick_with_no_partner_says_it_will_echo_out():
         assert "echo" in line and "cut" not in line
 
 
+def test_a_blend_planned_ahead_says_so_and_one_found_live_does_not():
+    ahead = types.SimpleNamespace(kind="blend", length=32.0, beat=0.5, check="locked: x; planned ahead", fallback="")
+    live = types.SimpleNamespace(kind="blend", length=32.0, beat=0.5, check="locked: x", fallback="")
+    for _ in range(10):
+        line = dj_voice.planned(ahead, "two")
+        assert "before the set" in line or "ahead of time" in line
+        line = dj_voice.planned(live, "two")
+        assert "before the set" not in line and "ahead of time" not in line
+
+
 def test_a_nudged_blend_says_which_way():
     plan = types.SimpleNamespace(kind="blend", length=32.0, beat=0.5, check="locked: x; moved -54 ms", fallback="")
     line = dj_voice.planned(plan, "two")

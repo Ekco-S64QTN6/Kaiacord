@@ -186,6 +186,20 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
   hour, niced, no set playing); `SET_METHOD` re-walks the sets only.
 - **Changing what identifies a record's audio** invalidates every cache keyed by it and needs a migration
   (`migrate_record_identity.py`).
+- **Key and tempo ranked behind the phrase score decided nothing.** The walk sorted on style and phrase
+  preference, a float that is almost never tied, so the key, stretch and blend-length rank behind it only broke
+  ties. The sets saved on 12 Dec had 49% of their steps in key even with key sync, 63 of 206 stretching the
+  incoming more than 4% and 14 jumps to half or double time. Summed into one score (`flow_cost`), on the same
+  library: 92%, 16 and 4, with 99% of steps in the set's family (97%) and 187 records in the sets (158). The
+  first try also cost a clash as "key unknown": `library.key_step` answers None for both, so the cost asks
+  `_camelot` which it is. Four weightings were measured before one was kept (`KEY_CLASH`, `STYLE_WEIGHT`); a
+  lower genre weight let a hip-hop set wander into drum & bass for the sake of its keys.
+- **The live search takes the first place that locks; judged, the first is often not the best.** Over the 202
+  blends of the 16 sets built on 12 Dec, the live order would have chosen the judged search's place 78 times.
+  It left more than 30 s of the outgoing's music unheard in 56 blends (judged: 21) and skipped more than 30 s
+  of the incoming in 59 (41); the median judged score went from 2.75 to 3.39. Nothing in the live search is
+  wrong: it has ten seconds, and the set can be planned for as long as it takes (`set_script`: twelve minutes for
+  the 16 sets' 203 blends, every candidate place measured and the best three of each rendered, on six workers).
 - **A set's own choice of partner comes from measured locks.** 163 of 347 records had no measured partner in
   October because the check refused good pairs; a gap in the graph is more often the check than the records.
 
@@ -213,7 +227,9 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
 
 - **Nothing has been judged by ear since the 2 Dec rebuild**, and the stems not at all. The numbers above are what
   could be measured.
-- The set builder and the live pick do not read the stems: a pair is still chosen without knowing who sings where.
+- The set walk and the live pick do not read the stems: a pair is still chosen without knowing who sings where.
+  The stored plans do read them, to choose *where* in a chosen pair the blend goes.
+- The stored plans' judgment (`set_script.judge`, `audition`) is measured, not heard by a person.
 - Echo-outs are the fallback for a pair that locks nowhere; they are never a substitute for a better pair.
 - Beat This! (above) for records without a fixed tempo.
 - Musical judgment itself (#402): a lock only says it can be done, not that it should be.

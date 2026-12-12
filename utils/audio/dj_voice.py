@@ -82,6 +82,10 @@ def planned(plan, nxt_title: str) -> str:
             s += " " + _pick(["the swap lands where this one falls into its last breakdown — the new groove instead of the lull.",
                               "leaving this one at its last breakdown; the new bassline picks the floor up there.",
                               "no waiting through the breakdown: the new one takes the low end as this one lets go of it."])
+        if "planned ahead" in (plan.check or ""):
+            s += " " + _pick(["planned this one before the set started: every place the two lock, measured, and this one won.",
+                              "worked out ahead of time, out of every spot these two lock in.",
+                              "this one was chosen before the set began. it beat every other place they line up."])
         if "moved" in (plan.check or ""):
             raw = plan.check.rsplit("moved", 1)[-1].strip().split(" ")[0]
             try:

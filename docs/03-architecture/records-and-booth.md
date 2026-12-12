@@ -190,10 +190,15 @@ the available section evidence provides a coherent handoff.
 The set arc carries recent coarse roles (settle, groove, lift, peak, breath and
 release). It softly spaces repeated peaks, rewards a breathing space after a
 peak, and allows a peak after a build or breath; it is not a monotonic BPM ramp
-or a fixed warm-up/build/peak template. Candidate ranking first compares this
-profile/context preference, then uses the existing blend/key/style/agreement/
-artist/stretch ranking. All candidates being ranked are still measured graph
-edges. Missing profiles are neutral and preserve the existing ranking.
+or a fixed warm-up/build/peak template. Candidate ranking sums, on one scale,
+this profile/context preference, the step away from the set's kind of music
+(`STYLE_WEIGHT`), and the step's flow (`setlist.flow_cost`): the key as key sync
+will play it (in key, in key after a semitone, clashing even then, unknown), the
+stretch past 2.5%, a jump to half or double time, and the measured blend length.
+The existing blend/key/style/agreement/artist/stretch ranking breaks ties. Ranked
+behind the preference instead, key and tempo decided almost nothing (half the
+saved sets' steps clashed in key; see the tried file). All candidates being ranked
+are still measured graph edges. Missing profiles are neutral.
 
 `graph.json` stores a `set_plans` trace for selected transitions. Each entry
 keeps `technical` facts (measured lock, beat count, cue/back, ratio and
@@ -207,11 +212,49 @@ This is the first cached-profile preference layer, not a complete live
 "wait for the next phrase" execution policy. In particular, a defer label only
 reorders available measured choices; when the graph has no alternative, the
 set builder retains the least-bad measured path. The records' voices
-(`stems`) are not read here, and there is no human-confirmed taste model. Bounded listener-directed next-pick
+(`stems`) are not read by the walk (the stored plans read them, below), and
+there is no human-confirmed taste model. Bounded listener-directed next-pick
 preferences are implemented separately under [#407](https://github.com/Ekco-S64QTN6/Kaiacord/issues/407).
 Unit tests prove deterministic policy behavior on fixtures, not audible
 improvement. Real-crate full-set listening and independent assessment remain
 mandatory ([the roadmap](../ROADMAP.md#records-music-records)).
+
+### Blends planned ahead of time (`set_script`)
+
+A saved set is replayed, not improvised: every blend between two of its records
+is planned before the set is played, by `utils/audio/set_script.py` in the niced
+`records_graph.py` process (each `--apply` ends with it; `--scripts-only` runs only
+it; the bot starts one when a set has blends not yet planned).
+
+- **Every place, not the first.** `candidates` measures each place the live search
+  would try, and more: each blend length the setting allows (never the quick
+  ones, which are for records somebody asked for), the bass swap at the outgoing's
+  outro or last breakdown, the last phrase before its music ends and up to five
+  phrases earlier, the incoming cued at each phrase. Every one that locks is kept.
+- **Judged** (`judge`): agreement and kicks together, the blend length asked for,
+  how much of either record goes unheard (past eight seconds, a point each further
+  30 s), a swap at the outro or breakdown, and, where the records are separated,
+  `stems.arrange`'s reading: an old voice cut on the bar or a new one coming in on
+  it costs, melodies that agree earn.
+- **Heard** (`audition`): the best three are rendered through `Deck` and
+  `CrossfadeSource`, replaying the plan exactly as the set will, with her hands,
+  key sync and stems; a dip of more than 3 dB below the quieter record, a rise of
+  more than 2 dB over the louder, or the low end up 3 dB (two basslines) costs.
+- **Kept** in `memory/records/set_scripts.json` per pair, with both records' audio
+  identity, the blend length, the key shifts key sync will play them at and
+  whether they were separated. A pair whose records change, are separated later,
+  or move key in a rebuilt set is planned again; a pair nothing locks is noted so
+  it is not tried again, and is searched live.
+- **Replayed** (`set_script.lookup`, `CrossfadeSource.scripted`): at the end of a
+  record, when the pair coming up has a stored plan for these files at the mixer's
+  blend length, with no cue set at the booth and the pitch fader at zero. Its times
+  are the outgoing's own seconds, scaled (with the incoming's stretch) to the tempo
+  the record is playing at when it is mixed out. The mixer plans early enough for
+  it (`Deck.script_start`) and waits up to four seconds for the incoming's decoder
+  before searching live instead. A skip, a record asked for that the plan cues past
+  its first eight bars, a record loaded by hand, or a changed blend length is
+  searched live as before. Replayed plans are journalled `"scripted": true`, say
+  "planned ahead" in their check, and she says so in the booth.
 
 ### Records-mode listener direction (#407)
 
