@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 6 December 2026 (evening). This page is the tracker: the GitHub
+What is open, and the call on each. Updated 12 December 2026. This page is the tracker: the GitHub
 issues it used to point at are closed, and what was left of each is written here.
 
 Each item carries a decision: **Yes** (to build), **Watch** (measure before building), **Owner's
@@ -10,7 +10,10 @@ call**, or **No** (researched and declined, with the reason). Closed work is in 
 
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
-| **Twitch chat** | Built 12 December: Kaia in one channel's chat as her own account, reading over EventSub and sending through the chat API, answering whoever names her through the same pipeline as Discord, paced per person, between any two replies and per hour (`twitch.*`). She signs in once with a device code (`twitch_login.py`); no password or cookie. Setup is in `docs/02-user-guide/social-media.md`. | — | Waits on the owner: an app's client ID and one sign-in |
+| **Her replies trained under her real prompt** | Built 12 December (see *Her fine-tune*): each reply in the dataset gets the prompt her pipeline builds for the message she answered, and the trainer fits a 9,000-token prompt on the 12 GB card. | a night of GPU | Waits on the owner: the bot stopped for the run, then a replay against stock |
+
+**Twitch chat** is live since 12 December: Kaia answers in ekcothewizard's chat as kaiakuroshi, through the same
+pipeline as Discord (`twitch.*`; setup in `docs/02-user-guide/social-media.md`).
 
 ## Records (`!music records`)
 
@@ -220,7 +223,7 @@ Her replies are on stock `gemma3:12b` (`models.replies`) since 12 December. `kai
 
 | Item | What | Call |
 |:--|:--|:--|
-| **Training on her real prompt** | An adapter learns length and register under the prompt it is trained with; hers is ~9,400 tokens at serving and one paragraph in training. A 12 GB card cannot train at that length. | Open, no plan |
+| **Training on her real prompt** | An adapter learns length and register under the prompt it is trained with; hers is ~9,400 tokens at serving and one paragraph in training, and the targets carried no history (one exchange each against fourteen turns at serving). Under the short prompt the adapters wrote their training data's lengths; under hers, shorter than stock. Built 12 December: `01h_serving_prompts.py` rebuilds every reply's prompt through the replay sandbox (991 of 1,006; median 9,052 tokens, longest 19,801) and `03b_train_serving.py` trains under it: the prompt goes through the current weights with no gradient, the reply with gradient against its keys and values, the same loss as the whole sequence. Full backprop through the prompt was what a 12 GB card could not hold, and at the last run's speed would have taken about 21 hours an epoch. `scripts/run_finetune.sh --serving` runs it. | Waits on a GPU night: `03b_train_serving.py --probe` first (seconds and memory on the longest prompts), then one epoch, then replay against stock |
 | **False corrections in the data** | Exchanges where she holds a known fact against a wrong correction, so the next adapter learns it (see *False corrections* above). | With the next retrain |
 
 ## Aethelgard

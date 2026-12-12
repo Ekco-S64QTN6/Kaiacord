@@ -1,0 +1,288 @@
+"""Training her reply under the prompt it is served with.
+
+`finetune/serving.py` renders what Ollama renders and computes the loss of a
+reply with her whole prompt in front of it on a 12 GB card; `01_convert_logs.py`
+records where each reply came from and `01h_serving_prompts.py` rebuilds its
+prompt from that. These pin the pieces a GPU run cannot check for itself: that
+the text trained on is the text served, and that the two-pass loss is the full
+sequence's loss.
+"""
+import datetime
+import hashlib
+import importlib.util
+import pathlib
+import re
+import sys
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[3]
+FT = REPO / "finetune"
+sys.path.insert(0, str(FT))
+
+import serving  # noqa: E402
+
+
+def _load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, FT / filename)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# ── the text ──────────────────────────────────────────────────────────
+
+def test_every_system_message_goes_into_the_first_user_turn():
+    text = serving.render([
+        {"role": "system", "content": "persona"},
+        {"role": "assistant", "content": "earlier line"},
+        {"role": "user", "content": "Ekco: hi"},
+        {"role": "system", "content": "a note"},
+        {"role": "assistant", "content": "hey."},
+        {"role": "user", "content": "Ekco: and?"},
+    ])
+    assert text == ("<start_of_turn>model\nearlier line<end_of_turn>\n"
+                    "<start_of_turn>user\npersona\n\na note\n\nEkco: hi<end_of_turn>\n"
+                    "<start_of_turn>model\nhey.<end_of_turn>\n"
+                    "<start_of_turn>user\nEkco: and?<end_of_turn>\n<start_of_turn>model\n")
+
+
+def test_a_conversation_ending_on_her_turn_is_left_open_and_no_system_falls_back():
+    text = serving.render([{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hey"}],
+                          default_system="short")
+    assert text == "<start_of_turn>user\nshort\n\nhi<end_of_turn>\n<start_of_turn>model\nhey"
+
+
+def test_render_matches_the_tokenizers_template_where_both_apply():
+    """One system message, first: the trainer's old rendering and the Modelfile agree (27 Sept)."""
+    q = pytest.importorskip("kaia_quality")
+    tok = q.tokenizer()
+    if tok is None:
+        pytest.skip("no local Gemma 3 tokenizer")
+    msgs = [{"role": "system", "content": "persona"}, {"role": "user", "content": "one"},
+            {"role": "assistant", "content": "two"}, {"role": "user", "content": "three"}]
+    hf = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+    assert hf == serving.BOS + serving.render(msgs)
+
+
+def test_the_modelfile_template_is_the_one_render_mirrors():
+    """`render` is the TEMPLATE in Python. Change the template and this fails:
+    change `render` to match it (and its tests), then the pin."""
+    tmpl = re.search(r'TEMPLATE """(.*?)"""', (FT / "Modelfile").read_text(encoding="utf-8"), re.S).group(1)
+    assert hashlib.sha256(tmpl.encode()).hexdigest()[:16] == "a61ce9fb40b01739"
+
+
+def test_an_example_ends_on_her_reply():
+    with pytest.raises(ValueError):
+        serving.split([{"role": "user", "content": "hi"}])
+    with pytest.raises(ValueError):
+        serving.split([{"role": "assistant", "content": "a"}, {"role": "assistant", "content": "b"}])
+    prompt, reply = serving.split([{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hey"}])
+    assert prompt == [{"role": "user", "content": "hi"}] and reply == "hey"
+
+
+def test_the_prompt_and_the_reply_are_tokenized_apart():
+    q = pytest.importorskip("kaia_quality")
+    tok = q.tokenizer()
+    if tok is None:
+        pytest.skip("no local Gemma 3 tokenizer")
+    context, target = serving.encode(tok, [{"role": "system", "content": "persona"},
+                                           {"role": "user", "content": "hi"},
+                                           {"role": "assistant", "content": " hey there \n"}])
+    assert context[0] == tok.bos_token_id and context.count(tok.bos_token_id) == 1
+    assert tok.decode(context).endswith("<start_of_turn>model\n")
+    assert tok.decode(target) == "hey there<end_of_turn>"
+
+
+# ── the loss ──────────────────────────────────────────────────────────
+
+def _tiny(kind):
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    peft = pytest.importorskip("peft")
+    torch.manual_seed(0)
+    text = dict(vocab_size=300, hidden_size=64, intermediate_size=128, num_hidden_layers=6,
+                num_attention_heads=4, num_key_value_heads=2, head_dim=16, sliding_window=8,
+                max_position_embeddings=512, query_pre_attn_scalar=16)
+    if kind == "causal":
+        model = transformers.Gemma3ForCausalLM(transformers.Gemma3TextConfig(**text, attn_implementation="sdpa"))
+    else:
+        model = transformers.Gemma3ForConditionalGeneration(transformers.Gemma3Config(
+            text_config=transformers.Gemma3TextConfig(**text),
+            vision_config=transformers.SiglipVisionConfig(hidden_size=32, intermediate_size=64, num_hidden_layers=1,
+                                                          num_attention_heads=2, image_size=28, patch_size=14),
+            mm_tokens_per_image=4, image_token_index=299, boi_token_index=297, eoi_token_index=298,
+            attn_implementation="sdpa"))
+    model = peft.get_peft_model(model, peft.LoraConfig(
+        r=4, lora_alpha=8, lora_dropout=0.0, init_lora_weights=False,
+        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
+    model.train()
+    context = torch.randint(5, 250, (41,)).tolist()   # longer than the sliding window, and not a chunk multiple
+    target = torch.randint(5, 250, (13,)).tolist()
+    return torch, model, context, target
+
+
+def _whole_sequence_loss(torch, model, context, target):
+    ids = torch.tensor([context + target])
+    labels = ids.clone()
+    labels[:, :len(context)] = -100
+    extra = {"token_type_ids": torch.zeros_like(ids)} if hasattr(model.config, "vision_config") else {}
+    return model(input_ids=ids, labels=labels, **extra).loss
+
+
+@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+@pytest.mark.parametrize("chunk", [7, 2048])
+@pytest.mark.parametrize("checkpoint", [False, True])
+@pytest.mark.parametrize("loss_slice", [5, 64])
+def test_the_reply_loss_is_the_whole_sequences_loss(kind, chunk, checkpoint, loss_slice, monkeypatch):
+    monkeypatch.setattr(serving, "LOSS_SLICE", loss_slice)
+    torch, model, context, target = _tiny(kind)
+    whole = _whole_sequence_loss(torch, model, context, target).item()
+    two_pass = serving.reply_loss(model, context, target, chunk=chunk, checkpoint=checkpoint).item()
+    assert two_pass == pytest.approx(whole, abs=1e-5)
+
+
+@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+def test_a_recomputed_layer_reads_the_prompt_once(kind):
+    """Checkpointing recomputes each layer for backprop; a cache that appended
+    on every update would show the recomputed layer the reply twice."""
+    torch, model, context, target = _tiny(kind)
+    grads = {}
+    for checkpoint in (False, True):
+        model.zero_grad()
+        serving.reply_loss(model, context, target, chunk=7, checkpoint=checkpoint).backward()
+        grads[checkpoint] = {n: p.grad.clone() for n, p in model.named_parameters()
+                             if p.requires_grad and p.grad is not None}
+    assert grads[True] and grads[True].keys() == grads[False].keys()
+    assert all(g.abs().sum() > 0 for g in grads[True].values())
+    for name, g in grads[False].items():
+        assert torch.equal(g, grads[True][name]), name
+
+
+def test_transformers_checkpointing_is_refused():
+    """It drops past_key_values in training: the reply would be trained with no prompt."""
+    torch, model, context, target = _tiny("causal")
+    model.base_model.model.gradient_checkpointing_enable()
+    with pytest.raises(RuntimeError, match="drops the prompt"):
+        serving.reply_loss(model, context, target)
+
+
+# ── where each reply came from ────────────────────────────────────────
+
+LOG = """---
+title: Interactions 2026-09-20
+---
+
+[2026-09-20 10:00:00] Ekco: morning. did the patch land?
+[2026-09-20 10:00:30] Kaia: it did. the retry header is fixed and the queue drained overnight.
+[2026-09-20 10:01:00] Ekco: nice, anything else broken?
+[2026-09-20 10:01:20] Kaia: the backup job still runs at noon, which is when everyone's on. i'd move it.
+"""
+
+
+def test_every_reply_carries_the_line_it_answered(tmp_path, monkeypatch):
+    builder = _load("ft_builder_serving_test", "01_convert_logs.py")
+    import kaia_quality as q
+    (tmp_path / "Ekco_1").mkdir()
+    (tmp_path / "Ekco_1" / "interactions_20260920.md").write_text(LOG, encoding="utf-8")
+    monkeypatch.setattr(builder, "LOGS_DIR", tmp_path)
+    monkeypatch.setattr(builder, "CRAFTED_FILE", tmp_path / "crafted.jsonl")
+    monkeypatch.setattr(builder, "EVAL_SHARE", 0)
+    monkeypatch.setattr(q, "REVIEW_FILE", tmp_path / "review.jsonl")
+    train, _evaluation, _ = builder.build()
+    logged = [r for r in train if r["sources"] and "folder" in (r["sources"][0] or {})]
+    assert logged
+    for r in train:
+        assert len(r["sources"]) == sum(1 for m in r["messages"] if m["role"] == "assistant")
+    assert logged[0]["sources"][0] == {"folder": "Ekco_1", "file": "interactions_20260920.md",
+                                       "at": "2026-09-20 10:00:00", "user": "Ekco"}
+    assert [s["identity"] for r in train for s in r["sources"] if "identity" in s] == list(range(len(builder.IDENTITY)))
+
+
+def test_a_logged_reply_gets_its_line_and_the_turns_before_it(tmp_path):
+    sp = _load("ft_serving_prompts_test", "01h_serving_prompts.py")
+    rt = sp._replay()
+    (tmp_path / "Ekco_1").mkdir()
+    (tmp_path / "Ekco_1" / "interactions_202609_archive.md").write_text(LOG, encoding="utf-8")
+    # The daily file was compacted into the month's archive after the build: the line is still found.
+    row = sp.logged_row(rt, tmp_path, {"folder": "Ekco_1", "file": "interactions_20260920.md",
+                                       "at": "2026-09-20 10:01:00", "user": "Ekco"})
+    assert row["text"] == "nice, anything else broken?" and row["user"] == "Ekco"
+    assert [t[2] for t in row["prior"]] == ["Ekco", "Kaia"]
+    assert sp.logged_row(rt, tmp_path, {"folder": "Ekco_1", "file": "x.md", "at": "2026-09-20 11:00:00",
+                                        "user": "Ekco"}) is None
+
+
+def test_a_written_conversation_is_put_to_her_by_a_host_in_order():
+    sp = _load("ft_serving_prompts_test2", "01h_serving_prompts.py")
+    when = datetime.datetime(2026, 12, 12, 15, 0, 0)
+    row = sp.written_row(None, ("Ekco_1", "Ekco"), "and the tank?", [("how's pixel?", "asleep.")], when)
+    assert row["text"] == "and the tank?" and row["folder"] == "Ekco_1"
+    assert [(t[2], t[3]) for t in row["prior"]] == [("Ekco", "how's pixel?"), ("Kaia", "asleep.")]
+    stamps = [f"{t[0]} {t[1]}" for t in row["prior"]] + [f"{row['date']} {row['time']}"]
+    assert stamps == sorted(stamps) and stamps[-1] == "2026-12-12 15:00:00"
+
+
+def test_a_reply_already_in_its_prompt_is_noticed():
+    sp = _load("ft_serving_prompts_test3", "01h_serving_prompts.py")
+    reply = "the backup job still runs at noon, which is when everyone's on. i'd move it to the night."
+    assert sp.reply_in_prompt([{"role": "system", "content": "retrieved:\n" + reply.upper()}], reply)
+    assert not sp.reply_in_prompt([{"role": "system", "content": "something else entirely"}], reply)
+    assert not sp.reply_in_prompt([{"role": "system", "content": "ok."}], "ok.")
+
+
+# ── the trainer, end to end on a tiny model ───────────────────────────
+
+class _CharTokenizer:
+    """Enough of a tokenizer for the trainer: one id per character, under the tiny vocabulary."""
+    bos_token_id = 1
+
+    def encode(self, text, add_special_tokens=False):
+        ids = [1] if text.startswith(serving.BOS) else []
+        return ids + [5 + (ord(c) % 240) for c in text.removeprefix(serving.BOS)]
+
+    def save_pretrained(self, path):
+        (pathlib.Path(path) / "tokenizer.txt").write_text("char tokenizer", encoding="utf-8")
+
+
+def _serving_rows(n, tag):
+    import json
+    return "".join(json.dumps({"key": f"{tag}{i}", "messages": [
+        {"role": "system", "content": "persona " * 3},
+        {"role": "user", "content": f"Ekco: message {i}"},
+        {"role": "assistant", "content": f"reply number {i}, short."}]}) + "\n" for i in range(n))
+
+
+def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatch):
+    torch, model, _c, _t = _tiny("multimodal")
+    trainer = _load("ft_trainer_serving_test", "03b_train_serving.py")
+    (tmp_path / "train.jsonl").write_text(_serving_rows(10, "t"), encoding="utf-8")
+    (tmp_path / "eval.jsonl").write_text(_serving_rows(3, "e"), encoding="utf-8")
+    monkeypatch.setattr(trainer, "TRAIN_FILE", tmp_path / "train.jsonl")
+    monkeypatch.setattr(trainer, "EVAL_FILE", tmp_path / "eval.jsonl")
+    monkeypatch.setattr(trainer, "CHECKPOINT_DIR", tmp_path / "ckpt")
+    monkeypatch.setattr(trainer, "OUTPUT_DIR", tmp_path / "out")
+    monkeypatch.setattr(trainer, "load_model", lambda alpha=32: (model, _CharTokenizer()))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *_: (20 * 2**30, 24 * 2**30))
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda *_: 0)
+    bnb = pytest.importorskip("bitsandbytes")
+    monkeypatch.setattr(bnb.optim, "AdamW8bit", torch.optim.AdamW)
+
+    def run(*argv):
+        monkeypatch.setattr(sys, "argv", ["03b_train_serving.py", *argv])
+        return trainer.main()
+
+    before = {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad}
+    assert run("--epochs", "1", "--save-every", "2", "--eval-limit", "2") == 0
+    import json
+    state = json.loads((tmp_path / "ckpt" / "state.json").read_text())
+    assert state["step"] == 3 and [e[0] for e in state["eval"]] == [2, 3]
+    assert (tmp_path / "ckpt" / "step-2" / "adapter_model.safetensors").exists()
+    record = json.loads((tmp_path / "out" / "run.json").read_text())
+    assert record["steps"] == 3 and record["dataset"]["train_replies"] == 10
+    assert any(not torch.equal(before[n], p) for n, p in model.named_parameters() if p.requires_grad)
+    # A second run refuses to start on the first one's checkpoints; --resume at the last step has nothing left.
+    assert run("--epochs", "1") == 1
+    assert run("--epochs", "1", "--resume") == 0

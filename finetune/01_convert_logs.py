@@ -33,6 +33,11 @@ How an example is made:
   gate refuses (keyed by the reply as the live filters deliver it) brings it in.
 * **Split by conversation.** A session goes wholly to train or wholly to eval,
   by a stable hash, so eval never scores an exchange the model trained on.
+* **Where each target came from.** A row's `sources` lists, for each of her
+  replies in it, the log line she answered (folder, file, time, speaker), the
+  hand-written conversation and turn, or the identity answer. It is what
+  `01h_serving_prompts.py` rebuilds her real prompt from; the trainer reads
+  only `messages`.
 
 The audit's corrections (`memory/log_corrections.jsonl`) are already in the
 logs — the audit rewrote the turns in place — so they arrive here with the
@@ -101,6 +106,16 @@ class Turn:
     role: str            # "user" or "assistant"
     content: str
     ts: datetime | None
+    speaker: str = ""    # the name on the log line (the last line's, once merged)
+
+
+class Exchange(tuple):
+    """(the message, her reply), unpacking as a pair, with where it came from."""
+
+    def __new__(cls, user: str, target: str, source: dict | None = None):
+        self = super().__new__(cls, (user, target))
+        self.source = source
+        return self
 
 
 def parse_turns(text: str) -> list[Turn]:
@@ -111,7 +126,8 @@ def parse_turns(text: str) -> list[Turn]:
         m = _TIMESTAMPED.match(line.strip())
         if m:
             role = "assistant" if m.group(2).strip().lower() == "kaia" else "user"
-            turns.append(Turn(role, m.group(3), datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")))
+            turns.append(Turn(role, m.group(3), datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"),
+                              m.group(2).strip()))
             continue
         m = _LEGACY.match(line.strip())
         if m:
@@ -146,8 +162,9 @@ def sessions(turns: list[Turn]) -> list[list[Turn]]:
                          and (t.ts - m[-1].ts).total_seconds() > MERGE_GAP_S)
                 m[-1].content = t.content if stale else (m[-1].content + "\n" + t.content).strip()
                 m[-1].ts = t.ts or m[-1].ts
+                m[-1].speaker = t.speaker or m[-1].speaker
             else:
-                m.append(Turn(t.role, t.content, t.ts))
+                m.append(Turn(t.role, t.content, t.ts, t.speaker))
         merged.append(m)
     return merged
 
@@ -231,6 +248,19 @@ def render(window: list[tuple[str, str]]) -> list[dict]:
     for user, kaia in window:
         msgs += [{"role": "user", "content": user}, {"role": "assistant", "content": kaia}]
     return msgs
+
+
+def row(window: list[tuple[str, str]]) -> dict:
+    """A dataset row: the messages trained on, and where each reply in them came from."""
+    return {"messages": render(window), "sources": [getattr(ex, "source", None) for ex in window]}
+
+
+def log_source(path: Path, turn: Turn) -> dict | None:
+    """The log line a reply answered, or None for a legacy line with no time on it."""
+    if not turn.ts:
+        return None
+    return {"folder": path.parent.name, "file": path.name,
+            "at": turn.ts.strftime("%Y-%m-%d %H:%M:%S"), "user": turn.speaker}
 
 
 def cap_person_share(windows_in: list[tuple[str, str, list]], reviewed: set[str],
@@ -337,13 +367,14 @@ def build(reviewed_only: bool = False) -> tuple[list[dict], list[dict], dict]:
                     continue
                 exact.add(target.lower())
                 near.add(target)
+                exchange = Exchange(user, target, log_source(path, u))
                 if alone:
                     if run:
                         runs.append(run)
-                    runs.append([(user, target)])
+                    runs.append([exchange])
                     run = []
                     continue
-                run.append((user, target))
+                run.append(exchange)
             if run:
                 runs.append(run)
 
@@ -352,20 +383,20 @@ def build(reviewed_only: bool = False) -> tuple[list[dict], list[dict], dict]:
                 ws = windows(r)
                 for w_idx, w in enumerate(ws):
                     if held_out:
-                        evaluation.append({"messages": render(w)})
+                        evaluation.append(row(w))
                         stats["targets_eval"] += len(w)
                     else:
                         train_windows.append((person, f"{session_id}/{r_idx}/{w_idx}", w))
                 stats["dropped_over_token_window"] += len(r) - sum(len(w) for w in ws)
 
     for person, _wid, w in cap_person_share(train_windows, reviewed_targets, stats):
-        train.append({"messages": render(w)})
+        train.append(row(w))
         stats["targets_train"] += len(w)
         per_person[person] += len(w)
 
     for n, convo in enumerate(crafted()):
         exchanges, why = [], None
-        for user, answer in convo:
+        for t_idx, (user, answer) in enumerate(convo):
             cleaned, why = q.clean_target(answer)
             if cleaned is None or cleaned != answer.strip():
                 why = why if cleaned is None else "changed_by_filters"
@@ -373,7 +404,7 @@ def build(reviewed_only: bool = False) -> tuple[list[dict], list[dict], dict]:
             if answer.lower() in exact or near.seen(answer):
                 why = "duplicate"
                 break
-            exchanges.append((user, answer))
+            exchanges.append(Exchange(user, answer, {"crafted": n, "turn": t_idx}))
         if len(exchanges) != len(convo):
             stats[f"dropped_crafted_{why}"] += len(convo)
             continue
@@ -382,14 +413,12 @@ def build(reviewed_only: bool = False) -> tuple[list[dict], list[dict], dict]:
             near.add(answer)
         held_out = zlib.crc32(f"crafted#{n}#{convo[0][0]}".encode()) % 100 < EVAL_SHARE
         for w in windows(exchanges):
-            (evaluation if held_out else train).append({"messages": render(w)})
+            (evaluation if held_out else train).append(row(w))
             stats["crafted_eval" if held_out else "crafted_train"] += len(w)
             stats["targets_eval" if held_out else "targets_train"] += len(w)
 
-    for prompt, answer in IDENTITY:
-        train.append({"messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                                   {"role": "user", "content": prompt},
-                                   {"role": "assistant", "content": answer}]})
+    for i, (prompt, answer) in enumerate(IDENTITY):
+        train.append(row([Exchange(prompt, answer, {"identity": i})]))
     stats["targets_train"] += len(IDENTITY)
     stats["identity_examples"] = len(IDENTITY)
 

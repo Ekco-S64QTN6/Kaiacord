@@ -24,8 +24,15 @@ BASELINE = (
 # Modules whose tests are intentionally named by behavior rather than filename.
 RELATED_TESTS = {
     **{f"finetune/{name}": ("tools/tests/unit/test_finetune_dataset.py",)
-       for name in ("kaia_quality.py", "01_convert_logs.py", "01f_check_dataset.py",
-                    "05c_evaluate_persona.py")},
+       for name in ("kaia_quality.py", "01f_check_dataset.py", "05c_evaluate_persona.py")},
+    # Loaded by path in the tests (they are scripts), so no import links them.
+    "finetune/01_convert_logs.py": ("tools/tests/unit/test_finetune_dataset.py",
+                                    "tools/tests/unit/test_finetune_serving.py"),
+    **{f"finetune/{name}": ("tools/tests/unit/test_finetune_serving.py",)
+       for name in ("serving.py", "01h_serving_prompts.py", "03b_train_serving.py")},
+    "finetune/Modelfile": ("tools/tests/unit/test_finetune_dataset.py", "tools/tests/unit/test_finetune_serving.py"),
+    "tools/maintenance/replay_turns.py": ("tools/tests/unit/test_replay_turns.py",
+                                          "tools/tests/unit/test_finetune_serving.py"),
     ".github/scripts/run_ci_tests.py": (
         "tools/tests/unit/test_ci_test_selection.py",
         "tools/tests/unit/test_ci_high_fan_in_coverage.py",

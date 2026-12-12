@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""03b_train_serving.py — train the persona LoRA under her real prompt.
+
+`03_train.py` trains each reply after a one-paragraph system prompt; she is
+served under 6,000–15,000 tokens of persona, retrieval, notes and history, and
+an adapter learns length and register from what comes before the reply. This
+trains on `serving_{train,eval}.jsonl` (`01h_serving_prompts.py`): each reply
+after the prompt her pipeline builds for the message she answered, rendered as
+the Modelfile renders it.
+
+On a 12 GB card the prompt is run through the current weights with no gradient
+and the reply with gradient against its keys and values (`serving.reply_loss`):
+the loss is the full sequence's, and a 9,000-token prompt costs one forward
+pass. No Unsloth here: its patched forward is not checked against a cached
+prompt, and transformers' own gradient checkpointing would drop the prompt.
+
+    venv/bin/python3 finetune/03b_train_serving.py --probe        # seconds and memory on the longest prompts
+    venv/bin/python3 finetune/03b_train_serving.py --epochs 1     # train; an adapter at each save
+    venv/bin/python3 finetune/03b_train_serving.py --resume       # continue an interrupted run
+
+Wants the GPU to itself: stop the bot and unload Ollama's models first. The
+adapter goes to `output/kaia_lora_serving/` (and `checkpoints_serving/`), in the
+layout `04_merge_export.py --adapter <dir>` merges. Choose one by replay
+(`tools/maintenance/replay_turns.py`), not by eval loss.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import random
+import sys
+import time
+from pathlib import Path
+
+os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import serving  # noqa: E402
+
+MODEL_NAME = "unsloth/gemma-3-12b-it-bnb-4bit"
+TRAIN_FILE = HERE / "dataset" / "serving_train.jsonl"
+EVAL_FILE = HERE / "dataset" / "serving_eval.jsonl"
+CHECKPOINT_DIR = HERE / "checkpoints_serving"
+OUTPUT_DIR = HERE / "output" / "kaia_lora_serving"
+
+# The served adapter's settings (03_train.py says why), and its layout: the same
+# module names, so the merge treats both alike.
+LORA_R = 16
+LORA_ALPHA = 32
+LORA_TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+LEARNING_RATE = 2e-4
+GRAD_ACCUM = 4
+WARMUP_RATIO = 0.05
+WEIGHT_DECAY = 0.01
+MAX_GRAD_NORM = 1.0
+#: A prompt longer than her context window is not one she is ever served.
+MAX_CONTEXT = 32768
+#: Tokens a prefill chunk runs at once: bounds the activations of the no-gradient pass.
+PREFILL_CHUNK = 2048
+#: Free GPU memory below which a run would die on its first long prompt.
+MIN_FREE_GB = 10.5
+SEED = 42
+
+
+def load_rows(path: Path, tokenizer, max_context: int) -> tuple[list[dict], int]:
+    rows, skipped = [], 0
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        context, target = serving.encode(tokenizer, row["messages"])
+        if len(context) > max_context:
+            skipped += 1
+            continue
+        rows.append({"key": row.get("key"), "context": context, "target": target})
+    return rows, skipped
+
+
+def sha(path: Path) -> str | None:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.exists() else None
+
+
+def load_model(alpha: int = LORA_ALPHA):
+    import torch
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForImageTextToText, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, local_files_only=True)
+    model = AutoModelForImageTextToText.from_pretrained(
+        MODEL_NAME, local_files_only=True, device_map={"": 0}, dtype=torch.bfloat16,
+        attn_implementation="sdpa")
+    model.config.use_cache = True
+    for p in model.parameters():
+        p.requires_grad_(False)
+    model.enable_input_require_grads()
+    model = get_peft_model(model, LoraConfig(
+        r=LORA_R, lora_alpha=alpha, lora_dropout=0.0, bias="none",
+        target_modules=LORA_TARGET_MODULES, task_type="CAUSAL_LM"))
+    model.train()
+    return model, tokenizer
+
+
+def evaluate(model, rows: list[dict]) -> float:
+    """Token-weighted mean loss of her replies in `rows`."""
+    import torch
+    total, tokens = 0.0, 0
+    with torch.no_grad():
+        for r in rows:
+            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK, checkpoint=False)
+            total += loss.item() * len(r["target"])
+            tokens += len(r["target"])
+    return total / max(1, tokens)
+
+
+def probe(model, rows: list[dict], n: int) -> None:
+    """Seconds and peak memory of a training pass on the `n` longest prompts; nothing is saved."""
+    import torch
+    longest = sorted(rows, key=lambda r: len(r["context"]), reverse=True)[:n]
+    for r in longest:
+        torch.cuda.reset_peak_memory_stats()
+        torch.cuda.synchronize()
+        t = time.time()
+        try:
+            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK)
+            loss.backward()
+        except torch.cuda.OutOfMemoryError:
+            loss = None
+            model.zero_grad(set_to_none=True)
+            torch.cuda.empty_cache()
+            print(f"prompt {len(r['context']):6} + reply {len(r['target']):4} tokens: OUT OF MEMORY "
+                  f"(peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB); lower --max-context", flush=True)
+            continue
+        torch.cuda.synchronize()
+        model.zero_grad(set_to_none=True)
+        print(f"prompt {len(r['context']):6} + reply {len(r['target']):4} tokens: {time.time() - t:6.1f} s, "
+              f"peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB, loss {loss.item():.3f}", flush=True)
+    lengths = sorted(len(r["context"]) for r in rows)
+    print(f"{len(rows)} replies, prompt median {lengths[len(lengths) // 2]} tokens, longest {lengths[-1]}")
+
+
+def save_adapter(model, tokenizer, path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(str(path))
+    tokenizer.save_pretrained(str(path))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--probe", type=int, nargs="?", const=3, metavar="N",
+                    help="time a training pass on the N longest prompts (default 3) and stop")
+    ap.add_argument("--epochs", type=float, default=1.0, help="epochs to train (default 1)")
+    ap.add_argument("--lr", type=float, default=LEARNING_RATE)
+    ap.add_argument("--alpha", type=int, default=LORA_ALPHA, help=argparse.SUPPRESS)
+    ap.add_argument("--save-every", type=int, default=50, help="optimizer steps between saved adapters")
+    ap.add_argument("--eval-limit", type=int, default=40, help="eval replies scored at each save (fixed subset)")
+    ap.add_argument("--max-context", type=int, default=MAX_CONTEXT)
+    ap.add_argument("--resume", action="store_true", help="continue the run in checkpoints_serving/")
+    args = ap.parse_args()
+
+    for path in (TRAIN_FILE, EVAL_FILE):
+        if not path.exists():
+            print(f"ERROR: {path} not found. Build it: venv/bin/python3 finetune/01h_serving_prompts.py --apply")
+            return 1
+
+    import torch
+    if not torch.cuda.is_available():
+        print("ERROR: no CUDA device.")
+        return 1
+    free_gb = torch.cuda.mem_get_info(0)[0] / 2**30
+    if free_gb < MIN_FREE_GB:
+        print(f"ERROR: {free_gb:.1f} GB free on the GPU, {MIN_FREE_GB} needed. Stop the bot and unload "
+              "Ollama's models (`ollama stop <model>`), then run this again.")
+        return 1
+
+    model, tokenizer = load_model(args.alpha)
+    train, skipped_train = load_rows(TRAIN_FILE, tokenizer, args.max_context)
+    evaluation, skipped_eval = load_rows(EVAL_FILE, tokenizer, args.max_context)
+    print(f"train {len(train)} replies ({skipped_train} over {args.max_context} tokens skipped), "
+          f"eval {len(evaluation)} ({skipped_eval} skipped)", flush=True)
+    if args.probe:
+        probe(model, train, args.probe)
+        return 0
+
+    import bitsandbytes as bnb
+    from transformers import get_cosine_schedule_with_warmup
+
+    params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = bnb.optim.AdamW8bit(params, lr=args.lr, weight_decay=WEIGHT_DECAY)
+    steps_per_epoch = math.ceil(len(train) / GRAD_ACCUM)
+    total_steps = max(1, math.ceil(steps_per_epoch * args.epochs))
+    scheduler = get_cosine_schedule_with_warmup(optimizer, math.ceil(WARMUP_RATIO * total_steps), total_steps)
+    eval_rows = random.Random(SEED).sample(evaluation, min(args.eval_limit, len(evaluation)))
+
+    state = {"step": 0, "eval": [], "train_loss": [], "out_of_memory": []}
+    state_path = CHECKPOINT_DIR / "state.json"
+    if args.resume:
+        if not state_path.exists():
+            print(f"ERROR: nothing to resume in {CHECKPOINT_DIR}.")
+            return 1
+        state = json.loads(state_path.read_text())
+        if state.get("train_sha256") != sha(TRAIN_FILE):
+            print("ERROR: the checkpoint was trained on a different serving_train.jsonl.")
+            return 1
+        from peft import set_peft_model_state_dict
+        from safetensors.torch import load_file
+        last = CHECKPOINT_DIR / f"step-{state['step']}"
+        set_peft_model_state_dict(model, load_file(str(last / "adapter_model.safetensors")))
+        optimizer.load_state_dict(torch.load(last / "optimizer.pt", weights_only=False))
+        scheduler.load_state_dict(torch.load(last / "scheduler.pt", weights_only=False))
+        print(f"resuming at step {state['step']} of {total_steps}", flush=True)
+    elif CHECKPOINT_DIR.exists() and any(CHECKPOINT_DIR.iterdir()):
+        print(f"ERROR: {CHECKPOINT_DIR} holds an earlier run. Pass --resume, or delete it to start fresh.")
+        return 1
+    state["train_sha256"], state["eval_sha256"] = sha(TRAIN_FILE), sha(EVAL_FILE)
+
+    # One fixed order per epoch, so a resumed run takes the same replies next.
+    order = []
+    epoch = 0
+    while len(order) < total_steps * GRAD_ACCUM:
+        idx = list(range(len(train)))
+        random.Random(SEED + epoch).shuffle(idx)
+        order += idx
+        epoch += 1
+
+    def save(step: int) -> None:
+        loss = evaluate(model, eval_rows)
+        state["eval"].append([step, loss])
+        where = CHECKPOINT_DIR / f"step-{step}"
+        save_adapter(model, tokenizer, where)
+        torch.save(optimizer.state_dict(), where / "optimizer.pt")
+        torch.save(scheduler.state_dict(), where / "scheduler.pt")
+        state["step"] = step
+        state_path.write_text(json.dumps(state, indent=1))
+        print(f"step {step}: eval loss {loss:.4f} ({len(eval_rows)} replies), adapter in {where}", flush=True)
+
+    CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
+    started, done = time.time(), 0
+    for step in range(state["step"] + 1, total_steps + 1):
+        skip = set(state.get("out_of_memory", []))
+        group = [r for r in (train[i] for i in order[(step - 1) * GRAD_ACCUM: step * GRAD_ACCUM])
+                 if r["key"] not in skip]
+        tokens = sum(len(r["target"]) for r in group)
+        step_loss, failed = 0.0, None
+        for r in group:
+            # Token-weighted over the step, as the trainer weighs a batch.
+            try:
+                loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK)
+                (loss * len(r["target"]) / tokens).backward()
+            except torch.cuda.OutOfMemoryError:
+                # A backward cut short leaves part of a gradient behind: the step's is dropped
+                # whole, and that reply is left out from here on.
+                failed = r
+                break
+            step_loss += loss.item() * len(r["target"]) / tokens
+        if failed is not None:
+            optimizer.zero_grad(set_to_none=True)
+            torch.cuda.empty_cache()
+            state["out_of_memory"].append(failed["key"])
+            print(f"step {step}: out of memory on a {len(failed['context'])}-token prompt; "
+                  "the step is skipped and that reply left out", flush=True)
+        elif group:
+            torch.nn.utils.clip_grad_norm_(params, MAX_GRAD_NORM)
+            optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+            state["train_loss"].append([step, step_loss])
+        scheduler.step()
+        done += len(group)
+        if step % 5 == 0 or step == total_steps:
+            rate = (time.time() - started) / max(1, done)
+            left = (total_steps - step) * GRAD_ACCUM * rate
+            print(f"step {step}/{total_steps} loss {step_loss:.4f} lr {scheduler.get_last_lr()[0]:.2e} "
+                  f"{rate:.1f} s/reply, ~{left / 3600:.1f} h left, peak {torch.cuda.max_memory_allocated() / 2**30:.2f} GB",
+                  flush=True)
+        if step % args.save_every == 0 or step == total_steps:
+            save(step)
+
+    save_adapter(model, tokenizer, OUTPUT_DIR)
+    best = min(state["eval"], key=lambda e: e[1]) if state["eval"] else None
+    record = {
+        "model": MODEL_NAME, "trainer": "03b_train_serving.py (prompt without gradient, reply with)",
+        "dataset": {"train_sha256": state["train_sha256"], "eval_sha256": state["eval_sha256"],
+                    "train_replies": len(train), "eval_replies": len(evaluation),
+                    "skipped_over_context": skipped_train + skipped_eval, "eval_scored": len(eval_rows)},
+        "lora": {"r": LORA_R, "alpha": args.alpha, "dropout": 0.0, "target_modules": LORA_TARGET_MODULES},
+        "training": {"learning_rate": args.lr, "epochs": args.epochs, "grad_accum": GRAD_ACCUM,
+                     "warmup_ratio": WARMUP_RATIO, "weight_decay": WEIGHT_DECAY, "max_grad_norm": MAX_GRAD_NORM,
+                     "max_context": args.max_context, "prefill_chunk": PREFILL_CHUNK, "seed": SEED},
+        "steps": total_steps, "eval_loss": state["eval"], "lowest_eval": best,
+        "left_out_out_of_memory": state.get("out_of_memory", []),
+        "train_loss": state["train_loss"],
+    }
+    (OUTPUT_DIR / "run.json").write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+    print(f"\nadapter: {OUTPUT_DIR} (run.json beside it); every save is in {CHECKPOINT_DIR}.")
+    print("Next: 04_merge_export.py --adapter <dir>, then replay it against stock before serving it.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

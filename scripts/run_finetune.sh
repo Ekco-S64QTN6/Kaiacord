@@ -7,6 +7,10 @@
 #     python finetune/01_convert_logs.py            # what a rebuild would keep, and why
 #     python finetune/01_convert_logs.py --apply
 #     python finetune/01g_review.py                 # optional: review targets by hand
+#
+# --serving trains each reply under her real prompt, rebuilt first with
+#     python finetune/01h_serving_prompts.py --apply
+# (03b_train_serving.py); without it, under the one-paragraph prompt (03_train.py).
 
 # -u catches an unset variable instead of expanding it to the empty string;
 # -o pipefail makes a failure anywhere in a pipeline fail the step.
@@ -15,6 +19,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)" || exit 1
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)" || exit 1
 cd "$PROJECT_ROOT" || { echo "Cannot enter project root: $PROJECT_ROOT" >&2; exit 1; }
+
+SERVING=0
+for arg in "$@"; do
+    case "$arg" in
+        --serving) SERVING=1 ;;
+        *) echo "unknown argument: $arg (the only one is --serving)" >&2; exit 2 ;;
+    esac
+done
 
 VENV="$PROJECT_ROOT/venv/bin/python3"
 if [[ -f "$VENV" ]]; then
@@ -41,6 +53,16 @@ if ! $PYTHON finetune/01f_check_dataset.py; then
     echo "Aborting: rebuild the dataset (python finetune/01_convert_logs.py --apply), then re-run."
     exit 1
 fi
+if (( SERVING )); then
+    # Rebuilt from an older dataset, the serving rows train replies it no longer holds.
+    for f in serving_train serving_eval; do
+        if [[ ! finetune/dataset/$f.jsonl -nt finetune/dataset/train.jsonl ]]; then
+            echo "Aborting: finetune/dataset/$f.jsonl is missing or older than train.jsonl;" \
+                 "run python finetune/01h_serving_prompts.py --apply." >&2
+            exit 1
+        fi
+    done
+fi
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -58,7 +80,13 @@ echo ""
 # ---------------------------------------------------------------------------
 echo ">>> Step 2/4: LoRA fine-tuning"
 echo "---------------------------------------------"
-$PYTHON finetune/03_train.py
+if (( SERVING )); then
+    $PYTHON finetune/03b_train_serving.py
+    ADAPTER=finetune/output/kaia_lora_serving
+else
+    $PYTHON finetune/03_train.py
+    ADAPTER=finetune/output/kaia_lora_adapter
+fi
 echo ""
 echo ">>> Training COMPLETE — proceeding to merge & export"
 echo ""
@@ -68,7 +96,7 @@ echo ""
 # ---------------------------------------------------------------------------
 echo ">>> Step 3/4: Merging adapter & exporting GGUF"
 echo "---------------------------------------------"
-$PYTHON finetune/04_merge_export.py
+$PYTHON finetune/04_merge_export.py --adapter "$ADAPTER"
 echo ""
 echo ">>> GGUF export COMPLETE"
 echo ""

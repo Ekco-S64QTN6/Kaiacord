@@ -514,8 +514,11 @@ def _exclude_later_logs(rag, cutoff: str, served: Optional[List[str]] = None) ->
     rag.retrieve = retrieve
 
 
-async def assemble(p, row: dict, text: str, served: Optional[List[str]] = None) -> List[dict]:
-    """The messages her pipeline would send for this turn (and, in `served`, the files retrieval gave it)."""
+async def assemble(p, row: dict, text: str, served: Optional[List[str]] = None, elsewhere: bool = True) -> List[dict]:
+    """The messages her pipeline would send for this turn (and, in `served`, the files retrieval gave it).
+
+    `elsewhere` puts the probes' lines said in other places that night (a DM, this channel's
+    number as a string) into channel memory; a prompt rebuilt for training goes without them."""
     from collections import deque
     from unittest.mock import MagicMock
     from utils.core.message_context import MessageContext
@@ -546,7 +549,7 @@ async def assemble(p, row: dict, text: str, served: Optional[List[str]] = None) 
         ctx.parent_context, ctx.replies_to_her = f"Kaia (replying to {row['user']}): {said}", True
         ctx.pointed_at = pointed_at(typed, ctx.parent_context, True)
     p.bot_state.channel_memory[CHANNEL] = deque(history, maxlen=p.config.max_memory_messages)
-    for where, said in ELSEWHERE:
+    for where, said in (ELSEWHERE if elsewhere else ()):
         turn = {"role": "user", "content": f"{row['user']}: {said}", "timestamp": when.timestamp() - 600}
         p.bot_state.channel_memory[str(CHANNEL) if where == "str" else CHANNEL + 1] = deque(
             [dict(turn, private=True) if where == "dm" else turn], maxlen=p.config.max_memory_messages)
