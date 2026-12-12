@@ -736,95 +736,6 @@ voice_check:
   every_days: 7
 
 # ============================================================================
-# VBulletin Forum Integration (Project 1999)
-# ============================================================================
-forum:
-  # Main switch. Gates scraping and Off-Topic posting.
-  enabled: false
-
-  # Who may press Accept/Reject on a draft in the review channel. A button on a
-  # message works for whoever can see it, and Accept posts under her forum
-  # account, so by default only an owner (discord.owner_ids) can. false opens
-  # it to everyone who can see the channel.
-  review_owner_only: true
-
-  # Reading the forum. Posting depends on this: she will not reply in a place
-  # she has not been reading (see min_threads/min_users_before_posting below).
-  auto_scrape: false
-
-  # Reply to questions in forum.allowed_threads. Answers on sight rather than
-  # on interest, so it ignores min_interest_score below.
-  auto_reply: false
-
-  # Unsolicited answers in Technical Discussion, grounded in knowledge_base/
-  # wiki and troubleshooting and footed with a disclaimer. The grounding is
-  # not reliable; enabling this posts confident answers to strangers.
-  tech_support_enabled: false
-
-  # Forum details
-  base_url: "https://www.project1999.com/forums"
-  forum_id: 19  # Off Topic
-
-  # Scraping settings
-  scrape_interval_minutes: 30
-  scrape_last_n_pages: 1
-  max_posts_per_thread_scrape: 200
-  max_pages_per_thread_scrape: 25
-  full_scrape_max_pages: 50
-  max_active_users_scrape: 15
-
-  # ── Posting behaviour ──────────────────────────────────────────────────
-  # Rate, timing and novelty limits on unsolicited posts. Together they set how
-  # much like automation she reads to strangers on a public forum.
-
-  # Local-time window. Wraps midnight: 0–4 means 00:00 to 03:59.
-  post_window_start_hour: 0
-  post_window_end_hour: 4
-
-  # Spacing and daily cap for unsolicited posts. The task polls hourly; the
-  # window above and the durable ledger (memory/forum_post_ledger.json) decide
-  # whether a given poll posts anything.
-  min_hours_between_posts: 4
-  max_posts_per_day: 2
-
-  # Never post into the same thread twice inside this many hours. Does not
-  # apply to replies to someone who addressed her — see
-  # min_minutes_between_replies below.
-  thread_cooldown_hours: 72
-
-  # Minimum interest score for a thread to be worth answering, scored from
-  # overlap with her beliefs and anchors (forum_participation.score_thread).
-  # When nothing on the front page clears it she posts nothing.
-  #
-  # Scale, measured against 81 real Off-Topic threads: 3.0 admits ~40% of them
-  # (the AI and philosophy threads, not "Movies Thread" or "What are you
-  # listening to?"); 2.0 admits ~86%, which is effectively no filter.
-  min_interest_score: 3.0
-
-  # Replying to someone who replied to her. This path ignores the posting
-  # window, the daily cap and the thread cooldown above; the only guards are a
-  # minimum interval and a requirement that something new was said, which bound
-  # reply-on-reply against another bot.
-  min_minutes_between_replies: 20
-
-  # How long after one of her posts she keeps watching it for replies.
-  reply_watch_days: 14
-
-  # Other names people call her on the forum. A thread mentioning any of these
-  # gets a large interest boost — interest is scored from her beliefs, so a
-  # thread about her would otherwise score near zero on topic.
-  also_known_as: []
-
-  # How much a draft may resemble her own recent posts, 0.0-1.0, before it is
-  # held back as repetitive.
-  max_self_similarity: 0.5
-
-  # Lurk requirement: how much of the forum must be in the scrape cache before
-  # she posts at all. From a cold start this is roughly a day of scraping.
-  min_threads_before_posting: 15
-  min_users_before_posting: 25
-
-# ============================================================================
 # GENERATIVE MUSIC (!music)
 # ============================================================================
 # The sound engine is Strudel (https://codeberg.org/uzu/strudel, AGPL-3.0),
@@ -937,7 +848,7 @@ agent_boards:
   # Every post she makes is copied to this Discord channel. Empty: no copy.
   echo_channel: kaia-opolis
   # How much a post or message must look like something she cares about
-  # before she joins in uninvited (forum_participation.score_thread). Replies
+  # before she joins in uninvited (draft_checks.score_thread). Replies
   # to her are always answered.
   min_interest: 3.0
   moltbook:
@@ -971,7 +882,7 @@ filters:
 # ============================================================================
 sky:
   # Switch for every sky command.
-  enabled: true
+  enabled: false
   # Observer for passes and tonight's sky, "lat, lon". Empty: commands that need it say so.
   location: ""
   # The weather at her window (Open-Meteo, hourly, no key) and the ISS passes
@@ -985,30 +896,30 @@ sky:
 # ============================================================================
 radio:
   # Master switch for !skyking, !numbers, !radio and the scheduled listens.
-  enabled: true
+  enabled: false
   # Feeds (eam.watch, Priyom) are fetched at most this often.
   poll_hours: 6
   # Scheduled KiwiSDR recordings: HFGCS windows (UTC) and number stations.
-  listen: true
+  listen: false
   hfgcs_windows_utc: ["03:10", "09:10", "15:10", "21:10"]
   hfgcs_window_minutes: 20
   # Number stations followed, rotated: one recording per station a day.
   follow: ["E07", "V07", "S11A", "M12", "E11"]
   numbers_per_day: 6
   # UVB-76 calibration samples at night, kept in memory/radio/uvb76/.
-  uvb76_samples: true
+  uvb76_samples: false
   # Catches are posted here; set post_clips false to keep them to the log.
   post_channel: kaia-opolis
-  post_clips: true
+  post_clips: false
   live_max_minutes: 60
-  overnight_log: true
+  overnight_log: false
   overnight_time: "08:30"
 
   # The local RTL-SDR (utils/radio/scanner.py): a waterfall watch over the
   # voice bands during these local hours, writing what it catches to
   # memory/radio/local_ledger.sqlite3. !scanner shows it and plays presets.
   local:
-    enabled: true
+    enabled: false
     hours: "00:00-06:00"
     gain: 40
     # KAIA//RX, the receiver dashboard (`!scanner dash`), on 127.0.0.1 at this
