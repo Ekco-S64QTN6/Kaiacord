@@ -405,3 +405,41 @@ def test_character_load_recovers_pending_housing_transaction_before_loading_shee
     assert json.loads(
         open(housing_transactions._journal_path("42"), encoding="utf-8").read()
     ) == {}
+
+
+def test_bulk_recovery_reads_journals_off_the_loop_and_in_order(monkeypatch, tmp_path):
+    """Every bulk character scan runs it: no file is read on the event loop, and a
+    journal ahead of a malformed one is still replayed before the scan fails closed."""
+    import threading
+    _isolate(monkeypatch, tmp_path)
+    sheet, home = _snapshots("plant_crop")
+    intended_sheet = copy.deepcopy(sheet)
+
+    async def fail_once(current):
+        raise OSError("injected character save failure")
+    monkeypatch.setattr(character_manager, "save", fail_once)
+    with pytest.raises(OSError, match="injected"):
+        asyncio.run(housing_transactions.commit_character_housing(sheet, home, action="plant_crop"))
+    from utils.core.atomic_write import write_atomic
+    first = housing_transactions._journal_path("42")
+    later = next(u for u in map(str, range(100, 200)) if housing_transactions._journal_path(u) > first)
+    write_atomic(housing_transactions._journal_path(later), json.dumps({"version": 1, "user_id": later}))
+
+    replayed = []
+
+    async def save_character(current):
+        replayed.append(copy.deepcopy(current))
+    monkeypatch.setattr(character_manager, "save", save_character)
+    opened_on = []
+    real_open = open
+
+    def watched_open(path, *a, **k):
+        if str(path).startswith(str(tmp_path / "journals")):
+            opened_on.append(threading.current_thread() is threading.main_thread())
+        return real_open(path, *a, **k)
+    monkeypatch.setattr(housing_transactions, "open", watched_open, raising=False)
+
+    with pytest.raises(RuntimeError, match="malformed"):
+        asyncio.run(housing_transactions.recover_all_pending_housing_transactions())
+    assert replayed == [intended_sheet]
+    assert opened_on and not any(opened_on), "a journal was read on the event loop's thread"

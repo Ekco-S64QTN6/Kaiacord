@@ -122,19 +122,30 @@ async def recover_pending_housing_transaction(user_id: str) -> bool:
         return True
 
 
+def _pending_journal_paths() -> list:
+    directory = _journal_dir()
+    if not os.path.isdir(directory):
+        return []
+    return sorted(glob.glob(os.path.join(directory, "*.json")))
+
+
+def _read_pending_journal(path: str):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Cannot read pending housing journal {path}: {exc}") from exc
+
+
 async def recover_all_pending_housing_transactions() -> int:
-    """Recover all pending player/resource journals before bulk character reads."""
+    """Recover all pending player/resource journals before bulk character reads.
+
+    The directory listing and each journal read run off the event loop, one file at
+    a time in order, so a journal ahead of a malformed one is still replayed first."""
     async with _transaction_lock:
-        directory = _journal_dir()
-        if not os.path.isdir(directory):
-            return 0
         recovered = 0
-        for path in sorted(glob.glob(os.path.join(directory, "*.json"))):
-            try:
-                with open(path, "r", encoding="utf-8") as handle:
-                    record = json.load(handle)
-            except (OSError, json.JSONDecodeError) as exc:
-                raise RuntimeError(f"Cannot read pending housing journal {path}: {exc}") from exc
+        for path in await asyncio.to_thread(_pending_journal_paths):
+            record = await asyncio.to_thread(_read_pending_journal, path)
             if record == {}:
                 continue
             if not isinstance(record, dict) or not record.get("transaction_id"):
