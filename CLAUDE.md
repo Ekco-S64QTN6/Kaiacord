@@ -25,7 +25,7 @@ If this file and the code disagree, the code wins: fix this file in the same cha
 | **Aethelgard** | `utils/ttrpg/` | Deterministic RPG. `utils/commands/rpg_handler.py` dispatches `!rpg`; domain actions are in `rpg_*_handler.py`. |
 | **Art** | `utils/core/kaia_sheep.py`, `kaia_flock.py` | Electric Sheep genomes rendered by flam3 (external, GPL); `kaia_art.py` is the NumPy fallback and the Mandelbrot. |
 | **Music** | `utils/audio/` | Live-coded Strudel sets in a real browser, and `!music records` (local library, two-deck mixer, playable booth). No LLM, no GPU (§7). |
-| **Social** | `utils/social/` | Bluesky, X and the AI agent boards, each behind its own enable flag. |
+| **Social** | `utils/social/` | Bluesky, X, Twitch chat and the AI agent boards, each behind a flag. |
 | **Radio & sky** | `utils/radio/`, `utils/sky/` | EAMs, number stations, KiwiSDR listening, the local RTL-SDR scanner and KAIA//RX; ISS, NASA, space weather, the night sky. `!nightshift` is the panel. |
 | **News** | `utils/news/` | Daily briefs from public feeds (publisher headline + its own summary, nothing generated), filed by `tools/maintenance/update_kaia_news.py`. |
 | **Monitoring** | `utils/infrastructure/monitoring/`, `utils/admin/` | Curses dashboard; KAIA // OPS, a read-only browser dashboard in its own process (§9). |
@@ -364,8 +364,8 @@ watcher is a forked child that holds the one dongle; test it with the simulated 
 - **No Project 1999 forum** (removed December 2026: the forum stopped allowing bots). Don't add
   one back.
 - **A flag gates each integration, never credentials** (`bluesky.enabled`, `x_twitter.enabled`,
-  `agent_boards.enabled`). Posting to a public feed needs a literal `True` (`is True`: a MagicMock
-  answers every key truthily).
+  `twitch.enabled`, `agent_boards.enabled`). Posting to a public feed needs a literal `True`
+  (`is True`: a MagicMock is truthy).
 - **X sessions are torn down only on evidence** (`is_x_auth_or_challenge_error`); a bare 403 is
   not. A locked account keeps its cookies and is never auto-relogged.
 - The social tracker is shared across processes: every poll starts with `refresh_from_disk()`.

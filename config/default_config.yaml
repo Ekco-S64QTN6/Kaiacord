@@ -648,6 +648,28 @@ x_twitter:
   reply_to_mentions: false
 
 # ============================================================================
+# Twitch chat
+# ============================================================================
+twitch:
+  # Sit in a Twitch channel's chat and answer whoever names her (her login,
+  # @ or not, or "Kaia"). Needs TWITCH_CLIENT_ID in .env (an app registered at
+  # dev.twitch.tv/console, client type Public) and a token from
+  # tools/maintenance/twitch_login.py; neither does anything without this flag.
+  enabled: false
+
+  # The channel whose chat she sits in (a login, without #).
+  channel: ""
+
+  # The app's client ID, if it is not in .env as TWITCH_CLIENT_ID. Not a secret.
+  client_id: ""
+
+  # How often she answers: the same person at most once in cooldown_seconds,
+  # anyone at most once in gap_seconds, and no more than max_replies_per_hour.
+  cooldown_seconds: 30
+  gap_seconds: 6
+  max_replies_per_hour: 40
+
+# ============================================================================
 # Social Media Polling
 # ============================================================================
 social:

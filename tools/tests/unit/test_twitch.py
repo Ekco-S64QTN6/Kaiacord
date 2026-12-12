@@ -1,0 +1,333 @@
+"""Kaia in Twitch chat: who she answers, how often, and the connection's protocol."""
+import asyncio
+import json
+
+import pytest
+
+from utils.social import kaia_twitch as T
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+# ── Who she answers ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("text", ["@kaiakuroshi hi", "kaiakuroshi what's up", "hey Kaia, you there?",
+                                  "KAIA!", "what do you think @KaiaKuroshi"])
+def test_a_message_that_names_her_is_to_her(text):
+    assert T.names_her(text, "kaiakuroshi")
+
+
+@pytest.mark.parametrize("text", ["kaiasomething happened", "email me at x@kaia.dev", "great stream",
+                                  "the kaiakuroshiX account"])
+def test_a_message_that_does_not_name_her_is_not(text):
+    assert not T.names_her(text, "kaiakuroshi")
+
+
+def test_her_handle_at_the_start_is_not_what_she_is_told():
+    assert T.without_address("@kaiakuroshi, how are you?", "kaiakuroshi") == "how are you?"
+    assert T.without_address("hey kaia how are you", "kaiakuroshi") == "hey kaia how are you"
+    assert T.without_address("@kaiakuroshi", "kaiakuroshi") == "@kaiakuroshi"
+
+
+def test_her_reply_is_one_chat_line_cut_at_a_sentence():
+    text = "First line.\n\nSecond line here. " + "More words. " * 60
+    line = T.one_line(text)
+    assert "\n" not in line and len(line) <= T.MAX_CHARS
+    assert line.startswith("First line. Second line here.") and line.endswith(".")
+
+
+def test_the_pace_holds_a_person_everyone_and_the_hour():
+    now = [1000.0]
+    p = T.Pace(cooldown_s=30, gap_s=6, max_per_hour=3, clock=lambda: now[0])
+    assert p.why_not("ann") == ""
+    p.spoke("ann")
+    now[0] += 2
+    assert "moment ago" in p.why_not("bob")
+    now[0] += 10
+    assert p.why_not("bob") == ""
+    assert "answered ann" in p.why_not("ann")
+    p.spoke("bob")
+    now[0] += 30
+    p.spoke("ann")
+    now[0] += 30
+    assert "3 replies" in p.why_not("cat")
+    now[0] += 3600
+    assert p.why_not("cat") == ""
+
+
+# ── Fakes for Twitch ─────────────────────────────────────────────────
+
+
+class FakeResp:
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+
+    async def json(self, content_type=None):
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class FakeHttp:
+    """Answers each (method, url) from a queue of (status, body)."""
+
+    def __init__(self, answers):
+        self.answers = {k: list(v) for k, v in answers.items()}
+        self.calls = []
+
+    def request(self, method, url, **kw):
+        self.calls.append((method, url, kw))
+        return FakeResp(*self.answers[(method, url)].pop(0))
+
+    def post(self, url, **kw):
+        return self.request("POST", url, **kw)
+
+    def get(self, url, **kw):
+        return self.request("GET", url, **kw)
+
+
+TOKEN = {"access_token": "old", "refresh_token": "r1", "expires_at": 9e12, "scopes": list(T.SCOPES),
+         "user_id": "900", "login": "kaiakuroshi"}
+VALID = {"user_id": "900", "login": "kaiakuroshi", "scopes": list(T.SCOPES)}
+
+
+def twitch(answers, token=TOKEN, saved=None):
+    saved = saved if saved is not None else []
+    return T.Twitch(FakeHttp(answers), "cid", token, save=saved.append), saved
+
+
+def test_an_expired_token_is_refreshed_and_the_new_one_kept():
+    tw, saved = twitch({
+        ("GET", f"{T.API_URL}/users"): [(401, {"message": "Invalid OAuth token"}),
+                                        (200, {"data": [{"id": "42"}]})],
+        ("POST", f"{T.ID_URL}/token"): [(200, {"access_token": "new", "refresh_token": "r2",
+                                               "expires_in": 14000, "scope": list(T.SCOPES)})]})
+    assert run(tw.user_id_of("ekcothewizard")) == "42"
+    assert tw.token["access_token"] == "new" and tw.token["refresh_token"] == "r2"
+    assert saved and saved[-1]["refresh_token"] == "r2"
+    assert tw.http.calls[-1][2]["headers"]["Authorization"] == "Bearer new"
+
+
+def test_a_refused_refresh_says_to_sign_in_again():
+    tw, _ = twitch({("GET", f"{T.API_URL}/users"): [(401, {})],
+                    ("POST", f"{T.ID_URL}/token"): [(400, {"message": "Invalid refresh token"})]})
+    with pytest.raises(T.TwitchError, match="twitch_login"):
+        run(tw.user_id_of("ekcothewizard"))
+
+
+def test_a_token_without_the_chat_scopes_is_refused():
+    tw, _ = twitch({("GET", f"{T.ID_URL}/validate"): [(200, dict(VALID, scopes=["user:read:chat"]))]})
+    with pytest.raises(T.TwitchError, match="user:write:chat"):
+        run(tw.validate())
+
+
+def test_a_token_that_stays_unauthorised_is_not_retried_forever():
+    tw, _ = twitch({("GET", f"{T.ID_URL}/validate"): [(401, {}), (401, {"message": "invalid access token"})],
+                    ("POST", f"{T.ID_URL}/token"): [(200, {"access_token": "new", "refresh_token": "r2",
+                                                           "expires_in": 14000})]})
+    with pytest.raises(T.TwitchError, match="not valid"):
+        run(tw.validate())
+
+
+def test_validate_learns_whose_token_it_is():
+    tw, saved = twitch({("GET", f"{T.ID_URL}/validate"): [(200, VALID)]},
+                       token=dict(TOKEN, user_id="", login=""))
+    run(tw.validate())
+    assert (tw.user_id, tw.login) == ("900", "kaiakuroshi") and saved[-1]["login"] == "kaiakuroshi"
+
+
+def test_a_dropped_reply_is_not_counted_as_sent():
+    tw, _ = twitch({("POST", f"{T.API_URL}/chat/messages"): [
+        (200, {"data": [{"is_sent": False, "drop_reason": {"message": "msg_duplicate"}}]})]})
+    assert run(tw.send("42", "hello")) is False
+
+
+# ── The chat ─────────────────────────────────────────────────────────
+
+
+def event(text, who="viewer", uid="7", mid="m1"):
+    return {"chatter_user_login": who, "chatter_user_name": who.title(), "chatter_user_id": uid,
+            "message_id": mid, "message": {"text": text}}
+
+
+def chat_with(replies, sent_ok=True, pace=None):
+    tw, _ = twitch({("POST", f"{T.API_URL}/chat/messages"): [
+        (200, {"data": [{"is_sent": sent_ok}]})] * 5})
+    asked = []
+
+    async def reply(text, name, login):
+        asked.append((text, name, login))
+        return replies.pop(0) if replies else None
+
+    c = T.Chat(tw, "#EkcoTheWizard", reply, pace or T.Pace(clock=lambda: 0.0))
+    c.broadcaster_id = "42"
+    return c, tw, asked
+
+
+def test_she_answers_a_message_to_her_as_a_reply_in_the_channel():
+    c, tw, asked = chat_with(["Hi! Line two."])
+    assert run(c.on_event(event("@kaiakuroshi hi there", mid="abc")))
+    assert asked == [("hi there", "Viewer", "viewer")]
+    body = tw.http.calls[-1][2]["json"]
+    assert body == {"broadcaster_id": "42", "sender_id": "900", "message": "Hi! Line two.",
+                    "reply_parent_message_id": "abc"}
+
+
+@pytest.mark.parametrize("ev, why", [
+    (event("great stream"), "not to her"),
+    (event("!kaia commands"), "a command for another bot"),
+    (event("kaia said hi", who="kaiakuroshi", uid="900"), "her own message"),
+])
+def test_she_leaves_what_is_not_hers_to_answer(ev, why):
+    c, tw, asked = chat_with(["x"])
+    assert c.wants(ev) == why
+    assert not run(c.on_event(ev)) and not asked and not tw.http.calls
+
+
+def test_two_quick_lines_from_one_person_get_one_reply():
+    c, tw, asked = chat_with(["one", "two"])
+    assert run(c.on_event(event("kaia hi")))
+    assert not run(c.on_event(event("kaia hello?", mid="m2")))
+    assert len(asked) == 1
+
+
+def test_nothing_to_say_sends_nothing():
+    c, tw, asked = chat_with([])
+    assert not run(c.on_event(event("kaia hi")))
+    assert asked and not tw.http.calls
+
+
+class FakeWs:
+    def __init__(self, frames):
+        self.frames = list(frames)
+
+    async def receive_json(self, timeout=None):
+        if not self.frames:
+            raise ConnectionResetError("closed")
+        return self.frames.pop(0)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+def frame(kind, payload):
+    return {"metadata": {"message_type": kind}, "payload": payload}
+
+
+WELCOME = frame("session_welcome", {"session": {"id": "s1", "keepalive_timeout_seconds": 10}})
+
+
+def test_a_connection_subscribes_answers_and_follows_a_move():
+    c, tw, asked = chat_with(["hello"])
+    tw.http.answers[("POST", f"{T.API_URL}/eventsub/subscriptions")] = [(202, {"data": [{}]})]
+    tw._validated = 9e12
+    urls = []
+    ws = FakeWs([WELCOME,
+                 frame("session_keepalive", {}),
+                 frame("notification", {"subscription": {"type": "channel.chat.message"},
+                                        "event": event("kaia hi")}),
+                 frame("session_reconnect", {"session": {"reconnect_url": "wss://moved"}})])
+
+    async def go():
+        moved = await c.run_once(lambda u: (urls.append(u), ws)[1])
+        await asyncio.gather(*c._replies)
+        return moved
+
+    assert run(go()) == "wss://moved"
+    sub = [k for m, u, k in tw.http.calls if u.endswith("/eventsub/subscriptions")]
+    assert sub[0]["json"]["condition"] == {"broadcaster_user_id": "42", "user_id": "900"}
+    assert sub[0]["json"]["transport"] == {"method": "websocket", "session_id": "s1"}
+    assert asked == [("kaia hi", "Viewer", "viewer")]
+
+
+def test_a_moved_connection_is_not_subscribed_again():
+    c, tw, _ = chat_with([])
+    tw._validated = 9e12
+    ws = FakeWs([WELCOME, frame("session_reconnect", {"session": {"reconnect_url": "wss://again"}})])
+    assert run(c.run_once(lambda u: ws, "wss://moved")) == "wss://again"
+    assert not any(u.endswith("/eventsub/subscriptions") for _, u, _ in tw.http.calls)
+
+
+def test_a_revoked_subscription_ends_the_connection():
+    c, tw, _ = chat_with([])
+    tw.http.answers[("POST", f"{T.API_URL}/eventsub/subscriptions")] = [(202, {})]
+    tw._validated = 9e12
+    ws = FakeWs([WELCOME, frame("revocation", {"subscription": {"status": "authorization_revoked"}})])
+    with pytest.raises(T.TwitchError, match="revoked"):
+        run(c.run_once(lambda u: ws))
+
+
+# ── Switches and the token file ──────────────────────────────────────
+
+
+class FakeConfig:
+    def __init__(self, values):
+        self.values = values
+
+    def get(self, key, default=None):
+        return self.values.get(key, default)
+
+
+@pytest.mark.parametrize("flag, channel, on", [(True, "ekcothewizard", True), ("true", "ekcothewizard", False),
+                                               (1, "ekcothewizard", False), (True, "", False)])
+def test_only_a_literal_true_with_a_channel_starts_it(monkeypatch, flag, channel, on):
+    from utils.infrastructure.system import yaml_config
+    monkeypatch.setattr(yaml_config, "config", FakeConfig({"twitch.enabled": flag, "twitch.channel": channel}))
+    assert T.enabled() is on
+    if not on:
+        assert T.start(object()) is None
+
+
+def test_the_token_is_kept_for_its_owner_only(tmp_path, monkeypatch):
+    path = tmp_path / "twitch" / "token.json"
+    monkeypatch.setattr(T, "token_path", lambda: path)
+    T.save_token(dict(TOKEN))
+    assert T.load_token()["refresh_token"] == "r1"
+    assert path.stat().st_mode & 0o777 == 0o600 and path.parent.stat().st_mode & 0o777 == 0o700
+    path.write_text(json.dumps({"no": "token"}))
+    assert T.load_token() is None
+
+
+def test_the_token_path_is_redirected_under_pytest():
+    assert ".test" in str(T.token_path())
+
+
+def test_the_login_tool_imports_and_needs_a_client_id(monkeypatch, capsys):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "twitch_login_under_test", Path(__file__).resolve().parents[3] / "tools/maintenance/twitch_login.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(T, "client_id", lambda: "")
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: None, raising=False)
+    assert mod.main([]) == 2
+    assert "TWITCH_CLIENT_ID" in capsys.readouterr().err
+
+
+def test_switched_on_without_an_app_or_token_it_says_so_and_stops(monkeypatch):
+    from utils.infrastructure.system import yaml_config
+    monkeypatch.setattr(yaml_config, "config", FakeConfig({"twitch.enabled": True, "twitch.channel": "#EkcoTheWizard"}))
+    monkeypatch.setattr(T, "client_id", lambda: "")
+    said = []
+    monkeypatch.setattr(T, "log_warning", said.append)
+
+    async def go():
+        task = T.start(object())
+        assert task is not None
+        await asyncio.wait_for(task, 5)
+
+    run(go())
+    assert said == ["[twitch] not starting: no TWITCH_CLIENT_ID"]

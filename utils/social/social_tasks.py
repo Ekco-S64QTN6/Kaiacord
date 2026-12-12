@@ -79,11 +79,23 @@ def start_social_tasks(app_ctx, on_message):
     else:
         log_action("Social mention polling disabled — no platform replies to mentions.")
     
+    # Twitch chat is its own connection, not a poll: twitch.enabled starts it.
+    global _twitch_task
+    try:
+        from utils.social import kaia_twitch
+        _twitch_task = kaia_twitch.start(app_ctx)
+    except Exception as e:
+        log_error(f"Twitch chat not started: {e}")
+
     log_action("Social background tasks started.")
+
+_twitch_task = None
 
 def stop_social_tasks():
     idle_quip_task.stop()
     if social_mention_task.is_running():
         social_mention_task.stop()
+    if _twitch_task is not None and not _twitch_task.done():
+        _twitch_task.cancel()
 
 

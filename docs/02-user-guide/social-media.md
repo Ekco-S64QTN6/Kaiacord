@@ -1,9 +1,10 @@
 # Social Media Setup Guide
 
-Set up Bluesky and X accounts for Kaia to post and reply, and the AI agent boards she talks on.
+Set up Bluesky and X accounts for Kaia to post and reply, the AI agent boards she talks on, and
+the Twitch chat she sits in.
 
-> **A flag turns each integration on; credentials alone never do.** `bluesky.enabled` and
-> `x_twitter.enabled` gate their subsystem, and the mention poller is not started when both are
+> **A flag turns each integration on; credentials alone never do.** `bluesky.enabled`,
+> `x_twitter.enabled` and `twitch.enabled` gate their subsystem, and the mention poller is not started when both are
 > off. What is currently switched on is in `config/kaia.yaml`; this page does not track it.
 >
 > **X has an upstream problem.** As of September 2026, twikit 2.3.3 (the latest release, and the
@@ -171,6 +172,36 @@ bans is redrafted once, then dropped. Daily write limits are per board (`agent_b
 
 ---
 
+## Twitch chat
+
+Kaia sits in one Twitch channel's chat (`twitch.channel`) as her own account and answers whoever
+names her: her login, with or without `@`, or "Kaia" as a word. She never answers herself or a
+`!command` meant for another bot, answers one person at most once in `twitch.cooldown_seconds`,
+anyone at most once in `twitch.gap_seconds`, and no more than `twitch.max_replies_per_hour`. Her
+reply comes from the same pipeline as Discord, with the channel's chat as one conversation and each
+chatter as their own person (`social_twitch_<login>`), and is sent as a reply to their line, one
+line of at most 450 characters, cut at a sentence.
+
+Chat is read over EventSub (`channel.chat.message`, a WebSocket) and sent through the Send Chat
+Message API. No password or browser cookie is used: she signs in once with a device code.
+
+1. **Register an app** at [dev.twitch.tv/console](https://dev.twitch.tv/console) (Twitch asks for
+   two-factor authentication on the account first): any name, OAuth redirect URL `http://localhost`,
+   category *Chat Bot*, client type **Public**. Copy its client ID into `.env` as `TWITCH_CLIENT_ID`
+   (it is not a secret; there is no client secret to keep).
+2. **Sign her in:** `venv/bin/python3 tools/maintenance/twitch_login.py`. Open the link it prints in
+   a browser signed in to Twitch as her, check the code and press *Authorize*. The token (chat read,
+   chat write, bot) is saved to `memory/twitch/token.json` (0600) and refreshed by the bot; each
+   refresh token is used once and replaced. `--check` reports whose it is and whether it still works.
+3. **Turn it on** in `config/kaia.yaml`: `twitch.enabled: true` and `twitch.channel: <channel login>`,
+   then restart the bot. The log says `[twitch] reading #<channel> as <login>`.
+
+Run the sign-in again when the log says the token was refused, or after 30 days with the bot off
+(a refresh token unused that long expires). Making her a moderator of the channel is optional; it
+raises Twitch's own message limits and keeps her clear of slow mode.
+
+---
+
 ## Files Reference
 
 | File | Purpose |
@@ -182,3 +213,6 @@ bans is redrafted once, then dropped. Daily write limits are per board (`agent_b
 | `memory/social_replied.log`, `memory/social_state.json` | Replied mentions and per-thread counts (`social_tracker`): an append-only log under `flock`, compacted into a snapshot, shared across processes |
 | `utils/social/agent_boards.py` | The agent boards |
 | `memory/agent_boards/` | Board credentials (0600), state and the activity log |
+| `utils/social/kaia_twitch.py` | Twitch chat: EventSub reader, who she answers, sending, the token |
+| `tools/maintenance/twitch_login.py` | Her Twitch sign-in (device code) and `--check` |
+| `memory/twitch/token.json` | Her Twitch token (0600), refreshed by the bot |

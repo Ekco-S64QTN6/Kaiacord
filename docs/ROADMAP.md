@@ -10,7 +10,7 @@ call**, or **No** (researched and declined, with the reason). Closed work is in 
 
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
-| **Twitch chat** | Kaia in the owner's Twitch chat (IRC over TLS/WebSocket with a bot account's OAuth token). | 1–2 days | Yes if setup is easy (owner, 12 December); waits on a bot account and its chat token |
+| **Twitch chat** | Built 12 December: Kaia in one channel's chat as her own account, reading over EventSub and sending through the chat API, answering whoever names her through the same pipeline as Discord, paced per person, between any two replies and per hour (`twitch.*`). She signs in once with a device code (`twitch_login.py`); no password or cookie. Setup is in `docs/02-user-guide/social-media.md`. | — | Waits on the owner: an app's client ID and one sign-in |
 
 ## Records (`!music records`)
 
