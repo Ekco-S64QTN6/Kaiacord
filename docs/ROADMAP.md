@@ -10,7 +10,7 @@ call**, or **No** (researched and declined, with the reason). Closed work is in 
 
 | Item | What | Effort | Call |
 |:--|:--|:--|:--|
-| **Twitch chat** | Kaia in the owner's Twitch chat (IRC over TLS/WebSocket with a bot account's OAuth token). | 1–2 days | Yes, when the owner says go |
+| **Twitch chat** | Kaia in the owner's Twitch chat (IRC over TLS/WebSocket with a bot account's OAuth token). | 1–2 days | Yes if setup is easy (owner, 12 December); waits on a bot account and its chat token |
 
 ## Records (`!music records`)
 
@@ -175,7 +175,7 @@ she looked up), given to a question about her tastes and, one change a fortnight
 |:--|:--|:--|:--|
 | **Her own posts in her voice** | The LoRA writes replies only; her quips, openers, letter and dreams are stock gemma3. A retrain with non-reply targets (her own posts, written by stock on her real prompts and kept by the owner) would give them her voice. | a day + review | Later: after the owner's review of the existing targets, so it is one retrain |
 | **Posts that lean to what people answer** | Her choice of what to post unprompted weighted by which kinds get replies. | 1–2 h | Watch: a few weeks of replies first |
-| **The day's posts spread over the day** | Inside the owner's daily limit, a post waits while the day's count is ahead of an even share of the day so far; on 6 December all 32 were out by 15:12. Changes no setting. | 1–2 h | Owner's call |
+| **The day's posts spread over the day** | Inside the owner's daily limit, a post waits while the day's count is ahead of an even share of the day so far; on 6 December all 32 were out by 15:12. Changes no setting. | 1–2 h | Built 12 December |
 | **Her voice: drift against a baseline** | The weekly probe replies compared with the first weeks' (the same questions, how far the answers moved), beside the pass rate already charted. | half a day | Later: after a few weeks of runs |
 | **A project of her own** | A week-long theme she picks from her tastes (an artist in the crate, a lineage in the flock), which her choices lean to and her day records. | 1–2 days | Later: after her voice is measured |
 | **Her day offered when someone shares theirs** | Reciprocal self-disclosure. | — | No: closeness rises with it in studies, but heavier disclosure with a companion goes with lower well-being, and she already tells her real day when asked |
@@ -226,7 +226,7 @@ Her replies are on stock `gemma3:12b` (`models.replies`) since 12 December. `kai
 
 | Item | What | Call |
 |:--|:--|:--|
-| **Long fights at levels 10–12, and the endgame gil sink** | After the 9 Nov progression pass, fights at 10–12 run 9–10 rounds (the overworld HP cap is 14 + 7 a level against ~9 damage a round), and Hemlock's rework was used once in eight months. | Ask the players after the character wipe (owner, 6 Dec); lowering the cap slope is a one-line change to re-measure with `progression_sim.py` |
+| **Long fights at levels 10–12, and the endgame gil sink** | After the 9 Nov progression pass, fights at 10–12 run 9–10 rounds (the overworld HP cap is 14 + 7 a level against ~9 damage a round), and Hemlock's rework was used once in eight months. | Players hadn't found the rework: a button at Hemlock's store, built 12 December. Long fights: ask the players after the character wipe |
 | **More Spine creatures** | The 77 stair guardians are floor-scaled with milestone Resonance Wards; more rare spawns per zone would add variety. | Content, optional |
 | **Board games as real game state** | Tic-tac-toe with Python holding the board, about 2 h. | No — one game asked for in five months |
 
