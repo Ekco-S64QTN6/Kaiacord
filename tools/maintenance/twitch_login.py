@@ -6,7 +6,7 @@
 It needs the client ID of an app registered at dev.twitch.tv/console, in
 TWITCH_CLIENT_ID in .env or `twitch.client_id` in config. The app's fields:
 
-    OAuth Redirect URLs   "http://localhost"
+    OAuth Redirect URLs   "https://localhost"
     Category              "Chat Bot"
     Client Type           "Public"
  It prints a code and a link; open the link in a
@@ -110,7 +110,7 @@ def main(argv=None) -> int:
     cid = T.client_id()
     if not cid:
         print("No client ID. Register an app at https://dev.twitch.tv/console with these fields:\n"
-              '    OAuth Redirect URLs   "http://localhost"\n'
+              '    OAuth Redirect URLs   "https://localhost"\n'
               '    Category              "Chat Bot"\n'
               '    Client Type           "Public"\n'
               "then put its client ID in .env as TWITCH_CLIENT_ID=<the ID>", file=sys.stderr)
