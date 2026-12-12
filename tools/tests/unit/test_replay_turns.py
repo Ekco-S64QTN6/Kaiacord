@@ -109,7 +109,7 @@ def test_the_sandbox_is_never_the_checkout(rt, tmp_path):
 
 
 def test_arguments_survive_the_move_into_the_sandbox(rt):
-    ap_args = ["--arms", "shipped", "--probes", "--seeds", "7,8", "--out", "/tmp/x.json"]
+    ap_args = ["--arms", "shipped", "--probes", "--seeds", "7,8", "--out", "/tmp/x.json", "--model", "kaia-lora:candidate"]
     seen = {}
 
     def fake_enter(args, argv):
@@ -123,6 +123,7 @@ def test_arguments_survive_the_move_into_the_sandbox(rt):
     argv = seen["argv"]
     assert argv[argv.index("--seeds") + 1] == "7,8" and "--probes" in argv
     assert argv[argv.index("--out") + 1] == "/tmp/x.json"
+    assert argv[argv.index("--model") + 1] == "kaia-lora:candidate"
 
 
 def test_a_probe_can_cap_the_reply_length(rt):

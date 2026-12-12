@@ -79,7 +79,7 @@ nobody is talking to her.
 | `uvk5.py` | Read-only Quansheng UV-K5 over its programming cable: find the port, firmware, EEPROM backup. Never transmits. |
 | `check_md_anchors.py` | Validates in-page Markdown anchors against GitHub's slug rules. |
 | `migrate_record_identity.py` | Carries the records caches over when the audio identity changes; dry run unless `--apply`. |
-| `replay_turns.py` | Replays logged turns through the real prompt on the live model, one arm per prompt variant; `--probes` scores the fact probes. |
+| `replay_turns.py` | Replays logged turns through the real prompt on the live model, one arm per prompt variant; `--probes` scores the fact probes; `--model` replays on another model (a candidate adapter against stock). |
 | `voice_check.py` | Runs the fact probes on the prompt as shipped and keeps the scores in `memory/voice_checks.jsonl` (no reply text); the bot runs it weekly (`voice_check.*`); `--show` lists the runs. |
 | `check_review_manifest.py` | Validates `docs/audits/repository-review-ledger.csv` against the tracked files. |
 | `lock_requirements.py` | Checks `requirements.lock` against `requirements.txt`; `--write` regenerates it (pins one you did not mean to move: read the diff). |

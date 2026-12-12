@@ -33,6 +33,7 @@ defines: name -> function(messages) -> messages, or None to skip that turn.
 
     venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped,no_rules --probes
     venv/bin/python3 tools/maintenance/replay_turns.py --arms-file trim.py --arms shipped,trim --seeds 7,8,9
+    venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --probes --model kaia-lora:candidate
 """
 from __future__ import annotations
 
@@ -594,6 +595,7 @@ def summarise(results: List[dict], arms: List[str]) -> str:
 async def run(args: argparse.Namespace) -> None:
     import ollama
     from utils.infrastructure.system.yaml_config import config
+    model = args.model or config.replies_model
     arms = dict(ARMS)
     if args.arms_file:
         arms.update(load_arms_file(Path(args.arms_file)))
@@ -638,14 +640,14 @@ async def run(args: argparse.Namespace) -> None:
                 continue
             entry["arms"][arm] = []
             for seed in seeds:
-                reply, tokens = await generate(client, config.replies_model, variant, seed)
+                reply, tokens = await generate(client, model, variant, seed)
                 ok = verdict(score(probes[row["probe"]], reply), source_ok) if row.get("probe") else None
                 entry["arms"][arm].append({"seed": seed, "reply": reply, "prompt_tokens": tokens, "ok": ok})
         results.append(entry)
         write_atomic(out_path, json.dumps(results, indent=1, ensure_ascii=False))
         print(f"[{n}/{len(picked)}] {row['kind']:9} "
               + " ".join(f"{a}={len(g[0]['reply'].split())}w" for a, g in entry["arms"].items() if g), flush=True)
-    run = await run_record(client, config.replies_model, chosen, seeds, args)
+    run = await run_record(client, model, chosen, seeds, args)
     write_atomic(run_path(out_path), json.dumps(run, indent=1))
     print(summarise(results, chosen))
     print(f"\nrun: {run['model']} {run.get('model_digest') or '?'}, corpus manifest {run.get('corpus_manifest_sha256') or '?'}")
@@ -701,6 +703,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     ap.add_argument("--only", help="only these probes (comma-separated ids; implies --probes)")
     ap.add_argument("--seeds", default="7", help="comma-separated sampling seeds; each arm runs once per seed")
     ap.add_argument("--sample-seed", type=int, default=21, help="which turns are sampled")
+    ap.add_argument("--model", help="the model that writes the replies (default: models.replies, as she is served); "
+                                    "a candidate adapter is compared against stock this way, the config untouched")
     ap.add_argument("--out", help="where to write the replies (default: the sandbox's logs/)")
     ap.add_argument("--sandbox", default=str(DEFAULT_SANDBOX), help="where the code and state copy goes")
     ap.add_argument("--fresh-state", action="store_true", help="recopy memory/ and knowledge_base/ (code is always recopied)")
@@ -720,7 +724,8 @@ def main(argv: Optional[List[str]] = None) -> None:
 def _argv_for(args: argparse.Namespace) -> List[str]:
     out = ["--arms", args.arms, "--since", args.since, "--per-kind", str(args.per_kind),
            "--seeds", args.seeds, "--sample-seed", str(args.sample_seed), "--sandbox", args.sandbox]
-    for flag, value in (("--arms-file", args.arms_file), ("--out", args.out), ("--only", args.only)):
+    for flag, value in (("--arms-file", args.arms_file), ("--out", args.out), ("--only", args.only),
+                        ("--model", args.model)):
         if value:
             out += [flag, value]
     for flag, on in (("--probes", args.probes), ("--fresh-state", args.fresh_state)):
