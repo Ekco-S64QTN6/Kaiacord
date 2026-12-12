@@ -19,8 +19,8 @@ models:
   # Chat model, as named to Ollama.
   chat: "gemma3:12b"
 
-  # Her replies to people: her persona fine-tune (finetune/).
-  replies: "kaia-lora"
+  # Her replies to people. "kaia-lora" serves her persona fine-tune (finetune/).
+  replies: "gemma3:12b"
 
 # ============================================================================
 # Performance
