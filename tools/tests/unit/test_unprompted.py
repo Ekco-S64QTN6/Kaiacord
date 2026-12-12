@@ -487,3 +487,32 @@ def test_her_recent_posts_survive_a_restart(tmp_path):
         assert up.recent_posts(again) == ["it's funny how the light shifts."]
     finally:
         again.close()
+
+
+def test_the_days_posts_are_spread_over_the_day(cfg):
+    """Every one of a day's 32 posts was out by 15:12, and she was silent all
+    evening. A post waits while the day is ahead of an even share of its limit."""
+    from datetime import datetime
+    cfg.update({"unprompted.max_per_day": 32, "unprompted.min_interval_minutes": 0,
+                "unprompted.shared_gap_minutes": 0})
+    morning = datetime(2026, 12, 6, 6, 0).timestamp()           # a quarter of the day
+    state = _state()
+    for _ in range(8 + up.PACE_SLACK):
+        assert up.gate(state, "quip", morning)[0]
+        up.record(state, morning, source="quip")
+    ok, why = up.gate(state, "quip", morning)
+    assert not ok and "ahead of the day's pace" in why and f"{8 + up.PACE_SLACK} of 32" in why
+    assert up.gate(state, "quip", datetime(2026, 12, 6, 7, 0).timestamp())[0]
+    evening = datetime(2026, 12, 6, 23, 30).timestamp()
+    state.unprompted_count = 31
+    assert up.gate(state, "quip", evening)[0]
+
+
+def test_the_pace_follows_the_posting_hours_when_they_are_kept(cfg):
+    from datetime import datetime
+    cfg.update({"unprompted.respect_quiet_hours": True, "unprompted.quiet_hour_start": 9,
+                "unprompted.quiet_hour_end": 21})
+    assert up.pace_room(12, datetime(2026, 12, 6, 9, 0).timestamp()) == up.PACE_SLACK
+    assert up.pace_room(12, datetime(2026, 12, 6, 15, 0).timestamp()) == 6 + up.PACE_SLACK
+    assert up.pace_room(12, datetime(2026, 12, 6, 21, 0).timestamp()) == 12
+    assert up.pace_room(0) is None

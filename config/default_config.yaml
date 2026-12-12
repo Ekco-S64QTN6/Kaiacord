@@ -341,6 +341,7 @@ unprompted:
     quip: true
     observation: true
     monologue: true
+    overnight: true       # her overnight log of the radio and the sky
     letter: true
     glance: true
 
@@ -359,6 +360,9 @@ unprompted:
   # shared_gap_minutes apart. A post held only by that spacing is not dropped:
   # it queues, first come first served, and goes out in turn (within the hour).
   # A manual !quip is not unprompted and neither needs nor spends any of it.
+  # The limit is spread over the day: a post waits while today's count is ahead
+  # of an even share of the posting window so far (the whole day when quiet
+  # hours are off), plus three.
   max_per_day: 8
   min_interval_minutes: 90
   shared_gap_minutes: 10

@@ -387,6 +387,9 @@ def gate(bot_state, source: str, now: Optional[float] = None, *, waiting_ok: boo
     cap = int(setting("max_per_day") or 0)
     if cap > 0 and count >= cap:
         return False, f"daily limit {count}/{cap}"
+    room = pace_room(cap, now)
+    if room is not None and count >= room:
+        return False, f"ahead of the day's pace: {count} of {cap} posted, {room} by now"
     mine = _mine(bot_state, source, today)
     cfg = _config()
     own_cap = int(cfg.get(f"unprompted.per_source.{source}.max_per_day", 0) or 0) if cfg else 0
@@ -404,6 +407,39 @@ def gate(bot_state, source: str, now: Optional[float] = None, *, waiting_ok: boo
         shared = int(float(setting("shared_gap_minutes") or 0))
         return False, f"{int(wait / 60)} min left of the {shared} min gap between any two posts"
     return True, ""
+
+
+#: How many posts the day may run ahead of an even share of its limit.
+PACE_SLACK = 3
+
+
+def _window(day: datetime) -> tuple:
+    """(start, end) of today's posting window as timestamps: the posting hours
+    when they are kept and do not wrap midnight, otherwise the whole day."""
+    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    start, end = 0, 24
+    if setting("respect_quiet_hours"):
+        try:
+            a, b = int(setting("quiet_hour_start")), int(setting("quiet_hour_end"))
+        except (TypeError, ValueError):
+            a, b = DEFAULTS["quiet_hour_start"], DEFAULTS["quiet_hour_end"]
+        if a < b:
+            start, end = a, b
+    return (midnight.timestamp() + start * 3600.0, midnight.timestamp() + end * 3600.0)
+
+
+def pace_room(cap: int, now: Optional[float] = None) -> Optional[int]:
+    """How many of today's `cap` posts may be out by `now`: an even share of
+    the posting window so far, plus `PACE_SLACK`. None when there is no limit.
+
+    Without it the sources spend the whole allowance by mid-afternoon (every
+    post of a day was out by 15:12) and she is silent all evening."""
+    if cap <= 0:
+        return None
+    now = now if now is not None else time.time()
+    start, end = _window(datetime.fromtimestamp(now))
+    share = min(1.0, max(0.0, (now - start) / (end - start)))
+    return min(cap, int(cap * share) + PACE_SLACK)
 
 
 def shared_wait(bot_state, now: Optional[float] = None) -> float:
