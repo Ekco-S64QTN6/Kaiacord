@@ -1510,8 +1510,10 @@ class ProactiveEngine:
             # ("it's funny, i was just thinking about...") otherwise heads half
             # her openers, and members notice.
             from utils.social.social_response_generator import repeats_opening
-            recent = [e.get("summary", "") for e in self._load_diversity_log()
-                      if e.get("channel_id") == trigger.channel_id][-5:]
+            from utils.core import unprompted
+            recent = (unprompted.recent_posts(bot_state)
+                      or [e.get("summary", "") for e in self._load_diversity_log()
+                          if e.get("channel_id") == trigger.channel_id][-5:])
             raw = ""
             for attempt in (1, 2):
                 raw = await _draft()

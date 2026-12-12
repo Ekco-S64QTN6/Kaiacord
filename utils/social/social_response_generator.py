@@ -578,7 +578,9 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
             ) or "").strip()
 
         from utils.social.draft_checks import is_generation_failure
-        recent_posts = [r for r in (bot_state.get_recent_quips() or []) if isinstance(r, str)]
+        from utils.core import unprompted
+        recent_posts = (unprompted.recent_posts(bot_state)
+                        or [r for r in (bot_state.get_recent_quips() or []) if isinstance(r, str)])
         quip = ""
         # One retry, for an opening her feed has already worn out.
         for attempt in (1, 2):

@@ -113,6 +113,10 @@ class BotState:
         self.unprompted_date: str = ""
         # Each source's own gap and daily count: {source: {"date", "count", "last"}}.
         self.unprompted_sources: Dict[str, dict] = {}
+        # Her last few unprompted posts from every source, oldest first: a
+        # reader sees quips and openers in one stream, so their openings are
+        # compared against one list (`unprompted.recent_posts`).
+        self.unprompted_recent: list = []
 
         # Anticipatory context priming and the theory-of-mind user model.
         self.user_states: Dict[str, dict] = {}  # {user_id: {"apparent_mood": str, "energy": str, "likely_intent": str, "updated_at": float}}
@@ -148,6 +152,8 @@ class BotState:
                         self.unprompted_count = int(state.get('unprompted_count', 0))
                         self.unprompted_date = state.get('unprompted_date', '')
                         self.unprompted_sources = dict(state.get('unprompted_sources') or {})
+                        self.unprompted_recent = [p for p in (state.get('unprompted_recent') or [])
+                                                  if isinstance(p, str)]
                         
                         # Per-channel activity — keys stored as strings in JSON
                         raw_activity = state.get('channel_last_activity', {})
@@ -385,6 +391,7 @@ class BotState:
                             'unprompted_sources': copy.deepcopy({
                                 k: dict(v) for k, v in list(self.unprompted_sources.items())
                             }),
+                            'unprompted_recent': list(self.unprompted_recent),
                             # boot_complete is TRANSIENT - do not save to disk.
                             'channel_memory': copy.deepcopy({
                                 str(k): list(v) for k, v in list(self.channel_memory.items())

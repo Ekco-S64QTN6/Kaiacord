@@ -459,3 +459,31 @@ def test_a_queued_post_that_fails_to_send_does_not_strand_the_rest(monkeypatch, 
                           "queued_at": time.time()})
     asyncio.run(up._drain())
     assert sent == ["proactive"] and not up._queue
+
+
+def test_every_post_joins_one_list_of_her_recent_posts(monkeypatch, cfg):
+    """What any source sends is kept in one list, oldest first, so the next
+    post from a different source can see how the last ones opened."""
+    state = _state(unprompted_recent=["it's funny how the light shifts."])
+    _speak(monkeypatch, cfg, bluesky_on=False, text="the tank light is steady tonight.", state=state)
+    _speak(monkeypatch, cfg, bluesky_on=False, manual=True, text="a manual one.", state=state)
+    assert up.recent_posts(state) == ["it's funny how the light shifts.",
+                                      "the tank light is steady tonight.", "a manual one."]
+    for i in range(up.RECENT_POSTS + 3):
+        up.said(state, f"post {i}.")
+    assert len(up.recent_posts(state)) == up.RECENT_POSTS
+    assert up.recent_posts(state)[-1] == f"post {up.RECENT_POSTS + 2}."
+
+
+def test_her_recent_posts_survive_a_restart(tmp_path):
+    from utils.infrastructure.system.bot_state import BotState
+    path = tmp_path / "bot_state.json"
+    s = BotState(state_file=str(path))
+    up.said(s, "it's funny how the light shifts.")
+    s.save()
+    s.close()
+    again = BotState(state_file=str(path))
+    try:
+        assert up.recent_posts(again) == ["it's funny how the light shifts."]
+    finally:
+        again.close()

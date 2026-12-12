@@ -215,16 +215,11 @@ shape, guard damage confirmed in what was sent) is the latest pass over real tra
 
 ## Her fine-tune
 
-`kaia-lora` is gemma3:12b with a persona LoRA (v3, epoch 2), chosen by replaying 63 real turns twice through her full
-prompt against the stock model. It writes her replies (`models.replies: kaia-lora`); everything else she writes stays on
-`models.chat`. Served as the chat model on 5–6 December, it answered every prompt as a message: the Sunday letter, dream
-reflections and the beliefs drawn from them came out as replies, and were removed. Only one of the two models fits on
-the card: other work swaps gemma3 in, and the LoRA is loaded back 30 s after it goes quiet. An empty `models.replies`
-and a restart switch back.
+Her replies are on stock `gemma3:12b` (`models.replies`) since 12 December. `kaia-lora` (a persona LoRA, v3) wrote them from 5 to 12 December and is kept; setting `models.replies: kaia-lora` and restarting brings it back. A retrain on a rebuilt dataset (966 targets, 324 of them written conversations) was replayed against stock and v3 on 84 real turns through her full prompt, and none beat stock: stock passed 38 of 48 fact probes and was the only one whose long answers run long. Trained on short windows, an adapter is served under her ~9,400-token prompt, which sets the length.
 
 | Item | What | Call |
 |:--|:--|:--|
-| **A person's review of the targets** | The 182 targets behind the served adapter were kept by Claude from 634 read. `finetune/01g_review.py` lets the owner keep, drop or rewrite each; a person's decision replaces a model's on every rebuild. That is the next lever, not more strength. | Owner's call |
+| **Training on her real prompt** | An adapter learns length and register under the prompt it is trained with; hers is ~9,400 tokens at serving and one paragraph in training. A 12 GB card cannot train at that length. | Open, no plan |
 | **False corrections in the data** | Exchanges where she holds a known fact against a wrong correction, so the next adapter learns it (see *False corrections* above). | With the next retrain |
 
 ## Aethelgard

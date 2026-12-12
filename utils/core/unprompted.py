@@ -432,6 +432,26 @@ def record(bot_state, now: Optional[float] = None, source: str = "") -> None:
         pass
 
 
+#: How many of her recent posts, from every source, an opening is compared against.
+RECENT_POSTS = 8
+
+
+def said(bot_state, body: str) -> None:
+    """Keep a post she sent among her recent ones, whichever source wrote it."""
+    if bot_state is None or not (body or "").strip():
+        return
+    posts = recent_posts(bot_state)
+    posts.append(body.strip()[:200])
+    bot_state.unprompted_recent = posts[-RECENT_POSTS:]
+
+
+def recent_posts(bot_state) -> list:
+    """Her last few unprompted posts, oldest first, from every source: the
+    channel and her feed show quips and openers in one stream, so a check on a
+    worn opening reads this, not one source's own history."""
+    return [p for p in (getattr(bot_state, "unprompted_recent", None) or []) if isinstance(p, str)]
+
+
 # ── The queue ───────────────────────────────────────────────────────────────
 #: Posts held only by the spacing between posts, oldest first. One per source:
 #: a newer post from a waiting source replaces its text but keeps its place.
@@ -578,6 +598,7 @@ async def speak(ctx, channel, source: str, text: str = "", *,
                 return Spoken(False, reason="recent duplicate opener")
             await _send_to_channel()
 
+    said(bot_state, body)
     # Spent as soon as the post is out, before the memory write and the
     # cross-posts (each can take seconds): another source passing `gate` in that
     # time saw an allowance not yet spent and posted too.
