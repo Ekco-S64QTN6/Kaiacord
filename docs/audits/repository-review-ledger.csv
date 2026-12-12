@@ -39,7 +39,7 @@ assets/kaia-avatar/portraits/t3/kaia_rig.json,2147ede79dfdc3d4138e2d30f34d5556e2
 assets/rx/index.html,bb72574a9860b3a1a6f12217bc979ce4b82d21d8,86662,frontend,high,reviewed,bb72574a9860b3a1a6f12217bc979ce4b82d21d8,"Read whole on 2 Dec 2026; faults found (monitor off, gaze, lane scale, cancelled gestures) fixed in 96801114 and held by tools/tests/browser.",
 assets/strudel/player.html,d8a4738bc5e6f3bc7e9a43dce700740c0ef0408c,11324,frontend,high,reviewed,d8a4738bc5e6f3bc7e9a43dce700740c0ef0408c,Read whole on 2 Dec 2026; nothing to act on.,
 config/default_config.yaml,0c20ee78c5424f0921f784e86614e11c4a080354,40982,configuration_or_data,high,not_reviewed,,,
-config/kaia.yaml,e8283f9eb00759d77680410c11b8b2d5e34eb150,11025,configuration_or_data,high,not_reviewed,,,
+config/kaia.yaml,adb871cf7b71180820d22573ddaaa4ba0b59fadf,11299,configuration_or_data,high,not_reviewed,,,
 config/kaia.yaml.example,c9ab823910e1f0b52e91d69118455d1d4ae10fae,579,configuration_or_data,high,not_reviewed,,,
 docs/01-getting-started/installation.md,b859021bc083d7433d784b40a64e52a78f0ed548,6787,documentation,low,not_reviewed,,,
 docs/01-getting-started/quick-start.md,e98d5ebca3cb14b29bfe771ae977ab9251924953,3185,documentation,low,not_reviewed,,,
