@@ -3,9 +3,13 @@
 
     venv/bin/python3 tools/maintenance/twitch_login.py
 
-It needs the client ID of an app registered at dev.twitch.tv/console (client
-type Public, OAuth redirect URL http://localhost), in TWITCH_CLIENT_ID in .env or
-`twitch.client_id` in config. It prints a code and a link; open the link in a
+It needs the client ID of an app registered at dev.twitch.tv/console, in
+TWITCH_CLIENT_ID in .env or `twitch.client_id` in config. The app's fields:
+
+    OAuth Redirect URLs   "http://localhost"
+    Category              "Chat Bot"
+    Client Type           "Public"
+ It prints a code and a link; open the link in a
 browser signed in to Twitch as her, check the code and press Authorize. The
 token is saved under memory/twitch/ (readable by its owner only) and the bot
 refreshes it from then on. Run it again if the bot logs that the token was
@@ -37,10 +41,10 @@ async def login(cid: str) -> int:
             start = await T._json(r)
             if r.status != 200 or "device_code" not in start:
                 print(f"Twitch refused the sign-in ({r.status}): {start.get('message', '')}", file=sys.stderr)
-                print("Check the client ID, and that the app's client type is Public.", file=sys.stderr)
+                print('Check the client ID, and that the app\'s Client Type is "Public"', file=sys.stderr)
                 return 1
-        print(f"\nOpen  {start['verification_uri']}\nin a browser signed in to Twitch as Kaia, check the "
-              f"code is  {start['user_code']}  and press Authorize.\n")
+        print(f"\nOpen this link in a browser signed in to Twitch as Kaia:\n\n    {start['verification_uri']}\n\n"
+              f"Check the code it shows is:\n\n    {start['user_code']}\n\nthen press Authorize.\n")
         deadline = time.time() + float(start.get("expires_in") or 1800)
         gap = max(1.0, float(start.get("interval") or 5))
         while time.time() < deadline:
@@ -105,9 +109,11 @@ def main(argv=None) -> int:
     from utils.social import kaia_twitch as T
     cid = T.client_id()
     if not cid:
-        print("No client ID: register an app at https://dev.twitch.tv/console (client type Public, "
-              "redirect URL http://localhost) and put its client ID in .env as TWITCH_CLIENT_ID.",
-              file=sys.stderr)
+        print("No client ID. Register an app at https://dev.twitch.tv/console with these fields:\n"
+              '    OAuth Redirect URLs   "http://localhost"\n'
+              '    Category              "Chat Bot"\n'
+              '    Client Type           "Public"\n'
+              "then put its client ID in .env as TWITCH_CLIENT_ID=<the ID>", file=sys.stderr)
         return 2
     return asyncio.run(check(cid) if args.check else login(cid))
 

@@ -186,9 +186,17 @@ Chat is read over EventSub (`channel.chat.message`, a WebSocket) and sent throug
 Message API. No password or browser cookie is used: she signs in once with a device code.
 
 1. **Register an app** at [dev.twitch.tv/console](https://dev.twitch.tv/console) (Twitch asks for
-   two-factor authentication on the account first): any name, OAuth redirect URL `http://localhost`,
-   category *Chat Bot*, client type **Public**. Copy its client ID into `.env` as `TWITCH_CLIENT_ID`
-   (it is not a secret; there is no client secret to keep).
+   two-factor authentication on the account first). Its fields:
+
+   | Field | Value |
+   |:--|:--|
+   | Name | any name |
+   | OAuth Redirect URLs | "http://localhost" (then **Add**) |
+   | Category | "Chat Bot" |
+   | Client Type | "Public" |
+
+   Copy its client ID into `.env` as `TWITCH_CLIENT_ID`. It is not a secret, and a Public app has no
+   client secret to keep.
 2. **Sign her in:** `venv/bin/python3 tools/maintenance/twitch_login.py`. Open the link it prints in
    a browser signed in to Twitch as her, check the code and press *Authorize*. The token (chat read,
    chat write, bot) is saved to `memory/twitch/token.json` (0600) and refreshed by the bot; each
