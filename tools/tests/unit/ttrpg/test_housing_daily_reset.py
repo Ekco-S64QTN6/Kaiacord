@@ -237,3 +237,39 @@ def test_repeated_character_load_does_not_repeat_daily_mognet_delivery(monkeypat
     assert persisted_home["mognet_deliveries"] == 0
     assert persisted_home["pets"][0]["fed_days"] == 0
     assert persisted_home["pets"][0]["days_owned"] == 2
+
+
+def test_feeding_the_house_moogle_pays_nothing_beyond_its_weekly_delivery(monkeypatch):
+    """Its text promises one item a week, which `deliver_mognet` pays for seven
+    fed days. Feeding it also dropped a piece of gear every seven days."""
+    import asyncio
+    import time
+    import types
+    from utils.ttrpg import housing, housing_transactions, rpg_housing_handler as h
+
+    sheet = {"user_id": "42", "gil": 500, "mailbox": []}
+    home = {"user_id": "42", "pets": [{"key": "moogle", "name": "House Moogle", "fed_today": False,
+                                       "last_moogle_delivery": time.time() - 8 * 86400}]}
+    committed, said = [], []
+
+    async def load(uid):
+        return sheet
+
+    async def commit(s, hm, action):
+        committed.append(action)
+
+    async def send(channel, text, **kw):
+        said.append(text)
+
+    async def my_home(*a, **kw):
+        return None
+
+    monkeypatch.setattr(h, "load", load)
+    monkeypatch.setattr(housing, "load_housing", lambda uid: home)
+    monkeypatch.setattr(housing_transactions, "commit_character_housing", commit)
+    monkeypatch.setattr(h, "_handle_my_home", my_home)
+    msg = types.SimpleNamespace(channel=object())
+    asyncio.run(h._handle_feed_pet(None, msg, send, "", "42", "Tester", False))
+    assert committed == ["feed_pets"] and home["pets"][0]["fed_today"] is True
+    assert sheet["mailbox"] == []
+    assert not any("drops a letter" in t for t in said)

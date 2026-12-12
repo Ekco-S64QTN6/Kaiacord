@@ -57,7 +57,7 @@ def test_every_pet_passive_is_applied():
     code = "".join(p.read_text(encoding="utf-8") for p in ttrpg.glob("*.py") if p.name != "pets.py")
     keys = {d["passive"] for d in PET_REGISTRY.values()} | {
         k for d in PET_REGISTRY.values() for k in d.get("extra", {})}
-    by_pet = {"weekly_delivery": 'p["key"] == "moogle"'}      # delivered on feeding
+    by_pet = {"weekly_delivery": "deliver_mognet("}        # paid on the daily reset
     missing = [k for k in sorted(keys)
                if (by_pet[k] if k in by_pet else f'"{k}"') not in code]
     assert not missing, missing

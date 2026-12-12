@@ -1,4 +1,3 @@
-import time
 import discord
 from utils.ttrpg import turn_buttons
 
@@ -12,7 +11,6 @@ from utils.ttrpg.class_advancement import (
 from utils.ttrpg.world import LOCATION_DATA
 import utils.ttrpg.dice_engine as dice_engine
 from utils.ttrpg.shop import find_item
-from utils.ttrpg.loot_tables import get_loot
 from utils.ttrpg.broadcast import (
     log_world_event as _log_world_event,
     broadcast_world_event as _broadcast_world_event,
@@ -917,31 +915,12 @@ async def _handle_feed_pet(ctx, msg, send, rest, uid, uname, is_owner):
     if fed_count == 0:
         return await send(msg.channel, "All pets are already fed or you can't afford food.")
 
-    moogle_delivery_msg = ""
-    for p in pets:
-        if p["key"] == "moogle" and p.get("fed_today"):
-            last_deliv = p.get("last_moogle_delivery", None)
-            if last_deliv is None:
-                # First time feeding — set the clock, don't deliver yet
-                p["last_moogle_delivery"] = time.time()
-            else:
-                elapsed_days = (time.time() - last_deliv) / 86400.0
-                if elapsed_days >= 7:
-                    p["last_moogle_delivery"] = time.time()
-                    loot = get_loot("easy")
-                    if loot:
-                        # Write to character sheet mailbox (not housing)
-                        sheet.setdefault("mailbox", []).append({
-                            "from_name": "House Moogle",
-                            "item": loot,
-                            "gil": 0,
-                            "timestamp": time.time()
-                        })
-                        moogle_delivery_msg = "\n💌 *Your House Moogle gratefully accepts the Kupo Nut and drops a letter in your mailbox!*"
-
+    # The House Moogle's weekly delivery comes from feeding it on seven days
+    # (`pets.reset_daily_pets` → `deliver_mognet`), as its description says:
+    # one item a week. Feeding pays nothing more.
     from utils.ttrpg.housing_transactions import commit_character_housing
     await commit_character_housing(sheet, housing, action="feed_pets")
-    await send(msg.channel, f"🐾 You fed {fed_count} pet(s) for {gil_cost}g. They look content.{moogle_delivery_msg}")
+    await send(msg.channel, f"🐾 You fed {fed_count} pet(s) for {gil_cost}g. They look content.")
     await _handle_my_home(ctx, msg, send, rest, uid, uname, is_owner)
 
 
