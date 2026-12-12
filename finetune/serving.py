@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import types
 from typing import Iterable
 
 #: Reply positions whose float logits are held at once when the loss is summed.
@@ -90,20 +89,33 @@ def encode(tokenizer, messages: list[dict]) -> tuple[list[int], list[int]]:
 
 # ── the loss ──────────────────────────────────────────────────────────────────
 
+def _frozen_update(self, key_states, value_states, layer_idx, cache_kwargs=None):
+    import torch
+    layer = self.layers[layer_idx]
+    if not getattr(layer, "is_initialized", True) or layer.keys is None or layer.keys.numel() == 0:
+        return key_states, value_states
+    return (torch.cat([layer.keys, key_states], dim=-2),
+            torch.cat([layer.values, value_states], dim=-2))
+
+
+_FROZEN_TYPES: dict = {}
+
+
 def _frozen(cache):
     """`cache` with an update that returns the cached keys and values joined to
     the new ones without storing them: a layer recomputed for backprop reads
-    the prompt again, not the prompt and the reply."""
-    import torch
+    the prompt again, not the prompt and the reply.
 
-    def update(self, key_states, value_states, layer_idx, cache_kwargs=None):
-        layer = self.layers[layer_idx]
-        if not getattr(layer, "is_initialized", True) or layer.keys is None or layer.keys.numel() == 0:
-            return key_states, value_states
-        return (torch.cat([layer.keys, key_states], dim=-2),
-                torch.cat([layer.values, value_states], dim=-2))
-
-    cache.update = types.MethodType(update, cache)
+    The override is a subclass, not a method put on the instance: a bound method
+    in the cache's own `__dict__` is a reference cycle, and the prompt's cache
+    (gigabytes at her prompt's length) would then wait for the garbage collector
+    instead of going with the loss that holds it."""
+    cls = type(cache)
+    if cls not in _FROZEN_TYPES.values():
+        frozen = _FROZEN_TYPES.get(cls)
+        if frozen is None:
+            frozen = _FROZEN_TYPES[cls] = type("Frozen" + cls.__name__, (cls,), {"update": _frozen_update})
+        cache.__class__ = frozen
     return cache
 
 

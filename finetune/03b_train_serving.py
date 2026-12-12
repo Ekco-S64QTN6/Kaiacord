@@ -112,8 +112,8 @@ def evaluate(model, rows: list[dict]) -> float:
     total, tokens = 0.0, 0
     with torch.no_grad():
         for r in rows:
-            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK, checkpoint=False)
-            total += loss.item() * len(r["target"])
+            total += serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK,
+                                        checkpoint=False).item() * len(r["target"])
             tokens += len(r["target"])
     return total / max(1, tokens)
 
@@ -129,6 +129,8 @@ def probe(model, rows: list[dict], n: int) -> None:
         try:
             loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK)
             loss.backward()
+            value = loss.item()
+            del loss
         except torch.cuda.OutOfMemoryError:
             loss = None
             model.zero_grad(set_to_none=True)
@@ -139,7 +141,7 @@ def probe(model, rows: list[dict], n: int) -> None:
         torch.cuda.synchronize()
         model.zero_grad(set_to_none=True)
         print(f"prompt {len(r['context']):6} + reply {len(r['target']):4} tokens: {time.time() - t:6.1f} s, "
-              f"peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB, loss {loss.item():.3f}", flush=True)
+              f"peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB, loss {value:.3f}", flush=True)
     lengths = sorted(len(r["context"]) for r in rows)
     print(f"{len(rows)} replies, prompt median {lengths[len(lengths) // 2]} tokens, longest {lengths[-1]}")
 
@@ -252,12 +254,16 @@ def main() -> int:
             try:
                 loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK)
                 (loss * len(r["target"]) / tokens).backward()
+                value = loss.item()
+                # The loss holds its graph, and the graph the prompt's cache: released
+                # here, not when the next reply's loss replaces it, or two caches coexist.
+                del loss
             except torch.cuda.OutOfMemoryError:
                 # A backward cut short leaves part of a gradient behind: the step's is dropped
                 # whole, and that reply is left out from here on.
                 failed = r
                 break
-            step_loss += loss.item() * len(r["target"]) / tokens
+            step_loss += value * len(r["target"]) / tokens
         if failed is not None:
             optimizer.zero_grad(set_to_none=True)
             torch.cuda.empty_cache()

@@ -160,6 +160,28 @@ def test_a_recomputed_layer_reads_the_prompt_once(kind):
         assert torch.equal(g, grads[True][name]), name
 
 
+@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+@pytest.mark.parametrize("checkpoint", [False, True])
+def test_the_prompts_cache_goes_with_its_loss(kind, checkpoint, monkeypatch):
+    """At her prompt's length the cache is gigabytes: one that waits for the garbage
+    collector is still held when the next reply's prompt is run, and that one runs out."""
+    import gc
+    import weakref
+    torch, model, context, target = _tiny(kind)
+    caches = []
+    frozen = serving._frozen
+    monkeypatch.setattr(serving, "_frozen", lambda cache: (caches.append(weakref.ref(cache)), frozen(cache))[1])
+    gc.collect()
+    gc.disable()
+    try:
+        loss = serving.reply_loss(model, context, target, chunk=7, checkpoint=checkpoint)
+        loss.backward()
+        del loss
+        assert caches and caches[0]() is None, "the prompt's cache outlived its loss"
+    finally:
+        gc.enable()
+
+
 def test_transformers_checkpointing_is_refused():
     """It drops past_key_values in training: the reply would be trained with no prompt."""
     torch, model, context, target = _tiny("causal")
