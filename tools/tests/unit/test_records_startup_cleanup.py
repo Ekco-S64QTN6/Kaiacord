@@ -393,3 +393,39 @@ def test_cancelled_voice_command_drains_rotation_commit_before_unlocking(monkeyp
 
     assert starts == graph["sets"]
     assert rotation["next"] == 0
+
+
+def test_a_saved_set_can_be_picked_by_number_and_the_rotation_stays(monkeypatch, tmp_path):
+    """`!music records 2` plays the second saved set; the next plain
+    `!music records` still plays the one the rotation was on."""
+    from utils.audio import setlist
+    started = []
+
+    async def succeed(kwargs):
+        started.append(kwargs.get("set_list"))
+        return object()
+
+    handler, msg, calls, chosen = _records_command_fixture(monkeypatch, succeed, tmp_path)
+    second = list(reversed(chosen))
+    monkeypatch.setattr(setlist, "load", lambda: {"sets": [chosen, second]})
+    asyncio.run(handler._records(None, msg, "2"))
+    assert calls == ["start"] and started == [second]
+    assert "set 2" in msg.channel.send.await_args.kwargs["embed"].description
+
+    asyncio.run(handler._records(None, msg, "9"))
+    assert calls == ["start"]
+    assert "there are 2 sets" in msg.channel.send.await_args.kwargs["embed"].description
+
+
+def test_the_saved_sets_are_listed_by_number(monkeypatch, tmp_path):
+    from utils.audio import setlist
+
+    async def succeed(_kwargs):
+        return object()
+
+    handler, msg, calls, chosen = _records_command_fixture(monkeypatch, succeed, tmp_path)
+    monkeypatch.setattr(setlist, "load", lambda: {"sets": [chosen, list(reversed(chosen))]})
+    asyncio.run(handler._records(None, msg, "sets"))
+    assert calls == []
+    text = msg.channel.send.await_args.kwargs["embed"].description
+    assert "**1.**" in text and "**2.**" in text and "← next" in text

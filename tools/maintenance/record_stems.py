@@ -36,6 +36,8 @@ CHUNK_S = 30.0
 OVERLAP_S = 2.0
 #: Longer than this is a mix, not a record: never separated.
 MAX_RECORD_S = 20 * 60.0
+#: Shorter than this is a clip or a broken download: nothing to separate.
+MIN_RECORD_S = 30.0
 
 
 def set_playing() -> bool:
@@ -246,8 +248,8 @@ def main() -> int:
     import torch
     from torchaudio.pipelines import HDEMUCS_HIGH_MUSDB_PLUS
     torch.set_num_threads(args.threads)
-    model = HDEMUCS_HIGH_MUSDB_PLUS.get_model().eval()
-    done = failed = 0
+    model = None                           # loaded for the first record there is to separate
+    done = failed = left = 0
     for i, path in enumerate(todo, 1):
         quiet = lambda: wait_until_quiet(say)
         quiet()
@@ -255,16 +257,24 @@ def main() -> int:
         try:
             seconds = _seconds(path)
             if seconds and seconds > MAX_RECORD_S:
+                left += 1
                 say(f"[{i}/{len(todo)}] {Path(path).stem}: {seconds / 60:.0f} min, a mix — left alone")
                 continue
+            if seconds is not None and seconds < MIN_RECORD_S:
+                left += 1
+                print(f"[{i}/{len(todo)}] {Path(path).stem[:60]}: {seconds:.0f} s, too short to be the record "
+                      "(a broken download?) — left alone", flush=True)
+                continue
+            if model is None:
+                model = HDEMUCS_HIGH_MUSDB_PLUS.get_model().eval()
             got = one(model, path, quiet)
             done += 1
             say(f"[{i}/{len(todo)}] {Path(path).stem[:60]}: {got['seconds']:.0f} s in {time.time() - start:.0f} s, "
                 f"sung {got['sung']:.0f} s, {got['bytes'] / 1e6:.1f} MB")
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
             failed += 1
-            say(f"[{i}/{len(todo)}] {Path(path).stem[:60]}: failed — {e}")
-    print(f"separated {done}, failed {failed}, of {len(todo)}")
+            print(f"[{i}/{len(todo)}] {Path(path).stem[:60]}: failed — {e}", flush=True)
+    print(f"separated {done}, failed {failed}, left alone {left}, of {len(todo)}")
     return 1 if failed and not done else 0
 
 

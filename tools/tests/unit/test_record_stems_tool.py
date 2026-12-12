@@ -42,3 +42,28 @@ def test_the_records_of_a_set_are_separated_first(monkeypatch):
     assert tool.sets_first(["/m/a.mp3", "/m/b.mp3", "/m/c.mp3"]) == ["/m/b.mp3", "/m/c.mp3", "/m/a.mp3"]
     monkeypatch.setattr(setlist, "load", lambda: (_ for _ in ()).throw(OSError()))
     assert tool.sets_first(["/m/a.mp3"]) == ["/m/a.mp3"]
+
+
+def test_a_clip_too_short_to_be_the_record_is_left_alone_and_named(monkeypatch, tmp_path, capsys):
+    """A 6-second broken download failed every night, logged only as "failed 1,
+    of 13", and the model was loaded for it and for twelve mixes it skips."""
+    import json
+    import sys
+    pipelines = pytest.importorskip("torchaudio.pipelines")
+    from utils.audio import stems
+
+    class NoModel:
+        def get_model(self):
+            raise AssertionError("the model was loaded with nothing to separate")
+
+    monkeypatch.setattr(pipelines, "HDEMUCS_HIGH_MUSDB_PLUS", NoModel())
+    monkeypatch.setattr(stems, "audio", lambda p: None)
+    monkeypatch.setattr(tool, "_seconds", lambda p: {"/m/clip.mp3": 6.3, "/m/mix.mp3": 3600.0}[p])
+    monkeypatch.setattr(tool, "wait_until_quiet", lambda say: None)
+    crate = tmp_path / "crate.json"
+    crate.write_text(json.dumps([{"path": "/m/clip.mp3"}, {"path": "/m/mix.mp3"}]))
+    monkeypatch.setattr(sys, "argv", ["record_stems", "--apply", "--quiet", "--crate", str(crate)])
+    assert tool.main() == 0
+    out = capsys.readouterr().out.splitlines()
+    assert any("clip" in line and "too short" in line for line in out)
+    assert out[-1] == "separated 0, failed 0, left alone 2, of 2"

@@ -164,8 +164,11 @@ def separate_in_background(crate: list) -> bool:
     def run():
         try:
             done = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, stdin=subprocess.DEVNULL)
-            last = (done.stdout or done.stderr or "").strip().splitlines()[-1:]
-            (log_action if done.returncode == 0 else log_warning)(f"[stems] {last[0] if last else 'ended'}")
+            lines = (done.stdout or done.stderr or "").strip().splitlines()
+            for line in lines[:-1]:
+                if "failed" in line or "left alone" in line:      # which record, and why
+                    log_warning(f"[stems] {line}")
+            (log_action if done.returncode == 0 else log_warning)(f"[stems] {lines[-1] if lines else 'ended'}")
         except Exception as e:
             log_warning(f"[stems] separation did not run: {e}")
         finally:

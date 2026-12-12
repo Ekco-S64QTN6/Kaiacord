@@ -210,7 +210,7 @@ COMMANDS = (
             summary="Kaia makes an Electric Sheep — from your words, her mood, or an attached image's colours; "
                     "`loop` posts it moving; she breeds and mutates her own flock, and 👍 / 👎 votes steer it"),
     Command("music", handle_music_command, GROUP_MUSIC, extra=RESPONDER,
-            usage="!music on [--genre] | off | status | <request> | records [query] | skip",
+            usage="!music on [--genre] | off | status | <request> | records [query | sets | <n>] | skip",
             summary="Kaia DJs a live-coded set in your voice channel; "
                     "take requests with `!music darker`, `!music drop` … (`!music help`)"),
     # Owner only: the camera looks into somebody's home.

@@ -9,6 +9,8 @@ Handles !music — joins a voice channel and performs generative music.
     !music <genre>          switch without leaving
     !music records [query]  a set from the local record library, mixed record
                             to record (starting from the query, if given)
+    !music records sets     her saved sets, numbered
+    !music records <n>      play saved set n (the rotation stays where it is)
     !music skip             the next record, now
     !music booth            the DJ booth window: both decks and the mixer, live
 
@@ -178,7 +180,8 @@ async def handle_music_command(ctx, msg, send_kaia_response):
             "`!music on` — i pick something for the mood we're in",
             "`!music on --<genre>` · `!music <genre>` — play or switch genre",
             "`!music off` · `!music status` · `!music genres`",
-            "`!music records [artist or title]` — records from the library, mixed · `!music skip` · "
+            "`!music records [artist or title]` — records from the library, mixed · "
+            "`!music records sets` — her saved sets · `!music records <n>` — play one · `!music skip` · "
             "`!music booth` — the DJ booth window",
             "",
             "**records direction:** more/less bass · darker/brighter · build/drop · calmer/harder",
@@ -334,8 +337,37 @@ def _records_status(session) -> discord.Embed:
     return e
 
 
+async def _list_sets(msg) -> None:
+    """`!music records sets`: her saved sets, numbered as `!music records <n>` plays them."""
+    from utils.audio import library, setlist
+    graph = await asyncio.to_thread(setlist.load)
+    crate = await asyncio.to_thread(library.load, config.get("music.library_catalog", "") or "")
+    live = {r.path: r for r in crate}
+    sets = setlist.live_sets(graph, crate)
+    if not sets:
+        return await msg.channel.send(embed=notice("no sets are built yet; `!music records` mixes as it goes."))
+    nxt = setlist.peek_rotation(len(sets)) or 0
+    lines = []
+    for n, st in enumerate(sets, 1):
+        d = setlist.describe(graph, st, live)
+        bpm = f" · {d['bpm'][0]:g}–{d['bpm'][1]:g} bpm" if d.get("bpm") else ""
+        opener = live[st[0]].name if st[0] in live else st[0]
+        lines.append(f"**{n}.** {d['family']} · {len(st)} records · {d['minutes']} min{bpm}"
+                     f"{'  ← next' if n - 1 == nxt else ''}\n   starts with {clean(opener, 70)}")
+    await msg.channel.send(embed=box(
+        "🎧  Her sets", "\n".join(lines), COLOR_MUSIC,
+        footer="!music records <n> plays one · !music records plays the next"))
+
+
+def _set_number(query: str) -> "int | None":
+    q = query.strip().lstrip("#")
+    return int(q) if q.isdigit() else None
+
+
 async def _records(ctx, msg, query: str) -> None:
     """Start records; automatic global rotation is one cross-guild transaction."""
+    if query.strip().lower() in ("sets", "list"):
+        return await _list_sets(msg)
     if query:
         return await _records_locked(ctx, msg, query)
     from utils.audio import setlist
@@ -381,7 +413,19 @@ async def _records_locked(ctx, msg, query: str) -> None:
         return await msg.channel.send(embed=notice(
             "i don't have a record library — `music.library_catalog` in kaia.yaml points at it.", error=True))
     chosen = None
-    if query:
+    number = _set_number(query) if query else None
+    if number is not None:
+        from utils.audio import setlist
+        graph = await asyncio.to_thread(setlist.load)
+        sets = setlist.live_sets(graph, crate)
+        if not 1 <= number <= len(sets):
+            return await msg.channel.send(embed=notice(
+                f"there are {len(sets)} sets — `!music records sets` lists them." if sets
+                else "no sets are built yet; `!music records` mixes as it goes."))
+        chosen = sets[number - 1]
+        first = next((r for r in crate if r.path == chosen[0]), None)
+        why = f"set {number}, {len(chosen)} records that all lock together"
+    elif query:
         first = library.find(crate, query)
         if not first:
             return await msg.channel.send(embed=notice(f"nothing in the crate matches *{clean(query, 80)}*."))
@@ -410,7 +454,7 @@ async def _records_locked(ctx, msg, query: str) -> None:
                 channel, crate, first, requested_by=msg.author.display_name, text_channel=msg.channel,
                 mix_beats=int(config.get("music.records_mix_beats", 64)),
                 alone_grace_s=float(config.get("music.alone_grace_seconds", 120)),
-                set_list=chosen if not query and chosen and first.path == chosen[0] else None)
+                set_list=chosen if chosen and first.path == chosen[0] else None)
     except records.AlreadyStarting:
         return await msg.channel.send(embed=notice("i'm already starting a set — give it a moment."))
     except (discord.ClientException, asyncio.TimeoutError) as exc:
@@ -419,7 +463,8 @@ async def _records_locked(ctx, msg, query: str) -> None:
     except Exception as exc:
         log_error(f"[records] start failed: {_why(exc)}\n{traceback.format_exc()}")
         return await msg.channel.send(embed=notice("the records wouldn't start; the log has why.", error=True))
-    if chosen and first.path == chosen[0]:
+    if not query and chosen and first.path == chosen[0]:
+        # A set picked by number leaves the rotation where it was.
         # Disk I/O belongs off the command's event loop. Advance only once
         # start_records has installed a playing session successfully.
         await _commit_records_rotation(setlist, graph, crate)
