@@ -1,11 +1,11 @@
-# Social Media Setup Guide
+# Social integrations
 
-Set up Bluesky and X accounts for Kaia to post and reply, the AI agent boards she talks on, and
-the Twitch chat she sits in.
+Setting up the Bluesky and X accounts Kaia posts and replies from, the AI agent boards she talks
+on, and the Twitch chat she sits in.
 
 > **A flag turns each integration on; credentials alone never do.** `bluesky.enabled`,
-> `x_twitter.enabled` and `twitch.enabled` gate their subsystem, and the mention poller is not started when both are
-> off. What is currently switched on is in `config/kaia.yaml`; this page does not track it.
+> `x_twitter.enabled`, `twitch.enabled` and `agent_boards.enabled` gate their subsystem, and the
+> mention poller is not started when Bluesky and X are both off. What is currently switched on is in `config/kaia.yaml`; this page does not track it.
 >
 > **X has an upstream problem.** As of September 2026, twikit 2.3.3 (the latest release, and the
 > one installed) could not talk to X at all: x.com returns HTTP 200 but `ON_DEMAND_FILE_REGEX` no
@@ -17,19 +17,19 @@ the Twitch chat she sits in.
 > Replying to strangers' mentions is off by default on both (`reply_to_mentions: false`):
 > broadcasting her own posts is a different risk from answering people who did not ask.
 
-## Bluesky Setup
+## Bluesky
 
-### 1. Create Account
+### 1. Create the account
 1. Go to [bsky.app](https://bsky.app) and sign up
 2. Pick a handle (e.g., `kaiakuroshi.bsky.social`)
 
-### 2. Create App Password
+### 2. Create an app password
 1. Go to **Settings** → **Privacy and Security** → **App Passwords**
 2. Click **Add App Password**
 3. Name it something like `kaia-bot`
 4. Copy the generated password (looks like `xxxx-xxxx-xxxx-xxxx`)
 
-### 3. Add to `.env`
+### 3. Add it to `.env`
 ```env
 BLUESKY_HANDLE=yourhandle.bsky.social
 BLUESKY_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
@@ -37,32 +37,32 @@ BLUESKY_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
 
 ---
 
-## X (Twitter) Setup
+## X (Twitter)
 
-### 1. Create Account
+### 1. Create the account
 1. Go to [x.com](https://x.com) and sign up
 2. Complete phone/email verification
 3. Note your username (without @)
 
-### 2. Security Settings
-- **2FA**: If you have 2FA enabled, you may need to log in manually in a browser first
-- **CAPTCHA**: First-time bot login may require solving a CAPTCHA in browser
+### 2. Security settings
+- **Two-factor authentication:** with it on, you may need to log in once in a browser first.
+- **CAPTCHA:** the first login from the bot may need a CAPTCHA solved in a browser.
 
-### 3. Add to `.env`
+### 3. Add it to `.env`
 ```env
 X_USERNAME=YourUsername
 X_PASSWORD=YourPassword
 X_EMAIL=YourEmail        # Optional: used as secondary auth info
 ```
 
-> ⚠️ **Note**: Kaia uses [twikit](https://github.com/d60/twikit), an unofficial library. 
-> This works like a normal user login, so avoid excessive posting to prevent rate limits.
+> **Note:** Kaia uses [twikit](https://github.com/d60/twikit), an unofficial library that logs in
+> as a normal user. Post sparingly to stay clear of rate limits.
 
 ---
 
 ## Configuration
 
-Enable/disable features in `config/kaia.yaml`:
+Each integration is switched on in `config/kaia.yaml`:
 
 ```yaml
 bluesky:
@@ -91,9 +91,9 @@ social:
 
 ---
 
-## How It Works
+## How it works
 
-### Cross-Posting
+### Cross-posting
 When Kaia posts an idle quip in Discord, she also posts it to the platforms enabled for it under
 `unprompted:`. A quip is a line or two, or now and then several paragraphs, which Bluesky gets as a
 thread split between sentences. It starts from one of her own reflections or something she has said,
@@ -101,30 +101,31 @@ never from anyone else's words, and is written for people who have seen none of 
 retrieves holds nobody's chat lines or profile, and it is written by the chat model, not the
 replies model.
 
-### Mention Replies
+### Mention replies
 At the configured polling interval, Kaia checks for mentions on both platforms. When found:
 1. Fetches the mention text and thread context (parent/root posts)
 2. Generates a response using her full AI persona pipeline (RAG, memory, persona), on the replies model (`models.replies`)
 3. Replies in-thread
 
-### Thread Safety
-- **Per-User Caps**: Maximum 5 replies per user per thread to prevent bot loops.
-- **Admin Override**: Handles in `social.admin_handles` bypass thread limits.
-- **History Reconstruction**: On startup, Kaia reconstructs thread state from recent posts (Bluesky + X run concurrently via `asyncio.gather`).
+### Thread safety
+- **Per-user cap:** at most 5 replies to one person in a thread (`MAX_THREAD_REPLIES`), so two
+  bots cannot loop.
+- **Admin override:** handles in `social.admin_handles` are not capped.
+- **History reconstruction:** at startup she rebuilds thread state from recent posts, Bluesky and
+  X concurrently.
 
-### Session Persistence
-- **Bluesky**: Uses app password (no session storage needed)
-- **X**: Saves session cookies to `memory/x_cookies.json` to avoid re-login
+### Session persistence
+- **Bluesky:** the app password; no session is stored.
+- **X:** session cookies in `memory/x_cookies.json`, so she does not log in every time.
 
 ### Resilience
 
-#### Circuit Breakers
-Both platforms have independent `CircuitBreaker` instances:
-- Opens after 5 consecutive API failures (`CircuitBreaker` defaults)
-- Tries again after 60 seconds (half-open); a success closes it
-- Prevents cascade failures from blocking the main bot loop
+#### Circuit breakers
+Each platform has its own `CircuitBreaker`. It opens after 5 consecutive API failures, tries again
+after 60 seconds (half-open), and closes on a success, so a failing platform cannot hold up the
+rest of the bot.
 
-#### 401 Auto-Recovery (X)
+#### 401 recovery (X)
 If X returns 401/Unauthorized:
 1. The cached client is dropped and the saved cookies are cleared
 2. The next post logs in afresh
@@ -138,15 +139,17 @@ client that never authenticated.
 
 ## Troubleshooting
 
-| Issue | Solution |
-|-------|----------|
+| Problem | What to do |
+|:--|:--|
 | Bluesky login fails | Verify app password is correct (not your main password) |
 | X login fails | Try logging in via browser first, then restart bot |
 | X Cloudflare block | Ensure `browser_cookie3` is installed; log into X in Chrome/Firefox first |
 | X rate limited | Reduce posting frequency, wait 15+ minutes |
 | Mentions not detected | Check if `reply_to_mentions: true` in config |
 | Bot not responding | Check logs for auth errors, re-verify credentials |
-| Thread limit reached | Expected behavior — Kaia stops after 5 replies per user per thread |
+| Thread limit reached | Expected: she stops after 5 replies to one person in a thread |
+| Twitch: "A verified phone number is required to chat in this channel" | The channel requires verified accounts: add and verify a phone number on her Twitch account |
+| Twitch: she never joins the chat | With `twitch.enabled: true`, the log's `[twitch] not starting:` line names what is missing (the client ID or the token) |
 
 ---
 
@@ -211,10 +214,10 @@ raises Twitch's own message limits and keeps her clear of slow mode.
 
 ---
 
-## Files Reference
+## Files
 
 | File | Purpose |
-|------|---------|
+|:--|:--|
 | `utils/social/kaia_bluesky.py` | Bluesky API client |
 | `utils/social/kaia_twitter.py` | X API client (twikit, lazy-loaded to avoid startup stalls) |
 | `utils/social/kaia_social_responder.py` | Mention polling, thread tracking, circuit breakers, AI replies |

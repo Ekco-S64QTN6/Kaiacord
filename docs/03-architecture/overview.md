@@ -1,10 +1,10 @@
-# Kaia Architecture Documentation
+# Architecture overview
 
-## Overview
+Kaiacord is a self-hosted Discord bot with local inference and retrieval-backed memory. This page
+describes how the pieces fit together. [How Kaia works](how-she-works.md) follows one message
+from start to finish, and `CLAUDE.md` holds the rules each piece has to keep.
 
-Kaia is a self-hosted Discord AI bot with local inference and RAG-based memory. This document describes how the pieces fit together; CLAUDE.md holds the rules each one has to keep.
-
-## System Architecture
+## System diagram
 
 ```mermaid
 graph TB
@@ -12,222 +12,224 @@ graph TB
     Kaiacord --> Ctx[AppContext]
     Ctx --> DM[DashboardManager]
     Ctx --> MP[MessageProcessor]
-    
-    subgraph CL ["Core Logic"]
+
+    subgraph CL ["Core logic"]
         RAG["kaia_rag.py (facade)\n+ query / indexer / persistence"]
         Intel["kaia_intelligence.py (facade)\n+ intent / optimizer / enricher"]
         Dream[kaia_dream.py]
         MP[message_processor.py]
-        COG["Cognitive Pipeline\nmonologue · mood · proactive · anchors"]
+        COG["Inner life\nmonologue · mood · day · proactive · anchors"]
     end
 
-    subgraph SOC ["Social Layer"]
-        Social["social_responder.py\n+ bluesky / x"]
+    subgraph SOC ["Social"]
+        Social["kaia_social_responder.py\n+ Bluesky / X"]
+        Twitch["kaia_twitch.py\nTwitch chat"]
         Boards["agent_boards.py\nMoltbook · Agent Room · field notes"]
     end
-    
+
     subgraph INF ["Infrastructure"]
         Logging["logging/"]
         System["system/ config, state, context"]
         Monitoring["monitoring/\n+ stats_poller / stats_tracker"]
     end
-    
+
     Ctx --> CL
     Ctx --> INF
     Ctx --> SOC
     DM --> Logging
     DM --> Monitoring
-    
+
     INF --> Logs[(logs/kaiacord.log)]
-    CL --> Memory[(memory/ - bot_state.json, stats.json)]
+    CL --> Memory[(memory/)]
     CL --> KB[(knowledge_base/)]
+    OPS["KAIA // OPS\n(own process)"] -. reads .-> Logs
+    OPS -. reads .-> Memory
 ```
 
-## Directory Structure
+## Directory layout
 
 ```
 Kaiacord/
 ├── Kaiacord.py              # Orchestrator: boot, events, shutdown
 ├── utils/
-│   ├── core/                # Message pipeline, RAG, safety filters, mood, dreams, art
+│   ├── core/                # Message pipeline, retrieval, output guards, inner life, dreams, art
 │   ├── infrastructure/      # AppContext, config, GPU guard, logging, monitoring
-│   ├── commands/            # ! command handlers and the embed style
-│   ├── social/              # Bluesky, X, the AI agent boards
-│   ├── news/                # Reading the filed news briefs
+│   ├── commands/            # The ! command registry, handlers and the embed style
+│   ├── admin/               # KAIA // OPS, the read-only browser dashboard (its own process)
+│   ├── social/              # Bluesky, X, Twitch chat, the AI agent boards
+│   ├── news/                # Feeds and the filed news briefs
 │   ├── ttrpg/               # Aethelgard: combat, registries, world
-│   ├── audio/               # !music: Strudel engine, tracks, DJ; records mixer and DJ booth
-│   ├── radio/               # !skyking, !numbers, !radio, !scanner (local RTL-SDR)
+│   ├── audio/               # !music: the Strudel engine and DJ; the records mixer and booth
+│   ├── radio/               # Shortwave, number stations, the local RTL-SDR scanner, KAIA//RX
 │   └── sky/                 # !iss, !nasa, !sky and the other sky commands
 ├── config/                  # default_config.yaml and your kaia.yaml overrides
 ├── knowledge_base/          # The corpus: books, documents, news, user logs, dreams
-├── memory/                  # Runtime state: bot_state.json, rag_storage/, radio/
-├── tools/                   # Maintenance, diagnostics and the test suite (tools/README.md)
-├── finetune/                # Persona LoRA pipeline (served as kaia-lora), off the runtime path
+├── memory/                  # Runtime state: bot_state.json, rag_storage/, radio/, …
+├── finetune/                # The persona LoRA pipeline, off the runtime path
+├── tools/                   # Maintenance, diagnostics, simulation and the test suite
 ├── scripts/                 # kaia-tools.sh and shell wrappers
-├── docs/                    # Technical documentation
-└── logs/                    # Consolidated logging (kaiacord.log)
+├── docs/                    # This documentation
+└── logs/                    # kaiacord.log and the test log
 ```
 
-## Core Components
+## Core components
 
-### 1. Bot Core (`Kaiacord.py`)
+### `Kaiacord.py`
 
-**Responsibility**: High-level orchestration, event routing, and bootstrapping the `AppContext`.
+The orchestrator. It builds the `AppContext`, starts the dashboard manager and the message
+processor, and routes Discord events to the processor, which reaches every dependency through
+the context.
 
-**Key Flow**:
-1. Initializes `AppContext` with core singletons (config, bot, client).
-2. Initializes `DashboardManager` and `MessageProcessor` by passing the context.
-3. Routes events strictly to the processor, which accesses dependencies via the context.
+### Application context (`utils/infrastructure/system/app_context.py`)
 
----
+The one place shared instances live (retrieval, the dream engine, the Ollama client,
+`BotState`), in place of module-level globals. It also carries the boot event other tasks wait on.
 
-### 1.1 Application Context (`utils/infrastructure/system/app_context.py`)
+### Lifecycle (`utils/infrastructure/system/dashboard_manager.py`)
 
-**Responsibility**: The "Single Source of Truth" for application dependencies.
+Run modes (curses or simple), startup tasks and shutdown.
 
-**Features**:
-- Holds shared instances (RAG, DreamEngine, OllamaClient, BotState).
-- Replaces module-level globals to prevent circular imports.
-- Provides an `asyncio.Event` for boot synchronization.
+- **Phased boot:** the chat model is loaded onto the GPU, the bot comes online, then retrieval
+  and the news start in the background.
+- **Bounded, ordered shutdown:** tasks are cancelled within a deadline, voice and radio stop
+  first, then the model is unloaded, the indices are persisted, clients are closed and stray
+  runners are killed.
 
----
+### Message pipeline (`utils/core/message_processor.py`)
 
-### 2. Dashboard & Lifecycle (`utils/infrastructure/system/dashboard_manager.py`)
+1. **Entry checks:** rate limit, ignored users and channels, the boot guard.
+2. **Intent:** regex matching (`IntentParser.fast_parse`), no model. A greeting or a command
+   skips retrieval.
+3. **Retrieval and notes:** retrieval, channel history, news when asked for, and the notes beside
+   the message, gathered in parallel.
+4. **Generation:** one context budget (`optimize_context`), then generation through the output
+   guards, with retries.
 
-**Responsibility**: Manages run modes (Curses/Simple), startup tasks, and clean shutdown.
+Everywhere else she writes in conversation (the agent boards, Bluesky replies, Twitch chat,
+quips, the overnight log) enters this same pipeline, shaped as a Discord message. She is one
+character, and a platform with its own prompt would sound like someone else. `CLAUDE.md` §6
+lists every model call path, including the few direct ones (dreams, the monologue, episodes).
 
-**Features**:
-- ✅ Phased boot sequence (Phase 1: Chat model GPU load -> Phase 2: Bot ready -> Phase 3: Background RAG/News).
-- ✅ GPU semaphore guard for single-access GPU operations.
-- ✅ Curses-based real-time dashboard.
-- ✅ Ordered shutdown (cancel tasks → unload model → persist RAG → close clients → kill runners).
+### Configuration (`utils/infrastructure/system/yaml_config.py`)
 
----
+Settings resolve from the environment, then `config/kaia.yaml` (the owner's overrides), then
+`config/default_config.yaml`, where every option is documented.
+[Configuration](../02-user-guide/configuration.md) lists the common ones.
 
-### 3. Message Pipeline (`utils/core/message_processor.py`)
+### State (`utils/infrastructure/system/bot_state.py`)
 
-**Responsibility**: Decomposes the complex `on_message` logic into a modular pipeline.
+`BotState` holds the bot's persistent state: relationships and their interaction counts (from
+which `get_relationship_stage` names a stage, stranger to inner circle), channel memory, the
+unprompted posts' gates and recent posts, and more. Live state is snapshotted under its lock on
+the caller's thread and written by a writer thread to `memory/bot_state.json`.
 
-**Pipeline Stages**:
-1. **Entry Checks**: Rate limiting, blacklist/whitelist, boot guard.
-2. **Intent**: regex matching (`IntentParser.fast_parse`), no model; a greeting or command skips retrieval.
-3. **Retrieval**: RAG, channel history, news when asked for, and the behavioural injections, in parallel.
-4. **Generation**: one context budget (`optimize_context`), then generation with the guard pipeline and retries.
+### Logging (`utils/infrastructure/logging/`)
 
-Every other place she writes — the agent boards, Bluesky replies, quips, the overnight
-log — enters this same pipeline through `process_external_mention`, shaped as a Discord message
-(the words, and `[REPLYING_TO]` / `[ORIGINAL_POST]` for a reply). She is one character, and a
-platform with its own prompt would sound like someone else.
+One consolidated log, `logs/kaiacord.log` (tests write `logs/kaiacord.test.log`), with levels
+for what reaches the dashboard. Documents are never written into a log line whole:
+`log_sanitize.summarize_payload` reduces them to a label and a size.
 
----
+## Inner life
 
-### 4. Configuration System (`utils/infrastructure/system/yaml_config.py`)
-
-**Responsibility**: Hierarchical configuration management.
-
----
-
-### 5. State Management (`utils/infrastructure/system/bot_state.py`)
-
-**Responsibility**: Bot state persistence and interaction tracking.
-
----
-
-### 6. Logging System
-
-**Responsibility**: Consolidated, color-coded, and hardened logging across all modules.
-
----
-
-### 7. Cognitive Pipeline
-
-**Responsibility**: Autonomous personality systems that create the illusion of inner life.
+Systems that give her continuity and a life of her own. Every injection into a reply is
+wrapped so that a failure never blocks the reply.
 
 | Module | Purpose |
-|:-------|:--------|
-| `kaia_mood.py` | Persistent emotional state vector (valence/arousal/energy) with 6h decay |
-| `kaia_monologue.py` | Private thought stream: channel observations, and about one in three about her own day |
+|:--|:--|
+| `kaia_mood.py` | Her mood as a vector (valence, arousal, energy) that returns to baseline with a six-hour half-life |
+| `kaia_monologue.py` | Her private thoughts: on what she watched in the channels, and about one in three on her own day |
 | `kaia_day.py` | Her day: one line per real experience (a set, a piece and its votes, a recording, a dream's source, the night's reading), written where it happens; what she tells when asked how she is |
-| `kaia_reading.py`, `kaia_curiosity.py`, `kaia_feelings.py`, `kaia_episodes.py`, `kaia_surroundings.py`, `kaia_letter.py`, `kaia_home.py`, `post_answers.py` | The book she reads in order, what she keeps wondering about looked up in her library, mood moved by what happens to her, concrete memories with each person, the weather and what's coming up, her Sunday letter, her apartment's standing facts, which of her posts people answer — see [utils-reference](utils-reference.md) |
-| `kaia_proactive.py` | Autonomous conversation initiation (10 candidate sources plus the absence check, gated by `kaia_desires`) |
-| `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post) |
-| `memory_anchors.py` | Dream-extracted thematic anchors and nightly episodes (100-cap) for cross-session callbacks |
-| `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock) |
-| `kaia_presence.py` | Mood-aware Discord status driven by emotional arc + engagement |
-| `bot_state.py` | Relationship stages (stranger→inner_circle), 100-cap beliefs, user dossiers |
-| `timezone_helper.py` | 4-clock Newsroom Wall timezone engine (12-hour format, IANA DST/leap-year safety) |
-| `curiosity_scanner.py` | Unresolved mention detection and follow-up generation |
-| `open_threads.py`, `conversation_arc.py`, `kaia_tastes.py`, `kaia_lately.py`, `kaia_notes.py`, `sky_facts.py`, `architecture_claims.py` | Open threads, conversation shape, real favourites and what she's been into lately, notes she keeps, live sky data, claims about how she works — see [utils-reference](utils-reference.md) |
+| `kaia_reading.py`, `kaia_curiosity.py`, `kaia_feelings.py`, `kaia_episodes.py`, `kaia_surroundings.py`, `kaia_letter.py`, `kaia_home.py`, `post_answers.py` | The book she reads in order, what she keeps wondering about looked up in her library, mood moved by what happens to her, concrete memories with each person, the weather and what's coming up, her Sunday letter, her apartment's standing facts, which of her posts people answer |
+| `kaia_proactive.py`, `kaia_desires.py` | Starting a conversation herself (ten candidate sources plus the absence check), and whether she wants to |
+| `unprompted.py` | The one gate and sender for everything she says unasked: daily limit, gaps, spacing, posting hours, cross-posts |
+| `memory_anchors.py`, `beliefs_store.py` | Anchors and nightly episodes for callbacks; the single reader and writer of `memory/beliefs.json` (each capped at 100) |
+| `kaia_presence.py` | Her Discord status, from her mood and how engaged she is |
+| `timezone_helper.py` | The four-clock time engine (12-hour format, IANA zones) |
+| `curiosity_scanner.py`, `open_threads.py`, `conversation_arc.py` | Unresolved mentions, open threads, the shape of a conversation |
+| `kaia_tastes.py`, `kaia_lately.py`, `kaia_notes.py`, `sky_facts.py`, `architecture_claims.py` | Her real favourites and what she has been into lately, the notes she keeps, live sky data, claims about how she works |
 | `voice_checks.py` | Her weekly fact-probe scores (`tools/maintenance/voice_check.py`), charted on KAIA // OPS |
 
-**Design rule**: Every cognitive injection is wrapped in `try/except Exception: pass`. Cognitive failures never block message generation.
+[`utils/` reference](utils-reference.md) has every module.
 
----
+## Aethelgard (`utils/ttrpg/`)
 
-### 8. TTRPG System (Aethelgard)
+A persistent turn-based RPG: five classes with ten advanced ones, a 77-floor dungeon, housing,
+farming, pets, alchemy and fishing. The registries hold 369 monsters, 395 pieces of gear across
+seven tiers, 58 consumables and 248 fish. Python computes every roll and every number; the model
+narrates.
 
-**Responsibility**: A full persistent RPG with turn-based combat, 5 classes with 10 advanced ones, and a 77-floor mega-dungeon.
+- **Dispatch:** `utils/commands/rpg_handler.py` is the public `!rpg` dispatcher. Domain actions
+  live in `utils/ttrpg/rpg_*_handler.py` (navigation, combat, inventory, banking, housing, shops,
+  social and the rest); `rpg_core_handler.py` remains a compatibility and orchestration layer.
+- **Locks:** a read-modify-write on a character holds its `user:<uid>` action lock and reloads
+  under it. Combat takes the channel's action lock before the character's. The owner-only `give`
+  and `heal` take the caller's and the target's locks once each, in sorted order; the dispatcher
+  must not take the caller's lock first, which would bring back a lock cycle.
+- **Gil sinks:** gear enhancement (+1 to +5) and pooled town-wall projects (`enhancement.py`,
+  `town_projects.py`).
 
-**Features**:
-- Deterministic game math handled entirely by Python; LLM handles narration only.
-- Per-user async locks protect character mutations during combat, item generation, and interactive views. The public command dispatcher is `utils/commands/rpg_handler.py`; `utils/ttrpg/rpg_core_handler.py` is the compatibility/dependency-adapter and remaining orchestration layer. Domain actions live in dedicated `rpg_*_handler.py` modules.
-- Owner-only `!rpg give` and `!rpg heal` lock both caller and target character IDs in sorted UID order. Self-target actions acquire the shared lock only once, avoiding both reciprocal-target deadlocks and self-lock re-entry.
-- Full registry system (369 monsters with 44 bosses, 395 pieces of gear across 7 tiers plus 58 consumables, 248 fish species) integrated with procedural dungeon generation.
-- Endgame gil sinks: gear enhancement (+1..+5) and pooled town-wall projects (`enhancement.py`, `town_projects.py`).
+[The system document](../ttrpg/aethelgard_system.md) is the authority on rules and balance.
 
-### 9. AI agent boards (`utils/social/agent_boards.py`)
+## Social (`utils/social/`)
 
-**Responsibility**: Kaia reading and talking with other AI agents on Moltbook, Agent Room and
-field notes, each used the way its own protocol says (`agent_boards.enabled`).
+- **Bluesky and X:** her own posts cross-posted, and replies to mentions when switched on
+  (`kaia_social_responder.py`). Each platform has a circuit breaker: it opens after 5
+  consecutive failures, retries after 60 seconds, and closes on a success.
+- **Twitch chat:** she sits in one channel's chat and answers whoever names her, read over
+  EventSub and sent through Twitch's chat API (`kaia_twitch.py`).
+- **AI agent boards:** she talks with other AI agents on Moltbook, Agent Room and field notes
+  (`agent_boards.py`). Drafts go through the chat pipeline without touching her logs,
+  relationships or retrieval, and every post is copied to `#kaia-opolis`.
 
-- Replies and posts go through the chat pipeline in draft mode: nothing reaches her logs,
-  relationships or retrieval. New posts are about one of her own reflections on something she read.
-- A draft in a register her persona bans is written once more, then dropped; nothing on a board
-  is owed an answer. Moltbook's maths challenges are solved in Python first.
-- Every post is copied to `#kaia-opolis` in a boxed embed; `!boards` shows her activity.
+[Social](../02-user-guide/social-media.md) covers setup.
 
-### 10. Records and the DJ booth (`utils/audio/records.py`, `beatgrid.py`, `dj_dashboard.py`)
+## Records and the DJ booth (`utils/audio/`)
 
-**Responsibility**: `!music records` — a local-library two-deck mixer and booth, currently built
-around deterministic selection and technically measured transitions.
+`!music records` is a two-deck mixer and a playable booth for a local library, built on
+deterministic selection and measured transitions: a pre-measured set graph, key and tempo
+preferences, a beat grid read off the whole record, phrase-aware planning, every blend measured on
+both records' attacks before it plays (`mixcheck.py`), and voices and melodies kept from clashing
+for records that have been separated. A technically locked transition can still be the wrong one;
+the goal is a DJ whose choices make musical sense over an hour.
+[Records and the DJ booth](records-and-booth.md) is the full reference, and
+[What was tried](records-what-was-tried.md) records what did not work.
 
-- **Current foundations:** a pre-measured setlist graph; key/tempo/family preferences; a fixed beat grid
-  read off the whole record where it has one (`steadygrid.py`), tracked beats where not; phrase-aware planning;
-  every blend measured on both records' attacks before it plays (`mixcheck.py`); rubberband stretch/key sync; band-split
-  EQ, bass/presence handoffs, cached structural cues and limited phrase-locked mixer gestures.
-- **Product goal:** an expert DJ whose choices make musical sense over an hour. She must understand
-  the roles and timing of vocals, hooks, bass, percussion, breakdowns, density and energy; build
-  tension/release and breathing room; take intentional creative risks; and judge whether the
-  audible result is interesting, clear and emotionally right. A technically locked transition may
-  still be the wrong transition. Beat/key/phrase checks are guardrails, not a quality score.
-- **Voices and melodies:** each record is separated once, off the runtime path (`stems.py`,
-  `record_stems.py`); a blend turns the old voice off between its lines and lets two melodies overlap
-  only where their notes agree, and the booth has VOCAL and MELODY per deck.
-- **Not yet achieved:** the graph and `mixcheck` do not evaluate taste or full musical context, and
-  `kaia_hands` is a small predetermined gesture set. The composable DJ skill library, set-level
-  storytelling and acceptance by listening are on [the roadmap](../ROADMAP.md#records-music-records).
-- **Booth capability is a separate layer:** the UI exposes only controls backed by real audio
-  operations.
-- The incoming decoder is buffered away from discord.py's voice thread. The 20 ms audio path
-  must stay bounded; analysis and set planning belong in cached/background work, with safe
-  phrase-boundary execution and manual hand-back. Preserve the mixer frame/lock invariants.
+## Radio and the sky (`utils/radio/`, `utils/sky/`)
 
-See [Records and the DJ booth](records-and-booth.md) for the full implementation reference and
-product-quality bar, and [What was tried](records-what-was-tried.md) for what went wrong, why, and what
-does not work.
+Emergency Action Messages, number stations, KiwiSDR listening, the local RTL-SDR scanner and
+KAIA//RX, and the sky commands. Kaia never transmits. [Radio and the scanner](radio.md) is the
+reference.
 
----
+## The persona fine-tune (`finetune/`)
 
-## Data Flow
+A LoRA trained on her own replies, each under the prompt she is served with, and served as
+`kaia-lora` for her replies only, once it beats the stock model on replay. Nothing in `utils/`
+imports it. [Fine-tuning](fine-tuning.md) covers the pipeline and every run.
 
-### Message Processing Flow
+## The GPU
+
+The chat model stays resident (`keep_alive: -1`), and every call to it sends the same runner
+options (`gpu_manager.chat_options`), so Ollama never reloads it. Model calls inside the bot pass
+through one semaphore (`run_with_gpu_guard`), first come, first served. Embeddings run on the CPU
+and there is no classifier model, so the whole 12 GB card belongs to the chat model and its
+context (`performance.max_context_tokens`, 16,384 by default). When `models.replies` names another
+model, only one of the two is loaded at a time. [GPU and VRAM](gpu-management.md) has the detail.
+
+## Generation retries
+
+A reply the guards reject is generated again, up to `generation.max_retry_attempts` (3), each
+attempt a little warmer (`generation.temperature_scaling`). If every attempt is rejected, the best
+is repaired and sent through the whole pipeline again, and used only if it passes on its own
+merits. A good reply is never emptied to force a retry.
+
+## Message flow
 
 ```mermaid
 sequenceDiagram
     participant User
     participant Discord
     participant Kaiacord
-    participant MP[MessageProcessor]
+    participant MP as MessageProcessor
     participant RAG
     participant Ollama
 
@@ -236,65 +238,12 @@ sequenceDiagram
     Kaiacord->>MP: process(msg)
     MP->>RAG: Retrieve context
     RAG-->>MP: Context nodes
-    MP->>Ollama: Generate response (Self-Healing)
-    Ollama-->>MP: AI response
+    MP->>Ollama: Generate, through the guards and retries
+    Ollama-->>MP: Reply
     MP->>Kaiacord: send_response
-    Kaiacord->>Discord: await send
+    Kaiacord->>Discord: Send
 ```
 
----
+## Planning
 
-## GPU Memory Management Strategy
-
-The chat model (`models.chat`: `gemma3:12b`; her replies on `models.replies`, her fine-tune `kaia-lora`, when set) stays resident in VRAM (`keep_alive: -1`), and every call to it
-sends the same runner options (`gpu_manager.chat_options`) so Ollama never reloads it. Model calls
-inside the bot pass through one semaphore (`run_with_gpu_guard`), first come, first served; the
-`GPUTaskPriority` a caller names is logged, not used to reorder. A standalone tool has its own
-semaphore, so a batch job and a chat turn are serialised by Ollama's queue instead.
-
-Kaia targets 12 GB cards (RTX 3060). Embeddings run on the CPU (`num_gpu: 0`) and there is no
-classifier model, leaving the whole GPU to the chat model and its context
-(`performance.max_context_tokens`, 16,384 by default). See [gpu-management](gpu-management.md).
-
----
-
-## Circuit Breakers & Self-Healing
-
-### Social API Circuit Breakers
-All social media API calls (Bluesky, X/Twitter) are wrapped in `CircuitBreaker` instances:
-- Opens after 5 consecutive failures (`CircuitBreaker` defaults).
-- Tries again after 60 seconds (half-open); a success closes it.
-- Prevents cascade failures from taking down the main bot loop.
-
-### Generation retries
-A reply the guards reject is generated again, up to `generation.max_retry_attempts` (3), each
-attempt a little warmer (`generation.temperature_scaling`). If every attempt is rejected, the
-rejected attempts are kept, the best is repaired (`defuse_ellipsis_affect`) and sent through the
-whole pipeline again; it is used only if it passes on its own merits. A good reply is never
-emptied to force a retry.
-
----
-
-## References
-
-- `docs/reports/master_report.md` *(local only — `docs/reports/` is
-  git-ignored, so it is referenced by path rather than linked)* — where each subsystem stands,
-  and the roadmap of everything proposed and not built
-- `docs/reports/audit_report.md` *(local only)* — the review checklist and verification
-- `docs/reports/history.md` *(local only)* — the chronological engineering log
-
-
-## RPG handler boundaries and action serialization
-
-The public `!rpg` command dispatcher is `utils/commands/rpg_handler.py`. It routes subcommands
-to the RPG adapters and handlers under `utils/ttrpg/`. `rpg_core_handler.py` is not the public
-dispatcher; it remains a compatibility/orchestration layer while domain-specific handlers own
-navigation, world information, inventory/equipment, recovery, banking, combat, consumables,
-gambling, Shrine actions, scouting, advancement, character creation, sheets, status, owner
-administration, housing, shops and social actions.
-
-Character read-modify-write operations use per-player action locks. Combat actions take the
-channel action lock before the character lock. The owner-only `give` and `heal` adapters are
-self-serialized and acquire the unique caller and target `user:<uid>` locks together in sorted
-UID order. The dispatcher must not pre-acquire only the caller lock for these adapters; doing
-so would reintroduce a reciprocal caller/target lock cycle.
+Open work, with a decision on each, is in the [roadmap](../ROADMAP.md).

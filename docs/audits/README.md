@@ -2,21 +2,20 @@
 
 This ledger is an **inventory and review tracker**, not a code-quality verdict.
 
-## Snapshot and scope
+## Scope
 
-The inventory was taken from the complete recursive Git tree on `main` at:
+`repository-review-ledger.csv` has one row for every tracked file except itself (a file cannot
+contain its own blob ID). Each row carries the file's Git blob ID and size, so a later change to the
+file is detected rather than inheriting an obsolete "reviewed" mark. The ledger was first taken from
+`main` at `b91c34f9807acb3c669b8a85c529dc680b1b63a1` (776 files) and is kept in step with every
+commit since. Take the current counts from the CSV, not from this page.
 
-`b91c34f9807acb3c669b8a85c529dc680b1b63a1`
-
-GitHub returned an untruncated tree containing **776 tracked file blobs: 684 Python files and 92 non-Python files**. The CSV carries the Git blob ID for each inventoried path so that a later content change can be detected rather than inheriting an obsolete “reviewed” mark.
-
-The ledger contains one row for every tracked file in the snapshot except the ledger CSV itself (a file cannot contain its own stable blob ID). It also includes the audit-support README, validator and tests added in the same change set. The validator excludes only the ledger CSV from its self-completeness comparison.
+The risk tier is a **triage heuristic based on path and file type**, not a security finding or an
+assurance result.
 
 ## Review status
 
-Every initial row is `not_reviewed`. No file is marked reviewed by this inventory-generation pass. The risk tier is a **triage heuristic based on path and file type**, not a security finding or assurance result.
-
-Allowed states:
+Every row starts as `not_reviewed`. The allowed states:
 
 - `not_reviewed`: no complete file-level review has been recorded.
 - `reviewed`: a reviewer completed the file review; set `reviewed_blob_sha` to the exact `blob_sha` and record concise supporting evidence.
@@ -29,11 +28,17 @@ When a tracked file changes, update its `blob_sha` and reset its review status t
 Run from the repository root:
 
 ```bash
-python tools/maintenance/check_review_manifest.py
+venv/bin/python3 tools/maintenance/check_review_manifest.py
 ```
 
-The checker compares the ledger with `git ls-files`, rejects missing/new/deleted paths, duplicate rows, stale blob IDs, invalid status values and “reviewed” rows without matching blob identity and evidence. It deliberately does not claim that a row marked `reviewed` is correct; a reviewer must supply that evidence.
+Run it after adding, removing or changing any tracked file. The checker compares the ledger with
+`git ls-files` and rejects missing, new or deleted paths, duplicate rows, stale blob IDs, invalid
+status values, and `reviewed` rows without a matching blob and evidence. It does not claim that a
+row marked `reviewed` is correct; the reviewer supplies that evidence.
 
 ## Remaining audit work
 
-The manifest is only the coverage ledger. The file-by-file review, relevant test review, security/concurrency/persistence analysis, frontend/API route audit, shared-sibling check and environment-dependent acceptance remain outstanding until their individual rows contain review evidence. #366 was closed on 28 November 2026 with this ledger and [the roadmap](../ROADMAP.md) as its tracker. **Do not describe the repository as audited because this manifest exists or because its completeness check passes.**
+The ledger records coverage, not quality. The file-by-file review, test review, security,
+concurrency and persistence analysis, front-end and route audit, sibling-copy check and
+environment-dependent acceptance stay outstanding until their rows carry review evidence;
+[the roadmap](../ROADMAP.md) tracks the work. **Do not describe the repository as audited because this manifest exists or because its completeness check passes.**

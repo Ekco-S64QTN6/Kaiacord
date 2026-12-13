@@ -1,8 +1,8 @@
 # Quality gate
 
 What CI checks besides the tests, what each check blocks, and the baseline it started from
-(measured 12 November 2026 on `main`). The rollout is gradual on purpose: each gate blocks only
-what is already clean, so turning it on changed no existing code beyond one pre-initialised local.
+(measured 12 November 2026 on `main`). Each gate blocks only what was already clean when it was
+turned on, so the rollout is gradual on purpose.
 
 | Check | Workflow | Tool (pinned) | Scope | Fails the run |
 |:--|:--|:--|:--|:--|
@@ -14,7 +14,9 @@ what is already clean, so turning it on changed no existing code beyond one pre-
 
 There is no formatter, and no check rewrites a file.
 
-The 20% changed-line coverage floor applies only to added statements in changed `utils/*.py` files. It does **not** measure HTML, CSS or JavaScript under `assets/`; those surfaces need browser-level regression tests. A green Python coverage result is not front-end coverage.
+The 20% changed-line coverage floor applies only to added statements in changed `utils/*.py`
+files ([Testing](testing.md#coverage-of-changed-lines)). It does **not** measure HTML, CSS or
+JavaScript under `assets/`; those pages are covered by the browser tests in `tools/tests/browser/`.
 
 ## Running the checks locally
 
@@ -75,60 +77,37 @@ Baseline with those flags: 607 errors in 100 of 268 files under `utils/` (`core`
 
 `pip-audit -r requirements.lock --no-deps` runs weekly, on demand, and on pushes and pull requests
 that change `requirements.txt`, `requirements.lock` or the audit itself. The resolved requirements
-graph is a **blocking gate on pull requests**: a known advisory, a non-successful audit command, a missing
-JSON result, or an invalid/incomplete report fails the check. The workflow runs pip-audit once,
+graph is a **blocking gate on pull requests**: a known advisory, a failed audit command, a missing
+JSON result, or an invalid or incomplete report fails the check. The workflow runs pip-audit once,
 preserves its JSON output, and builds the Markdown summary and artifact from that same result.
 
 Pushes, weekly scheduled and manually dispatched runs are explicitly **report-only**. They still publish
 vulnerability findings and scan errors to the summary and artifact, but do not fail the workflow.
 A nonzero scanner exit or invalid report is never described as a clean scan in either mode.
 
-A requirements-only scan on 27 November 2026 resolved 123 packages with zero advisories. Its
-`requirements.txt` blob SHA matched the current main input at the time of the scan. This checks
-only the declared requirements graph; it is not an audit of every package installed in the deployed
-environment or the separate fine-tuning stack.
+### Pins that answer advisories
 
-The deployed environment, audited on 12 November 2026, had advisories against 33 of 219 installed
-packages. Seven were then pinned or bounded directly in `requirements.txt`:
+Packages that handle untrusted input are pinned at or above their last fixed release:
+`pypdf==7.2.0`, `Pillow>=13.0.0`, `aiohttp==3.14.4`, `nltk==3.10.4`, `markdownify==0.14.1`,
+`python-dotenv==1.2.2`. A pin is not the whole mitigation for `pypdf`: every path that parses a
+PDF (linked context, public download, retrieval ingestion and recovery, dream snippets) goes
+through `utils/core/pdf_worker.py`, one process-wide parser at a time, with bounded input, page and
+text sizes and per-child address-space, CPU and wall-clock limits. The download path has a larger
+allowance but shares the same single worker. The chat path waits one second for it; indexing waits
+up to the worker queue budget; nightly dream extraction drains its bounded batch one file at a
+time. `llama-index-readers-file` is not installed, because it caps pypdf below 7: text, Markdown
+and DOCX are read directly.
 
-| Package | Installed | Advisories | Fixed by |
-|:--|:--|--:|:--|
-| `pypdf` | 6.6.0 | 61 | 6.21.4 |
-| `Pillow` | 12.0.0 | 59 | 13.0.0 |
-| `nltk` | 3.9.2 | 42 | 3.10.4 |
-| `aiohttp` | 3.13.3 | 32 | 3.14.4 |
-| `PyNaCl` | 1.5.0 | 2 | 1.6.2 |
-| `markdownify` | 0.11.6 | 1 | 0.14.1 |
-| `python-dotenv` | 1.2.1 | 1 | 1.2.2 |
+`discord.py==2.7.1` is installed without its `[voice]` extra, which requires `PyNaCl<1.6`
+(CVE-2025-69277). `PyNaCl>=1.6.2` and `davey>=0.1.6,<0.2` are listed separately, and the voice
+client checks for them at runtime. No FastAPI or Uvicorn application exists (the dashboards use
+standard-library HTTP servers), so that stack is not installed.
 
-The rest are transitive (`cryptography`, `urllib3`, `starlette`, `requests`, `certifi` and
-others) or belong to the fine-tuning stack, which is not in `requirements.txt` (`torch`,
-`transformers`, `datasets`, `accelerate`, `sentence-transformers`).
+The audit covers the declared requirements graph only: not every package in the deployed
+environment, and not the fine-tuning stack (`torch`, `transformers`, `datasets`, `accelerate`,
+`peft`), which has its own `finetune/requirements.txt`.
 
-**Follow-up, 26 November 2026:** the 12 November snapshot above is historical and its pypdf
-"fixed by 6.21.4" row predates several later pypdf advisories. The direct pin is now
-`pypdf==7.2.0`, released 26 November with additional limits for embedded-file dictionaries,
-indexed colour-space lookup tables and CMap processing. `llama-index-readers-file==0.5.6` was removed because it caps pypdf below 7; Kaiacord now
-reads TXT/MD/DOCX explicitly and sends PDFs only through the shared worker. A package upgrade is not the whole
-mitigation: all four application entry points that parse PDFs (linked context, public download,
-RAG ingestion/recovery and dream snippets) now use `utils/core/pdf_worker.py`. It applies a
-single process-wide parser semaphore, bounded input/page/text sizes, and per-child address-space,
-CPU and wall-clock ceilings. The download path has a larger byte/page/text allowance, but it
-shares the same one-worker semaphore so it cannot create a second parser pool.
- The context path fails fast after one second; corpus indexing waits up to the worker queue
-budget, and nightly dream extraction permits its bounded batch to drain serially rather than
-silently dropping every PDF that loses the first semaphore race.
-
-The dependency-audit artifact from this PR also found the still-permitted `PyNaCl==1.5.0`
-floor (CVE-2025-69277) and `starlette==0.50.0` (pulled by the unused FastAPI/Uvicorn server
-stack). The PyNaCl lower bound is raised to 1.6.2. Because discord.py 2.7.1's optional `[voice]`
-extra requires `PyNaCl<1.6`, Kaiacord installs `discord.py==2.7.1` without that extra and lists
-`PyNaCl>=1.6.2` and `davey>=0.1.6,<0.2` separately; the voice client checks for those modules at
-runtime. Searches of repository source found no FastAPI, Uvicorn, uvloop or watchfiles imports
-or entry points, so those unused requirements were removed rather than upgrading an unused ASGI
-framework stack. The next dependency-audit run must confirm the resolved environment is clear.
-
-Policy:
+### Policy
 
 - Every requirements-changing PR must produce a valid, non-empty JSON dependency report and a
   successful pip-audit command with zero known advisories. Vulnerabilities and scanner/resolver

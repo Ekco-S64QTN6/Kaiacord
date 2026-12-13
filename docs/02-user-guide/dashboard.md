@@ -1,46 +1,45 @@
-# 🖥️ Kaia Dashboard (Btop-Style)
+# Dashboards
 
-## Overview
-The dashboard provides a real-time, high-performance terminal interface for monitoring Kaiacord. It is inspired by `btop` and `htop`, featuring a responsive layout, live metrics, and a cyberpunk aesthetic.
+Three views show what Kaia is doing: the terminal dashboard in the bot's own process, **KAIA // OPS**
+(a read-only browser view in a process of its own), and the **DJ booth** while records play.
 
----
+## The terminal dashboard
 
-## ✨ Symmetrical Three-Column Layout
+A live curses view in the style of `btop`: system load, the bot's state, her cognitive layers,
+retrieval health and the elevated log. It runs when the bot is started in a terminal. With
+`--no-gui` or `KAIA_DASHBOARD=simple` (as the user service runs it) the bot runs without it and
+logs to the terminal; KAIA // OPS shows the same information from outside the process.
 
-The top half of the interface is split symmetrically into three vertical columns to partition system health, bot statistics, and the cognitive pipeline cleanly:
+### Layout
 
-### 1. SYSTEM STATS (Left Column, 35% Width)
-Tracks hardware resource utilization:
+The top half is three columns: system health, the bot's state, and her cognitive layers.
+
+**SYSTEM STATS** (left, 35% of the width): hardware use.
 - **CPU**: Total processor load percentage.
 - **RAM**: Free and utilized system memory.
 - **GPU**: NVIDIA graphic card utilization.
-- **VRAM**: Free and utilized video memory (critical for Ollama Chat VRAM safety).
+- **VRAM**: free and used video memory (what decides whether the chat model fits).
 
-### 2. BOT STATUS (Middle Column, 32.5% Width)
-Tracks high-level bot execution metadata:
+**BOT STATUS** (middle): the bot itself.
 - **Ollama Status**: Shows green online (`🟢 ONLINE`) or red offline indicator.
 - **Active Model**: Displays the name of the loaded chat model (e.g., `gemma3:12b`).
-- **Uptime**: Precise, float-based runtime tracking in minutes.
+- **Uptime**: in minutes.
 - **Messages**: Number of processed Discord messages since initialization.
 - **Dreams**: Number of nightly dream summaries processed.
 - **Files**: Total indexed document count across vector stores.
 
-### 3. COGNITIVE PIPELINE (Right Column, 32.5% Width)
-Tracks Kaia's internal cognitive layers:
+**COGNITIVE PIPELINE** (right): her inner state.
 - **Active Beliefs**: Current belief count loaded from `beliefs.json` (100-cap).
 - **Memory Anchors**: Count of active episodic memory anchors (100-cap).
 - **Relationships**: Count of active user relationship affinity logs in `memory/relationships/`.
 
----
+### Retrieval health and the log
 
-## 📊 Span Panels & Live Logging
-
-### RAG Health Panel
-Located below the three vertical columns on the right: the last retrieval's confidence and node
+**RAG health**, below the columns on the right: the last retrieval's confidence and node
 count, a running coherence average, the index size, the log file's size, the number of indexed
 files and the dream count.
 
-### 📝 Live Logging (Bottom Half)
+**The live log** (bottom half):
 - **High-Visibility Elevation**: While standard `DEBUG` logs are suppressed, elevated operations (inner monologues, dream summaries, belief shifts, scraper stages, proactive checks, and emotional arc updates) are logged as `INFO` or `WARNING` to stream directly to this panel.
 - **Color Coding**: Distinct ANSI color profiles for log levels:
   - `INFO`: Cyan/White text.
@@ -49,9 +48,7 @@ files and the dream count.
   - `ERROR`: Red text.
 - **De-duplication**: Automatically collapses sequential duplicate messages and displays a repeat count to conserve screen space.
 
----
-
-## ⌨️ Controls
+### Controls
 
 | Key | Action |
 | :--- | :--- |
@@ -62,21 +59,19 @@ files and the dream count.
 
 Every frame is drawn from a fresh snapshot, so there is no refresh key.
 
----
+### Implementation
 
-## 🛠️ Technical Implementation
-
-### Curses Interface: `utils/infrastructure/monitoring/btop_dashboard_v2.py`
+**Interface:** `utils/infrastructure/monitoring/btop_dashboard_v2.py`.
 Runs inside curses' alternate screen buffer to preserve shell history. Updates are managed thread-safely via curses' window locks.
 
-### Metric Poller: `utils/infrastructure/monitoring/stats_poller.py`
+**Metric poller:** `utils/infrastructure/monitoring/stats_poller.py`.
 Runs a background loop fetching system diagnostics. Specifically, a 30-second throttled Custom File Stats task parses:
 - `memory/beliefs.json`
 - `memory/anchors.json`
 - `memory/relationships/` directory
 - `memory/stats.json` (persisted message and response-time stats)
 
-### Stats Tracker: `utils/infrastructure/monitoring/stats_tracker.py`
+**Stats tracker:** `utils/infrastructure/monitoring/stats_tracker.py`.
 Provides thread-safe helpers (`StatsTracker.increment_messages()`, `record_response_time()`, `set_stat()`) for the bot's counters.
 
 ## KAIA // OPS

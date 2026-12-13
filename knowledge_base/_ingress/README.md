@@ -1,6 +1,6 @@
 # Ingress
 
-Staging area for documents submitted through `!download` and `!youtube`. **Not indexed by RAG.**
+The staging area for documents submitted through `!download` and `!youtube`. **Not indexed.**
 
 Files land here as raw markdown with a `.meta.json` sidecar recording who
 submitted them and from where. `tools/maintenance/process_ingress.py` runs

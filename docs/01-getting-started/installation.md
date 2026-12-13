@@ -1,23 +1,29 @@
-# Installation Guide
+# Installation
 
-Complete installation guide for Kaiacord.
+The full setup for Kaiacord, including the optional hardware. For the shortest path to a first
+launch, see [Quick start](quick-start.md).
 
 ## Prerequisites
 
 ### Required
-- **Operating System**: Linux (Ubuntu 20.04+, Debian 11+, Arch, etc.)
-- **Python**: 3.12 (the project's venv; `Kaiacord.py` re-launches itself in it)
-- **GPU**: NVIDIA with 12 GB of VRAM (RTX 3060 or better). `gemma3:12b` takes about 9.5 GiB at
+
+- **Operating system:** Linux (Ubuntu 20.04+, Debian 11+, Arch or similar).
+- **Python:** 3.12, in the project's venv. `Kaiacord.py` re-launches itself in it.
+- **GPU:** NVIDIA with 12 GB of VRAM (RTX 3060 or better). `gemma3:12b` takes about 9.5 GiB at
   the default 16,384-token context, and the desktop needs its share of the rest; an 8 GB card
   cannot hold it.
-- **Disk Space**: about 10 GB for the models, plus ~3 GB if you fetch the radio assets
-- **RAM**: 16GB+ system RAM (32GB recommended)
-- **Discord**: Bot token ([Get one here](https://discord.com/developers/applications))
+- **Disk:** about 10 GB for the models, plus about 3 GB for the radio assets.
+- **RAM:** 16 GB or more (32 GB recommended).
+- **Discord:** a bot token from the [developer portal](https://discord.com/developers/applications).
 
 ### Optional
-- **SSD Storage**: Recommended for faster model loading
-- **ffmpeg, pactl**: `!music` and live radio in voice; `venv/bin/python3 tools/maintenance/fetch_music_assets.py` and `fetch_radio_assets.py` fetch Strudel, kiwiclient and faster-whisper
-- **An RTL-SDR dongle** and the `rtl-sdr` package (librtlsdr, `rtl_fm`): the local `!scanner`. Name your local repeaters and nets under `radio.local` in `kaia.yaml`
+
+- **An SSD** for faster model loading.
+- **ffmpeg and pactl** for `!music` and live radio in voice.
+  `tools/maintenance/fetch_music_assets.py` and `fetch_radio_assets.py` fetch Strudel, kiwiclient
+  and faster-whisper.
+- **An RTL-SDR dongle** and the `rtl-sdr` package (librtlsdr, `rtl_fm`) for the local `!scanner`.
+  Name your local repeaters and nets under `radio.local` in `kaia.yaml`.
 
 ---
 
@@ -38,7 +44,7 @@ sudo pacman -S python python-pip git
 
 ## Step 2: Install Ollama
 
-Ollama is required for local AI inference.
+Ollama serves every model the bot uses.
 
 ```bash
 # Download and install
@@ -78,10 +84,9 @@ pip install -r requirements.txt -c requirements.lock
 
 `discord.py` 2.7 and `davey` are required, not optional: Discord refuses any voice connection
 without its DAVE end-to-end encryption, which older discord.py lacks. `davey` stays below 0.2:
-with discord.py 2.7.1, 0.2 joins and plays but nobody hears it.
-`PyNaCl` is also installed explicitly at 1.6.2 or newer. Do not add the `[voice]` extra
-for discord.py 2.7.1: its package metadata caps PyNaCl below 1.6, so the voice dependencies
-are listed separately in `requirements.txt`.
+with discord.py 2.7.1, 0.2 joins and plays but nobody hears it. `PyNaCl` is installed explicitly
+at 1.6.2 or newer. Do not add discord.py's `[voice]` extra: its metadata caps PyNaCl below 1.6, so
+the voice dependencies are listed separately in `requirements.txt`.
 
 ---
 
@@ -100,31 +105,31 @@ ollama cp nomic-embed-text nomic-embed-text-cpu
 
 `nomic-embed-text-cpu` is a local name, not a tag in Ollama's library: pulling it directly fails.
 
-These two are all the bot needs. Her persona fine-tune, `kaia-lora`, is built from your own
-logs by `scripts/run_finetune.sh` (see `finetune/`) and writes her replies when you set
-`models.replies: kaia-lora`; without it she runs on `gemma3:12b`.
+These two are all the bot needs. Her persona fine-tune, `kaia-lora`, is trained from your own
+logs ([Fine-tuning](../03-architecture/fine-tuning.md)) and writes her replies only when
+`models.replies` names it; without it she runs on `gemma3:12b`.
 
 ---
 
 ## Step 6: Configuration
 
-### Option A: Quick Setup (.env)
+### Secrets (`.env`)
+
 ```bash
 cp .env.example .env
-# then set DISCORD_TOKEN; everything else is optional
+# set DISCORD_TOKEN; everything else is optional
 ```
 
-`NASA_API_KEY` lifts `!nasa` and `!earth` off NASA's shared demo key. Bluesky and X each need their credentials
-**and** their `enabled` flag in `config/kaia.yaml`.
+`NASA_API_KEY` lifts `!nasa` and `!earth` off NASA's shared demo key. Bluesky, X and Twitch each
+need their credentials **and** their `enabled` flag in `config/kaia.yaml`. Twitch also needs one
+sign-in: `venv/bin/python3 tools/maintenance/twitch_login.py` (see
+[Social](../02-user-guide/social-media.md)).
 
-### Option B: Advanced Setup (YAML)
-```bash
-# Edit user overrides (do NOT copy the entire default_config.yaml)
-# Only add the settings you want to change
-nano config/kaia.yaml
-```
+### Settings (`config/kaia.yaml`)
 
-**See**: `config/kaia.yaml` for available settings (override `config/default_config.yaml`)
+`config/kaia.yaml` holds only the settings you change; everything else comes from
+`config/default_config.yaml`, where every option is documented. Do not copy the whole default
+file. [Configuration](../02-user-guide/configuration.md) covers the common settings.
 
 ---
 
@@ -134,9 +139,9 @@ nano config/kaia.yaml
 venv/bin/python3 tools/maintenance/health_check.py
 ```
 
-It prints one line per check — the venv and packages, the GPU, Ollama and each model, the
-Discord token, the knowledge base, directory permissions — with ✅ or ❌, then any warnings and
-errors. Fix every ❌ before the first run.
+It prints one line per check (the venv and packages, the GPU, Ollama and each model, the Discord
+token, the knowledge base, directory permissions) with ✅ or ❌, then any warnings and errors. Fix
+every ❌ before the first run.
 
 ---
 
@@ -147,8 +152,8 @@ venv/bin/python3 Kaiacord.py            # with the terminal dashboard
 venv/bin/python3 Kaiacord.py --no-gui   # headless
 ```
 
-The first boot loads `gemma3:12b` onto the GPU, then comes online, then indexes the knowledge
-base in the background — the first full index of a large corpus takes a while on the CPU.
+The first boot loads `gemma3:12b` onto the GPU, comes online, then indexes the knowledge base in
+the background. The first full index of a large corpus takes a while on the CPU.
 
 ---
 
@@ -211,53 +216,52 @@ ollama pull gemma3:12b
 
 ---
 
-## Advanced Installation Options
+## Running as a service
 
-### Docker
-```bash
-# Not currently supported — Kaiacord requires direct GPU access via Ollama
-```
-
-### Systemd Service
-```bash
-# Create service file
-sudo nano /etc/systemd/system/kaiacord.service
-```
+The bot runs best as a **user** service: `!music` drives a headed Chromium and a PipeWire sink,
+which need the desktop session, and a user unit gets both. Create
+`~/.config/systemd/user/kaiacord.service`:
 
 ```ini
 [Unit]
-Description=Kaiacord Discord Bot
-After=network.target ollama.service
+Description=Kaia (Kaiacord)
+After=graphical-session.target pipewire.service
 
 [Service]
 Type=simple
-User=your_username
-WorkingDirectory=/home/your_username/Kaiacord
-Environment="PATH=/home/your_username/Kaiacord/venv/bin:/usr/local/bin:/usr/bin:/bin"
-ExecStart=/home/your_username/Kaiacord/venv/bin/python Kaiacord.py --no-gui
-Restart=always
+WorkingDirectory=%h/Kaiacord
+Environment=KAIA_DASHBOARD=simple
+Environment=PYTHONUNBUFFERED=1
+Environment=VIRTUAL_ENV=%h/Kaiacord/venv
+# The venv's bin first on PATH, for the programs she starts as well as for her.
+ExecStart=/bin/bash -c 'export PATH="$${VIRTUAL_ENV}/bin:$${PATH}"; exec "$${VIRTUAL_ENV}/bin/python3" Kaiacord.py'
+# SIGTERM to her process only: she stops her own children and saves her state.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=no
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=graphical-session.target
 ```
 
 ```bash
-# Enable and start
-sudo systemctl enable kaiacord
-sudo systemctl start kaiacord
-
-# Check status
-sudo systemctl status kaiacord
+systemctl --user daemon-reload
+systemctl --user enable --now kaiacord
+systemctl --user status kaiacord
+journalctl --user -u kaiacord -f        # the service's output; the bot's own log is logs/kaiacord.log
 ```
+
+`KAIA_DASHBOARD=simple` replaces the curses dashboard, which needs a terminal. Docker is not
+supported: the bot needs direct access to the GPU through Ollama.
 
 ---
 
 ## Uninstallation
 
 ```bash
-# Stop bot
-# Ctrl+C or:
-sudo systemctl stop kaiacord
+# Stop the bot (Ctrl+C in its terminal, or the service)
+systemctl --user disable --now kaiacord
 
 # Remove repository
 cd ..
@@ -271,6 +275,4 @@ sudo rm /usr/local/bin/ollama
 
 ---
 
-<p align="center">
-  <sub>Installation complete? Head to <a href="quick-start.md">Quick Start</a>!</sub>
-</p>
+Next: [Quick start](quick-start.md).

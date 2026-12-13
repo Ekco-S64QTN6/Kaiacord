@@ -1,9 +1,10 @@
 # Radio, the scanner and KAIA//RX
 
-> Moved out of CLAUDE.md §7 on 6 Nov 2026 to keep that file under its size limit; nothing was
-> dropped. CLAUDE.md keeps the rules that are easy to break; this file is the full reference.
-> **Read it before changing anything under `utils/radio/`, `assets/rx/` or `assets/kaia-avatar/`.** These files are shared byte for byte with a standalone
-> repo (see CLAUDE.md §1), so a change here must keep working without the bot.
+The full reference for Kaia's radio: the shortwave feeds and listening, the local RTL-SDR scanner
+and its KAIA//RX dashboard. `CLAUDE.md` §7 keeps the rules that are easiest to break.
+**Read this before changing anything under `utils/radio/`, `assets/rx/` or `assets/kaia-avatar/`.**
+These files are shared byte for byte with the standalone KaiaRX repository (`CLAUDE.md` §1), so a
+change here must keep working without the bot. This page is one of them.
 
 **Radio is a guest on other people's servers.** `utils/radio/` reads eam.watch's and Priyom's
 undocumented JSON endpoints. Poll at most every `radio.poll_hours` (default 6 — Ekco's call: it
@@ -187,6 +188,14 @@ mute, and is not judged.
   hiss and all; AUTO plays only what keys up — and a sweep is silent either way, which read as "does
   nothing" on a quiet morning.
   Spectrograms (`spectrogram.py`) are rendered once beside a clip and pruned with it.
+  **The page works on a phone and costs nothing hidden.** The layout fits narrow screens down to the
+  VFO readout, and the canvases' backing resolution is capped. Touch drags and taps like a mouse, with
+  no hover work during a finger move; plain wheel zooms the dial and pinch zoom is left to the browser.
+  Redraws follow the data (about 25–30 frames a second) and respect reduced motion. A hidden tab stops
+  the drawing loop and its streams, and a visible one re-arms them only after the old reader has
+  exited, so `/span` never has two readers. MONITOR is one stream per press: off is silent, two quick
+  tunes do not start two monitors, and a stream that ends unlights the button.
+  `tools/tests/browser/test_rx_dashboard_responsive.py` drives it in Chromium.
 - **A tune is a command, never a restart.** The running child takes `{"op": "tune" | "scan" | "gain" | "habits" |
   "marks"}` on its `control` queue (`Watcher._poll`, checked between hops and every read of a hold);
   `scanner.tune_now` / `untune_now` send it from the HTTP thread, and the supervisor in `_watch` sends what nets,

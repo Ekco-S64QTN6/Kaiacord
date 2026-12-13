@@ -2,8 +2,7 @@
 
 Guidance for Claude Code and any other agent working in this repository. It is the only agent
 directive (§14). Each rule is stated once, with the constraint that gives it its shape; the
-incidents behind the rules are kept locally in `docs/reports/` (git-ignored), and the full
-pre-December text of this file is `docs/reports/reference/claude-md-2026-12-05.md`.
+incidents behind the rules are kept locally in `docs/reports/` (git-ignored).
 
 If this file and the code disagree, the code wins: fix this file in the same change.
 
@@ -71,7 +70,6 @@ KAIACORD_LOG_FILE=/tmp/x.log venv/bin/python3 -c "from utils.core.response_filte
 - Lint and types: CI runs `ruff` for error rules only and a mypy ratchet on changed `utils/` files
   (`docs/04-development/quality-gate.md`). There is no formatter. Don't widen the rules or add a
   formatter, `pyproject.toml` or pre-commit hook without asking.
-- `bash scripts/kaia-tools.sh` is the operations menu; `scripts/README.md` lists what it runs.
 
 **CI is a selection, not the suite.** `unit-tests.yml` runs `.github/scripts/run_ci_tests.py`: the
 hygiene baseline plus the tests for what the diff touched (by name, by importer, `RELATED_TESTS`),
@@ -564,20 +562,21 @@ Parallel agent files drifted apart and from the code. **Don't create
 | Aethelgard | `docs/ttrpg/aethelgard_system.md` — **read before touching combat**; after editing it or the lore bible, run `tools/maintenance/sync_ttrpg_docs.py --apply` |
 | Records and booth | `docs/03-architecture/records-and-booth.md`, `records-what-was-tried.md` |
 | Radio, scanner, KAIA//RX | `docs/03-architecture/radio.md` |
+| Fine-tuning | `docs/03-architecture/fine-tuning.md` |
 | Corpus layout | `knowledge_base/README.md` |
 | Tools, scripts | `tools/README.md`, `scripts/README.md` |
 | Open work | `docs/ROADMAP.md`; locally `docs/reports/master_report.md` Part 2 |
 
-`docs/reports/` quotes transcripts and telemetry and is git-ignored: never link to it from a
-tracked file (`test_nothing_tracked_links_into_the_git_ignored_reports_tree`).
+Never link to `docs/reports/` (transcripts, telemetry) from a tracked file
+(`test_nothing_tracked_links_into_the_git_ignored_reports_tree`).
 
 ## 16. Fine-tuning
 
 `finetune/` trains a persona LoRA for `gemma3:12b` on her logs and exports a GGUF; nothing in
-`utils/` imports it. It writes replies only (`models.replies`).
-`01_convert_logs.py` builds the dataset (dry run by default); `scripts/run_finetune.sh` trains and
-refuses to start unless `01f_check_dataset.py` passes. The served adapter and its `run.json`
-are in `finetune/output/kaia_lora_adapter/`.
+`utils/` imports it. It writes replies only (`models.replies`). **Read
+[`fine-tuning.md`](docs/03-architecture/fine-tuning.md) before a run:** every run so far and why
+it lost. `01_convert_logs.py` builds the dataset (dry run by default); `run_finetune.sh` refuses
+to start unless `01f_check_dataset.py` passes.
 
 - **The dataset is the fine-tune.** Every target passes `finetune/kaia_quality.py` (the live
   filters plus a gate on each register the persona bans), shared by the builder, the check and
@@ -586,13 +585,14 @@ are in `finetune/output/kaia_lora_adapter/`.
   unless re-measured.
 - An example holds the message she answered and nothing else (`MERGE_GAP_S`); a turn that only
   cites unseen context or only points is not a prompt. Targets carry no names and no em dash.
-- `01g_review.py` records a person's keep/drop/rewrite; a model's reading is recorded with `"by"`
-  and a person's decision replaces it. Never edit `dataset/*.jsonl` by hand but
-  `crafted.jsonl`: written conversations, each reply passing the gate unchanged.
-- **Choose a checkpoint by replay, not eval loss:** `tools/maintenance/replay_turns.py --probes`
-  against the stock model on her real turns, then `04_merge_export.py --adapter <checkpoint>`.
-  `run_finetune.sh` builds `kaia-lora:candidate`; `ollama cp` it only after it beats stock.
+- Review goes through `01g_review.py` (a person's decision replaces a model's). Never edit
+  `dataset/*.jsonl` by hand but `crafted.jsonl`, each reply passing the gate unchanged.
+- **Train under her real prompt:** `run_finetune.sh --serving` (`01h_serving_prompts.py`, then
+  `03b_train_serving.py`; `serving.py` fits a 20,000-token prompt on the card).
+- **Choose a checkpoint by replay, not eval loss:** `replay_turns.py --probes` on her real turns,
+  stock and then `--model kaia-lora:candidate`. `run_finetune.sh` builds the candidate (from
+  another checkpoint: `04_merge_export.py --adapter`); `ollama cp` it only after it beats stock.
 - The Modelfile samples as `gemma3:12b` does, caps nothing, carries the vision projector, renders
   exactly what the trainer saw, and sets `num_ctx` to `performance.max_context_tokens`.
-- Training and merging want the GPU to themselves (§4). Only `*.py`, `Modelfile` and folders are
-  tracked.
+- Training and merging want the GPU to themselves: stop the bot. Only code, `Modelfile` and
+  `requirements.txt` are tracked.

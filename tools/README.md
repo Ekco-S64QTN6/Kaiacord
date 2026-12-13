@@ -85,13 +85,14 @@ nobody is talking to her.
 | `lock_requirements.py` | Checks `requirements.lock` against `requirements.txt`; `--write` regenerates it (pins one you did not mean to move: read the diff). |
 | `type_ratchet.py`, `changed_line_coverage.py`, `dependency_audit_report.py` | What CI runs: mypy on changed files against their base, coverage of added lines, and the dependency audit's verdict. See [the quality gate](../docs/04-development/quality-gate.md). |
 | `kaia_admin.py` | KAIA // OPS, the read-only admin dashboard on 127.0.0.1:47433, in its own process (`--detach`, `--no-window`). |
+| `twitch_login.py` | Signs Kaia's Twitch account in for chat, once, with a device code (no password); the token goes to `memory/twitch/`, readable by its owner only. Needs `TWITCH_CLIENT_ID`. |
 | `mem_report.py` | Reads `memory/diagnostics/mem_probe.jsonl`: RSS, what the heap trim gave back, and with `diagnostics.memory_trace` the lines Python's growth came from. |
 
 ## diagnostics/
 
 | Script | What it does |
 |:--|:--|
-| `ask_index.py` | Asks the RAG index a question the way a chat turn does and prints what comes back. Reads a copy of the index. |
+| `ask_index.py` | Asks the index a question the way a chat turn does and prints what comes back. Reads a copy of the index. |
 | `check_indexing_health.py` | Manifest against the files on disk, judged by the indexer's own exclusion rules. |
 | `jspace_probe.py` | Replays prompts through Ollama persona'd, bare and fine-tuned. Bot stopped. |
 | `scanner_hardware_check.py` | The scanner's own code on the real RTL-SDR against NOAA Weather Radio: levels, crystal error, tuned audio, hopping, and that the dongle is released. Outside watch hours; writes to a temporary folder. |
@@ -102,7 +103,7 @@ nobody is talking to her.
 |:--|:--|
 | `generate_self_model.py` | Kaia's first-person self-model, through the same module as the nightly refresh and `!selfmodel`. |
 | `build_spine_layouts.py` | Regenerates `utils/ttrpg/spine_layouts.json`, the 77 Spine of the World floors. Random per run. |
-| `art_gallery.py` | A fixed, versioned gallery of `!art` renders (prompt, seed and palette per case) as a labelled contact sheet; `--against DIR` puts each case before and after a change. `--fast` for quick checks. Issue #48, step 1. |
+| `art_gallery.py` | A fixed, versioned gallery of `!art` renders (prompt, seed and palette per case) as a labelled contact sheet; `--against DIR` puts each case before and after a change. `--fast` for quick checks. |
 
 ## social/
 

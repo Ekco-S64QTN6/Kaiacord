@@ -1,7 +1,8 @@
-# Kaia RAG System Documentation
+# Retrieval
 
-## Overview
-The Retrieval-Augmented Generation (RAG) system is the core of Kaia's long-term memory. It allows her to recall past interactions, access uploaded documents, and maintain a consistent persona.
+Retrieval is Kaia's long-term memory: it lets her recall past conversations, read the documents
+in her library and her own notes and reflections, and know whom she is talking to. It decides what
+she can know on any turn.
 
 ## Architecture
 
@@ -63,7 +64,8 @@ flowchart TD
 - **Hybrid search** (`HybridRetriever`): vector similarity and BM25 per index, merged by
   Reciprocal Rank Fusion (k = 60).
 - **Scoring**: per-type boosts, recency decay (a half-life per type: chat logs 90 days, news 30,
-  dreams 180; knowledge does not age), and penalties for audit-flagged nodes.
+  dreams 180; knowledge does not age; `performance.rag_recency_half_life_days` and
+  `rag_recency_half_life_by_type` override them), and penalties for audit-flagged nodes.
 - **No padding** (`without_padding`): cosine alone scores every chunk 0.8 or better, and the best
   keyword hit ranks first however little it matched, so the top-k is not topped up with whatever
   is nearest. On an ordinary turn a document only one of the two searches found is dropped. A
@@ -75,8 +77,8 @@ flowchart TD
 - **Whose logs**: a question about "me" or about her is scoped to the asker. A question naming
   someone ("who is starkind") also reaches that person's logs and profile, found by any name they go
   by: their `user_logs/` folder's, the display names heading their newest logs, and the first word
-  of a longer name when it is nobody else's (`names_people_go_by`), plus linked accounts in the
-  identity registry. Their own lines are read first (`about_person`). A profile only ever reaches a
+  of a longer name when it is nobody else's (`names_people_go_by`). Their own lines are read first
+  (`about_person`). A profile only ever reaches a
   turn about the asker or about someone the turn names. A post of her own (her feed, the overnight
   log, the Sunday letter) has no asker and reads nobody's logs or profile
   (`message_processor.without_peoples_words`).
@@ -86,7 +88,7 @@ flowchart TD
   offered the newest briefs on its topic.
 - **"Summarise <file>"** reads that whole file, not a search over it: the name is matched against
   the manifest, a file named outright that the index has not reached yet is read from disk, and a
-  named file that does not exist reaches her as `DOCUMENT NOT FOUND` — never the nearest title by
+  named file that does not exist reaches her as `DOCUMENT NOT FOUND`, never the nearest title by
   word overlap.
 
 ### 3. Into the prompt (`context_optimizer.py`)
@@ -101,7 +103,7 @@ budget downstream.
 - **JSON manifest** (`file_manifest.json`): each file's mtime, size, node ids and index. A file is
   re-indexed when its mtime or size changes.
 - **Reconcile**: every refresh removes nodes with no embedding, no source file, a deleted or
-  excluded file, or persona text — see CLAUDE.md §10, *The index*.
+  excluded file, or persona text (`CLAUDE.md` §10, *The index*).
 - **Storage**: all indices live in `memory/rag_storage/`, one directory per index, written
   atomically.
 - **BM25** lives in memory only (no pickle): it is built from the docstore on first use, in a worker
@@ -113,30 +115,31 @@ budget downstream.
 copy of the live index and prints what comes back. Ask it the way a user would: routing and
 scoping depend on the wording.
 
-## RAG Index Types
+## The indices
 
-| Index Type | Source Path | Purpose |
-|:-----------|:------------|:--------|
+| Index | Source | Holds |
+|:--|:--|:--|
 | `user_profiles` | `knowledge_base/user_logs/*/user_profile.md` | Summarised facts about specific users |
 | `logs` | `knowledge_base/user_logs/` | Raw conversation history |
 | `dreams` | `knowledge_base/kaia_dreams/` | Nightly reflections, plus `consolidated/` — one document per book, person and topic |
 | `knowledge` | everything else indexed: `books/`, `documents/`, `news/`, `transcripts/`, `kaia_notes/`, `runtime/` | Books and documents, news, transcripts, her notes, and `!snapshot` conversations |
 
-There are four populated indices, not one per folder — `index_types` in
-`kaia_rag_indexer` still creates a fifth, `persona`, which stays empty because the
-persona is injected whole rather than retrieved. The folder layout is in
+There are four populated indices, not one per folder. `index_types` in `kaia_rag_indexer` also
+creates a fifth, `persona`, which stays empty because the persona is put into every prompt whole
+rather than retrieved. The folder layout is in
 `knowledge_base/README.md`.
 
-Two trees are deliberately **not** indexed — `_ingress/` (staging) and
-`_quarantine/` (pulled out of the corpus) — along with any dot-directory, which is where compaction and consolidation keep
-the originals they superseded, and `news_summary_*`, the `!news` quick reference
-that condenses the same day's brief.
+Deliberately **not** indexed: `_ingress/` (staging), `_quarantine/` (pulled out of the corpus),
+any dot-directory (where compaction and consolidation keep the originals they superseded), and
+`news_summary_*`, the `!news` quick reference that condenses the same day's brief.
 
 Only `title` and `user_name` are embedded with a chunk's text; the rest of a
 node's metadata (path, offsets, timestamps, scores) is excluded from the vector.
 
-## Technical Specs
-- **Embeddings**: `nomic-embed-text` — CPU while the bot runs, GPU for an offline `reindex_rag.py` rebuild
+## Specifications
+
+- **Embeddings**: `nomic-embed-text`, on the CPU while the bot runs and on the GPU for an
+  offline `reindex_rag.py` rebuild
 - **Top K**: `performance.rag_top_k`, default 12; a diagnostic turn takes 15
 - **RRF**: k = 60
 - **Locking**: one refresh at a time; a refresh requested during one runs straight after it.
@@ -144,8 +147,7 @@ node's metadata (path, offsets, timestamps, scores) is excluded from the vector.
   matrix of the store's embeddings, rebuilt when the store changes, so no query holds the GIL long
   enough to stutter music playing in voice.
 
-
-## PDF path boundary
+## PDFs
 
 Every PDF goes through one isolated parser (`utils/core/pdf_worker.py`), one child at a time per bot
 process. Each caller sets its own limits: a chat link is small and waits one second for the slot, the

@@ -1,12 +1,16 @@
 # Tests
 
+The layout, conventions and fixtures of the suite. How to run it and what CI selects are in
+[Testing](../../docs/04-development/testing.md).
+
 ```
 tools/tests/
 ├── unit/              # Component tests, mostly isolated; some carry slow/ollama markers
 ├── integration/       # More than one subsystem together, and anything that needs a live service
+├── browser/           # The DJ booth and KAIA//RX pages driven in Chromium with Playwright
 ├── fixtures/          # Recorded data a test reads (not tests): the stance harness's real replies
 ├── live_write_guard.py # Audit hook: fails the run on any write under memory/, knowledge_base/ or logs/ outside a .test path
-└── conftest.py        # Repo root on sys.path, installs the guard, and refuses live model teardown
+└── conftest.py        # Repo root on sys.path, the guard, and the autouse fixtures below
 ```
 
 Configuration lives in `pytest.ini` at the repo root: `testpaths`, marker
@@ -20,7 +24,7 @@ markers, a suite run can reach a live service or load a model and evict `gemma3:
 
 The directory doesn't decide it: an unmarked test in `unit/` that embeds through the bot's
 Ollama runs on every "no external services" run. `journalctl -u ollama` during a suite run is
-the check — it should show no `/api/embed` or `/api/chat` at all.
+the check: it should show no `/api/embed` or `/api/chat` at all.
 
 ## Running
 
@@ -38,7 +42,7 @@ slow/model/GPU/network checks. Markers classify tests; they do not skip them aut
 ## Markers
 
 | Marker | Meaning |
-|---|---|
+|:--|:--|
 | `slow` | Takes more than a couple of seconds |
 | `gpu` | Needs a GPU and a loaded model |
 | `ollama` | Needs a running Ollama daemon |
@@ -59,7 +63,7 @@ implementation tests nothing that ships. The checks:
   `ASSERTLESS_ALLOWLIST` with a one-line reason; the list is a backlog to
   shrink, not a permanent exemption.
 - **No hardcoded home directories,** so the suite runs on any machine.
-  `/home/user/...` inside synthetic fixture data is fine — it is a path shape,
+  `/home/user/...` inside synthetic fixture data is fine: it is a path shape,
   never opened.
 - **No module-level execution.** pytest imports every file during collection,
   so an `asyncio.run(main())` at import runs on every suite run (one unloaded the
@@ -70,7 +74,7 @@ implementation tests nothing that ships. The checks:
 ## Notable suites
 
 | File | Covers |
-|---|---|
+|:--|:--|
 | `test_suite_hygiene.py` | Invariants of the suite itself (see above) |
 | `test_command_registry.py` | `!` command routing, `!help` rendering, admin gating |
 | `test_fractal_flame.py` | `!art` tone mapping, quality gate, accumulator |
@@ -84,24 +88,15 @@ implementation tests nothing that ships. The checks:
 | `test_dm_privacy_and_identity.py` | A private turn stays out of the diagnostic logs; no role or `@everyone` pings |
 | `test_maintenance_tool_writes.py` | Tools that rewrite corpus files: append lock, atomic documents, repeatable rollups |
 | `test_source_guards.py` | Guards checkable only by reading the code (text pins; the file says which fix each protects) |
+| `test_every_command_answers.py` | Every `!` command and alias through the real dispatcher, as a member and as the owner |
+| `test_chat_model_calls.py` | Every model call sends the shared runner options and `keep_alive=-1` |
+| `test_docs_current.py` | The docs against the code: every command documented, links and anchors resolve, nothing links into `docs/reports/` |
+| `test_finetune_serving.py` | The serving fine-tune: the chat template it renders, the reply loss equal to the whole sequence's, the prompt read once and its cache freed with its loss |
 
 ## CI coverage
 
-The general unit workflow records focused offline coverage with `pytest-cov`. It uploads
-`coverage.xml` and `coverage.json` as the `offline-unit-coverage` artifact and publishes
-the changed-line result in the Actions run summary.
-
-The initial gate requires 20% coverage of added, non-excluded statements in changed production
-files under `utils/` (comments and docstrings are not measured). It uses the tests selected for the changed paths; added lines missing from the
-coverage data count as uncovered. No added production statements means the gate is informational.
-This is an incremental signal, not a whole-suite or production-runtime coverage percentage.
-Hardware, GPU, Ollama, and network tests remain excluded from this offline measurement.
-
-The changed-module selector limits automatic import-derived discovery to 40 test files.
-Modules above that fan-in threshold are not allowed to disappear from focused CI: the independent
-selector regression suite scans tracked production Python files and requires each over-threshold
-module to have an explicit `RELATED_TESTS` mapping plus a separate
-`REQUIRED_RELATED_TESTS` entry. It also verifies that mapped paths exist and are selected.
+CI runs the tests selected for the changed paths and gates on coverage of the added `utils/`
+lines; [Testing](../../docs/04-development/testing.md#continuous-integration) has the details.
 
 ## Writing a test
 
@@ -119,15 +114,22 @@ def test_blocks_past_the_limit():
 
 Anything touching the filesystem takes `tmp_path`. Anything needing a service
 carries the matching marker. If an expectation is right but the code does not
-meet it yet, use `pytest.mark.xfail(strict=True, reason=...)` — that keeps the
+meet it yet, use `pytest.mark.xfail(strict=True, reason=...)`: that keeps the
 expectation visible and fails loudly if the behaviour is ever fixed, which
 deleting the test would not.
 
 ## Fixtures
 
-`conftest.py` holds one, autouse: `_no_live_teardown` replaces the GPU manager's
-`unload_all_models`, `force_clear_gpu` and `kill_orphaned_runners` with recorders, and a test that
-calls one fails the run, so no test can unload the live model. It also installs
-`live_write_guard`, which fails the run and names the test for any write under `memory/`,
-`knowledge_base/` or `logs/` outside a `.test` path. Otherwise use pytest's own `tmp_path` and
-`monkeypatch`, and put a shared fixture in `conftest.py` when a second test needs it.
+`conftest.py` installs `live_write_guard`, which fails the run and names the test for any write under
+`memory/`, `knowledge_base/` or `logs/` outside a `.test` path, and three autouse fixtures:
+
+- `_no_live_teardown` replaces the GPU manager's `unload_all_models`, `force_clear_gpu` and
+  `kill_orphaned_runners` with recorders; a test that calls one fails, so no test can unload the
+  live model.
+- `_her_day_per_test` gives each test an empty day of her own (`kaia_day`) and no weather, meteor
+  showers or recorded stations, so a note never depends on which tests ran before it.
+- `_no_replies_swap_back` clears `prompt_prefix`'s client, so no test's model call queues the
+  replies model to load back.
+
+Otherwise use pytest's own `tmp_path` and `monkeypatch`, and put a shared fixture in `conftest.py`
+when a second test needs it.

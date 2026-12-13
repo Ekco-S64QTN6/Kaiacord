@@ -1,42 +1,48 @@
-# X/Twitter (twikit) Credential Security
+# X credentials
 
-To report a vulnerability, see the [security policy](../../SECURITY.md). This page covers how
-the X session credentials are stored and rotated.
+How the X session credentials are stored and rotated. To report a vulnerability, see the
+[security policy](../../SECURITY.md).
 
-## Risk Summary
+## Why it matters
 
-Kaiacord uses [twikit](https://github.com/d60/twikit) for X/Twitter integration. Twikit authenticates via browser session cookies (not OAuth), which means:
+Kaiacord reaches X through [twikit](https://github.com/d60/twikit), which authenticates with a
+browser session's cookies rather than OAuth.
 
 > [!CAUTION]
-> Cookie files (`cookies.json`, `x_cookies.json`) contain **live session tokens**. If leaked, an attacker has full access to the X account until the session expires or is manually revoked.
+> The cookie file (`memory/x_cookies.json`) holds **live session tokens**. Anyone who has it has
+> full access to the X account until the session expires or is revoked.
 
-## What's Protected
+## What is kept out of git
 
-| File/Pattern | Status | Notes |
-|---|---|---|
-| `.env` | ✅ `.gitignore` | API keys, Discord token |
-| `cookies.json` | ✅ `.gitignore` | Twikit session cookies |
-| `x_cookies.json`, `twikit_cookies.json` | ✅ `.gitignore` | Alternate cookie filenames |
-| `*.cookies` | ✅ `.gitignore` | Catch-all for cookie exports |
+| File or pattern | Ignored by | Holds |
+|:--|:--|:--|
+| `.env` | `.gitignore` | Tokens and keys (Discord, Bluesky, Twitch client ID) |
+| `memory/` | `.gitignore` | All live state, including `memory/x_cookies.json` and the Twitch token |
+| `cookies.json`, `x_cookies.json`, `twikit_cookies.json` | `.gitignore` | Cookie files anywhere in the tree |
+| `*.cookies` | `.gitignore` | Any other cookie export |
 
-## Cookie Helper
+## Writing a session
 
-`tools/social/export_x_cookies.py` writes `memory/x_cookies.json` from a
-logged-in browser session. With no arguments it tries Chrome, Firefox, Edge and
-Chromium; `--cookie-file <cookies.sqlite>` reads one Firefox-family profile
-(Firedragon, LibreWolf); `--manual <auth_token> <ct0>` writes the two cookies
-that matter, copied from the browser's dev tools. The script holds no
-credentials and is safe to commit; its output is not.
+`tools/social/export_x_cookies.py` writes `memory/x_cookies.json` from a logged-in browser session.
+With no arguments it tries Chrome, Firefox, Edge and Chromium; `--cookie-file <cookies.sqlite>`
+reads one Firefox-family profile (Firedragon, LibreWolf); `--manual <auth_token> <ct0>` writes the
+two cookies that matter, copied from the browser's developer tools. The script holds no credentials
+and is safe to commit; its output is not. Restart the bot after writing a new session.
 
-## If Cookies Are Compromised
+The bot drops a session only on evidence that it is dead (a challenge or an authentication error,
+never a bare 403), and a locked account keeps its cookies and is never logged in again
+automatically.
 
-1. Log into X from a browser
-2. Go to Settings → Security → Sessions → Sign out all other sessions
-3. Delete the leaked cookie file
-4. Re-export fresh cookies using `tools/social/export_x_cookies.py`
+## If the cookies are compromised
 
-## Recommendations
+1. Log into X in a browser.
+2. Settings → Security → Sessions → sign out all other sessions.
+3. Delete the leaked cookie file.
+4. Write a fresh session with `tools/social/export_x_cookies.py`.
 
-- **Never** commit cookie files to version control
-- Rotate cookies periodically (re-export from browser)
-- Consider switching to OAuth 2.0 if/when twikit supports it
+## Practice
+
+- Never commit a cookie file, and never paste one into an issue or a log.
+- Rotate the session from time to time by exporting it again.
+- Keep `x_twitter.enabled` off when the integration is not in use; the flag, not the presence of
+  credentials, decides whether it runs.

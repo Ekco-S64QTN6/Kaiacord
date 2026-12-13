@@ -1,8 +1,9 @@
-# Utils Reference
+# `utils/` reference
 
-Core utility modules used by Kaiacord.
+Every module under `utils/`, by package, with what it is for. [Architecture overview](overview.md)
+shows how they fit together.
 
-## Core Modules (`utils/core/`)
+## Core (`utils/core/`)
 
 | Module | Purpose |
 |--------|---------|
@@ -47,7 +48,7 @@ Core utility modules used by Kaiacord.
 | `unknown_subject.py` | Tells her, as a fact about the turn, when nothing she has mentions what she is asked about |
 | `growth_log.py` | Serialised appends and bounded rotation for the shared growth ledger, under one interprocess lock |
 
-## Cognitive Pipeline (`utils/core/`)
+## Inner life (`utils/core/`)
 
 | Module | Purpose |
 |--------|---------|
@@ -67,6 +68,7 @@ Core utility modules used by Kaiacord.
 | `kaia_proactive.py` | Autonomous conversation initiation (10-source trigger engine, gated by `kaia_desires`); opener deduplication uses the first 16 punctuation-normalized lexical words over a one-hour, channel-aware window |
 | `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post) |
 | `kaia_presence.py` | Mood-aware Discord status driven by emotional arc |
+| `kaia_webcam.py` | Her webcam: one picture of the room, looked at through her own pipeline; the occasional glance posted in words, skipped when the room is dark or unchanged |
 | `memory_anchors.py` | Dream-extracted thematic anchors and nightly episodes (100-cap) for cross-session callbacks; recalled ones kept as they age, faded ones offered as fragments |
 | `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock); `about_a_person` keeps claims about people out of it |
 | `relationship_manager.py` | Per-user relationship event store and staging (100-event cap) |
@@ -124,7 +126,7 @@ Core utility modules used by Kaiacord.
 | `system/app_window.py` | The DJ booth and KAIA//RX opened as desktop windows rather than browser tabs |
 | `system/kaia_avatar.py` | Serves the shared Kaia avatar engine and portraits to both dashboards |
 
-## GPU & System (`utils/infrastructure/gpu/`)
+## GPU (`utils/infrastructure/gpu/`)
 
 | Module | Purpose |
 |--------|---------|
@@ -133,7 +135,7 @@ Core utility modules used by Kaiacord.
 | `clear_gpu_memory.py` | Unloads models and stops orphaned runners at shutdown |
 | `prewarm_recovery.py` | The delayed reload after a failed boot warm-up, registered so shutdown can cancel it |
 
-## Specialized Handlers (`utils/commands/`)
+## Commands (`utils/commands/`)
 
 | Module | Purpose |
 |--------|---------|
@@ -143,6 +145,7 @@ Core utility modules used by Kaiacord.
 | `fishing_handler.py` | Fishing commands & interactive fishing UI |
 | `rpg_handler.py` | RPG command router |
 | `help_handler.py` | `!help`: a button panel, a page per section, command cards |
+| `look_handler.py` | `!look` (owner only): a picture from the webcam and what she sees in it |
 | `news_handler.py` | `!news` category brief dispatch |
 | `dream_handler.py` | `!dream` commands |
 | `memory_handler.py` | `!memory` commands |
@@ -192,10 +195,10 @@ No model and no VRAM: Strudel runs in a headed browser and is captured into voic
 | `steadygrid.py` | The fixed beat grid of a record made to one tempo: tempo, phase, the kick's half of the beat, bar and phrase, read off the whole record |
 | `beatgrid.py` | Beat and bar grids (from `steadygrid` where there is one, else tracked ticks and the first strong beat), the bassline's entry bar, the last strong beat, the rubberband stretch and key-shift filter |
 | `dj_dashboard.py` | The DJ booth: state and waveform server, bounded local PFL PCM stream, pop-out window, and validated loopback routes for cue, loop, slip-roll, jog-bend, persistent pitch and echo controls (page in `assets/dj/`) |
-| `tools/tests/browser/test_dj_booth_interactions.py` | Playwright real-browser coverage for cue-bank gestures, beat-loop arm/exit, master-echo hand-back, momentary slip-roll hold/release and live jog platter bend/release |
 | `stems.py` | Where a record sings, and its voice and melody apart from its drums (written by `tools/maintenance/record_stems.py`): what a blend turns off, and the booth's VOCAL and MELODY |
 | `genre_lookup.py` | An artist's or song's genre from MusicBrainz and Deezer, for the tools that fill genres in; not called at runtime |
 | `setlist.py`, `mixcheck.py` | Which records lock with which, measured ahead of time, and the sets that follow; whether a planned blend locks, measured on the two records' attacks bar by bar |
+| `set_script.py` | Each saved set's blends measured, judged and auditioned offline, and the best kept in `memory/records/set_scripts.json`; the mixer replays it when that pair comes up untouched, and searches live otherwise |
 | `dj_voice.py` | What she says about her DJing in the booth's feed, built from what the mixer actually did |
 | `voice_busy.py` | Whether she is playing in voice now, so work that can wait (`wait_until_quiet`) holds off; and what is loading (`loading`), which music waits for |
 | `process_lifecycle.py` | Terminating and reaping the child processes the audio and radio code own |
@@ -256,7 +259,7 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | `sources.py` | Readers for `memory/`, `knowledge_base/`, Ollama, the journal and `/proc`; each returns the files it read, cached on their mtimes |
 | `server.py` | The page's server, its `READERS` and the read-only `CHECKS` |
 
-## Social Layer (`utils/social/`)
+## Social (`utils/social/`)
 
 | Module | Purpose |
 |--------|---------|
@@ -269,6 +272,7 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | `draft_checks.py` | Checks on a post before it goes out: generation-failure strings, repetition against her recent posts, and a thread's interest score |
 | `agent_boards.py` | Moltbook, Agent Room and field notes: reading, replying and posting through the chat pipeline, boxed copies to `#kaia-opolis` |
 | `agent_board_verify.py` | Moltbook's obfuscated maths challenges, solved in Python |
+| `kaia_twitch.py` | Twitch chat: the EventSub reader, who she answers and how often, sending, and her token |
 
 ## TTRPG (`utils/ttrpg/`)
 

@@ -48,7 +48,7 @@ image and PDF fetchers; credential or session exposure; and anything a Discord u
 owner rights can do that the owner-only gates are meant to prevent.
 
 Out of scope: vulnerabilities in dependencies with no path through this code (report those
-upstream), Discord, Ollama, X or Bluesky themselves, and what the model says in character.
+upstream), Discord, Ollama, X, Bluesky or Twitch themselves, and what the model says in character.
 Reports that need an already-compromised host or owner account are read but are unlikely to be
 treated as vulnerabilities.
 
@@ -56,5 +56,6 @@ treated as vulnerabilities.
 
 If a credential may have been exposed, rotate it first and report afterwards. Rotation and
 storage of the X session cookies is covered in
-[X / twikit credentials](docs/07-security/x-twikit-credentials.md); the Discord token and API
-keys live in `.env`, which is never committed.
+[X / twikit credentials](docs/07-security/x-twikit-credentials.md). The Discord token and API
+keys live in `.env`, which is never committed; the Twitch chat token is kept in `memory/twitch/`
+(file mode 0600) and is revoked by removing the app's connection in Twitch's settings.

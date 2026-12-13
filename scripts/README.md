@@ -1,34 +1,39 @@
-# Kaiacord Shell Scripts & Automation Wrappers
+# Scripts
 
-Executive shell automation, interactive TUI, and pipeline execution wrappers for Kaiacord.
+Shell entry points for operating Kaiacord. The Python tools they call are listed in
+[`tools/README.md`](../tools/README.md).
 
----
+| Script | What it is | Run |
+|:--|:--|:--|
+| [`kaia-tools.sh`](kaia-tools.sh) | The operations menu: bot, Ollama, index, corpus and documents | `bash scripts/kaia-tools.sh` |
+| [`run_finetune.sh`](run_finetune.sh) | The fine-tune pipeline: checks, training, merge, a candidate model in Ollama | `bash scripts/run_finetune.sh [--serving]` |
+| [`run_jspace_probe.sh`](run_jspace_probe.sh) | A behavioural probe battery and log replays against the model | `bash scripts/run_jspace_probe.sh full` |
 
-## 📁 Active Scripts Overview
+## `kaia-tools.sh`
 
-| Script | Type | Purpose | Execution |
-|:-------|:-----|:--------|:----------|
-| [kaia-tools.sh](kaia-tools.sh) | Interactive TUI | Terminal interface for system monitoring, Ollama server control, RAG reindexing, and knowledge base maintenance | `./scripts/kaia-tools.sh` |
-| [run_finetune.sh](run_finetune.sh) | Pipeline | 4-step LoRA fine-tuning automation (hardware audit, training, adapter merge, Ollama GGUF export & validation) | `./scripts/run_finetune.sh` |
-| [run_jspace_probe.sh](run_jspace_probe.sh) | Diagnostic Wrapper | Executes offline J-Space behavioral probe batteries and user log replays | `./scripts/run_jspace_probe.sh full` |
+A `whiptail` menu for day-to-day operation:
 
----
+- **Admin dashboard (`d`):** starts KAIA // OPS (`tools/maintenance/kaia_admin.py --detach`), the
+  read-only browser dashboard on `127.0.0.1:47433`, in its own process and window; choosing it
+  again reopens the window. Standalone: `venv/bin/python3 tools/maintenance/kaia_admin.py`
+  (`--no-window` to serve only).
+- **The bot:** status, start, stop and restart, log tailing, clearing channel memory
+  (`memory/bot_state.json`), startup troubleshooting. Stop waits up to 90 s for the bot to save
+  and exit; restart will not start a second bot while the first is still running. The bot is found
+  by its command line (a Python process running `Kaiacord.py`), so the terminal it runs in is never
+  matched. A bot started here runs outside the user service; when she runs as the service, use
+  `systemctl --user` instead ([Maintenance](../docs/05-maintenance/procedures.md)).
+- **Ollama:** unload the model, start, stop or restart the service, read its journal.
+- **The index:** an incremental reindex (`.trigger_reindex`), one file, or a full rebuild
+  (`reindex_rag.py --clear`). A rebuild checks whether Kaia is running first and asks a second time
+  if she is: wiping `memory/rag_storage` while the bot holds it open corrupts both the store on
+  disk and her copy in memory.
+- **The corpus:** OCR artefact cleaning, log sanitising, user profile generation.
+- **Documents:** process what `!download` staged, convert EPUB, PDF, TXT or HTML to
+  knowledge-base Markdown (`ebook_to_kb_md.py`), repair chapter structure in converted books,
+  and enrich frontmatter. The main menu shows how many documents are waiting.
 
-## 🛠️ Detailed Script Descriptions
-
-### 1. `kaia-tools.sh` — Interactive Whiptail TUI
-The primary operational control menu for Kaiacord administrators. Provides menu-driven access to:
-- **Admin dashboard (`d`):** starts KAIA // OPS (`tools/maintenance/kaia_admin.py --detach`), the read-only browser dashboard on 127.0.0.1:47433, in its own process and window; choosing it again reopens the window. Standalone: `venv/bin/python3 tools/maintenance/kaia_admin.py` (`--no-window` to serve only).
-- **System & Bot Control:** Process state check, start / stop / restart, log tailing, channel memory clearing (`memory/bot_state.json`), startup troubleshooting. Stop waits up to 90 s for the bot to save and exit; restart will not start a second bot while the first is still running. The bot is found by its command line (a Python process running `Kaiacord.py`), so the terminal it runs in is never matched.
-- **Ollama Management:** Unload model VRAM, systemctl restart/stop/start, and journalctl log inspection.
-- **RAG Operations:** Incremental reindexing (`.trigger_reindex`), single-file reindexing, and full storage rebuilds (`reindex_rag.py --clear`).
-- **Knowledge Base Utilities:** OCR artifact cleaning, log sanitization, and user profile generation.
-- **Documents & Ingestion:** process documents staged by `!download`, convert EPUB/PDF/TXT/HTML
-  to knowledge-base Markdown (`ebook_to_kb_md.py`), repair chapter structure in already-converted
-  books, and enrich frontmatter. The main menu shows a count of documents awaiting ingest.
-
-**Prerequisites:** `whiptail`. The package name differs by distribution —
-the script detects your package manager and prints the right command if it is
+It needs `whiptail`; the script detects the package manager and prints the right command if it is
 missing.
 
 ```bash
@@ -37,32 +42,39 @@ sudo apt install whiptail   # Debian / Ubuntu
 sudo dnf install newt       # Fedora
 ```
 
-Destructive index rebuilds check whether Kaia is running first and require a
-second confirmation if she is: wiping `memory/rag_storage` while the bot holds
-it open corrupts both the on-disk store and the in-process copy.
+## `run_finetune.sh`
 
-### 2. `run_finetune.sh` — LoRA Fine-Tuning Automation
-Build the dataset first (`python finetune/01_convert_logs.py --apply`, optionally reviewed with
-`01g_review.py`). The runner then:
-1. **Pre-flight:** refuses to start unless `01f_check_dataset.py` passes, and unless `02_check_hardware.py` finds at least 9.5 GB of VRAM free — stop the bot first, since its model holds most of the card.
-2. **LoRA Training:** Unsloth/TRL (`03_train.py`; `--resume` to continue a run).
-3. **Merge & Export:** merges the adapter and writes a Q4_K_M GGUF (`04_merge_export.py`).
-4. **Ollama Deployment & Validation:** creates `kaia-lora` from `finetune/Modelfile` — over the old one, which stays in place until the new one exists — prints samples (`05b_test_ollama.py`) and counts guardrail interventions against the base model (`05c_evaluate_persona.py`).
+Build the dataset first, because it is a decision worth reading before a GPU hour is spent:
+`venv/bin/python3 finetune/01_convert_logs.py` shows what a rebuild would keep, `--apply` writes it,
+and `01g_review.py` reviews targets by hand. For `--serving`, also rebuild each reply's real prompt
+with `finetune/01h_serving_prompts.py --apply`. Stop the bot before running it: training wants the
+card to itself.
 
-### 3. `run_jspace_probe.sh` — Behavioral & J-Space Probe Wrapper
-Executes offline behavioral probe batteries to measure persona adherence and linguistic distribution:
+1. **Checks.** Refuses to start unless `01f_check_dataset.py` passes and `02_check_hardware.py`
+   finds at least 9.5 GB of VRAM free. With `--serving`, it also refuses serving rows built from an
+   older dataset.
+2. **Training.** `03b_train_serving.py` with `--serving` (each reply under the prompt her pipeline
+   builds), otherwise `03_train.py` (a one-paragraph prompt). Either takes `--resume` when run by
+   hand.
+3. **Merge and export.** `04_merge_export.py --adapter <adapter>` merges it and writes a Q4_K_M
+   GGUF.
+4. **A candidate in Ollama.** `ollama create kaia-lora:candidate` from `finetune/Modelfile`, then
+   samples (`05b_test_ollama.py`) and guard-intervention counts against the served and stock models
+   (`05c_evaluate_persona.py`). It never touches `kaia-lora`: a candidate is served
+   (`ollama cp kaia-lora:candidate kaia-lora`) only after `replay_turns.py` has judged it against
+   the stock model.
+
+[Fine-tuning](../docs/03-architecture/fine-tuning.md) explains the pipeline, the numbers and what
+has been tried.
+
+## `run_jspace_probe.sh`
+
+Runs `tools/diagnostics/jspace_probe.py`: a fixed battery of prompts and real turns from her logs,
+through the model with her persona, without it, and through the fine-tuned model, to show how far
+each shapes the reply. Run it with the bot stopped; it talks to Ollama directly.
+
 ```bash
-# Run full static battery and real user log replays
-./scripts/run_jspace_probe.sh full
-
-# Run static probe battery only
-./scripts/run_jspace_probe.sh static-only --model gemma3:12b
-
-# Replay specific user interaction logs
-./scripts/run_jspace_probe.sh replay-only --limit 20
+bash scripts/run_jspace_probe.sh full                           # the battery and log replays (default)
+bash scripts/run_jspace_probe.sh static-only --model gemma3:12b # the battery only
+bash scripts/run_jspace_probe.sh replay-only --limit 20         # log replays only (default 12)
 ```
-
----
-
-## 📌 Related References
-- Python maintenance, diagnostic, and recovery tools: [`tools/README.md`](../tools/README.md)

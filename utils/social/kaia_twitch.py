@@ -407,8 +407,15 @@ def enabled() -> bool:
 
 
 def start(app_ctx: Any) -> Optional[asyncio.Task]:
-    """The chat task, if `twitch.enabled` is True and a channel is set."""
+    """The chat task, if `twitch.enabled` is True and a channel is set. Switched
+    on with no channel, it says so rather than staying out of chat in silence."""
     if not enabled():
+        try:
+            from utils.infrastructure.system.yaml_config import config
+            if config.get("twitch.enabled", False) is True:
+                log_warning("[twitch] not starting: no twitch.channel set")
+        except Exception:
+            pass
         return None
     from utils.infrastructure.system.yaml_config import config
     channel = str(config.get("twitch.channel", "")).lower().lstrip("#")

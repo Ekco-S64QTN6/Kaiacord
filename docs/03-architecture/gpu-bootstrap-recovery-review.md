@@ -1,7 +1,7 @@
 # GPU Bootstrap Recovery: Phase 1 Review
 
-**Scope:** evidence-based review and test proposal for the Phase 1 chat-model bootstrap in
-`Kaiacord.py`. This is a design/review document only; no runtime code was changed for this issue.
+**Scope:** an evidence-based review and test proposal for the Phase 1 chat-model bootstrap in
+`Kaiacord.py`. It is a review, not a change; [Status](#status) says what has been fixed since.
 
 **Reviewed implementation:** `on_ready() → _do_phase1()`, including the pre-warm task,
 `ollama.ps()` residency polling, CPU-resident unload/retry, and delayed pre-warm recovery callback.
@@ -104,9 +104,12 @@ The fake should also verify exact call counts, all timeout bounds, task registry
 that no test invokes the global GPU teardown or mutates production memory. The suite should be marked
 offline and must not require the `ollama`, `gpu`, `slow`, or `network` markers.
 
-## Decision
+## Status
 
-The current implementation is deliberately left untouched because `Kaiacord.py` is a protected
-path. The review identifies concrete observability and task-lifecycle gaps and supplies a test plan
-for a future, separately approved extraction. This document satisfies the evidence/review stage; it
-does not claim that live GPU acceptance has been performed.
+The review was written in November 2026 and its findings were checked against the code in
+December. One is fixed: the delayed 30-second reload is registered by `gpu/prewarm_recovery.py`
+and cancelled at shutdown. The rest stand as open work: the unload sub-sequence's silent failures,
+the still-running pre-warm on the initial-timeout path, the final status that cannot tell an
+absent model from an unobservable one, and the test plan above. `Kaiacord.py` is not off limits
+(`CLAUDE.md` §12: read it whole before changing it), so the extraction can be done as an ordinary
+change. No live GPU acceptance has been performed for it.

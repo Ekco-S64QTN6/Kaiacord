@@ -290,6 +290,19 @@ def test_only_a_literal_true_with_a_channel_starts_it(monkeypatch, flag, channel
         assert T.start(object()) is None
 
 
+def test_switched_on_without_a_channel_it_says_why(monkeypatch):
+    from utils.infrastructure.system import yaml_config
+    said = []
+    monkeypatch.setattr(T, "log_warning", said.append)
+    monkeypatch.setattr(yaml_config, "config", FakeConfig({"twitch.enabled": True, "twitch.channel": ""}))
+    assert T.start(object()) is None
+    assert said == ["[twitch] not starting: no twitch.channel set"]
+    said.clear()
+    monkeypatch.setattr(yaml_config, "config", FakeConfig({"twitch.enabled": False, "twitch.channel": ""}))
+    assert T.start(object()) is None
+    assert said == []          # switched off is not a fault
+
+
 def test_the_token_is_kept_for_its_owner_only(tmp_path, monkeypatch):
     path = tmp_path / "twitch" / "token.json"
     monkeypatch.setattr(T, "token_path", lambda: path)

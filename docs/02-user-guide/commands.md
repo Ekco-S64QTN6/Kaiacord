@@ -1,8 +1,11 @@
-# Kaia Command Reference
+# Commands
 
-All commands are prefixed with `!`. Admin commands are restricted to the project architect (**ekco**).
+Every command starts with `!`. `utils/commands/registry.py` is the single table of commands, and
+`!help` is rendered from it. **Admin** commands are owner-only: the dispatcher refuses them before
+their handler runs unless the author's Discord user id or username is in `discord.owner_ids`
+(display names are never accepted).
 
-## Quick Reference
+## Quick reference
 
 | Command | Description | Access |
 |:---|:---|:---|
@@ -20,7 +23,7 @@ All commands are prefixed with `!`. Admin commands are restricted to the project
 | `!nightshift` | A control panel: a button for every radio and sky feature, live receivers included (`!nightshift list` for the commands) | All |
 | `!beacons [20\|17\|15\|12\|10]` | Kaia listens to the worldwide HF beacon chain; which continents she can hear | All |
 | `!overnight` | Kaia writes up what her night shift saw, from real data, now | All |
-| `!scanner [history \| dash \| scan \| off]` | The local RTL-SDR scanner: what it caught overnight, presets to play live in voice, recordings to replay | All |
+| `!scanner [history \| dash \| scan \| off]` | The local RTL-SDR scanner: what it caught overnight, presets to play live in voice, recordings to replay (`!localradio`) | All |
 | `!iss` | Where the space station is, who's in orbit, the next visible pass | All |
 | `!nasa` | NASA's picture of the day; who the Deep Space Network is talking to now (`!apod`, `!dsn`) | All |
 | `!earth` | The latest full-Earth image from DSCOVR | All |
@@ -33,8 +36,8 @@ All commands are prefixed with `!`. Admin commands are restricted to the project
 | `!youtube <url>` | Pull a video's transcript into the knowledge base, correcting misheard names (`!yt`) | All |
 | `!quip` | Trigger a social media quip (10m cooldown) | All |
 | `!flag <construct>` | Tag the last answer's retrieved sources with a Data Rot label | Admin |
-| `!boards [now]` | Kaia on the AI agent boards (Moltbook, Agent Room, field notes): where she's registered and what she has said lately; `now` checks in (`!moltbook`) | Mixed |
-| `!dream [cmd]` | Dream engine management | Admin |
+| `!boards [now]` | Kaia on the AI agent boards (Moltbook, Agent Room, field notes): where she's registered and what she has said lately; `now` checks in (`!moltbook`, `!agentboards`) | Mixed |
+| `!dream [cmd]` | Dream engine management (`!dreams`) | Admin |
 | `!memory [beliefs \| anchors \| self]` | Her beliefs, memory anchors and self-model (100-cap each) | Admin |
 | `!audit [cmd]` | Inspect flagged interactions and hallucination logs | Admin |
 | `!snapshot` | Save the channel's recent conversation as a retrievable snapshot | Admin |
@@ -48,7 +51,7 @@ All commands are prefixed with `!`. Admin commands are restricted to the project
 
 ---
 
-## User Commands
+## User commands
 
 ### 🏆 Gamified Memory Analytics & Affinity (`!scores` / `!score` / `!stats` / `!leaderboard` / `!halloffame`)
 Displays Kaia's gamified memory analytics, affinity bond scores, active beliefs, episodic memory anchors, and emotional vector telemetry via an interactive Discord Embed with category selection dropdowns:
@@ -97,10 +100,13 @@ Key subcommands:
 - `!rpg home` — Your estate; farming and pets open from its buttons (`farm_view`, `plant_crop`, `pet_shop`)
 - `!rpg fish` / `!rpg fish_shop` / `!rpg sell_catch` — Rod-based fishing economy
 
-### 📰 News (`!news [category]`)
-Fetches news by category from auto-generated daily briefs.
+### 📰 News (`!news [n | category]`)
+Today's headlines from the daily brief, filed each morning from public feeds (each publisher's
+headline and its own summary; nothing is generated). `!news 3` opens story 3 in full, with related
+items from today and earlier briefs.
 
-**Categories:** `today`, `technology`, `security`, `hacking`, `politics`, `business`, `science`, `culture`, `general`
+**Categories:** `general`, `technology`, `security`, `hacker`, `politics`, `business`, `science`,
+`culture`. `!news` alone (or `today`) gives the overview.
 
 ### 📻 Shortwave (`!skyking` / `!eam`, `!numbers`, `!radio`, `!tacamo`, `!buzzer`, `!nightshift`)
 - `!skyking` — the latest five Emergency Action Messages logged off the USAF HFGCS net
@@ -281,7 +287,7 @@ why patterns are applied by clicking a real button.
 
 ---
 
-## Admin Commands
+## Admin commands
 
 ### 💤 Dream (`!dream`)
 Manages Kaia's autonomous Dream Mode — nightly processing of daily interaction logs into associative reflections and belief extractions.
@@ -326,7 +332,7 @@ Now and then she also glances on her own (`webcam.glance_every_minutes`, about e
 
 ---
 
-## Conversational Triggers
+## Conversational triggers
 
 Kaia responds naturally to specific phrases when mentioned or addressed — no `!` prefix needed.
 
@@ -342,7 +348,7 @@ words touch its title.
 
 ---
 
-## Permissions Summary
+## Permissions summary
 
 | Role | Commands |
 |:---|:---|

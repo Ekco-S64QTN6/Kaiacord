@@ -1,24 +1,26 @@
 # Contributing to Kaiacord
 
-Thanks for your interest in contributing. This guide covers the PR workflow. The runtime
-constraints, architecture rules, and subsystem invariants live in
-[`CLAUDE.md`](CLAUDE.md) — that is the canonical developer directive, and this file does not
-repeat it.
+Thank you for your interest in contributing. This guide covers the pull-request workflow. The
+runtime constraints, architecture rules and subsystem invariants are in [`CLAUDE.md`](CLAUDE.md),
+the canonical developer directive; this file does not repeat them.
 
 ## Before You Start
 
 1. **Read [`CLAUDE.md`](CLAUDE.md).** Especially §2 (running and validating), §3 (registry
    integrity), and §12 (files with live data).
-2. **Read the relevant design doc** before modifying any system:
-   - Combat/classes/equipment → `docs/ttrpg/aethelgard_system.md`
-   - Lore, NPCs, world → `docs/ttrpg/aethelgard_lore_bible.md`
-   - Balance targets → `docs/ttrpg/aethelgard_system.md` (Balance targets)
-3. **Check open issues** — if someone's already working on it, coordinate.
+2. **Read the design doc** for the system you are changing:
+   - Combat, classes, equipment and balance targets: `docs/ttrpg/aethelgard_system.md`
+   - Lore, NPCs and the world: `docs/ttrpg/aethelgard_lore_bible.md`
+   - How a message is handled: `docs/03-architecture/how-she-works.md`
+   - Records and the DJ booth: `docs/03-architecture/records-and-booth.md`
+   - Radio and the scanner: `docs/03-architecture/radio.md`
+   - The persona LoRA: `docs/03-architecture/fine-tuning.md`
+3. **Check open issues.** If someone is already working on it, coordinate.
 
 ## Setup
 
-Python 3.12+, a virtualenv with `requirements.txt` installed, and — for anything that actually
-generates text — a running Ollama. You do **not** need a Discord token to validate most changes.
+Python 3.12, a virtualenv with `requirements.txt` installed and, for anything that generates
+text, a running Ollama. You do **not** need a Discord token to validate most changes.
 
 ```bash
 python3 -m venv venv && source venv/bin/activate
@@ -31,7 +33,7 @@ otherwise, and why the failure surfaces hours later somewhere unrelated.
 ## Validating
 
 ```bash
-# The default invocation — excludes Ollama, GPU, slow and network tests
+# The default invocation: excludes Ollama, GPU, slow and network tests
 venv/bin/python3 -m pytest -q -m "not ollama and not gpu and not slow and not network"
 # Test counts change as coverage grows; use the result from your own run.
 
@@ -39,18 +41,19 @@ venv/bin/python3 -m pytest -q -m "not ollama and not gpu and not slow and not ne
 venv/bin/python3 -m pytest tools/tests/unit/test_combat_concurrency.py -q
 venv/bin/python3 -m pytest tools/tests/unit/test_response_filters.py::test_harden_is_idempotent
 
-# Import and exercise the code you changed — this is the strongest check
+# Import and exercise the code you changed: the strongest check
 venv/bin/python3 -c "from utils.ttrpg.combat_engine import *; print('ok')"
 ```
 
 CI lints for outright errors and holds changed files to their existing type-check state
-([Quality gate](docs/04-development/quality-gate.md)); there is no formatter and no style gate, so
-a green suite plus an exercised code path is the bar. A bug fix comes with a test that fails without the fix — run it against
-a clone without the fix to be sure. New tests go in `tools/tests/unit/`; see `tools/tests/README.md` for the markers and the
-suite-hygiene rules (every collected file must assert, no hardcoded home directories, no
+([Quality gate](docs/04-development/quality-gate.md)). There is no formatter and no style gate, so
+the bar is a green suite plus an exercised code path. A bug fix comes with a test that fails
+without the fix: run it against a clone without the fix to be sure. New tests go in
+`tools/tests/unit/`; [`tools/tests/README.md`](tools/tests/README.md) has the markers and the
+suite-hygiene rules (every collected file asserts, no hard-coded home directories, no
 module-level execution, no writes into `memory/`).
 
-**Don't run `python Kaiacord.py`** to test a change. That starts a live Discord client against a
+**Do not run `python Kaiacord.py`** to test a change: it starts a live Discord client against a
 real token. Import the module and call the function instead.
 
 If you modified a data registry, run the five integrity checks in `CLAUDE.md` §3 and verify
@@ -67,7 +70,7 @@ print('BROKEN REFS:', missing) if missing else print('OK')
 
 ## How to Contribute
 
-### 1. Fork & Branch
+### 1. Fork and branch
 
 ```bash
 git checkout -b your-branch-name
@@ -75,12 +78,12 @@ git checkout -b your-branch-name
 
 Branch naming: `fix/description`, `feat/description`, or `balance/description`.
 
-### 2. Make Your Changes
+### 2. Make your changes
 
-- **One logical change per PR.** Don't mix a bug fix with a balance pass.
-- Follow the architecture rules in `CLAUDE.md` §4 — deterministic state stays in Python, atomic
-  writes (`utils/core/atomic_write.write_atomic`), `secrets` for security-relevant randomness,
-  blocking work off the event loop.
+- **One logical change per PR.** Do not mix a bug fix with a balance pass.
+- Follow the architecture rules in `CLAUDE.md` §4: deterministic state stays in Python, writes go
+  through `utils.core.atomic_write.write_atomic()`, `secrets` supplies security-relevant
+  randomness, and blocking work stays off the event loop.
 
 ### 3. Commit
 
@@ -97,27 +100,28 @@ Branch naming: `fix/description`, `feat/description`, or `balance/description`.
 Areas: `ttrpg`, `combat`, `fishing`, `housing`, `alchemy`, `core`, `docs`, `config`, `kaia`,
 `art`, `music`, `infra`, `social`
 
-### 4. Open a PR
+### 4. Open a pull request
 
 - Describe **what** you changed and **why**.
-- If it's a balance change, include the before/after numbers.
-- If it's a bug fix, describe how to reproduce the bug.
+- For a balance change, include the before and after numbers from
+  `tools/simulation/progression_sim.py`.
+- For a bug fix, describe how to reproduce the bug.
 
-## What We're Looking For
+## What we are looking for
 
 Open work, with a decision on each, is in [`docs/ROADMAP.md`](docs/ROADMAP.md). Good first contributions:
 
-### 🟢 Easy Picks
+### Easy
 - Add alchemy recipes (the discovery tables support more than exist)
 - Add monster stat blocks for gaps in tier coverage
 - Fix data consistency issues in registries
 - Improve item descriptions and flavor text
 
-### 🟡 Medium
+### Medium
 - Expand seasonal monster pools
 - More Spine of the World floor variety (rare spawns per zone; see the roadmap)
 
-### 🔴 Hard (Coordinate First)
+### Hard (coordinate first)
 - Combat engine balance changes (defense soft-cap, lifesteal caps)
 - The command handlers (`utils/ttrpg/rpg_*_handler.py` and their compatibility adapters; high blast radius)
 - New game systems (require design doc approval first)
@@ -128,22 +132,21 @@ Open work, with a decision on each, is in [`docs/ROADMAP.md`](docs/ROADMAP.md). 
 `knowledge_base/user_logs/` hold secrets, live state, the owner's settings or real messages.
 `CLAUDE.md` §12 says how to change each one safely.
 
-## Code Review
+## Code review
 
-All PRs are reviewed by a human before merge. Common rejection reasons:
+Every pull request is reviewed by a person before merge. Common reasons for rejection:
 
-1. **Broke referential integrity** — added an item to a loot table but not the registry
-2. **Wrong indentation** — `droppable_only` at 4-space instead of 8-space indent
-   (`CLAUDE.md` §3)
-3. **Balance violation** — item stats exceed the tier budget table
-4. **Scope creep** — PR does three unrelated things
-5. **No validation** — didn't run the suite
+1. **Broken referential integrity:** an item added to a loot table but not to the registry.
+2. **Wrong indentation:** `droppable_only` at a 4-space indent instead of 8 (`CLAUDE.md` §3).
+3. **A balance violation:** item stats over the tier budget table.
+4. **Scope creep:** one pull request doing three unrelated things.
+5. **No validation:** the suite was not run.
 
 ## Questions?
 
 Open an issue with the `question` label.
 
-## Security Issues
+## Security issues
 
 Do not open an issue or a PR for a vulnerability. Report it privately as described in
 [SECURITY.md](SECURITY.md).

@@ -40,7 +40,7 @@ flowchart TD
    label a message.
 2. **Retrieval** runs BM25 and dense vectors (`nomic-embed-text-cpu`) in parallel over books
    and articles, transcripts, news briefs, her dream reflections and notes,
-   and conversation history — the asker's, and that of anyone the message names. Every chunk
+   and conversation history: the asker's, and that of anyone the message names. Every chunk
    reaches the prompt labelled as what it is: something said to her, something she thought,
    or something she read. The persona is not retrieved; it goes into every prompt whole.
 3. **Context** is budgeted once, by `optimize_context`: a system reserve and the reply are set
@@ -51,7 +51,8 @@ flowchart TD
    about them.
 4. **Generation** uses two temperatures: 0.70 for conversation and 0.35 for answers grounded in
    documents. A reply is written by the replies model (her persona fine-tune, `kaia-lora`, when
-   `models.replies` names it); her own posts, dreams, extractions and summaries by the chat model. A reply the guards reject is regenerated; if every attempt is rejected, the best one
+   `models.replies` names it); her own posts, dreams, extractions and summaries by the chat
+   model. A reply the guards reject is regenerated; if every attempt is rejected, the best one
    is repaired and must pass the full pipeline on its own before it is used.
 
 ## What persists between conversations
@@ -64,8 +65,9 @@ flowchart TD
   correction she posted. Asked how she is, she is told a few of them, what she will really do next
   (tonight's reading; the weekly letter when it is due), the weather at her window and what is coming
   up; about one private thought in three is about them; and on Sundays she writes a letter of her week.
-- **Relationships.** Per-person event logs across five familiarity stages, from stranger to
-  inner circle.
+- **Relationships.** A per-person event log and a familiarity score, which shapes her tone, her
+  depth and how readily she speaks first (`!scores` shows it as one of five labels, stranger to
+  inner circle).
 - **Beliefs.** A store of up to 100 positions with confidence, formed and revised overnight. They
   are about things: what she makes of a person stays in her notes on them.
 - **Memory anchors.** Up to 100 weighted memories: themes from her dreams, and episodes, a few
@@ -73,8 +75,8 @@ flowchart TD
   against that day's messages. The ones she keeps recalling are kept
   as they age, and one that has faded comes back as a fragment ("something about a boat — I've
   lost the rest") rather than a reconstruction.
-- **Notes.** When she says she's adding something to her notes, she writes one — what was shared
-  and what she made of it — into `knowledge_base/kaia_notes/`, where retrieval finds it again.
+- **Notes.** When she says she's adding something to her notes, she writes one (what was shared
+  and what she made of it) into `knowledge_base/kaia_notes/`, where retrieval finds it again.
 - **Open threads.** Ideas she has wondered about on more than one day come back in her passing
   thoughts, and colour her interest when a conversation touches them. Each night she looks the
   strongest one up: if her library holds a passage that answers it, one of the night's dreams is on
@@ -103,16 +105,23 @@ passing thought, and a morning write-up of what her night shift saw. All of thes
 gate, configured in a single `unprompted:` block: one daily limit, a minimum gap per kind of post
 (so a quip never uses up a passing thought's turn), a short spacing between any two posts, and
 one set of posting hours. A post held only by that spacing waits in a queue and goes out in turn
-rather than being dropped. Each post carries a short label that fits it (*Unspooling* when she revisits
+rather than being dropped.
+
+Each post carries a short label that fits it (*Unspooling* when she revisits
 an earlier view, *Down the rabbit hole* for something she read), and you choose which kinds also
-go to her Bluesky feed. A dream or a passing thought about someone can become how she opens a
-conversation with them — once a day at most, and only while they're around — and says who it is for.
+go to her Bluesky feed.
+
+A dream or a passing thought about someone can become how she opens a
+conversation with them (once a day at most, and only while they're around), and says who it is for.
+
 Whoever reads a post has none of what prompted it, so she is asked to name what she is talking about,
 and a thought that was hers is credited to nobody. Her idle posts start from one of her reflections or
 from something she has said that stands on its own; nothing anyone else said is retrieved for one. An
 opener is shown what people said in the channel, never her own lines (her posts, her replies or a
 summary of them), so a post doesn't retell one; and a post that opens like two of her last five, even after a name ("ekco, it's funny"),
-is drafted again. Whether anyone answers is recorded: a Discord reply to one of her posts is kept
+is drafted again.
+
+Whether anyone answers is recorded: a Discord reply to one of her posts is kept
 against what kind of post it was and how soon it came (no names), and KAIA // OPS shows the share of
 each kind that people reply to.
 
@@ -133,11 +142,15 @@ trailing words happen to appear in the conversation. A rejected draft gets one q
 corrective retry, and the replacement is checked again. A still-invalid or unusable replacement
 is neither stored nor broadcast.
 
+### Holding her ground
+
 A consistency check flags a reply that concedes one of her strongest beliefs just because someone
 pushed back, and strips the capitulation before it is sent. Asked about space weather, launches or
 the ISS, she answers from the live feeds; asked for a favourite, from the books and music she has
 actually spent time with, and asked what she's into, also from what has changed in her last two
 weeks against before (`kaia_lately`).
+
+### Her voice, measured
 
 Once a week, in her quiet hour, the bot puts fixed questions about her own world (Pixel, Lucky, her
 tank, the model she runs on, a quote she can't place, a DM she keeps to herself) to the prompt as

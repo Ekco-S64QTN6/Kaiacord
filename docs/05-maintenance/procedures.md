@@ -1,21 +1,39 @@
-# Maintenance Tools Documentation
+# Maintenance
 
-This directory documents scripts for maintaining, diagnosing, and repairing the Kaiacord system.
+Starting and stopping Kaia, and the tools used most often to check, repair and rebuild her
+corpus, index and hardware. `tools/README.md` lists every script; `bash scripts/kaia-tools.sh` is
+the operations menu that runs the common ones.
 
-## Maintenance Tools (`tools/maintenance/`)
+## Starting and stopping
+
+When she runs as the user service (see [Running as a service](../01-getting-started/installation.md#running-as-a-service)):
+
+```bash
+systemctl --user stop kaiacord      # SIGTERM; she saves her state first (up to 90 s)
+systemctl --user start kaiacord
+journalctl --user -u kaiacord -f    # the service's own output
+```
+
+Otherwise `bash scripts/kaia-tools.sh` → stop or restart. Stop waits up to 90 s for the bot to
+exit, and restart refuses to start a second bot while the first is still running: two bots on one
+token answer every message twice. Both match only a Python process running `Kaiacord.py`, never
+the terminal it was started in. A bot the menu starts runs outside the service, with its output in
+`logs/kaiacord_startup.log`; use one way or the other, not both.
+
+## Maintenance tools (`tools/maintenance/`)
 
 ### `health_check.py`
-**Purpose**: System validation: that it runs in the project venv with its packages (including `davey`), the GPU from `nvidia-smi`, Ollama and the models, the Discord token, config and directory permissions.  
+**Purpose**: Checks that it runs in the project venv with its packages (including `davey`), the GPU from `nvidia-smi`, Ollama and the models, the Discord token, config and directory permissions.  
 **Usage**: `venv/bin/python3 tools/maintenance/health_check.py`
 
 ### `reindex_rag.py`
-**Purpose**: Manages knowledge base indexing. Supports live incremental indexing or full database wipe and rebuild.  
+**Purpose**: Rebuilds the retrieval index, incrementally while the bot runs or from scratch.  
 **Usage**:
 ```bash
-# Trigger incremental re-index while bot is running
+# Ask the running bot for an incremental reindex
 venv/bin/python3 tools/maintenance/reindex_rag.py --trigger
 
-# Full vector database wipe and rebuild
+# Remove the index artefacts and rebuild (with the bot stopped)
 venv/bin/python3 tools/maintenance/reindex_rag.py --clear
 ```
 
@@ -24,7 +42,7 @@ venv/bin/python3 tools/maintenance/reindex_rag.py --clear
 **Usage**: `venv/bin/python3 tools/maintenance/clean_hallucinations.py [--apply]`
 
 ### `audit_knowledge_base.py`
-**Purpose**: Read-only check of the corpus for every fault class that has occurred, naming the fix for each.  
+**Purpose**: A read-only check of the corpus for every known fault class, naming the fix for each.  
 **Usage**: `venv/bin/python3 tools/maintenance/audit_knowledge_base.py [--check]`
 
 ### `sync_ttrpg_docs.py`
@@ -32,7 +50,7 @@ venv/bin/python3 tools/maintenance/reindex_rag.py --clear
 **Usage**: `venv/bin/python3 tools/maintenance/sync_ttrpg_docs.py [--check] [--apply]`
 
 ### `generate_user_profiles.py`
-**Purpose**: Synthesizes each user's interaction logs into `knowledge_base/user_logs/<Name>_<id>/user_profile.md`.  
+**Purpose**: Summarises each person's conversation logs into `knowledge_base/user_logs/<Name>_<id>/user_profile.md`.  
 **Usage**: `venv/bin/python3 tools/maintenance/generate_user_profiles.py`
 
 ### Corpus repair tools
@@ -54,20 +72,18 @@ the "My notes" section is kept as written.
 **Purpose**: Files a brief written by hand. Put it in `knowledge_base/news/daily/` first.  
 **Usage**: `venv/bin/python3 tools/maintenance/ingest_manual_news.py`
 
----
-
-## Diagnostics & Probes (`tools/diagnostics/`)
+## Diagnostics (`tools/diagnostics/`)
 
 ### `check_indexing_health.py`
 **Purpose**: Compares the manifest with the files on disk, using the indexer's own exclusion rules, so an excluded file is not reported as missing.  
 **Usage**: `venv/bin/python3 tools/diagnostics/check_indexing_health.py`
 
 ### `ask_index.py`
-**Purpose**: Asks the RAG index a question the way a chat turn does and prints each hit with its score, label and source. Works on a copy of the index, so it is safe while the bot runs.  
+**Purpose**: Asks the index a question the way a chat turn does and prints each hit with its score, label and source. Works on a copy of the index, so it is safe while the bot runs.  
 **Usage**: `venv/bin/python3 tools/diagnostics/ask_index.py "who wrote Neuromancer?"`
 
 ### `jspace_probe.py`
-**Purpose**: Replays a fixed battery of prompts, and real turns from her logs, through the model with her persona, without it, and through the LoRA, to show how far each shapes the reply (apologies, persona boundaries, grounding). Run it with the bot stopped; it talks to Ollama directly.  
+**Purpose**: Replays a fixed battery of prompts, and real turns from her logs, through the model with her persona, without it, and through the fine-tuned model, to show how far each shapes the reply (apologies, persona boundaries, grounding). Run it with the bot stopped; it talks to Ollama directly. To judge a fine-tune, use `replay_turns.py` ([Fine-tuning](../03-architecture/fine-tuning.md)).  
 **Usage**: `./scripts/run_jspace_probe.sh [full|static-only|replay-only]`
 
 ### `scanner_hardware_check.py`
@@ -85,22 +101,14 @@ What it measures, in order:
 
 Squelch and voice are judged only when the station quiets the channel by 10 dB or more: the watcher follows voice only under a full-quieting carrier, so a weak station reports "not judged" for those two.
 
-Measured on 14 Nov 2026 (RTL2838 / R820T, gain 40, `ppm` 0): one station received, 162.550 at 9 dB over noise, crystal error +1.6 ppm (no correction needed); tuned audio kept 96% of 60 s with no clipping; 118 words of forecast transcribed correctly in 17 s on the CPU; 13 passes of 44 slices in 60 s (4.6 s a pass) at 22% of one core; the weather carrier was never held while hopping; the dongle was released after each of the five steps. The station quiets the channel 7.9 dB, so squelch and voice were not judged.
+Reference run, 14 November 2026 (RTL2838 / R820T, gain 40, `ppm` 0): one station received, 162.550 at 9 dB over noise, crystal error +1.6 ppm (no correction needed); tuned audio kept 96% of 60 s with no clipping; 118 words of forecast transcribed correctly in 17 s on the CPU; 13 passes of 44 slices in 60 s (4.6 s a pass) at 22% of one core; the weather carrier was never held while hopping; the dongle was released after each of the five steps. The station quiets the channel 7.9 dB, so squelch and voice were not judged.
 
----
+## Dashboard status labels
 
-## Starting and stopping
+What the curses dashboard's model and user fields mean:
 
-`bash scripts/kaia-tools.sh` → stop / restart. Stop waits up to 90 s for the bot to exit, and
-restart refuses to start a second bot if the first is still running — two bots on one token
-answer every message twice. Both match only a Python process running `Kaiacord.py`, never the
-terminal it was started in.
-
-## Operational Notes
-
-### Terminal UI Notes
 | Status | Condition |
-| :--- | :--- |
+|:--|:--|
 | the chat model's name | Ollama's `/api/ps` shows it loaded |
 | `unloaded (idle)` | `/api/ps` inconclusive and GPU VRAM < 2 GB |
 | `warming` | `/api/ps` inconclusive and GPU VRAM 2–6 GB |

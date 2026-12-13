@@ -1,48 +1,50 @@
-# User Profiling & Relationship Tracking
+# User profiling and relationships
 
-Kaia builds persistent user profiles and tracks per-user relationships to create a personalized, evolving social presence.
+Kaia keeps a profile of each person she talks to and a relationship record with each, so she
+knows people differently and her tone follows how well she knows them.
 
-## 1. Relationship Tracking
-`relationship_manager.py` maintains a per-user event store; `!scores` reads it.
+## Relationships
 
-- **Familiarity is a float, not a ladder.** There are no discrete stages to
-  unlock. `scores_handler._get_stage_badge` turns the score into one of five
-  labels at four thresholds:
+`utils/core/relationship_manager.py` keeps an event store per person in
+`memory/relationships/` (atomic writes, at most 100 events, keeping the highest-weight and most
+recent). `!scores` reads it.
 
-  | Familiarity | Shown as |
-  |:--|:--|
-  | < 0.15 | 👤 Stranger |
-  | ≥ 0.15 | 📜 Acquaintance |
-  | ≥ 0.40 | 🗡️ Familiar |
-  | ≥ 0.65 | 🛡️ Confidant |
-  | ≥ 0.85 | 👑 Inner Circle |
+Familiarity is a number, not a ladder: there are no stages to unlock. `!scores` shows it as one of
+five labels (`scores_handler._get_stage_badge`):
 
-  The label is display only. What actually varies with familiarity is tone,
-  depth and how readily she speaks first.
-- **Event Store**: Up to 100 events per user with atomic writes, stored in
-  `memory/relationships/`.
+| Familiarity | Shown as |
+|:--|:--|
+| below 0.15 | 👤 Stranger |
+| 0.15 or more | 📜 Acquaintance |
+| 0.40 or more | 🗡️ Familiar |
+| 0.65 or more | 🛡️ Confidant |
+| 0.85 or more | 👑 Inner Circle |
 
-## 2. Automated Profiling
-The `generate_user_profiles.py` script performs multi-layered analysis of each user's interaction logs:
-- **Topic Analysis**: Identifies recurring themes and interests.
-- **Communication Style**: Analyzes tone, verbosity, and vocabulary.
-- **Interaction Stats**: Tracks frequency, timing, and engagement levels.
-- **LLM Synthesis**: Uses a specialized LLM prompt to synthesize data into a structured `user_profile.md`.
+The label is for display only. What varies with familiarity is her tone, her depth and how
+readily she speaks first. A private conversation (a DM or an invitation-only thread) updates no
+relationship.
 
-## 3. Integration with RAG
-Profiles are stored in the user's log directory and indexed on their own (`user_profiles`).
-- **Whose profile**: a profile reaches a turn only when it is about the person asking or about
-  someone the message names — "who am i?" gets the asker's, "who is starkind?" gets Starkind's.
-  A stranger's profile never reaches an unrelated turn.
-- **Contextual Awareness**: Profile data tailors responses to the user's known preferences.
-- In the prompt a profile is labelled `USER PROFILE SUMMARY`, so she knows it is her summary of a
-  person, not something they said.
+## Profiles
 
-## 4. Maintenance
-Discord profiles are refreshed by the nightly dream cycle when they go stale (new logs a week
-newer than the profile, or 15 KB of them), and on demand with
-`venv/bin/python3 tools/maintenance/generate_user_profiles.py`.
+`tools/maintenance/generate_user_profiles.py` reads each person's interaction logs and writes
+`knowledge_base/user_logs/<Name>_<id>/user_profile.md`: their recurring topics, how they write,
+when and how often they talk, and a summary written by the model. It is the only writer of that
+file. There is no `knowledge_base/user_profiles/` folder.
 
-Each profile is written to `knowledge_base/user_logs/<Name>_<id>/user_profile.md`
-— there is no `knowledge_base/user_profiles/` folder. `generate_user_profiles.py` is
-the only writer of that file (the dream calls it); see CLAUDE.md §12.
+**When profiles are refreshed.** The nightly dream cycle regenerates a profile that is at least
+7 days old with 15 KB of new conversation since, or at least 3 days old with 100 KB. To refresh
+by hand:
+
+```bash
+venv/bin/python3 tools/maintenance/generate_user_profiles.py
+```
+
+## How profiles reach a reply
+
+Profiles have their own index (`user_profiles`).
+
+- **Only the people in the conversation.** A profile reaches a turn only when it is about the
+  person asking or someone the message names: "who am i?" gets the asker's, "who is starkind?"
+  gets Starkind's. A stranger's profile never reaches an unrelated turn.
+- **Labelled as hers.** In the prompt a profile is headed `USER PROFILE SUMMARY`, so she knows it
+  is her summary of a person, not something they said.

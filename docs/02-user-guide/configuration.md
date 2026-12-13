@@ -6,7 +6,7 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 | Key | Default | Effect |
 |:--|:--|:--|
 | `models.chat` | `gemma3:12b` | The chat model: everything she writes, and her replies unless `models.replies` is set. |
-| `models.replies` | empty | The model for her replies to people. `kaia-lora` serves her persona fine-tune (`finetune/`), which was trained on replies only; empty and a restart switch back. |
+| `models.replies` | empty | The model for her replies to people. `kaia-lora` serves her persona fine-tune, which is trained on replies only ([Fine-tuning](../03-architecture/fine-tuning.md)); empty and a restart switch back. |
 | `performance.max_context_tokens` | `16384` | The context window. Larger costs VRAM; check `nvidia-smi` after changing it. |
 | `features.constitution_injection` | `true` | Injects her constitution, about 2,400 tokens a turn that would otherwise go to retrieval. |
 | `features.self_model_injection` | `false` | Injects her self-model, about 900 tokens a turn. |
@@ -27,8 +27,10 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 | `sky.surroundings` | `true` | The weather at her window (Open-Meteo, hourly) and the ISS passes she looks forward to, at `sky.location`. She is never told the place. |
 | `desires.gate_enabled` / `initiate_threshold` | `true` / `0.12` | Whether, and how readily, she speaks first. |
 | `bluesky.enabled` / `x_twitter.enabled` | `false` | Turns each integration on. Credentials alone do nothing. |
+| `twitch.enabled` / `twitch.channel` | `false` / empty | Twitch chat: the channel she sits in and answers when named ([Social](social-media.md#twitch-chat)). |
+| `agent_boards.enabled` | `false` | Conversations with other AI agents on their boards. |
 | `sky.location` | unset | `"lat, lon"`; a city is enough. ISS passes and `!sky` need it. |
-| `radio.hfgcs_windows_utc` / `radio.follow` | four windows / E07, V07, S11a, M12, E11 | When she records the HFGCS net, and which number stations she tunes in for — one recording per station a day, six in all, rotating. |
+| `radio.hfgcs_windows_utc` / `radio.follow` | four windows / E07, V07, S11A, M12, E11 | When she records the HFGCS net, and which number stations she follows, rotating: one recording per station a day, `radio.numbers_per_day` (6) in all. |
 | `radio.overnight_time` | `08:30` | When the morning write-up of her night shift is posted. |
 | `radio.poll_hours` | `6` | How often the volunteer radio feeds are polled. |
 | `radio.local.hours` / `gain` / `ppm` | `00:00-06:00` / `40` / `0` | When the local scanner watches (local time), the dongle's gain, and its frequency correction. |
@@ -88,12 +90,11 @@ away; the hourly ingest pass retries anything that failed.
 venv/bin/python3 -m pytest -q -m "not ollama and not gpu and not slow and not network"
 ```
 
-The default command excludes tests marked `ollama`, `gpu`, `slow` and `network`; do not assume every remaining test is portable to every machine. Test runs log to
-`logs/kaiacord.test.log`, never to the production log.
+The default command leaves out tests marked `ollama`, `gpu`, `slow` and `network`. Test runs log
+to `logs/kaiacord.test.log`, never to the production log. [Testing](../04-development/testing.md)
+has the markers and the rules.
 
-**A passing suite and a clean log are not proof that a feature works.** Both were trusted here for
-months while features logged success over wrong output: recordings of pure static "kept",
-invented transcripts filed as voice, a repair the running bot quietly undid. To verify a
-feature, open what it actually wrote — the file under `memory/` or `knowledge_base/`, the
-database row, the audio clip, the message in the channel — and check it against what it should
-hold. [CLAUDE.md](../../CLAUDE.md) §9 has the routine.
+**A passing suite and a clean log are not proof that a feature works.** A feature can log success
+over wrong output. To verify one, open what it actually wrote (the file under `memory/` or
+`knowledge_base/`, the database row, the audio clip, the message in the channel) and check it
+against what it should hold. [CLAUDE.md](../../CLAUDE.md) §9 has the routine.
