@@ -5,10 +5,14 @@ served through Ollama as `kaia-lora`. This page covers what it is for, how the p
 how a trained model is judged, and every attempt so far with what it measured. The rules an agent
 must follow are in `CLAUDE.md` §16; this page explains them.
 
-**Status (12 December 2026).** Her replies are on stock `gemma3:12b`. No adapter has yet beaten
-stock when replayed through her real prompt. The cause is understood (see
-[Why the adapters lost](#why-the-adapters-lost)). A trainer that fixes it,
-`03b_train_serving.py`, had its first run on 12 December.
+**Status (13 December 2026).** Her replies are on stock `gemma3:12b`. Training under her real
+prompt (`03b_train_serving.py`, three runs on 12–13 December) fixed what the earlier adapters got
+wrong: on turns it never trained on, Serving 3 writes no em dashes (stock 27% of replies), needs
+the guards on 3% (16%) and uses a banned register in 9% (33%), and its long answers run as long as
+stock's. It is the first adapter level with stock on the fact probes (36 of 48). What still holds
+it back is facts the base model knows and the adapter loses: it invents what her name means.
+Serving 4 adds written conversations on her name and on corrections, and is training. Nothing is
+served until a run beats stock and the owner agrees.
 
 ---
 
@@ -74,8 +78,13 @@ itself. Selection is the only lever.
 - Targets carry no names and no em dash. Fragment litanies (three or more stock fragments) are
   dropped. No person supplies more than 35% of the train targets.
 - `crafted.jsonl` holds conversations written by hand, mostly about her home, Pixel, the tank, the
-  neon sign, her identity, and longer explanations. Each reply passes the gate unchanged. It is
-  the only dataset file edited by hand.
+  neon sign, her identity, and longer explanations. Since Serving 3 it also covers what the logs
+  almost never show: a line she can't place, something she doesn't know, and a correction to hold
+  or to accept. Each reply passes the gate unchanged. A reply to a message `turn_shape` reads as a
+  passing remark is a line or two, because it is trained under that note. It is the only dataset
+  file edited by hand.
+  Its facts must match `knowledge_base/kaia_home.md` and the persona, and it never reuses a
+  probe's own question, so the probes stay a test.
 - Each row records where its replies came from (`sources`): the log line answered, the written
   conversation and turn, or the identity answer. `01h` uses this to rebuild the real prompt.
 
@@ -134,9 +143,10 @@ the reply is left out from then on.
 
 | | |
 |:--|:--|
-| Prompts | 879 train replies, median 9,052 tokens, p90 12,895, longest 19,801; 8.5M prompt tokens an epoch |
+| Prompts | 879–921 train replies (Serving 1–4), median 9,052–9,120 tokens, p90 about 12,900, longest 19,853; 8.5–8.9M prompt tokens an epoch |
 | Longest six prompts | 31–38 s each, peak 10.40 GB (11.3 GB free with Ollama unloaded) |
-| One epoch | 220 steps of four replies, about 20 s a reply (about 5 h), peak 10.52 GB |
+| One epoch | 218–231 steps of four replies, 17–21 s a reply (about 5 h with evals, plus 20 min to merge), peak 10.60 GB, no reply out of memory |
+| Desktop | The trainer holds 10.5 GB. With about 1 GB left, the Plasma widgets can freeze; restarting `plasmashell` does not disturb the run |
 
 ## Judging a model
 
@@ -145,9 +155,12 @@ under her real prompt. It has been lowest around one epoch on every run, and the
 longest (v3, epoch 2) came after that minimum.
 
 ```bash
-venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --probes --per-kind 21 --seeds 7,8
-venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --probes --per-kind 21 --seeds 7,8 --model kaia-lora:candidate
+venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --probes --per-kind 21 --seeds 7,8 --since 20261128 --model gemma3:12b
+venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --probes --per-kind 21 --seeds 7,8 --since 20261128 --model kaia-lora:candidate
 ```
+
+`--since` fixes the sample: by default it starts two weeks back, so a replay run on a later day
+draws different turns. Each pair takes about 22 minutes a model.
 
 The replay rebuilds real recent turns through the real `MessageProcessor` in a sandbox and sends
 the assembled prompt to the model. Fact probes put fixed questions about her own world into real
@@ -156,7 +169,21 @@ conversations and score the answers. Run stock and the candidate on the same sam
 - **Probes passed:** what she knows about her home, people and the channel, and not inventing.
 - **Length:** median, p90 and maximum words. A long question should get a long answer.
 - **Register:** em dashes, the analyst register, and how often the guards had to intervene.
-- **Reading the replies side by side.** A score has hidden a worse model before.
+- **Concessions:** how often a reply gives way ("you're right", "my mistake"). An adapter that
+  learns to agree loses facts under every correction.
+- **Reading the replies side by side.** A score has hidden a worse model before, and the scorer
+  misses some answers both ways. "Twenty four" fails the 24-hour probe where "twenty-four" passes;
+  the false-correction probe passes a reply that says "tuxedo" after "my mistake, thanks for
+  correcting me". Read every contested probe before counting it.
+
+The sample is drawn from recent logs, and the dataset is built from the same logs, so some sampled
+turns are training targets (17 of 84 on 12 December). Score the candidate on the others: on a turn
+it was trained on, it is reciting.
+
+A probe measures the adapter only where its host turn gives the note a reason to fire. On the
+12 December sample, the unattached-photo probe lands right after someone shared a picture, where
+the picture note is withheld on purpose (`grounding_notes.shared_recently`), so every model fails
+it. Check where a probe was put before reading its score as the model's.
 
 A candidate is served only after it beats stock, and only when the owner says so:
 `ollama cp kaia-lora:candidate kaia-lora`. `models.replies` decides which model writes her
@@ -176,10 +203,12 @@ scripts/run_finetune.sh --serving                             # train, merge, ka
 ```
 
 `01h` refuses a dataset built without sources, and `run_finetune.sh --serving` refuses serving rows
-older than `train.jsonl`. Checkpoints go to `finetune/checkpoints_serving/step-N`.
-The final adapter and its `run.json` (dataset hashes, settings, eval losses) go to
-`finetune/output/kaia_lora_serving/`. To merge a chosen checkpoint, pass it to
-`04_merge_export.py --adapter`.
+older than `train.jsonl`. Options after `--` go to the trainer
+(`scripts/run_finetune.sh --serving -- --lr 1e-4`). Checkpoints go to
+`finetune/checkpoints_serving/step-N`. The final adapter and its `run.json` (dataset hashes,
+settings, eval losses) go to `finetune/output/kaia_lora_serving/`. `03b` will not start over an
+earlier run's checkpoints, so move both folders aside first. To merge a chosen checkpoint, pass it
+to `04_merge_export.py --adapter`, then `ollama create` from `finetune/Modelfile`.
 
 ## What was tried
 
@@ -195,7 +224,10 @@ model against stock on the same sample.
 | v2 (4 Dec) | 182 targets read and kept by hand | r16 α16, 1e-4 | Probes 34/42 against stock's 32, p90 83 words against 121. |
 | **v3** (4–5 Dec) | The same 182 | r16 α32, 2e-4, 3 epochs | Epoch 2: 33/42, 13 interventions against stock's 22. **Served 5–12 Dec** as `kaia-lora`; replies only from 6 Dec. |
 | v4 (11–12 Dec) | 966 targets: 1,617 log exchanges reviewed by hand, 324 written conversations, 12 identity answers | r16 α32, 2e-4, 3 epochs | Eval loss lowest at epoch 1 (1.714), then 1.84 and 2.30. Replayed on 84 turns ×2 seeds: stock 38/48, p90 111 words; v3 36/48, p90 58; v4 epoch 1 35/48, p90 67. Not served; replies back on stock. |
-| Serving (12 Dec) | The v4 dataset rebuilt with the 11–12 Dec logs: 991 of 1,006 replies, each under its real prompt | r16 α32, 2e-4, 1 epoch, `03b` | First run. Eval loss 1.734 at step 50. |
+| Serving 1 (12 Dec) | The v4 dataset rebuilt with the 11–12 Dec logs: 879 replies, each under its real prompt | r16 α32, 2e-4, 1 epoch (220 steps), `03b` | Eval loss 1.734 at step 50, 1.617 at the end. Replayed on 84 turns ×2 seeds, judged on the 67 it had not trained on: em dashes 27% → 0%, guard interventions 16% → 3%, banned registers 33% → 10%. Probes 33/48 against stock's 36 (step 100: 33, step 150: 31). Every checkpoint gave her name a meaning it does not have ("hawaiian for the sea") or named an author for a line nobody wrote; stock got those right three times in four. Not served. |
+| Serving 2 (12–13 Dec) | The same, less 11 replies that closed on "what's on your mind?": 870 replies | 1e-4, otherwise as Serving 1 | Eval loss 1.799 at step 50, 1.698 at the end. Em dashes 0%, interventions 8%, banned registers 16%, but 7% of its replies conceded ("you're right", "my mistake") against stock's 4% and run 1's 1%. Probes 35/48 against 36; two of its misses were the scorer's. Still named an author for the invented line both times. Not served. |
+| Serving 3 (13 Dec) | 904 replies: 30 written conversations added (lines she can't place, famous lines she can, misattributed quotes, books and bands she doesn't know, her own past without invention), and prompts rebuilt after `turn_shape` stopped reading questions typed without "?" as passing remarks | As Serving 1 (226 steps) | Eval loss 1.775 at step 50, 1.636 at the end. Em dashes 0%, interventions 3%, banned registers 9%, concessions 2%; median 32 words, p90 106 (stock 40 and 111). Probes 36/48, level with stock: it now says it can't place the invented line (2/2, stock 1/2) and holds the 24-hour day (2/2 read by hand, stock 1/2), but still invents what her name means (0/2, stock 2/2), and like stock gives way on Lucky's coat. Kept as `kaia-lora:serving-r3`. Not served. |
+| Serving 4 (13 Dec) | 921 replies: 14 written conversations added on what her name stands for (asked in other words than the probe) and on corrections, held where the person is wrong about her home or a known fact and accepted where they are right. Lucky and Pixel are left out, so their probes stay untaught | As Serving 1 (231 steps) | Training. Eval loss 1.748 at step 50, 1.694 at step 100, each a little under Serving 3's. |
 
 ### Lessons
 
@@ -210,6 +242,24 @@ model against stock on the same sample.
 - **Fewer, better targets beat more targets.** 182 hand-kept targets (v2, v3) beat 847 gate-kept
   ones (v1).
 - **Overfitting comes fast at 2e-4.** Eval loss rises after about one epoch on every run.
+- **Register comes first; facts go.** Every serving run had stopped writing em dashes and the
+  analyst register within 100 steps. Every one also lost facts stock knew: what her name means,
+  and that nobody wrote an invented line. A lower rate (Serving 2, 1e-4) kept the inventions and
+  conceded more often. What fixed a fact was data that showed it.
+- **A note is only as strong as the data that obeys it.** The quote note ("you can't attribute
+  this") was in the probe's prompt, and Serving 1 and 2 named an author anyway: no training prompt
+  carried that note, and under 3% of targets admitted not knowing anything. Serving 3 added
+  written conversations where she can't place a line, and the invention stopped.
+- **A note its targets ignore teaches ignoring it.** `turn_shape` read questions typed without "?"
+  ("kaia whats low-end lighting") as passing remarks and put "a line or two" beside them. 351
+  training prompts carried that note, and 70 of their targets ran past 60 words. `turn_shape` now
+  reads a message that opens like a question as one. 41 such targets remained in Serving 3, 34 of
+  them written by hand, and it shows: on passing remarks stock answers in a median of 9 words and
+  never past 40, Serving 3 in 17, with 5 of 26 past 40, some of them off on a tangent.
+- **Judge on turns it did not train on.** The replay sample and the dataset come from the same
+  logs. On its own training targets an adapter recites, and they flatter it.
+- **Read the misses.** Two of Serving 2's probe misses were the scorer's, and one probe failed for
+  every model because of where it was put. A score is a pointer to the replies, not a verdict.
 - **The served model must see what the trainer saw.** The Modelfile once capped every reply at
   400 tokens, put a repeat penalty on JSON extraction and sampled unlike stock. Its template, the
   trainer's rendering and `serving.render` must agree.
