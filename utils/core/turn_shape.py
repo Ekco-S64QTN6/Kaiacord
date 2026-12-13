@@ -53,8 +53,13 @@ _INVITATION = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+# A question typed without its "?" opens like one: "whats" with no apostrophe,
+# "why", or "how" asking for a number or a reason. A bare "how" is left out:
+# "how's pixel and the tank" is a check-in.
 _QUESTION_OPENER = re.compile(
-    r"^(?:who|what|when|where|which|whose|is|are|was|were|do|does|did|can|could|"
+    r"^(?:who|what|when|where|which|whose|whats|whos|wheres|whens|why|"
+    r"how\s+(?:many|much|long|far|old|often|come)|"
+    r"is|are|was|were|do|does|did|can|could|"
     r"would|will|should|have|has|had|any|ever)\b",
     re.IGNORECASE,
 )

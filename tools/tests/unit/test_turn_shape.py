@@ -33,6 +33,26 @@ def test_a_short_question_is_recognised_and_left_alone(text):
 
 
 @pytest.mark.parametrize("text", [
+    "kaia whats \"low-end lighting\"", "Kaia why do cats like boxes so much",
+    "whats your favorite human characteristic you possess", "kaia why so many nazi in washington state",
+    "Kaia how many D's are in \"your mom\"", "kaia how much potable water does your model consume daily",
+])
+def test_a_question_typed_without_its_question_mark_is_still_a_question(text):
+    """Each was typed to her, without a "?", and read as a passing remark."""
+    assert turn_shape.kind_of(text) == "question"
+    assert turn_shape.note_for(text) == ""
+
+
+@pytest.mark.parametrize("text", [
+    "How's Pixel and the fish tank", "how's it going today Kaia", "How's everything else",
+    "how goes it kaia, long time no talk",
+])
+def test_a_check_in_that_opens_with_how_stays_a_passing_remark(text):
+    assert turn_shape.kind_of(text) == "aside"
+    assert "a line or two" in turn_shape.note_for(text)
+
+
+@pytest.mark.parametrize("text", [
     "open direction", "kaia you may continue, stop, or we can choose something else",
     "Kaia. \"What is it like?\"", "what do you think of this?", "tell me about the boat",
     "lets discuss my motivation Kaia. I'm open to that.", "explain", "Please continue with the appraisals",
