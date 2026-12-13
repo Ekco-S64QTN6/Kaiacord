@@ -1,0 +1,73 @@
+"""scripts/run_finetune.sh, run in a scratch tree: a stand-in interpreter and
+`ollama` record what they were asked, so nothing is trained, merged or created."""
+import os
+import shutil
+import stat
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+
+RECORDER = """#!/bin/sh
+echo "$0 $*" >> "{log}"
+"""
+
+
+def _tree(tmp_path: Path) -> tuple[Path, Path, dict]:
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts" / "run_finetune.sh", tmp_path / "scripts" / "run_finetune.sh")
+    calls = tmp_path / "calls.log"
+    bins = tmp_path / "bin"
+    for exe in (tmp_path / "venv" / "bin" / "python3", bins / "ollama"):
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_text(RECORDER.format(log=calls))
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    dataset = tmp_path / "finetune" / "dataset"
+    dataset.mkdir(parents=True)
+    (dataset / "train.jsonl").write_text("")
+    later = time.time() + 60
+    for name in ("serving_train.jsonl", "serving_eval.jsonl"):
+        (dataset / name).write_text("")
+        os.utime(dataset / name, (later, later))
+    merged = tmp_path / "finetune" / "output" / "kaia_merged"
+    merged.mkdir(parents=True)
+    (merged / "kaia_merged.Q4_K_M.gguf").write_text("")
+    env = dict(os.environ, PATH=f"{bins}{os.pathsep}{os.environ['PATH']}")
+    return tmp_path / "scripts" / "run_finetune.sh", calls, env
+
+
+def _run(script: Path, env: dict, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", str(script), *args], env=env, capture_output=True, text=True, timeout=60)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_options_after_the_separator_reach_the_trainer(tmp_path):
+    script, calls, env = _tree(tmp_path)
+    done = _run(script, env, "--serving", "--", "--lr", "1e-4")
+    assert done.returncode == 0, done.stdout + done.stderr
+    lines = calls.read_text().splitlines()
+    trainer = [line for line in lines if "03b_train_serving.py" in line]
+    assert trainer and trainer[0].endswith("finetune/03b_train_serving.py --lr 1e-4")
+    # The candidate tag, never the served name.
+    assert any(line.endswith("ollama create kaia-lora:candidate -f finetune/Modelfile") for line in lines)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_without_options_the_trainer_gets_none(tmp_path):
+    script, calls, env = _tree(tmp_path)
+    done = _run(script, env, "--serving")
+    assert done.returncode == 0, done.stdout + done.stderr
+    trainer = [line for line in calls.read_text().splitlines() if "03b_train_serving.py" in line]
+    assert trainer and trainer[0].endswith("finetune/03b_train_serving.py")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_an_unknown_option_before_the_separator_is_refused(tmp_path):
+    script, calls, env = _tree(tmp_path)
+    done = _run(script, env, "--lr", "1e-4")
+    assert done.returncode == 2
+    assert "unknown argument: --lr" in done.stderr
+    assert not calls.exists()

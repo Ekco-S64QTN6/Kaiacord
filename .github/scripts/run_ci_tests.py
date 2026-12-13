@@ -31,6 +31,8 @@ RELATED_TESTS = {
     **{f"finetune/{name}": ("tools/tests/unit/test_finetune_serving.py",)
        for name in ("serving.py", "01h_serving_prompts.py", "03b_train_serving.py")},
     "finetune/Modelfile": ("tools/tests/unit/test_finetune_dataset.py", "tools/tests/unit/test_finetune_serving.py"),
+    # A shell script, run by the test in a scratch tree.
+    "scripts/run_finetune.sh": ("tools/tests/unit/test_finetune_runner.py",),
     "tools/maintenance/replay_turns.py": ("tools/tests/unit/test_replay_turns.py",
                                           "tools/tests/unit/test_finetune_serving.py"),
     ".github/scripts/run_ci_tests.py": (

@@ -11,6 +11,8 @@
 # --serving trains each reply under her real prompt, rebuilt first with
 #     python finetune/01h_serving_prompts.py --apply
 # (03b_train_serving.py); without it, under the one-paragraph prompt (03_train.py).
+# Anything after -- goes to the trainer:
+#     scripts/run_finetune.sh --serving -- --lr 1e-4
 
 # -u catches an unset variable instead of expanding it to the empty string;
 # -o pipefail makes a failure anywhere in a pipeline fail the step.
@@ -21,11 +23,14 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)" || exit 1
 cd "$PROJECT_ROOT" || { echo "Cannot enter project root: $PROJECT_ROOT" >&2; exit 1; }
 
 SERVING=0
-for arg in "$@"; do
-    case "$arg" in
+TRAIN_ARGS=()
+while (( $# )); do
+    case "$1" in
         --serving) SERVING=1 ;;
-        *) echo "unknown argument: $arg (the only one is --serving)" >&2; exit 2 ;;
+        --) shift; TRAIN_ARGS=("$@"); break ;;
+        *) echo "unknown argument: $1 (--serving, then -- and the trainer's own options)" >&2; exit 2 ;;
     esac
+    shift
 done
 
 VENV="$PROJECT_ROOT/venv/bin/python3"
@@ -81,10 +86,10 @@ echo ""
 echo ">>> Step 2/4: LoRA fine-tuning"
 echo "---------------------------------------------"
 if (( SERVING )); then
-    $PYTHON finetune/03b_train_serving.py
+    $PYTHON finetune/03b_train_serving.py "${TRAIN_ARGS[@]}"
     ADAPTER=finetune/output/kaia_lora_serving
 else
-    $PYTHON finetune/03_train.py
+    $PYTHON finetune/03_train.py "${TRAIN_ARGS[@]}"
     ADAPTER=finetune/output/kaia_lora_adapter
 fi
 echo ""

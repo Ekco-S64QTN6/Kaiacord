@@ -6,7 +6,7 @@ Shell entry points for operating Kaiacord. The Python tools they call are listed
 | Script | What it is | Run |
 |:--|:--|:--|
 | [`kaia-tools.sh`](kaia-tools.sh) | The operations menu: bot, Ollama, index, corpus and documents | `bash scripts/kaia-tools.sh` |
-| [`run_finetune.sh`](run_finetune.sh) | The fine-tune pipeline: checks, training, merge, a candidate model in Ollama | `bash scripts/run_finetune.sh [--serving]` |
+| [`run_finetune.sh`](run_finetune.sh) | The fine-tune pipeline: checks, training, merge, a candidate model in Ollama | `bash scripts/run_finetune.sh [--serving] [-- <trainer options>]` |
 | [`run_jspace_probe.sh`](run_jspace_probe.sh) | A behavioural probe battery and log replays against the model | `bash scripts/run_jspace_probe.sh full` |
 
 ## `kaia-tools.sh`
@@ -54,8 +54,8 @@ card to itself.
    finds at least 9.5 GB of VRAM free. With `--serving`, it also refuses serving rows built from an
    older dataset.
 2. **Training.** `03b_train_serving.py` with `--serving` (each reply under the prompt her pipeline
-   builds), otherwise `03_train.py` (a one-paragraph prompt). Either takes `--resume` when run by
-   hand.
+   builds), otherwise `03_train.py` (a one-paragraph prompt). Options after `--` go to the trainer
+   (`run_finetune.sh --serving -- --lr 1e-4`). Either takes `--resume` when run by hand.
 3. **Merge and export.** `04_merge_export.py --adapter <adapter>` merges it and writes a Q4_K_M
    GGUF.
 4. **A candidate in Ollama.** `ollama create kaia-lora:candidate` from `finetune/Modelfile`, then

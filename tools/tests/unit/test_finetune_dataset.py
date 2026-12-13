@@ -70,6 +70,7 @@ def test_ordinary_speech_passes_unchanged():
     ("a small indulgence. a moment of respite. a welcome change from the rain.", "fragment_litany"),
     ("it's 5:44 am cdt. still pretty early.", "clock_answer"),
     ("i don't have a physical body or a thumb to scar. ask pixel.", "denies_the_persona"),
+    ("yeah, go ahead. i'm listening. what's on your mind?", "stock_closer"),
 ])
 def test_the_gate_names_what_it_drops(text, reason):
     assert q.clean_target(text) == (None, reason)

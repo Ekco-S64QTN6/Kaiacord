@@ -211,6 +211,10 @@ DATASET_REJECT = {
     "denies_the_persona": re.compile(
         r"\b(?:physical (?:body|form)|physically|process visual|autonomous (?:local )?ai|ai agent|"
         r"didn't live through|purely theoretical|i(?:'m| am) an? (?:ai|entity)|as an ai)\b", re.I),
+    # The closer the persona names as bait. Live it is hers to say now and then;
+    # learned from, it closes every greeting. A real question back (what someone
+    # thinks, how they are, what they're working on) is not this.
+    "stock_closer": re.compile(r"\bwhat(?:'s| is) on your mind\s*\?\s*$", re.I),
 }
 
 #: The nouns and adjectives an essay about a conversation is made of. One or two is
