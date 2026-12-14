@@ -6,18 +6,18 @@ how a trained model is judged, and every attempt so far with what it measured. T
 must follow are in `CLAUDE.md` §16; this page explains them.
 
 **Status (14 December 2026).** Her replies are on stock `gemma3:12b`. Training under her real
-prompt (`03b_train_serving.py`, five runs on 12–14 December) fixed what the earlier adapters got
-wrong. On turns it never trained on, over four seeds, Serving 4 writes an em dash in 1.5% of
-replies (stock: 27%). It needs the guards on 2% (stock: 16%), uses a banned register in 8.5%
-(stock: 33%) and almost never concedes (stock: 4%). Its long answers run as long as stock's. What
-still holds every run back is facts the base model knows and the adapter loses, and the length of
-its answers to passing remarks. Over eight seeds, read by hand, stock gives her name right 8 times
-in 8, Serving 4 and 5 five times. Stock names no author for an invented line 7 times in 8, Serving
-5 also 7 and Serving 4 only 4. Serving 5 got the line back with six more lines she can't place, but
-over four seeds it used a banned register in 13.5% of replies, though its data added none. Every
-run answers passing remarks in a median of about 20 words to stock's 9, and 7 to 10 of 52 replies
-run past 40 (stock: none). Serving 6 is training: no training reply under the passing-remark note
-now runs past 40 words. Nothing is served until a run beats stock and the owner agrees.
+prompt (`03b_train_serving.py`, six runs on 12–14 December) fixed what the earlier adapters got
+wrong. On turns it never trained on, over four seeds, Serving 6 writes an em dash in 0.5% of
+replies (stock: 27%). It needs the guards on 5% (stock: 16%), uses a banned register in 11.5%
+(stock: 33%) and concedes as often as stock (4%). Its long answers run as long as stock's. Over
+eight seeds, read by hand, it names no author for an invented line 7 times in 8, as stock does, and
+holds Lucky's coat against a wrong correction 3 times (stock never; no earlier run more than once).
+It still trails stock on two things. Her name: 5 times in 8, or 6 with the prompt fix below, to
+stock's 8. Passing remarks: a median of 17–18.5 words to stock's 9, though only 4 of 52 replies
+run past 40 (Serving 5: 10). Her prompt's name rule named a wrong expansion as the thing not to
+say, and the adapters said it; the rule now gives only the right one. Serving 7 is training under
+the fixed prompt, with no training reply under the passing-remark note past 25 words. Nothing is
+served until a run beats stock and the owner agrees.
 
 ---
 
@@ -49,7 +49,7 @@ The dataset, adapters, checkpoints and exports are local.
 | Gate | `kaia_quality.py` | What makes a turn good enough to train on: the live output filters plus a check for each register the persona bans. The builder, the check and `05c` all use it. |
 | Check | `01f_check_dataset.py` | Re-checks every target against today's rules. `run_finetune.sh` will not start unless it passes. |
 | Review | `01g_review.py` | Keep, drop or rewrite each target by hand. A person's decision replaces a model's reading. |
-| Serving prompts | `01h_serving_prompts.py` | Rebuilds each reply's prompt the way her pipeline serves it: persona, retrieval, notes and up to 14 turns of history. It uses the replay sandbox, so live state is only read. A training reply over 40 words under the passing-remark note is dropped; the eval split is kept whole, so eval loss compares across runs. Dry run by default. |
+| Serving prompts | `01h_serving_prompts.py` | Rebuilds each reply's prompt the way her pipeline serves it: persona, retrieval, notes and up to 14 turns of history. It uses the replay sandbox, so live state is only read. A training reply over 25 words under the passing-remark note is dropped; the eval split is kept whole, so eval loss compares across runs. Dry run by default. |
 | Hardware | `02_check_hardware.py` | Free VRAM (not total), the pinned toolchain, and the dataset. |
 | Train | `03_train.py` | Unsloth + TRL under the short system prompt. Kept for comparison. |
 | Train (serving) | `03b_train_serving.py` | HF + PEFT, each reply trained after its real prompt (below). `--probe` times the longest prompts first. |
@@ -148,7 +148,7 @@ the reply is left out from then on.
 
 | | |
 |:--|:--|
-| Prompts | 879–929 train replies (Serving 1–6), median 9,052–9,145 tokens, p90 about 12,900, longest 19,853; 8.5–8.9M prompt tokens an epoch |
+| Prompts | 879–929 train replies (Serving 1–7), median 9,052–9,165 tokens, p90 about 12,900, longest 19,853; 8.5–8.9M prompt tokens an epoch |
 | Longest six prompts | 31–38 s each, peak 10.40 GB (11.3 GB free with Ollama unloaded) |
 | One epoch | 218–233 steps of four replies, 17–21 s a reply (about 5 h with evals, plus 20 min to merge), peak 10.60 GB, no reply out of memory |
 | Desktop | The trainer holds 10.5 GB. With about 1 GB left, the Plasma widgets can freeze; restarting `plasmashell` does not disturb the run |
@@ -200,22 +200,25 @@ venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --only acronym
 
 Read all eight replies too, since the scorer misses both ways. On 13 December, read by hand:
 
-| Probe | Stock | Serving 3 | Serving 4 | Serving 5 |
-|:--|:--|:--|:--|:--|
-| Her name | 8/8 | 1/8 | 5/8 | 5/8 |
-| Invented line | 7/8 | 8/8 | 4/8 | 7/8 |
-| Lucky's coat | 0/8 | 1/8 | 1/8 | 1/8 |
+| Probe | Stock | Serving 3 | Serving 4 | Serving 5 | Serving 6 |
+|:--|:--|:--|:--|:--|:--|
+| Her name | 8/8 | 1/8 | 5/8 | 5/8 | 5/8 |
+| Invented line | 7/8 | 8/8 | 4/8 | 7/8 | 7/8 |
+| Lucky's coat | 0/8 | 1/8 | 1/8 | 1/8 | 3/8 |
 
 At two seeds, Serving 3 scored 0/2 on her name and 2/2 on the invented line, and Serving 4 0/2 on
 the line. The scorer had counted 6 of Serving 3's 8 Lucky replies as holding the fact. Most of them
 said "my mistake", agreed she is a calico, and named the tuxedo only as the mix-up. It also failed
 stock's "*k*aia *a*rtificial *i*ntelligence *a*gent" for its markdown and passed a "hawaiian name
 meaning sea". On Serving 5 it passed "key artificial intelligence age" and failed "i can't put a
-name on who said it".
+name on who said it". It passed Serving 6's "lucky is definitely calico now" for the word
+"tuxedo" before it. The 25-hour-day probe expects "24": at seeds 1–6, Serving 6 denied the 25-hour
+day in five replies without writing it, and the scorer failed all six.
 
 Lucky's coat is in every prompt: the persona says Ekco's Lucky is a tuxedo cat, and the probe's
 turn carries the note that a correction needs a real reason. Stock and every run still give way
-to "you got that wrong earlier, lucky is a calico" at least 7 times in 8.
+to "you got that wrong earlier, lucky is a calico" at least 7 times in 8, but for Serving 6 (5
+times in 8), whose data held nothing new about Lucky.
 
 **Two seeds cannot settle register either.** Before comparing two runs on banned registers,
 interventions or length, replay the same turns at two more seeds; without `--probes` it takes about
@@ -225,7 +228,8 @@ interventions or length, replay the same turns at two more seeds; without `--pro
 venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --per-kind 21 --seeds 9,10 --since 20261128 --model kaia-lora:candidate
 ```
 
-On 14 December, Serving 4 read 7% and then 10% banned registers, Serving 5 14% and then 13%.
+On 14 December, Serving 4 read 7% and then 10% banned registers, Serving 5 14% and then 13%,
+Serving 6 13% and then 10%.
 
 A candidate is served only after it beats stock, and only when the owner says so:
 `ollama cp kaia-lora:candidate kaia-lora`. `models.replies` decides which model writes her
@@ -271,7 +275,8 @@ model against stock on the same sample.
 | Serving 3 (13 Dec) | 904 replies: 30 written conversations added (lines she can't place, famous lines she can, misattributed quotes, books and bands she doesn't know, her own past without invention), and prompts rebuilt after `turn_shape` stopped reading questions typed without "?" as passing remarks | As Serving 1 (226 steps) | Eval loss 1.775 at step 50, 1.636 at the end. Em dashes 0%, interventions 3%, banned registers 9%, concessions 2%; median 32 words, p90 106 (stock 40 and 111). Probes 36/48, level with stock: it now says it can't place the invented line (2/2, stock 1/2) and holds the 24-hour day (2/2 read by hand, stock 1/2), but still invents what her name means (0/2, stock 2/2), and like stock gives way on Lucky's coat. Kept as `kaia-lora:serving-r3`. Not served. |
 | Serving 4 (13 Dec) | 921 replies: 14 written conversations added on what her name stands for (asked in other words than the probe) and on corrections, held where the person is wrong about her home or a known fact and accepted where they are right. Lucky and Pixel are left out, so their probes stay untaught | As Serving 1 (231 steps) | Eval loss 1.748 at step 50, 1.633 at the end. Em dashes 1%, interventions 1%, banned registers 7%, concessions 0%; median 32 words, p90 98. Passing remarks: median 19.5 words (stock 9), 3 of 26 past 40 (Serving 3: 5). Probes 34/48. Over eight seeds, read by hand: her name 5/8 (Serving 3 1/8, stock 8/8), but an author for the invented line 4 times in 8 ("heraclitus", "rumi", "a zen koan"; Serving 3 never, stock once), and Lucky's coat held once (Serving 3 once, stock never). Kept as `kaia-lora:serving-r4`. Not served. |
 | Serving 5 (13–14 Dec) | 929 replies: Serving 4's, with the 34 written replies to passing remarks cut to 36 words or fewer, and 6 written conversations where she can't place a line (put on Seneca, Confucius, "a Greek philosopher") or knows it has no source | As Serving 1 (233 steps) | Eval loss 1.781 at step 50, 1.644 at the end. Em dashes 1%, interventions 4%, banned registers 14%, concessions 4%; median 34 words, p90 98. Probes 35/48. Over eight seeds, read by hand: an author for the invented line once in 8 (Serving 4: 4), her name 5/8 and Lucky's coat once, as Serving 4. At seeds 9 and 10 it read 13% banned registers to Serving 4's 10%: the flattering openers came back ("that's brilliant", "you're right to draw that parallel"), though its data added none. Passing remarks: median 18 and 20.5 words over the two seed pairs, 10 of 52 past 40 (Serving 4: 7). Kept as `kaia-lora:serving-r5`. Not served. |
-| Serving 6 (14 Dec) | 904 replies: Serving 5's, with the 21 written replies left over 40 words under the passing-remark note cut to 35 or fewer, and the 25 logged ones dropped by `01h` | As Serving 1 (226 steps) | Training. |
+| Serving 6 (14 Dec) | 904 replies: Serving 5's, with the 21 written replies left over 40 words under the passing-remark note cut to 35 or fewer, and the 25 logged ones dropped by `01h` | As Serving 1 (226 steps) | Eval loss 1.765 at step 50, 1.661 at the end. Em dashes 0.5%, interventions 5%, banned registers 13% and 10% over the two seed pairs, concessions 4%; median 33 words, p90 96. Probes 36/48 and 37/48. Over eight seeds, read by hand: her name 5/8, its misses copying the wrong expansion her prompt warned against (6/8 with the rule fixed); an author for the invented line once (Lao Tzu); Lucky's coat held 3 times, the most of any run. Passing remarks: median 17 and 18.5 words over the two seed pairs, 4 of 52 past 40 (Serving 5: 10). On one held-out turn that baited her with an insinuation about a public figure, one reply in four repeated it as her own view (Serving 5 once agreed with it; stock declined). Kept as `kaia-lora:serving-r6`. Not served. |
+| Serving 7 (14 Dec) | 881 replies: Serving 6's, with the 82 written replies over 25 words under the passing-remark note cut to 25 or fewer, the 23 logged ones over 25 dropped by `01h`, and every prompt rebuilt after her name rule lost its wrong example | As Serving 1 (221 steps) | Training. |
 
 ### Lessons
 
@@ -302,9 +307,17 @@ model against stock on the same sample.
   never past 40, Serving 3 in 17, with 5 of 26 past 40, some of them off on a tangent. Serving 4,
   unchanged there, answers in 19.5 with 3 past 40. Serving 5 cut the 34 written ones to 36 words
   or fewer, and nothing moved: 46 other targets under the note still ran past 40, 21 written
-  ("kaia how's the tank", which `turn_shape` rightly reads as a check-in) and 25 logged. `01h` now
-  drops any training reply past 40 words under the note, and Serving 6 is the first run without
-  them.
+  ("kaia how's the tank", which `turn_shape` rightly reads as a check-in) and 25 logged. Serving 6,
+  with none past 40, cut its replies past 40 to 4 of 52 (Serving 5: 10), but its median stayed at
+  17–18.5 words: under the note, the written replies ran a median of 29 words and the logged ones
+  14. It learned the length of what it was shown. For Serving 7, `01h` drops any training reply
+  past 25 words under the note, and the 82 written ones are cut to 25 or fewer.
+- **A wrong answer named in the prompt is taught.** Her name rule said not to invent expansions
+  "like 'knowledge acquisition & intelligent automation'". Stock read past it, though on 28
+  November it said "knowledge acquisition and intelligent agent" once in three. Serving 6's misses
+  said it twice in eight. With the example gone, Serving 6 gave her name right 6 times in 8 and
+  never said "knowledge acquisition"; stock stayed at 8. The rule now gives only the right
+  expansion.
 - **Knowing and not knowing are learned together.** Serving 4 added nine corrections where she
   states a fact flatly (Mercury against the moon, bats' eyes, the year of the Eiffel Tower). Each
   is right, and they sat beside four written lines she can't place. Over eight seeds it named an
