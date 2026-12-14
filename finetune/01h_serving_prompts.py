@@ -141,7 +141,7 @@ def reply_in_prompt(messages: list[dict], target: str) -> bool:
 
 #: A reply to a passing remark longer than this ignores the note beside it ("a
 #: line or two"). Trained under that note, it teaches her to ignore it.
-ASIDE_REPLY_WORDS = 40
+ASIDE_REPLY_WORDS = 25
 
 
 def ignores_aside_note(messages: list[dict], target: str) -> bool:
