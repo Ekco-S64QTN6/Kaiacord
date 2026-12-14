@@ -62,6 +62,15 @@ def test_her_history_is_shown_without_dashes():
     assert P.undash("1990–1995 was a long stretch") == "1990–1995 was a long stretch"
 
 
+def test_her_name_is_given_one_expansion_and_no_wrong_one_to_copy():
+    """A prompt's example becomes the output. The name rule once warned against
+    "knowledge acquisition & intelligent automation", and the adapter trained
+    under it answered "knowledge acquisition and intelligent agent"."""
+    out = _system("# persona\n", "", text="what does kaia stand for again")
+    assert "'Kaia Artificial Intelligence Agent'" in out
+    assert "knowledge" not in out[out.index("ACRONYM & IDENTIFIER GROUNDING"):].split("\n")[0].lower()
+
+
 def test_the_identity_stream_comes_after_the_persona():
     """Prepended, it moved the prompt's first tokens with every dream, so the
     persona the warm-up caches never matched the start of a real prompt."""
