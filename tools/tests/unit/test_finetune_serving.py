@@ -254,6 +254,20 @@ def test_a_reply_already_in_its_prompt_is_noticed():
     assert not sp.reply_in_prompt([{"role": "system", "content": "ok."}], "ok.")
 
 
+def test_a_long_reply_to_a_passing_remark_is_noticed():
+    from utils.core.turn_shape import note_for
+    sp = _load("ft_serving_prompts_test4", "01h_serving_prompts.py")
+    said = "kaia how's the tank"
+    marked = [{"role": "system", "content": "persona"}, {"role": "user", "content": f"Jimjam: {said}\n{note_for(said)}"}]
+    plain = [{"role": "system", "content": "persona"}, {"role": "user", "content": "Jimjam: explain how a filter works"}]
+    long, short = "word " * (sp.ASIDE_REPLY_WORDS + 1), "word " * sp.ASIDE_REPLY_WORDS
+    assert sp.ignores_aside_note(marked, long)
+    assert not sp.ignores_aside_note(marked, short)
+    assert not sp.ignores_aside_note(plain, long)
+    # Only the message she answers counts: an earlier turn's note is history.
+    assert not sp.ignores_aside_note(marked + [{"role": "assistant", "content": "ok"}] + plain[1:], long)
+
+
 # ── the trainer, end to end on a tiny model ───────────────────────────
 
 class _CharTokenizer:

@@ -121,5 +121,10 @@ def note_for(own_words: str, shared: bool = False) -> str:
     """
     if shared or kind_of(own_words) != "aside":
         return ""
-    return ("[a passing remark, not a prompt for an essay. answer it at its own size: "
-            "a line or two, then stop. no closing reflection.]")
+    return ASIDE_NOTE
+
+
+#: The note a passing remark gets. `finetune/01h_serving_prompts.py` reads it to
+#: find training replies that ignore it.
+ASIDE_NOTE = ("[a passing remark, not a prompt for an essay. answer it at its own size: "
+              "a line or two, then stop. no closing reflection.]")

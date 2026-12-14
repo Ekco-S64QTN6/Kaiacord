@@ -24,6 +24,9 @@ Where a reply's prompt comes from (`sources`, written by `01_convert_logs.py`):
 
 A reply whose own opening words are already in its prompt is dropped (counted
 as `reply_in_prompt`), so a later document quoting it cannot teach her to copy.
+A train reply past `ASIDE_REPLY_WORDS` under the passing-remark note is dropped
+too (`train_ignores_aside_note`), so the note is never seen ignored; the eval
+split keeps them, so eval loss compares across rebuilds.
 Like the replay tool this never runs in the checkout: the code and the state it
 reads are copied into the sandbox, and only `finetune/dataset/` is written.
 Retrieval embeds on the CPU through the Ollama daemon; run it when nobody is
@@ -136,6 +139,19 @@ def reply_in_prompt(messages: list[dict], target: str) -> bool:
     return any(head in " ".join(str(m.get("content", "")).lower().split()) for m in messages)
 
 
+#: A reply to a passing remark longer than this ignores the note beside it ("a
+#: line or two"). Trained under that note, it teaches her to ignore it.
+ASIDE_REPLY_WORDS = 40
+
+
+def ignores_aside_note(messages: list[dict], target: str) -> bool:
+    """Whether the message she answers carries the passing-remark note and her reply runs past it."""
+    from utils.core.turn_shape import ASIDE_NOTE
+    last = next((m for m in reversed(messages) if m.get("role") == "user"), None)
+    return (last is not None and ASIDE_NOTE in str(last.get("content", ""))
+            and len(target.split()) > ASIDE_REPLY_WORDS)
+
+
 def token_count(messages: list[dict]) -> int | None:
     import kaia_quality as q
     import serving
@@ -211,6 +227,10 @@ async def build(args) -> int:
                        "served": served, "prompt_tokens": token_count(messages)}
                 log.write(json.dumps(row, ensure_ascii=False) + "\n")
                 log.flush()
+            # Train only: the eval split stays as it was, so eval loss compares across runs.
+            if row["split"] == "train" and ignores_aside_note(row["messages"][:-1], target):
+                stats["dropped_train_ignores_aside_note"] += 1
+                continue
             out[row["split"]].append(row)
             stats[f"kept_{row['kind']}"] += 1
             if row.get("prompt_tokens"):
