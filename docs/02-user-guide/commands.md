@@ -255,7 +255,7 @@ A record of her own choosing that cannot be mixed in over 32 beats or more is le
 pre-measured sets, every transition in it measured to lock (new music is measured in the background).
 Where a record you asked for still can't lock, the old one goes out on an echo of its last beat with the new
 one's first beat on the bar — never an overlap of beats that don't meet. `!music skip` brings the next one in
-on the next phrase. While records play, a DJ booth window opens on the bot's screen — both decks and
+on the next phrase, over at most 64 beats. While records play, a DJ booth window opens on the bot's screen — both decks and
 the mixer, live, and it works like a pair of CDJs and a mixer: TRIM, HI/MID/LOW, the channel faders,
 the crossfader and master are yours (on top of her automix; KAIA MIX hands it back). Click a record in
 the crate (BY GENRE, or MATCHES — scored against the record on air by key and tempo; SWITCH means too far

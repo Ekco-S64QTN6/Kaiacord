@@ -36,6 +36,14 @@ def _transitions(g, sets):
     return [g["edges"][a][b]["beats"] for st in sets for a, b in zip(st, st[1:])]
 
 
+def test_a_planned_cue_goes_first_only_where_the_search_would_try_it():
+    assert setlist.cues_first(8) == (8, None, 0, 16, 32)
+    assert setlist.cues_first(None) == setlist.CUES
+    assert setlist.cues_first(8, asked=True) == (8, None, 0)
+    # A record somebody asked for never comes in a minute into the song.
+    assert setlist.cues_first(32, asked=True) == setlist.HAND_CUES
+
+
 def test_sets_take_the_partner_that_blends_long():
     g, live = _graph()
     sets = setlist.make_sets(g, live, random.Random(1))

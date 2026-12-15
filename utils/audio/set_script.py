@@ -12,14 +12,15 @@ whose voice is up across it, whether the two melodies go together. The best
 few are rendered through the mixer itself (`Deck` and `CrossfadeSource`,
 replaying the plan as the set will) and heard for level (`audition`): a hole
 in the middle of a blend, or the two records piled up on each other, loses.
-The winner is kept in `memory/records/set_scripts.json`, keyed by the pair and
-both records' audio identity.
+The winner is kept in `memory/records/set_scripts.json`, keyed by the pair,
+the booth's blend length (each of `LENGTHS` is planned) and both records' audio
+identity.
 
 The mixer replays it (`plan_for`) when that pair comes up at the end of a
 record and nothing has been touched: no cue set at the booth, the pitch fader
-at zero, the blend length the one it was planned at, the two files the ones it
-was planned on. Anything else (a skip, a record asked for or loaded by hand)
-is searched live, as before.
+at zero, the two files the ones it was planned on. Anything else (a skip, a
+record asked for or loaded by hand) is searched live, as before; a skip into
+the pair's incoming tries first the cue its plan chose (`stored_for`).
 
 Times are kept in the outgoing record's own seconds. A record still stretched
 when it is mixed out has them scaled, with the incoming's stretch, by the same
@@ -38,7 +39,14 @@ import numpy as np
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info
 
-VERSION = 1
+#: Version 2 keeps a plan per blend length (`pairs[a][b]["64"]`); a version 1
+#: file, one plan per pair at the length it was built at, is read into it.
+VERSION = 2
+#: The booth's blend lengths (`records.CrossfadeSource.BLEND_CHOICES`): every
+#: pair is planned at each, so a set played at another length is still a replay.
+LENGTHS = (32, 64, 256)
+#: The length a listing describes when none is named (`records.MIX_BEATS`).
+DEFAULT_BEATS = 64
 #: How a pair is planned and judged. A stored plan from another method is
 #: planned again: bump this with anything that changes what wins.
 METHOD = 1
@@ -75,11 +83,32 @@ def script_path() -> Path:
 def load() -> dict:
     try:
         s = json.loads(script_path().read_text(encoding="utf-8"))
-        if s.get("version") == VERSION and isinstance(s.get("pairs"), dict):
-            return s
     except (OSError, ValueError):
-        pass
+        s = None
+    if isinstance(s, dict) and isinstance(s.get("pairs"), dict):
+        if s.get("version") == VERSION:
+            return s
+        if s.get("version") == 1:
+            return _from_v1(s)
     return {"version": VERSION, "pairs": {}, "built": 0}
+
+
+def _from_v1(s: dict) -> dict:
+    """A version 1 file: each pair's one plan kept under the length it was
+    planned at, so only the other lengths are planned."""
+    pairs: dict = {}
+    for a, row in s["pairs"].items():
+        for b, e in (row or {}).items():
+            if isinstance(e, dict) and e.get("mix_beats"):
+                pairs.setdefault(a, {})[b] = {str(int(e["mix_beats"])): e}
+    return {"version": VERSION, "pairs": pairs, "built": s.get("built", 0)}
+
+
+def _lengths(mix_beats) -> tuple:
+    """One blend length or several, as a tuple of ints."""
+    if isinstance(mix_beats, (int, np.integer)):
+        return (int(mix_beats),)
+    return tuple(int(m) for m in mix_beats)
 
 
 def save(s: dict) -> None:
@@ -88,8 +117,11 @@ def save(s: dict) -> None:
         write_atomic(script_path(), json.dumps(s, ensure_ascii=False))
 
 
-def entry(scripts: dict, a: str, b: str) -> Optional[dict]:
-    return ((scripts or {}).get("pairs") or {}).get(a, {}).get(b)
+def entry(scripts: dict, a: str, b: str, mix_beats: int = DEFAULT_BEATS) -> Optional[dict]:
+    """What is stored for a → b at the booth's blend length `mix_beats`: a plan,
+    a note that nothing locks, or None."""
+    by_length = ((scripts or {}).get("pairs") or {}).get(a, {}).get(b) or {}
+    return by_length.get(str(int(mix_beats)))
 
 
 # ── Planning one pair ────────────────────────────────────────────────
@@ -396,19 +428,27 @@ def plan_for(stored: Optional[dict], deck, nxt):
     return plan
 
 
+def stored_for(scripts: dict, graph: dict, a: str, b: str, mix_beats: int) -> Optional[dict]:
+    """The blend stored for a → b at this blend length, if it was planned on
+    these very files; None otherwise."""
+    stored = entry(scripts, a, b, mix_beats)
+    if not stored or stored.get("kind") != "blend" or int(stored.get("mix_beats") or 0) != int(mix_beats):
+        return None
+    sigs = (graph or {}).get("records", {})
+    if stored.get("sig_from") != (sigs.get(a) or {}).get("sig") or stored.get("sig_to") != (sigs.get(b) or {}).get("sig"):
+        return None
+    return stored
+
+
 def lookup(scripts: dict, graph: dict, deck, nxt, mix_beats: int):
     """The stored plan for this pair, if it was planned on these very files at
     this blend length."""
     if nxt is None or getattr(nxt, "source", "") == "hand":
         return None
-    a, b = deck.record.path, nxt.record.path
-    stored = entry(scripts, a, b)
-    if not stored or int(stored.get("mix_beats") or 0) != int(mix_beats):
+    stored = stored_for(scripts, graph, deck.record.path, nxt.record.path, mix_beats)
+    if stored is None:
         return None
     if getattr(nxt, "source", "") == "request" and stored.get("cue") not in (None, 0, 8):
-        return None
-    sigs = (graph or {}).get("records", {})
-    if stored.get("sig_from") != (sigs.get(a) or {}).get("sig") or stored.get("sig_to") != (sigs.get(b) or {}).get("sig"):
         return None
     return plan_for(stored, deck, nxt)
 
@@ -420,16 +460,16 @@ _W: dict = {}
 
 
 def _plan_row(row: tuple) -> tuple:
-    a_path, b_path, out_semis, in_semis = row
+    a_path, b_path, out_semis, in_semis, mix_beats = row
     from utils.audio import setlist
     try:
         a, b = setlist._Side(_W["live"][a_path]), setlist._Side(_W["live"][b_path])
         if not (a.ok and b.ok):
-            return a_path, b_path, None
-        return a_path, b_path, plan_pair(a, b, _W["mix_beats"], out_semis, in_semis, render=_W["render"])
+            return a_path, b_path, mix_beats, None
+        return a_path, b_path, mix_beats, plan_pair(a, b, mix_beats, out_semis, in_semis, render=_W["render"])
     except Exception as e:
-        log_debug(f"[script] {a_path} → {b_path} not planned: {e}")
-        return a_path, b_path, None
+        log_debug(f"[script] {a_path} → {b_path} at {mix_beats} beats not planned: {e}")
+        return a_path, b_path, mix_beats, None
 
 
 def _current(old: Optional[dict], sigs: dict, a: str, b: str, mix_beats: int, shifts: list) -> bool:
@@ -452,27 +492,30 @@ def _separated(a: str, b: str) -> list:
         return [False, False]
 
 
-def _rows(scripts: dict, g: dict, sets: list, live: dict, mix_beats: int, key_sync: bool) -> tuple[list, set]:
-    pairs, sigs = scripts.get("pairs") or {}, g.get("records", {})
+def _rows(scripts: dict, g: dict, sets: list, live: dict, mix_beats, key_sync: bool) -> tuple[list, set]:
+    sigs = g.get("records", {})
     rows, wanted = [], set()
-    for path in sets:
-        shifts = semitone_chain(path, live, key_sync=key_sync)
-        for i, (a, b) in enumerate(zip(path, path[1:])):
-            wanted.add((a, b))
-            if not _current(pairs.get(a, {}).get(b), sigs, a, b, mix_beats, shifts[i:i + 2]):
-                rows.append((a, b, shifts[i], shifts[i + 1]))
+    for length in _lengths(mix_beats):
+        for path in sets:
+            shifts = semitone_chain(path, live, key_sync=key_sync)
+            for i, (a, b) in enumerate(zip(path, path[1:])):
+                wanted.add((a, b))
+                if not _current(entry(scripts, a, b, length), sigs, a, b, length, shifts[i:i + 2]):
+                    rows.append((a, b, shifts[i], shifts[i + 1], length))
     return rows, wanted
 
 
-def needs_build(scripts: dict, g: dict, sets: list, live: dict, mix_beats: int, key_sync: bool = True) -> bool:
-    """Whether any transition of these sets has not been planned ahead."""
+def needs_build(scripts: dict, g: dict, sets: list, live: dict, mix_beats=LENGTHS, key_sync: bool = True) -> bool:
+    """Whether any transition of these sets has not been planned ahead at
+    these blend lengths (one, or several)."""
     return bool(_rows(scripts, g, sets, live, mix_beats, key_sync)[0])
 
 
-def build(g: dict, sets: list, live: dict, mix_beats: int, render: bool = True, jobs: int = 1,
+def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = True, jobs: int = 1,
           progress: Optional[Callable[[str], None]] = None, key_sync: bool = True) -> dict:
-    """Plan every transition of every set, keeping what is already planned on
-    the same files at the same blend length. Saved as it goes."""
+    """Plan every transition of every set at each blend length (one, or
+    several), keeping what is already planned on the same files at that length.
+    Saved as it goes."""
     scripts = load()
     pairs = scripts["pairs"]
     sigs = g.get("records", {})
@@ -484,7 +527,7 @@ def build(g: dict, sets: list, live: dict, mix_beats: int, render: bool = True, 
                 pairs[a].pop(b)
         if not pairs[a]:
             pairs.pop(a)
-    _W.update(live=live, mix_beats=int(mix_beats), render=render)
+    _W.update(live=live, render=render)
     jobs = max(1, min(int(jobs), len(rows) or 1))
     pool = None
     results: Iterable[tuple]
@@ -497,20 +540,20 @@ def build(g: dict, sets: list, live: dict, mix_beats: int, render: bool = True, 
         results = map(_plan_row, rows)
     planned = 0
     try:
-        for n, (a, b, stored) in enumerate(results, 1):
-            shifts = next(([r[2], r[3]] for r in rows if r[0] == a and r[1] == b), [0, 0])
+        for n, (a, b, length, stored) in enumerate(results, 1):
+            shifts = next(([r[2], r[3]] for r in rows if r[0] == a and r[1] == b and r[4] == length), [0, 0])
             if stored is not None:
                 planned += 1
             else:
                 # Kept too, so it is not tried again until something changes:
                 # the mixer searches this one live.
-                stored = {"method": METHOD, "mix_beats": int(mix_beats), "kind": "none"}
+                stored = {"method": METHOD, "mix_beats": int(length), "kind": "none"}
             stored.update(sig_from=(sigs.get(a) or {}).get("sig"), sig_to=(sigs.get(b) or {}).get("sig"),
                           semitones=shifts, stems=_separated(a, b))
-            pairs.setdefault(a, {})[b] = stored
+            pairs.setdefault(a, {}).setdefault(b, {})[str(int(length))] = stored
             if progress:
                 name = lambda p: live[p].name if p in live else os.path.basename(p)
-                progress(f"[{n}/{len(rows)}] {name(a)} → {name(b)}: "
+                progress(f"[{n}/{len(rows)}] {name(a)} → {name(b)} at {length}: "
                          + (f"{stored['beats']} beats, {stored['points']:+.2f} ({'; '.join(stored['notes']) or 'clean'})"
                             if stored.get("kind") == "blend" else "nothing locks"))
             if n % 8 == 0:
@@ -519,20 +562,23 @@ def build(g: dict, sets: list, live: dict, mix_beats: int, render: bool = True, 
         if pool is not None:
             pool.terminate()
     scripts["built"] = time.time()
-    scripts["mix_beats"] = int(mix_beats)
+    scripts.pop("mix_beats", None)
     save(scripts)
-    total = sum(1 for v in pairs.values() for e in v.values() if e.get("kind") == "blend")
-    log_info(f"[script] {planned} transitions planned ahead, {total} stored for {len(sets)} sets")
+    stored_at = {L: sum(1 for v in pairs.values() for e in v.values()
+                        if (e.get(str(L)) or {}).get("kind") == "blend") for L in _lengths(mix_beats)}
+    log_info(f"[script] {planned} transitions planned ahead; stored for {len(sets)} sets: "
+             + ", ".join(f"{k} at {L} beats" for L, k in stored_at.items()))
     return scripts
 
 
-def summary(scripts: dict, sets: list) -> dict:
-    """How much of the sets is planned ahead: {"pairs", "stored", "points": median}."""
+def summary(scripts: dict, sets: list, mix_beats: int = DEFAULT_BEATS) -> dict:
+    """How much of the sets is planned ahead at one blend length:
+    {"pairs", "stored", "points": median}."""
     pts, stored, n = [], 0, 0
     for path in sets:
         for a, b in zip(path, path[1:]):
             n += 1
-            e = entry(scripts, a, b)
+            e = entry(scripts, a, b, mix_beats)
             if e and e.get("kind") == "blend":
                 stored += 1
                 pts.append(e.get("points", 0.0))

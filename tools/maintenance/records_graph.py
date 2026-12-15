@@ -14,8 +14,9 @@ records the graph has not measured; run it by hand after adding music:
 
 Every --apply ends by planning each set's blends ahead of time
 (`set_script`): every place each one could go, measured, judged and the best
-few rendered through the mixer, the winner kept for the set to replay. Only
-pairs not yet planned on the same files and blend length cost anything.
+few rendered through the mixer, the winner kept for the set to replay, at each
+of the booth's blend lengths (32, 64, 256; `--mix-beats` plans one). Only pairs
+not yet planned on the same files at that length cost anything.
 
 New records need their beats tracked first (`beat_ticks.py`, system Python);
 the build tracks any it finds without them. Only one build runs at a time,
@@ -51,8 +52,18 @@ def _crate(args):
     return library.load(catalog)
 
 
-def write_listing(g: dict, crate: list, path: Path) -> int:
-    """The sets as a Markdown track listing."""
+def _mix_beats() -> int:
+    """The blend length she plays at unless the booth changes it."""
+    try:
+        from utils.infrastructure.system.yaml_config import config
+        return int(config.get("music.records_mix_beats", 64))
+    except ImportError:
+        return 64
+
+
+def write_listing(g: dict, crate: list, path: Path, mix_beats: int = 64) -> int:
+    """The sets as a Markdown track listing, with each blend as planned at
+    `mix_beats`."""
     from utils.audio import set_script, setlist
     live = {r.path: r for r in crate}
     sets = setlist.live_sets(g, crate)
@@ -66,7 +77,7 @@ def write_listing(g: dict, crate: list, path: Path) -> int:
         for j, p in enumerate(st, 1):
             r = live[p]
             line = f"{j}. {r.name} — {r.bpm or '?':g} bpm, {r.key or '?'}" if r.bpm else f"{j}. {r.name}"
-            e = set_script.entry(scripts, st[j - 2], p) if j > 1 else None
+            e = set_script.entry(scripts, st[j - 2], p, mix_beats) if j > 1 else None
             if e and e.get("kind") == "blend":
                 how = f"{e['beats']}-beat blend" + (f" at its {e['where']}" if e.get("where") else "")
                 notes = [n for n in e.get("notes") or () if not n.startswith("swap ")]
@@ -82,17 +93,18 @@ def _script(g: dict, crate: list, args) -> None:
     from utils.audio import set_script, setlist
     try:
         from utils.infrastructure.system.yaml_config import config
-        mix_beats = args.mix_beats or int(config.get("music.records_mix_beats", 64))
         key_sync = bool(config.get("music.records_key_sync", True))
     except ImportError:
-        mix_beats, key_sync = args.mix_beats or 64, True
+        key_sync = True
+    lengths = (args.mix_beats,) if args.mix_beats else set_script.LENGTHS
     live = {r.path: r for r in crate}
     sets = setlist.live_sets(g, crate)
     progress = None if args.quiet else (lambda line: print(line, flush=True))
-    scripts = set_script.build(g, sets, live, mix_beats, render=not args.no_render, jobs=args.jobs,
+    scripts = set_script.build(g, sets, live, lengths, render=not args.no_render, jobs=args.jobs,
                                progress=progress, key_sync=key_sync)
-    s = set_script.summary(scripts, sets)
-    print(f"{s['stored']} of {s['pairs']} blends planned ahead (median {s['points']} points)")
+    for length in lengths:
+        s = set_script.summary(scripts, sets, length)
+        print(f"{length} beats: {s['stored']} of {s['pairs']} blends planned ahead (median {s['points']} points)")
 
 
 def main() -> int:
@@ -106,7 +118,7 @@ def main() -> int:
     ap.add_argument("--no-render", action="store_true",
                     help="judge each blend's places without rendering the best through the mixer")
     ap.add_argument("--mix-beats", type=int, default=None,
-                    help="blend length the sets are planned at (default: music.records_mix_beats)")
+                    help="plan the sets' blends at this one length (default: each of 32, 64 and 256)")
     ap.add_argument("--budget-min", type=float, default=None, help="stop measuring after this many minutes")
     ap.add_argument("--jobs", type=int, default=max(1, min(6, (os.cpu_count() or 2) // 2)),
                     help="processes measuring at once (default: half the cores, at most 6)")
@@ -152,7 +164,7 @@ def main() -> int:
     if args.apply:
         _script(g, crate, args)
     if args.md:
-        n = write_listing(g, crate, args.md.expanduser())
+        n = write_listing(g, crate, args.md.expanduser(), args.mix_beats or _mix_beats())
         print(f"wrote {n} sets to {args.md}")
     return 0
 

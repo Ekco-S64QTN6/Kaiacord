@@ -1054,12 +1054,12 @@ def test_the_mix_out_point_is_the_last_beat_not_the_end_of_the_file(tmp_path):
     assert 68.5 < last < 70.1
 
 
-def _scripted_source(scripted):
+def _scripted_source(scripted, mix_beats=16, stored=None):
     first = Deck(rec("one", 120, "8A"), 1.0, 20.0, tone(1000, 20.0))
     queue = [nxt(STEADY)]
     src = CrossfadeSource(first, lambda deck: queue.pop() if queue else None,
                           stream_factory=tone(-1000, 20.0), grid_at=lambda record, start, seconds: STEADY,
-                          mix_beats=16, scripted=scripted)
+                          mix_beats=mix_beats, scripted=scripted, stored=stored)
     wait_for(first, 100)
     assert wait_until(lambda: src._queued is not None)
     return src
@@ -1102,6 +1102,50 @@ def test_without_a_stored_blend_or_on_a_skip_the_blend_is_searched_for(monkeypat
     try:
         _plan(src, "skip")
         assert searched and src.history[-1]["scripted"] is False
+    finally:
+        src.cleanup()
+
+
+def test_a_skip_is_a_short_blend_cued_where_the_sets_plan_brings_the_record_in(monkeypatch):
+    """At the booth's 256 beats a skip rode two records together for two
+    minutes, from mid-record into the incoming's beatless opening. A skip
+    blends at most SKIP_MAX_BEATS and tries first the cue the set's stored
+    plan chose; the end of a record keeps the booth's length and usual cues."""
+    from utils.audio import setlist
+    calls = []
+    monkeypatch.setattr(setlist, "find_blend", lambda *a, **k: calls.append((a, k)) or None)
+    asked = []
+
+    def stored(deck, n, beats):
+        asked.append(beats)
+        return {"cue": 8, "beats": beats}
+    src = _scripted_source(lambda deck, n: None, mix_beats=256, stored=stored)
+    try:
+        _plan(src, "skip")
+        args, kw = calls[0]
+        assert args[7] == R.SKIP_MAX_BEATS and max(kw["lengths"]) == R.SKIP_MAX_BEATS
+        assert asked == [R.SKIP_MAX_BEATS] and kw["cues"][0] == 8
+    finally:
+        src.cleanup()
+    calls.clear()
+    src = _scripted_source(lambda deck, n: None, mix_beats=256, stored=stored)
+    try:
+        _plan(src, "end")
+        args, kw = calls[0]
+        assert args[7] == 256 and max(kw["lengths"]) == 256 and kw["cues"] is None
+    finally:
+        src.cleanup()
+
+
+def test_a_cue_set_at_the_booth_outranks_the_stored_one_on_a_skip(monkeypatch):
+    from utils.audio import setlist
+    calls = []
+    monkeypatch.setattr(setlist, "find_blend", lambda *a, **k: calls.append((a, k)) or None)
+    src = _scripted_source(lambda deck, n: None, stored=lambda deck, n, beats: {"cue": 8})
+    try:
+        src.cue = 2.0
+        _plan(src, "skip")
+        assert calls and calls[0][1]["cues"] is None
     finally:
         src.cleanup()
 

@@ -200,6 +200,14 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
   of the incoming in 59 (41); the median judged score went from 2.75 to 3.39. Nothing in the live search is
   wrong: it has ten seconds, and the set can be planned for as long as it takes (`set_script`: twelve minutes for
   the 16 sets' 203 blends, every candidate place measured and the best three of each rendered, on six workers).
+- **A blend length changed at the booth, or a skip, threw the plan away** (15 Dec; Ekco: the blend into
+  *Children* "was terribad"). The plans were made at 64 beats only, so with the booth at 256 every blend of the
+  set was searched live, and a skip always is. At 256 the skip's search found no place with both beats in three
+  quarters of its bars within its three seconds and took its best "fair" one: *El Niño* mixed out 2½ minutes in,
+  *Children [Dream Version]* from bar 0 (its beatless opening, onset contrast 1.7), 256 beats, both beats in 35 of
+  48 bars, the melodies clashing (agreement 0.51). The stored plan for the pair: El Niño's end, 64 beats,
+  *Children* cued at bar 8, both beats in all 16 bars, the melodies agreeing. Every pair is now planned at each
+  of the booth's lengths, and a skip blends at most 64 beats and tries the stored plan's cue first.
 - **A set's own choice of partner comes from measured locks.** 163 of 347 records had no measured partner in
   October because the check refused good pairs; a gap in the graph is more often the check than the records.
 
@@ -229,7 +237,9 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
   could be measured.
 - The set walk and the live pick do not read the stems: a pair is still chosen without knowing who sings where.
   The stored plans do read them, to choose *where* in a chosen pair the blend goes.
-- The stored plans' judgment (`set_script.judge`, `audition`) is measured, not heard by a person.
+- The stored plans' judgment (`set_script.judge`, `audition`) is measured. The first set replayed as planned
+  (15 Dec: three blends at 64 and 32 beats, 13 to 16 of 16 bars locked) was "still pretty subpar" to Ekco.
+  Not yet heard: the 256-beat plans, and a skip cued where its plan brings the record in.
 - Echo-outs are the fallback for a pair that locks nowhere; they are never a substitute for a better pair.
 - Beat This! (above) for records without a fixed tempo.
 - Musical judgment itself (#402): a lock only says it can be done, not that it should be.

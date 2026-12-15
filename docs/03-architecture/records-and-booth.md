@@ -226,8 +226,12 @@ is planned before the set is played, by `utils/audio/set_script.py` in the niced
 `records_graph.py` process (each `--apply` ends with it; `--scripts-only` runs only
 it; the bot starts one when a set has blends not yet planned).
 
+- **At every length the booth offers.** Each pair is planned at 32, 64 and 256
+  beats (`LENGTHS`, the booth's `BLEND_CHOICES`), so a set played at another
+  length is still a replay; with one length planned, changing it at the booth
+  sent every blend of the set live.
 - **Every place, not the first.** `candidates` measures each place the live search
-  would try, and more: each blend length the setting allows (never the quick
+  would try, and more: each blend length up to the one being planned (never the quick
   ones, which are for records somebody asked for), the bass swap at the outgoing's
   outro or last breakdown, the last phrase before its music ends and up to five
   phrases earlier, the incoming cued at each phrase. Every one that locks is kept.
@@ -240,9 +244,10 @@ it; the bot starts one when a set has blends not yet planned).
   `CrossfadeSource`, replaying the plan exactly as the set will, with her hands,
   key sync and stems; a dip of more than 3 dB below the quieter record, a rise of
   more than 2 dB over the louder, or the low end up 3 dB (two basslines) costs.
-- **Kept** in `memory/records/set_scripts.json` per pair, with both records' audio
-  identity, the blend length, the key shifts key sync will play them at and
-  whether they were separated. A pair whose records change, are separated later,
+- **Kept** in `memory/records/set_scripts.json` per pair and blend length
+  (version 2; a version 1 file's plans are read in under the length they were
+  planned at), with both records' audio identity, the key shifts key sync will
+  play them at and whether they were separated. A pair whose records change, are separated later,
   or move key in a rebuilt set is planned again; a pair nothing locks is noted so
   it is not tried again, and is searched live.
 - **Replayed** (`set_script.lookup`, `CrossfadeSource.scripted`): at the end of a
@@ -252,8 +257,10 @@ it; the bot starts one when a set has blends not yet planned).
   the record is playing at when it is mixed out. The mixer plans early enough for
   it (`Deck.script_start`) and waits up to four seconds for the incoming's decoder
   before searching live instead. A skip, a record asked for that the plan cues past
-  its first eight bars, a record loaded by hand, or a changed blend length is
-  searched live as before. Replayed plans are journalled `"scripted": true`, say
+  its first eight bars, or a record loaded by hand is searched live as before; a
+  skip into the pair's incoming tries first the cue its stored plan chose
+  (`set_script.stored_for`, `setlist.cues_first`; a cue set at the booth comes
+  first), and its plan's check then says "cued as planned ahead". Replayed plans are journalled `"scripted": true`, say
   "planned ahead" in their check, and she says so in the booth.
 
 ### Records-mode listener direction (#407)
@@ -533,7 +540,8 @@ a mix that sounded wrong:
   Judge a mix the same way: render both decks paired by the mixer's own read counter, not by a second
   beat tracker or that band's energy.
 - **A blend takes its time and is staged per band** (`gains`): 64 beats by default; the booth offers
-  32 / 64 / 256. The incoming comes in with its highs over one `ramp` and its mids held at `MID_HOLD`
+  32 / 64 / 256. A skip blends at most 64 (`SKIP_MAX_BEATS`): at 256 it rode two records together for two
+  minutes from wherever the outgoing was. The incoming comes in with its highs over one `ramp` and its mids held at `MID_HOLD`
   (0.35, −9 dB) while the outgoing plays on whole, vocal and all — the *ride*, both up and locked. On the
   halfway bar the basslines hand over equal-power across `BASS_SWAP_BEATS` (two bars, at most a quarter of the
   blend; one beat was a switch Ekco heard as "way too jerky", 31 Oct), and the mids hand over equal-power in

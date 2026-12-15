@@ -175,17 +175,27 @@ TOGETHER = 0.75
 HAND_CUES = (None, 0, 8)
 
 
+def cues_first(cue, asked: bool = False) -> tuple:
+    """The cues a search tries, `cue` first where it is one the search would
+    try: a skip into a record whose blend was planned ahead comes in where the
+    plan judged it best."""
+    base = HAND_CUES if asked else CUES
+    return ((cue,) + tuple(c for c in base if c != cue)) if cue in base else base
+
+
 def find_blend(now: float, out_path: str, out_ratio: float, out_grid, music_end: float, nxt, mode: str,
                mix_beats: int, lead: float = 2.0, verify_fn: Optional[Callable] = None,
                budget_s: Optional[float] = None, lengths: Optional[list] = None, swaps=(),
-               out_rate: float = 1.0):
+               out_rate: float = 1.0, cues: Optional[tuple] = None):
     """The first place a blend into `nxt` locks, searched the way a DJ looks for
     one: with the bass swap where the outgoing changes (`swaps`: seconds as
     played and what is there — its outro, its last breakdown; a real blend
     only, never the 16-beat one), then the last phrase before its music ends,
     then the incoming cued at another phrase, the outgoing mixed out a phrase
     or more earlier (a skip: a phrase or more later), then a shorter blend.
-    (plan, verdict, shift, how) or None; `plan.start` already carries the shift."""
+    `cues`: the incoming's cues in the order to try (`cues_first`), else the
+    usual ones. (plan, verdict, shift, how) or None; `plan.start` already
+    carries the shift."""
     from utils.audio import records as R
     verify_fn = verify_fn or verify
     started = time.time()
@@ -198,7 +208,8 @@ def find_blend(now: float, out_path: str, out_ratio: float, out_grid, music_end:
     seen = set()
     fair: list = []
     asked = getattr(nxt, "source", "") in ("hand", "request")
-    cues = HAND_CUES if asked else CUES
+    if cues is None:
+        cues = HAND_CUES if asked else CUES
 
     def locks(plan, how):
         key = (round(plan.drop, 2), round(plan.offset, 2), how["beats"])

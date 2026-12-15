@@ -47,17 +47,17 @@ def test_a_stored_blend_is_not_replayed_once_its_moment_is_too_close_or_the_pitc
 
 
 def test_a_stored_blend_is_used_only_on_the_files_and_blend_length_it_was_planned_on():
-    scripts = {"pairs": {"/m/a.mp3": {"/m/b.mp3": _stored()}}}
+    scripts = {"pairs": {"/m/a.mp3": {"/m/b.mp3": {"64": _stored()}}}}
     graph = {"records": {"/m/a.mp3": {"sig": "sig:a"}, "/m/b.mp3": {"sig": "sig:b"}}}
     assert set_script.lookup(scripts, graph, _deck(), _nxt(), 64) is not None
-    assert set_script.lookup(scripts, graph, _deck(), _nxt(), 32) is None            # the booth's length changed
+    assert set_script.lookup(scripts, graph, _deck(), _nxt(), 32) is None            # not planned at this length
     changed = {"records": {"/m/a.mp3": {"sig": "sig:a"}, "/m/b.mp3": {"sig": "sig:new"}}}
     assert set_script.lookup(scripts, changed, _deck(), _nxt(), 64) is None          # the file changed
     assert set_script.lookup(scripts, graph, _deck(), _nxt(source="hand"), 64) is None
     assert set_script.lookup(scripts, graph, _deck(), _nxt("/m/c.mp3"), 64) is None  # another record
     # Asked for: from its start or a phrase in, never cued a minute into the song.
     assert set_script.lookup(scripts, graph, _deck(), _nxt(source="request"), 64) is not None
-    scripts["pairs"]["/m/a.mp3"]["/m/b.mp3"]["cue"] = 32
+    scripts["pairs"]["/m/a.mp3"]["/m/b.mp3"]["64"]["cue"] = 32
     assert set_script.lookup(scripts, graph, _deck(), _nxt(source="request"), 64) is None
 
 
@@ -134,7 +134,7 @@ def test_a_build_plans_only_what_changed_and_keeps_pairs_nothing_locks(monkeypat
     monkeypatch.setattr(set_script, "plan_pair", plan_pair)
     s = set_script.build(g, [["a", "b", "c"]], live, 64, render=False)
     assert planned == [("a", "b"), ("b", "c")]
-    assert s["pairs"]["a"]["b"]["kind"] == "blend" and s["pairs"]["b"]["c"]["kind"] == "none"
+    assert s["pairs"]["a"]["b"]["64"]["kind"] == "blend" and s["pairs"]["b"]["c"]["64"]["kind"] == "none"
     assert set_script.summary(s, [["a", "b", "c"]]) == {"pairs": 2, "stored": 1, "points": 3.0}
     planned.clear()
     set_script.build(g, [["a", "b", "c"]], live, 64, render=False)
@@ -147,6 +147,7 @@ def test_a_build_plans_only_what_changed_and_keeps_pairs_nothing_locks(monkeypat
     planned.clear()
     set_script.build(g, [["a", "b", "c"]], live, 32, render=False)
     assert len(planned) == 2                                          # another blend length
+    assert set(set_script.load()["pairs"]["a"]["b"]) == {"32", "64"}  # kept beside the first
     planned.clear()
     s = set_script.build(g, [["a", "b"]], live, 32, render=False)
     assert planned == [] and "b" not in s["pairs"]                    # a pair no set holds is dropped
@@ -165,3 +166,43 @@ def test_a_pair_is_judged_again_once_its_records_are_separated(monkeypatch, tmp_
     assert not set_script.needs_build(s, g, [["a", "b"]], live, 64)
     separated[1] = True
     assert set_script.needs_build(s, g, [["a", "b"]], live, 64)
+
+
+def test_every_pair_is_planned_at_each_of_the_booths_blend_lengths(monkeypatch, tmp_path):
+    """A set played at the booth's 32 or 256 beats is a replay too: with one
+    length planned, changing it at the booth sent every blend of the set live."""
+    from utils.audio import records as R, setlist
+    assert set_script.LENGTHS == R.CrossfadeSource.BLEND_CHOICES
+    monkeypatch.setattr(set_script, "script_path", lambda: tmp_path / "set_scripts.json")
+    monkeypatch.setattr(set_script, "_separated", lambda a, b: [False, False])
+    live = {p: Record(p, "A", p, 124.0, "8A", "House") for p in ("a", "b")}
+    g = {"records": {p: {"sig": f"sig:{p}"} for p in live}}
+    monkeypatch.setattr(setlist, "_Side", lambda rec: SimpleNamespace(rec=rec, ok=True))
+    planned = []
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        planned.append(mix_beats)
+        return dict(_stored(mix_beats=mix_beats, beats=mix_beats), points=3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    s = set_script.build(g, [["a", "b"]], live, render=False)
+    assert sorted(planned) == [32, 64, 256]
+    assert not set_script.needs_build(s, g, [["a", "b"]], live)
+    graph = {"records": {"a": {"sig": "sig:a"}, "b": {"sig": "sig:b"}}}
+    for length in set_script.LENGTHS:
+        stored = set_script.stored_for(s, graph, "a", "b", length)
+        assert stored is not None and stored["beats"] == length
+    assert set_script.stored_for(s, graph, "a", "b", 128) is None
+
+
+def test_a_version_1_file_keeps_its_plans_under_the_length_they_were_planned_at(monkeypatch, tmp_path):
+    import json
+    path = tmp_path / "set_scripts.json"
+    monkeypatch.setattr(set_script, "script_path", lambda: path)
+    path.write_text(json.dumps({"version": 1, "built": 5, "mix_beats": 64,
+                                "pairs": {"a": {"b": _stored(sig_from="sig:a", sig_to="sig:b")}}}))
+    s = set_script.load()
+    assert s["version"] == set_script.VERSION and s["built"] == 5
+    assert s["pairs"]["a"]["b"]["64"]["start"] == 180.0
+    graph = {"records": {"a": {"sig": "sig:a"}, "b": {"sig": "sig:b"}}}
+    assert set_script.stored_for(s, graph, "a", "b", 64) is not None
+    assert set_script.stored_for(s, graph, "a", "b", 256) is None      # still to be planned
