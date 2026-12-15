@@ -20,7 +20,7 @@ models:
   chat: "gemma3:12b"
 
   # Her replies to people. "kaia-lora" serves her persona fine-tune (finetune/).
-  replies: "gemma3:12b"
+  replies: "kaia-lora"
 
 # ============================================================================
 # Performance
