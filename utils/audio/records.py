@@ -2102,6 +2102,8 @@ class CrossfadeSource(_AudioSource):
         # for them (0–1, from her mood), and what she is doing right now.
         self.rides = True
         self.key_sync = True                      # shift a clashing incoming a semitone to fit
+        self.journal = True                       # off for a rehearsal: nothing it plays was played
+        self.script_fill_s = SCRIPT_FILL_S        # how long a planned-ahead blend waits for its decoder
         # The tempo glide: the record on air respliced, a step nearer its own
         # tempo, onto a fresh decoder (`_splice`: deck, frame it starts on,
         # frame it takes over on), so every deck keeps one constant stretch.
@@ -3284,7 +3286,7 @@ class CrossfadeSource(_AudioSource):
                     # waits longer for it rather than be searched for again.
                     wait = 1.0
                     if replayed:
-                        wait = max(1.0, min(SCRIPT_FILL_S, (k - deck.played) * FRAME_MS / 1000.0 - 1.0))
+                        wait = max(1.0, min(self.script_fill_s, (k - deck.played) * FRAME_MS / 1000.0 - 1.0))
                     deadline = time.time() + wait
                     while not incoming.ready() and time.time() < deadline:
                         time.sleep(0.02)
@@ -3360,6 +3362,8 @@ class CrossfadeSource(_AudioSource):
         threading.Thread(target=run, daemon=True, name="kaia-records-plan").start()
 
     def _journal_row(self, row: dict) -> None:
+        if not self.journal:
+            return
         try:
             import json
             from utils.infrastructure.monitoring.telemetry_paths import telemetry_path

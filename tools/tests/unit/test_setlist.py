@@ -58,6 +58,70 @@ def test_without_the_preference_short_blends_get_in(monkeypatch):
     assert 16 in _transitions(g, setlist.make_sets(g, live, random.Random(1)))
 
 
+def test_a_step_the_judge_refuses_is_not_taken():
+    """A lock says two beats can ride together somewhere, not that the blend
+    planned there is a good one: the walk asks before it takes a step."""
+    g, live = _graph()
+    asked = []
+
+    def step_ok(a, b, out_semis, in_semis):
+        asked.append((a, b))
+        return (a, b) != ("/m/A3.mp3", "/m/A4.mp3")
+    sets = setlist.make_sets(g, live, random.Random(1), step_ok=step_ok)
+    assert sets and ("/m/A3.mp3", "/m/A4.mp3") in asked
+    assert not any((a, b) == ("/m/A3.mp3", "/m/A4.mp3") for st in sets for a, b in zip(st, st[1:]))
+
+
+def test_a_set_kept_is_taken_as_it_is_and_its_records_are_spent():
+    g, live = _graph()
+    walked = setlist.make_sets(g, live, random.Random(1))
+    assert walked
+    kept = walked[0]
+    again = setlist.make_sets(g, live, random.Random(1), keep=[kept])
+    assert kept in again
+    others = [st for st in again if st != kept]
+    assert not any(p == kept[0] for st in others for p in st[:1])     # its start is not walked again
+    gone = setlist.make_sets(g, {p: r for p, r in live.items() if p != kept[-1]}, random.Random(1), keep=[kept])
+    assert kept not in gone                                           # a record gone: the set is walked anew
+
+
+def _one_artist_graph():
+    """Seven records by one band in the set's key, nine by others out of it:
+    the walk's key costs would make it the band's album."""
+    recs = {}
+    for i in range(7):
+        recs[f"/m/band{i}.mp3"] = Record(f"/m/band{i}.mp3", "Alpha Band", f"Band {i}", 124.0, "8A", "house")
+    for i in range(9):
+        recs[f"/m/solo{i}.mp3"] = Record(f"/m/solo{i}.mp3", f"Singer{i}", f"Solo {i}", 124.0, "3A", "house")
+    edges = {a: {b: {"beats": 64, "back": 0, "cue": 0, "agree": 16, "bars": 16} for b in recs if b != a} for a in recs}
+    return {"records": {p: {"seconds": 600.0} for p in recs}, "edges": edges}, recs
+
+
+def _band_runs(sets, live):
+    worst_gap, most = 99, 0
+    for st in sets:
+        at = [i for i, p in enumerate(st) if live[p].artist == "Alpha Band"]
+        most = max(most, len(at))
+        worst_gap = min([worst_gap] + [j - i for i, j in zip(at, at[1:])])
+    return worst_gap, most
+
+
+def test_an_artist_is_spaced_out_and_capped_in_a_set():
+    g, live = _one_artist_graph()
+    sets = setlist.make_sets(g, live, random.Random(1), key_sync=False)
+    assert sets
+    gap, most = _band_runs(sets, live)
+    assert gap > setlist.ARTIST_GAP and most <= setlist.ARTIST_MAX
+
+
+def test_without_the_artist_rule_one_band_takes_the_set(monkeypatch):
+    monkeypatch.setattr(setlist, "ARTIST_GAP", 0)
+    monkeypatch.setattr(setlist, "ARTIST_MAX", 99)
+    g, live = _one_artist_graph()
+    gap, most = _band_runs(setlist.make_sets(g, live, random.Random(1), key_sync=False), live)
+    assert most > setlist.ARTIST_MAX or gap <= 4
+
+
 def test_blend_length_does_not_outweigh_a_bad_key_by_itself():
     assert setlist.blend_rank({"beats": 64}) < setlist.blend_rank({"beats": 32}) < setlist.blend_rank({"beats": 16})
     # 32 beats in key (1 + 0) beats 64 beats two steps away (0 + 1)? No — equal

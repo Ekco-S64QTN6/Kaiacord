@@ -243,13 +243,28 @@ it; the bot starts one when a set has blends not yet planned).
 - **Heard** (`audition`): the best three are rendered through `Deck` and
   `CrossfadeSource`, replaying the plan exactly as the set will, with her hands,
   key sync and stems; a dip of more than 3 dB below the quieter record, a rise of
-  more than 2 dB over the louder, or the low end up 3 dB (two basslines) costs.
+  more than 2 dB over the louder, the low end up 3 dB (two basslines), or the
+  incoming alone after the blend more than 6 dB under the outgoing alone before it
+  (the room left on a quiet intro) costs (`measure`, `heard_penalty`). The rehearsal
+  waits while the mixer plans, as a record playing would, and gives the incoming's
+  decoder `REHEARSAL_FILL_S`; a place it still could not replay is noted "not heard",
+  comes after any place that was heard, and is not `good`.
 - **Kept** in `memory/records/set_scripts.json` per pair and blend length
   (version 2; a version 1 file's plans are read in under the length they were
   planned at), with both records' audio identity, the key shifts key sync will
   play them at and whether they were separated. A pair whose records change, are separated later,
   or move key in a rebuilt set is planned again; a pair nothing locks is noted so
   it is not tried again, and is searched live.
+- **Walked only through good blends** (`set_script.walk_sets`, `setlist.make_sets(step_ok=…,
+  keep=…)`). Before the walk takes a step it asks `step_judge` whether the blend planned
+  there is `good` (`MIN_POINTS`, and no melodies clashing): the stored, heard plan where
+  there is one, else one judged without rendering. Once every set's blends are heard, a
+  set holding a step that is not good is walked again around it and the others are kept,
+  up to `ROUNDS` times; from the second walk on, a step not yet heard is heard before it is
+  taken (`StepJudge(hear=True)`) and its plan stored for the build. A pair heard to be no
+  good stays in `set_scripts.json` and is refused at any key shift, so no walk takes it
+  again. An artist comes back only after `ARTIST_GAP` others, and at most
+  `ARTIST_MAX` times a set.
 - **Replayed** (`set_script.lookup`, `CrossfadeSource.scripted`): at the end of a
   record, when the pair coming up has a stored plan for these files at the mixer's
   blend length, with no cue set at the booth and the pitch fader at zero. Its times

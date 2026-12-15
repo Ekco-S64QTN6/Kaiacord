@@ -48,8 +48,9 @@ LENGTHS = (32, 64, 256)
 #: The length a listing describes when none is named (`records.MIX_BEATS`).
 DEFAULT_BEATS = 64
 #: How a pair is planned and judged. A stored plan from another method is
-#: planned again: bump this with anything that changes what wins.
-METHOD = 1
+#: planned again: bump this with anything that changes what wins, or how the
+#: mixer that renders it sounds.
+METHOD = 3
 #: The best this many places, by `judge`, are rendered and heard.
 AUDITION = 3
 #: Seconds of music a blend may leave unheard, of either record, before it
@@ -68,9 +69,26 @@ BULGE_DB = 2.0
 #: basslines at once, the bass swap not happening.
 LOW_HZ = 150.0
 LOW_BULGE_DB = 3.0
+#: The incoming alone after the blend this far under the outgoing alone before
+#: it: the room left on a quiet intro, which no dip measured against the
+#: quieter record hears (dB).
+FALL_DB = 6.0
+#: How long a rehearsal's mixer waits for the incoming's decoder (s).
+REHEARSAL_FILL_S = 30.0
+#: The note on a plan whose rendering was asked for and not had: the mixer
+#: did not replay it (`audition`), so a set would not either.
+NOT_HEARD = "not heard"
 #: A stored plan is used only when it starts at least this long after the
 #: moment it is looked up: the incoming's decoder has to start and fill.
 MIN_LEAD_S = 2.5
+#: A blend a set may hold (`good`): this many `judge` points at least, after
+#: what its rendering heard, and no clash of melodies. A clean lock at the blend
+#: length asked for is about 4; each further 30 s of either record left unheard
+#: costs one.
+MIN_POINTS = 2.5
+#: Rounds of walking the sets through good blends, planning and hearing them,
+#: and walking again around any the hearing refused (`walk_sets`).
+ROUNDS = 6
 
 _lock = threading.Lock()
 
@@ -225,8 +243,11 @@ def judge(plan, v, how: dict, a, b, mix_beats: int, out_map=None, in_map=None,
             log_debug(f"[script] voices not arranged: {e}")
     if voices is not None:
         said = voices.note or ""
+        # Two melodies out of key with each other are a blend heard as wrong
+        # however well the beats lock: a place where they clash loses to any
+        # that locks without, and a set does not hold one (`good`).
         for words, worth in (("old voice cut on the bar", -0.5), ("new voice on the bar", -0.5),
-                             ("melodies agree", 0.4), ("melodies clash", -0.3),
+                             ("melodies agree", 0.4), ("melodies clash", -1.5),
                              ("new voice over the old record", 0.2)):
             if words in said:
                 points += worth
@@ -268,10 +289,14 @@ def audition(stored: dict, a, b, out_semis: int = 0, in_semis: int = 0,
     src = R.CrossfadeSource(first, pick, stream_factory=factory,
                             scripted=lambda deck, n: plan_for(stored, deck, n))
     src.tempo_glide = False
+    src.journal = False                          # a rehearsal: nothing played, nothing journalled
+    # Rendered niced beside other renders, a decoder can take longer to fill
+    # than the mixer's seconds; how the blend sounds is what is measured here.
+    src.script_fill_s = REHEARSAL_FILL_S
     frames = []
     t = pre
     try:
-        deadline = time.time() + 120.0
+        deadline = time.time() + 300.0                  # a hang, not a slow render
         while src._queued is None and time.time() < deadline:
             time.sleep(0.01)
         src._begin_planning("end")
@@ -281,6 +306,13 @@ def audition(stored: dict, a, b, out_semis: int = 0, in_semis: int = 0,
             if cur is None:
                 break
             seen = seen or src.plan is not None
+            if not seen and src._planning:
+                # Live, the planner has real time while the record plays on;
+                # rendered faster than that, the render waits for it. Run
+                # ahead, the planner's wait for the incoming's decoder shrank to
+                # a second, it asked again under MIN_LEAD_S and searched live.
+                time.sleep(0.005)
+                continue
             if not seen and t >= stored["start"] - 1.5:
                 # Live, the planner has the whole run-up to publish; rendered
                 # faster than real time, the render waits for it.
@@ -306,7 +338,17 @@ def audition(stored: dict, a, b, out_semis: int = 0, in_semis: int = 0,
     if not frames:
         return None
     x = np.concatenate(frames).astype(np.float32).reshape(-1, 2).mean(axis=1) / 32768.0
-    rate = R.RATE
+    heard = measure(x, pre, stored, R.RATE)
+    return None if heard is None else {**heard, "frames": len(frames)}
+
+
+def measure(x: np.ndarray, pre: float, stored: dict, rate: int) -> Optional[dict]:
+    """What a rendered blend (`x`, mono, starting at the outgoing's second
+    `pre`) sounds like against each record alone: {"dip", "bulge",
+    "low_bulge", "fall" (dB)}. None if the render is too short to tell."""
+    bar = 4 * stored["beat"]
+    done = stored["done"]
+    stop = done + 8 * bar
 
     def span(t0: float, t1: float) -> np.ndarray:
         i, j = int(max(0.0, t0 - pre) * rate), int(max(0.0, t1 - pre) * rate)
@@ -337,7 +379,7 @@ def audition(stored: dict, a, b, out_semis: int = 0, in_semis: int = 0,
         "dip": round(max(0.0, min(before, after) - min(levels)), 2),
         "bulge": round(max(0.0, max(levels) - max(before, after)), 2),
         "low_bulge": round(max(0.0, max(lows) - max(low_before, low_after)), 2),
-        "frames": len(frames),
+        "fall": round(max(0.0, before - after), 2),
     }
 
 
@@ -354,6 +396,9 @@ def heard_penalty(heard: Optional[dict]) -> tuple[float, list]:
     if heard["low_bulge"] > LOW_BULGE_DB:
         points -= (heard["low_bulge"] - LOW_BULGE_DB) / LOW_BULGE_DB
         notes.append(f"low end up {heard['low_bulge']:.1f} dB")
+    if heard.get("fall", 0.0) > FALL_DB:
+        points -= (heard["fall"] - FALL_DB) / FALL_DB
+        notes.append(f"falls {heard['fall']:.1f} dB after")
     return round(points, 3), notes
 
 
@@ -396,9 +441,14 @@ def plan_pair(a, b, mix_beats: int, out_semis: int = 0, in_semis: int = 0, rende
             except Exception as e:
                 log_debug(f"[script] {a.rec.name} → {b.rec.name} not rendered: {e}")
         lost, heard_notes = heard_penalty(heard)
+        if render and heard is None:
+            heard_notes.append(NOT_HEARD)
         stored.update({"points": round(points + lost, 3), "judged": points, "notes": notes + heard_notes,
                        "heard": heard, "places": len(found)})
-        if best is None or stored["points"] > best["points"]:
+        # A place the rehearsal could not replay is not one the mixer will:
+        # any place heard comes first.
+        rank = lambda st: (NOT_HEARD not in st["notes"], st["points"])
+        if best is None or rank(stored) > rank(best):
             best = stored
     return best
 
@@ -492,6 +542,127 @@ def _separated(a: str, b: str) -> list:
         return [False, False]
 
 
+def _keep(pairs: dict, sigs: dict, a: str, b: str, length: int, shifts: list, stored: Optional[dict]) -> dict:
+    """Store a pair's plan at this length, stamped with what makes it current
+    (`_current`). A pair nothing locks is kept too, so it is not tried again
+    until something changes: the mixer searches that one live."""
+    if stored is None:
+        stored = {"method": METHOD, "mix_beats": int(length), "kind": "none"}
+    stored.update(sig_from=(sigs.get(a) or {}).get("sig"), sig_to=(sigs.get(b) or {}).get("sig"),
+                  semitones=[int(x) for x in shifts], stems=_separated(a, b))
+    pairs.setdefault(a, {}).setdefault(b, {})[str(int(length))] = stored
+    return stored
+
+
+def good(stored: Optional[dict]) -> bool:
+    """Whether a stored plan is a blend a set may hold: `MIN_POINTS`, no clash
+    of melodies, and heard where it was meant to be. A pair where nothing locks
+    is not."""
+    notes = (stored or {}).get("notes") or []
+    return bool(stored and stored.get("kind") == "blend"
+                and float(stored.get("points", -99.0)) >= MIN_POINTS
+                and "melodies clash" not in notes and NOT_HEARD not in notes)
+
+
+class StepJudge:
+    """`setlist.make_sets`'s step check: whether the blend from a into b, at
+    these key shifts and `mix_beats`, is `good` — as planned, heard and stored,
+    where it was; otherwise planned here, without rendering (well under a
+    second) or, with `hear`, heard too and stored, so the step a walk takes is
+    one its hearing passed. A pair heard to be no good at other key shifts is
+    refused as it is: a semitone does not lift a fall or a dip, or play what a
+    blend leaves unheard. Answers are kept for the walk (`seen`)."""
+
+    def __init__(self, g: dict, live: dict, mix_beats: int = DEFAULT_BEATS, scripts: Optional[dict] = None,
+                 hear: bool = False):
+        self.live, self.mix_beats, self.hear = live, int(mix_beats), bool(hear)
+        self.scripts = scripts if scripts is not None else load()
+        self.sigs = g.get("records", {})
+        self.sides: dict = {}
+        self.seen: dict[tuple, bool] = {}
+        self.heard = 0
+
+    def _side(self, path: str):
+        from utils.audio import setlist
+        if path not in self.sides:
+            self.sides[path] = setlist._Side(self.live[path])
+        return self.sides[path]
+
+    def __call__(self, a: str, b: str, out_semis: int, in_semis: int) -> bool:
+        key = (a, b, int(out_semis), int(in_semis))
+        if key not in self.seen:
+            shifts = [int(out_semis), int(in_semis)]
+            old = entry(self.scripts, a, b, self.mix_beats)
+            if _current(old, self.sigs, a, b, self.mix_beats, shifts):
+                self.seen[key] = good(old)
+            elif (old and old.get("kind") == "blend" and not good(old)
+                  and _current(old, self.sigs, a, b, self.mix_beats, old.get("semitones") or [])):
+                self.seen[key] = False
+            else:
+                try:
+                    A, B = self._side(a), self._side(b)
+                    plan = (plan_pair(A, B, self.mix_beats, shifts[0], shifts[1], render=self.hear)
+                            if A.ok and B.ok else None)
+                    if self.hear:
+                        _keep(self.scripts["pairs"], self.sigs, a, b, self.mix_beats, shifts, plan)
+                        self.heard += 1
+                    self.seen[key] = good(plan)
+                except Exception as e:
+                    log_debug(f"[script] {a} → {b} not judged: {e}")
+                    self.seen[key] = False
+        return self.seen[key]
+
+
+def step_judge(g: dict, live: dict, key_sync: bool = True, mix_beats: int = DEFAULT_BEATS,
+               scripts: Optional[dict] = None, hear: bool = False) -> StepJudge:
+    """The walk's step check (`StepJudge`) over these stored plans."""
+    return StepJudge(g, live, mix_beats, scripts, hear=hear)
+
+
+def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync: bool = True,
+              lengths=LENGTHS, mix_beats: int = DEFAULT_BEATS, render: bool = True, jobs: int = 1,
+              progress: Optional[Callable[[str], None]] = None) -> tuple[list, dict]:
+    """The sets walked only through good blends (`step_judge` at `mix_beats`),
+    each set's blends planned ahead at every length and heard (`build`); then
+    the sets holding a step whose heard plan is not `good` walked again around
+    it, the others kept as they are, up to ROUNDS times. From the second walk
+    on, a step not yet heard is heard before it is taken: judged without
+    rendering, about one step in six the walk took was not good once heard,
+    and walking again around those found as many new ones. Saves the graph's
+    sets each round. Returns (sets, scripts)."""
+    from utils.audio import setlist
+    judged_at = int(mix_beats) if int(mix_beats) in _lengths(lengths) else _lengths(lengths)[0]
+    scripts = load()
+    sets: list = []
+    keep: list = []
+    for n in range(1, ROUNDS + 1):
+        judge = step_judge(g, live, key_sync, judged_at, scripts=scripts, hear=render and n > 1)
+        sets = setlist.make_sets(g, live, profiles=profiles, key_sync=key_sync, step_ok=judge, keep=keep)
+        g["sets"] = sets
+        with setlist._lock:
+            setlist.save(g)
+        if judge.heard:
+            save(judge.scripts)
+        scripts = build(g, sets, live, lengths, render=render, jobs=jobs, progress=progress, key_sync=key_sync)
+        weak = [(a, b) for path in sets for a, b in zip(path, path[1:])
+                if not good(entry(scripts, a, b, judged_at))]
+        # Only a set holding a weak step is walked again. Each set's records
+        # count against the next, so walking a good set again moves its steps
+        # too, and a moved step may hear worse than it judged.
+        keep = [path for path in sets if all(good(entry(scripts, a, b, judged_at))
+                                             for a, b in zip(path, path[1:]))]
+        judged = len(judge.seen)
+        refused = sum(1 for v in judge.seen.values() if not v)
+        log_info(f"[script] round {n}: {len(sets)} sets, {judged} steps judged ({judge.heard} heard, "
+                 f"{refused} refused), {len(weak)} not good once heard")
+        if progress:
+            progress(f"round {n}: {len(sets)} sets; {judged} steps judged, {judge.heard} heard, {refused} refused; "
+                     f"{len(weak)} not good once heard")
+        if not weak:
+            break
+    return sets, scripts
+
+
 def _rows(scripts: dict, g: dict, sets: list, live: dict, mix_beats, key_sync: bool) -> tuple[list, set]:
     sigs = g.get("records", {})
     rows, wanted = [], set()
@@ -500,8 +671,11 @@ def _rows(scripts: dict, g: dict, sets: list, live: dict, mix_beats, key_sync: b
             shifts = semitone_chain(path, live, key_sync=key_sync)
             for i, (a, b) in enumerate(zip(path, path[1:])):
                 wanted.add((a, b))
-                if not _current(entry(scripts, a, b, length), sigs, a, b, length, shifts[i:i + 2]):
-                    rows.append((a, b, shifts[i], shifts[i + 1], length))
+                row = (a, b, shifts[i], shifts[i + 1], length)
+                # A step two sets share is planned once.
+                if row not in rows and not _current(entry(scripts, a, b, length), sigs, a, b, length,
+                                                    shifts[i:i + 2]):
+                    rows.append(row)
     return rows, wanted
 
 
@@ -520,10 +694,12 @@ def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = Tru
     pairs = scripts["pairs"]
     sigs = g.get("records", {})
     rows, wanted = _rows(scripts, g, sets, live, mix_beats, key_sync)
-    # Pairs no set holds any more are dropped: the file is what the sets play.
+    # Pairs no set holds any more are dropped: the file is what the sets play,
+    # and what this method heard to be no good, so no set takes it again.
     for a in list(pairs):
         for b in list(pairs[a]):
-            if (a, b) not in wanted:
+            judged = pairs[a][b].get(str(DEFAULT_BEATS)) or {}
+            if (a, b) not in wanted and not (judged.get("method") == METHOD and not good(judged)):
                 pairs[a].pop(b)
         if not pairs[a]:
             pairs.pop(a)
@@ -544,13 +720,7 @@ def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = Tru
             shifts = next(([r[2], r[3]] for r in rows if r[0] == a and r[1] == b and r[4] == length), [0, 0])
             if stored is not None:
                 planned += 1
-            else:
-                # Kept too, so it is not tried again until something changes:
-                # the mixer searches this one live.
-                stored = {"method": METHOD, "mix_beats": int(length), "kind": "none"}
-            stored.update(sig_from=(sigs.get(a) or {}).get("sig"), sig_to=(sigs.get(b) or {}).get("sig"),
-                          semitones=shifts, stems=_separated(a, b))
-            pairs.setdefault(a, {}).setdefault(b, {})[str(int(length))] = stored
+            stored = _keep(pairs, sigs, a, b, length, shifts, stored)
             if progress:
                 name = lambda p: live[p].name if p in live else os.path.basename(p)
                 progress(f"[{n}/{len(rows)}] {name(a)} → {name(b)} at {length}: "

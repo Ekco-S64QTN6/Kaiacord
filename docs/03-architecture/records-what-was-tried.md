@@ -225,6 +225,56 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
   There* → *Can You Feel My Heart* 11/16. Live drummers give fewer clear bars (10 and 12 of 15–16), so rock pairs
   sit at the floor. `music.records_lock_agree` is 0.7 since, which refuses all three (11 of 15, 12 of 16); a
   pair under it swaps again or echoes out. Not yet heard: how many more echo-outs that makes in a rock set.
+- **A lock is not a good blend either** (15 Dec). The sets were walked through measured locks and their blends
+  planned afterwards, and nothing took the plans' judgment back to the walk: 54 of 203 steps were under 2.5
+  points (the worst −2.15, *Peace Sells* into *We Didn't Start The Fire* with 130 s of the outgoing unheard) and
+  56 had the melodies clashing. The walk now asks before it takes a step (`make_sets(step_ok=…)`,
+  `set_script.step_judge`): the blend planned for it, heard where one is stored and judged without rendering
+  where not (under a second), must be `good` — `MIN_POINTS` and no clash, with a clash costing 1.5 in `judge` so
+  a place without one wins. The first walk asked about 580 steps and refused 368 and still made 16 hour sets,
+  in 8½ minutes. The sets' blends are then planned and heard at every length, and a step its hearing refuses is
+  walked around (`walk_sets`, up to `ROUNDS`); the refusal stays in `set_scripts.json` so no later walk takes
+  it. Judging without rendering misses what only the rendering hears (a dip, the low end piling up): about 4%
+  of steps judged good were not once heard, one at −0.38 with the low end up 10 dB. Walking every set again
+  each round never got to none (26, 11, 4, then 5 weak steps): each set's records count against the next, so
+  one refused step moved some 40 steps in the sets after it, and 4% of those failed in turn. Only a set holding
+  a weak step is walked again now (`make_sets(keep=…)`); the sets already heard good are kept as they are,
+  and the next run came to none in four rounds (4, 1, 1, 0; 22, then 7, 2 and 2 new steps). At 64 beats the
+  16 sets' 206 steps are all good (lowest +2.52, median 3.55). The walk judges at the bot's blend length only:
+  at 32 beats 24 of the same steps are not good, at 256 beats 20.
+  An artist comes back only after `ARTIST_GAP` others and at most `ARTIST_MAX` times a set (Röyksopp was in
+  one five times), and "– 4K Restoration", "– Live", "– Official Video" are versions to `same_song` (both
+  *Remind Me*s were in one set).
+- **A blend can hold level and still leave the room empty** (15 Dec). Rendered, 32 of those steps peaked at
+  +1.8 dBFS at most and kept the incoming's bass 28 dB down in the ride (median), but *Maboroshi* into *E Samba
+  (Junior Jack Club Mix)* was 24 dB quieter after the blend than before it: the record's first minute is
+  percussion at −35 dBFS against −12 for its body, the plan cued it at its start, and the outgoing left before it
+  built. The hearing measured a dip against the quieter record, which was that intro, so it heard nothing; it
+  scored 4.09. The hearing measures the fall now (`set_script.measure`, `FALL_DB` 6, a point per further 6 dB):
+  re-planned, the pair's best falls 23.6 dB and scores 0.95, so no walk takes it. Four of the 32 fell more than
+  6 dB (6.2, 7.4, 8.4, 24.3); the median change was 2.1 dB.
+- **A refusal is the pair's, not its key shift's; a step is heard before it is taken** (15 Dec). With the fall
+  heard, six rounds left 29, 15, 7, 6, 5, then 6 weak steps, and *Maboroshi* into *E Samba* was among the last
+  though it had been refused: a stored plan counted only at the key shifts it was heard at, so a semitone more
+  from the records before it made the pair unheard, judged good without rendering, and no good again. A
+  semitone does not lift a fall or a dip; the judge refuses a pair heard no good at any shift now. The rest
+  were new steps: from the second round on, 11–23% of the steps a re-walk took judged good and were not once
+  heard. From the second walk on the judge renders a step before the walk takes it (`StepJudge(hear=True)`,
+  6–27 s each, on the few sets walked again) and stores the plan for the build. The next run came to none in
+  two rounds: 2 weak, then 0, with 66 steps heard in the walk.
+- **A plan the rehearsal could not replay counted as heard and good** (15 Dec). Eight of the 211 steps in the
+  sets had no hearing stored. The rehearsal rendered faster than real time and paused only 1.5 s before the
+  blend, so by the time the mixer had started the incoming's decoder its wait for it was a second; R3 with a
+  key shift fills slower than that, the mixer asked again under `MIN_LEAD_S` and searched live, and `audition`
+  rightly measured nothing. `plan_pair` then took that place unheard, nothing off its points, over places it
+  had heard. Re-heard, one dipped 9.1 dB (*Dangerous* into *Just For Me*, 3.23 → 1.21). The rehearsal now waits
+  while the mixer plans and gives the decoder `REHEARSAL_FILL_S`; a place it still cannot replay is "not heard",
+  ranks after every place heard, and is not `good`. Live, the record plays on in real time while the mixer
+  waits (`SCRIPT_FILL_S`), so this was the rehearsal's, not the set's. With the 19 unheard plans planned again,
+  the sets came to none in two rounds (2, then 0; 42 steps heard in the walk): 213 steps at 64 beats, every one
+  heard and good (lowest +2.50, median 3.46, the fall at most 10.5 dB). Rendered, the rock set's 19 blends
+  peaked at +1.0 dBFS and changed level by 3.1 dB at most. At 32 and 256 beats 21 and 17 of those steps are not
+  good: the walk judges at the bot's blend length only.
 - **A set's own choice of partner comes from measured locks.** 163 of 347 records had no measured partner in
   October because the check refused good pairs; a gap in the graph is more often the check than the records.
 

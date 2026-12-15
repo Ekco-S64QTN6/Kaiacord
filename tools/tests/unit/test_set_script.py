@@ -1,6 +1,7 @@
 """Blends planned ahead of time: judged, stored, and replayed as planned."""
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from utils.audio import mixcheck, set_script
@@ -103,6 +104,33 @@ def test_what_is_heard_costs_only_past_what_anyone_would_notice():
     assert set_script.heard_penalty({"dip": 2.0, "bulge": 1.0, "low_bulge": 2.0})[0] == 0.0
     points, notes = set_script.heard_penalty({"dip": 6.0, "bulge": 1.0, "low_bulge": 6.0})
     assert points < -1.5 and any("dips" in n for n in notes) and any("low end" in n for n in notes)
+    assert set_script.heard_penalty({"dip": 0.0, "bulge": 0.0, "low_bulge": 0.0, "fall": 5.0}) == (0.0, [])
+    points, notes = set_script.heard_penalty({"dip": 0.0, "bulge": 0.0, "low_bulge": 0.0, "fall": 24.0})
+    assert points <= -3.0 and notes == ["falls 24.0 dB after"]
+
+
+def _blend_render(before_db, during_db, after_db, rate=8000, beat=0.5):
+    """A rendered blend, mono from the outgoing's second 0: the outgoing alone
+    for 8 bars, 8 bars of blend, then the incoming alone for 8 bars."""
+    bar = 4 * beat
+    tone = lambda db, n: (10 ** (db / 20) * np.sqrt(2) * np.sin(2 * np.pi * 440 * np.arange(n) / rate)).astype(np.float32)
+    n = int(8 * bar * rate)
+    x = np.concatenate([tone(before_db, n), tone(during_db, n), tone(after_db, n)])
+    stored = {"beat": beat, "start": 8 * bar, "drop": 8 * bar, "done": 16 * bar}
+    return x, stored, rate
+
+
+def test_a_blend_that_leaves_the_room_on_a_quiet_intro_is_heard_to_fall():
+    """Into a record whose first minute is 23 dB under its body, the blend held
+    level against the quieter record and no dip was heard; once the outgoing
+    left, the room was near silent."""
+    x, stored, rate = _blend_render(-12.0, -14.0, -35.0)
+    heard = set_script.measure(x, 0.0, stored, rate)
+    assert heard["fall"] == pytest.approx(23.0, abs=0.5) and heard["dip"] == 0.0
+    assert set_script.heard_penalty(heard)[0] < -2.0
+    x, stored, rate = _blend_render(-12.0, -12.0, -13.0)
+    heard = set_script.measure(x, 0.0, stored, rate)
+    assert heard["fall"] == pytest.approx(1.0, abs=0.5) and set_script.heard_penalty(heard) == (0.0, [])
 
 
 def test_key_sync_is_followed_along_a_set():
@@ -149,8 +177,185 @@ def test_a_build_plans_only_what_changed_and_keeps_pairs_nothing_locks(monkeypat
     assert len(planned) == 2                                          # another blend length
     assert set(set_script.load()["pairs"]["a"]["b"]) == {"32", "64"}  # kept beside the first
     planned.clear()
+    s = set_script.build(g, [["b", "c"]], live, 32, render=False)
+    assert planned == [] and "a" not in s["pairs"]                    # a good pair no set holds is dropped…
     s = set_script.build(g, [["a", "b"]], live, 32, render=False)
-    assert planned == [] and "b" not in s["pairs"]                    # a pair no set holds is dropped
+    assert s["pairs"]["b"]["c"]["64"]["kind"] == "none"               # …one heard to be no good is kept, so no set takes it again
+
+
+def test_a_step_two_sets_share_is_planned_once(monkeypatch, tmp_path):
+    from utils.audio import setlist
+    monkeypatch.setattr(set_script, "script_path", lambda: tmp_path / "set_scripts.json")
+    monkeypatch.setattr(set_script, "_separated", lambda a, b: [False, False])
+    live = {p: Record(p, "A", p, 124.0, "8A", "House") for p in ("a", "b", "c", "d")}
+    g = {"records": {p: {"sig": f"sig:{p}"} for p in live}}
+    planned = []
+
+    class Side:
+        def __init__(self, rec):
+            self.rec, self.ok = rec, True
+    monkeypatch.setattr(setlist, "_Side", Side)
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        planned.append((a.rec.path, b.rec.path))
+        return dict(_stored(mix_beats=mix_beats), points=3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    set_script.build(g, [["a", "b", "c"], ["a", "b", "d"]], live, 64, render=False)
+    assert sorted(planned) == [("a", "b"), ("b", "c"), ("b", "d")]
+
+
+def test_a_place_the_rehearsal_could_not_replay_does_not_win_and_is_not_good(monkeypatch):
+    """Eight stored plans in the sets had never been heard: their rehearsal
+    did not replay them, so nothing was taken off, and one hid a 9 dB dip."""
+    from utils.audio import stems
+    found = [("best judged", None, {}), ("second", None, {})]
+    monkeypatch.setattr(set_script, "candidates", lambda *a, **k: list(found))
+    monkeypatch.setattr(stems, "load", lambda path: None)
+    monkeypatch.setattr(set_script, "judge", lambda plan, *a: (4.0 if plan == "best judged" else 3.0, []))
+    monkeypatch.setattr(set_script, "_stored", lambda plan, v, how, a, b, n: {"kind": "blend", "plan": plan})
+    heard = {"best judged": None, "second": {"dip": 0.0, "bulge": 0.0, "low_bulge": 0.0, "fall": 0.0}}
+    monkeypatch.setattr(set_script, "audition", lambda stored, *a, **k: heard[stored["plan"]])
+    side = SimpleNamespace(rec=SimpleNamespace(path="/m/a.mp3", name="a"))
+    best = set_script.plan_pair(side, side, 64)
+    assert best["plan"] == "second" and set_script.good(best)
+    heard["second"] = None
+    best = set_script.plan_pair(side, side, 64)
+    assert best["plan"] == "best judged" and best["notes"] == [set_script.NOT_HEARD]
+    assert not set_script.good(best)
+    judged_only = set_script.plan_pair(side, side, 64, render=False)
+    assert judged_only["notes"] == [] and set_script.good(judged_only)
+
+
+def test_a_set_holds_only_good_blends():
+    assert set_script.good(dict(_stored(), points=3.0, notes=["melodies agree"]))
+    assert not set_script.good(dict(_stored(), points=set_script.MIN_POINTS - 0.1, notes=[]))
+    assert not set_script.good(dict(_stored(), points=4.0, notes=["melodies clash"]))
+    assert not set_script.good({"method": set_script.METHOD, "mix_beats": 64, "kind": "none"})
+    assert not set_script.good(None)
+
+
+def _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c")):
+    from utils.audio import setlist
+    monkeypatch.setattr(set_script, "script_path", lambda: tmp_path / "set_scripts.json")
+    monkeypatch.setattr(set_script, "_separated", lambda a, b: [False, False])
+    live = {p: Record(p, "A", p, 124.0, "8A", "House") for p in live_paths}
+    g = {"records": {p: {"sig": f"sig:{p}"} for p in live}}
+
+    class Side:
+        def __init__(self, rec):
+            self.rec, self.ok = rec, True
+    monkeypatch.setattr(setlist, "_Side", Side)
+    return g, live
+
+
+def test_the_step_judge_takes_a_heard_plan_over_judging_one(monkeypatch, tmp_path):
+    """Asked about a step, the walk's judge answers from the plan stored and
+    heard for it where there is one, else plans it without rendering; once."""
+    g, live = _judged_world(monkeypatch, tmp_path)
+    scripts = {"version": set_script.VERSION, "pairs": {"a": {"b": {"64": dict(
+        _stored(sig_from="sig:a", sig_to="sig:b"), points=1.0, notes=[], semitones=[0, 0], stems=[False, False])}}}}
+    asked = []
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        asked.append((a.rec.path, b.rec.path, out_semis, in_semis, render))
+        return dict(_stored(mix_beats=mix_beats), points=3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    judge = set_script.step_judge(g, live, scripts=scripts)
+    assert not judge("a", "b", 0, 0)                     # heard: 1.0 points
+    assert judge("b", "c", 0, 1) and judge("b", "c", 0, 1)
+    assert asked == [("b", "c", 0, 1, False)]            # judged once, not rendered, at the chain's key shifts
+
+
+def test_a_step_heard_no_good_is_refused_at_any_key_shift(monkeypatch, tmp_path):
+    """Refused at the key shifts it was heard at, a pair came back into the sets
+    a round later at a semitone more, judged good without rendering, and was no
+    good again (a 23 dB fall after the blend, twice). A semitone does not lift a
+    fall; a pair heard good at other shifts is still judged again at these."""
+    g, live = _judged_world(monkeypatch, tmp_path)
+    heard = lambda points: dict(_stored(sig_from="sig:a", sig_to="sig:b"), points=points, notes=[],
+                                semitones=[0, 0], stems=[False, False])
+    asked = []
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        asked.append((a.rec.path, b.rec.path, out_semis, in_semis))
+        return dict(_stored(mix_beats=mix_beats), points=3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    scripts = {"version": set_script.VERSION, "pairs": {"a": {"b": {"64": heard(1.0)}}}}
+    judge = set_script.step_judge(g, live, scripts=scripts)
+    assert not judge("a", "b", 0, 1) and asked == []
+    scripts = {"version": set_script.VERSION, "pairs": {"a": {"b": {"64": heard(3.0)}}}}
+    judge = set_script.step_judge(g, live, scripts=scripts)
+    assert judge("a", "b", 0, 1) and asked == [("a", "b", 0, 1)]
+
+
+def test_a_walk_that_hears_its_steps_stores_them_for_the_build(monkeypatch, tmp_path):
+    """Judged without rendering, about one step in six a walk took was not good
+    once heard. Hearing, the judge renders a step before the walk takes it, and
+    keeps the plan, so the build does not plan it again."""
+    g, live = _judged_world(monkeypatch, tmp_path)
+    planned = []
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        planned.append((a.rec.path, b.rec.path, render))
+        bad = render and (a.rec.path, b.rec.path) == ("a", "b")
+        return dict(_stored(mix_beats=mix_beats), points=1.0 if bad else 3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    judge = set_script.step_judge(g, live, scripts=set_script.load(), hear=True)
+    assert not judge("a", "b", 0, 0) and judge("a", "c", 0, 0)
+    assert planned == [("a", "b", True), ("a", "c", True)] and judge.heard == 2
+    set_script.save(judge.scripts)
+    planned.clear()
+    s = set_script.build(g, [["a", "c"]], live, 64, render=True)
+    assert planned == []                                              # heard in the walk: not planned again
+    assert set_script.good(set_script.entry(s, "a", "c"))
+    assert not set_script.good(set_script.entry(s, "a", "b"))         # the refusal is kept
+
+
+def test_the_sets_are_walked_again_around_a_step_heard_to_be_no_good(monkeypatch, tmp_path):
+    """Judged without rendering a → b looks good; rendered, it is not. The next
+    round's walk is refused it and goes another way, and the refusal is kept."""
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path)
+    monkeypatch.setattr(setlist, "save", lambda graph: None)
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        bad = render and (a.rec.path, b.rec.path) == ("a", "b")
+        return dict(_stored(mix_beats=mix_beats), points=1.0 if bad else 3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    walks = []
+
+    def make_sets(graph, recs, *, profiles=None, key_sync=True, step_ok=None, keep=None):
+        walks.append(step_ok("a", "b", 0, 0))
+        return [["a", "b", "c"]] if walks[-1] else [["a", "c"]]
+    monkeypatch.setattr(setlist, "make_sets", make_sets)
+    sets, scripts = set_script.walk_sets(g, live, lengths=(64,), mix_beats=64)
+    assert walks == [True, False]
+    assert sets == [["a", "c"]] and g["sets"] == [["a", "c"]]
+    assert set_script.good(set_script.entry(scripts, "a", "c"))
+    assert not set_script.good(set_script.entry(scripts, "a", "b"))   # kept as heard
+
+
+def test_only_a_set_holding_a_weak_step_is_walked_again(monkeypatch, tmp_path):
+    """Walking every set again moved the steps of sets already heard good, and
+    a moved step could hear worse than it judged: the good sets are kept."""
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c", "d", "e"))
+    monkeypatch.setattr(setlist, "save", lambda graph: None)
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        bad = render and (a.rec.path, b.rec.path) == ("a", "b")
+        return dict(_stored(mix_beats=mix_beats), points=1.0 if bad else 3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    kept = []
+
+    def make_sets(graph, recs, *, profiles=None, key_sync=True, step_ok=None, keep=None):
+        kept.append([list(p) for p in keep or []])
+        return list(keep or []) + ([["a", "b"]] if step_ok("a", "b", 0, 0) else [["a", "c"]]) \
+            + ([] if keep else [["d", "e"]])
+    monkeypatch.setattr(setlist, "make_sets", make_sets)
+    sets, scripts = set_script.walk_sets(g, live, lengths=(64,), mix_beats=64)
+    assert kept == [[], [["d", "e"]]]                   # the good set is handed back, not walked again
+    assert sets == [["d", "e"], ["a", "c"]]
 
 
 def test_a_pair_is_judged_again_once_its_records_are_separated(monkeypatch, tmp_path):

@@ -16,7 +16,9 @@ Every --apply ends by planning each set's blends ahead of time
 (`set_script`): every place each one could go, measured, judged and the best
 few rendered through the mixer, the winner kept for the set to replay, at each
 of the booth's blend lengths (32, 64, 256; `--mix-beats` plans one). Only pairs
-not yet planned on the same files at that length cost anything.
+not yet planned on the same files at that length cost anything. A set is walked
+only through steps whose planned blend is a good one (`set_script.good`), and
+walked again around any its rendering showed was not.
 
 New records need their beats tracked first (`beat_ticks.py`, system Python);
 the build tracks any it finds without them. Only one build runs at a time,
@@ -88,14 +90,33 @@ def write_listing(g: dict, crate: list, path: Path, mix_beats: int = 64) -> int:
     return len(sets)
 
 
+def _key_sync() -> bool:
+    try:
+        from utils.infrastructure.system.yaml_config import config
+        return bool(config.get("music.records_key_sync", True))
+    except ImportError:
+        return True
+
+
+def _walk(g: dict, crate: list, args) -> None:
+    """Walk the sets through good blends only, plan and hear every one, and
+    walk again around any heard to be no good (`set_script.walk_sets`)."""
+    from utils.audio import set_script, setlist
+    live = {r.path: r for r in crate if r.bpm}
+    lengths = (args.mix_beats,) if args.mix_beats else set_script.LENGTHS
+    progress = None if args.quiet else (lambda line: print(line, flush=True))
+    sets, scripts = set_script.walk_sets(
+        g, live, profiles=setlist.build_profiles(live, g), key_sync=_key_sync(), lengths=lengths,
+        mix_beats=args.mix_beats or _mix_beats(), render=not args.no_render, jobs=args.jobs, progress=progress)
+    for length in lengths:
+        s = set_script.summary(scripts, sets, length)
+        print(f"{length} beats: {s['stored']} of {s['pairs']} blends planned ahead (median {s['points']} points)")
+
+
 def _script(g: dict, crate: list, args) -> None:
     """Plan every set's blends ahead of time (`set_script.build`)."""
     from utils.audio import set_script, setlist
-    try:
-        from utils.infrastructure.system.yaml_config import config
-        key_sync = bool(config.get("music.records_key_sync", True))
-    except ImportError:
-        key_sync = True
+    key_sync = _key_sync()
     lengths = (args.mix_beats,) if args.mix_beats else set_script.LENGTHS
     live = {r.path: r for r in crate}
     sets = setlist.live_sets(g, crate)
@@ -139,17 +160,19 @@ def main() -> int:
         print("no records: the catalog is missing or empty", file=sys.stderr)
         return 2
     g = setlist.load()
+    walked = False
     if args.scripts_only:
         if not args.apply:
             print("planning the sets' blends needs --apply", file=sys.stderr)
             return 2
     elif args.sets_only:
-        live = {r.path: r for r in crate if r.bpm}
-        profiles = setlist.build_profiles(live, g)
-        g["sets"] = setlist.make_sets(g, live, profiles=profiles)
         if args.apply:
-            setlist.save(g)
-        print(f"{len(g['sets'])} sets" + ("" if args.apply else " (not written: --apply)"))
+            _walk(g, crate, args)
+            walked = True
+        else:
+            live = {r.path: r for r in crate if r.bpm}
+            g["sets"] = setlist.make_sets(g, live, profiles=setlist.build_profiles(live, g))
+        print(f"{len(g['sets'])} sets" + ("" if args.apply else " (not written, and not judged: --apply)"))
     elif not args.apply:
         todo = setlist.pending(g, crate)
         print(f"{len(crate)} records; {todo['records']} new or changed, {todo['pairs']} pairs to measure "
@@ -160,8 +183,10 @@ def main() -> int:
         if g is None:
             print("another build is running; nothing done", file=sys.stderr)
             return 3
+        _walk(g, crate, args)
+        walked = True
         print(f"{sum(len(e) for e in g['edges'].values())} locking transitions, {len(g['sets'])} sets")
-    if args.apply:
+    if args.apply and not walked:
         _script(g, crate, args)
     if args.md:
         n = write_listing(g, crate, args.md.expanduser(), args.mix_beats or _mix_beats())

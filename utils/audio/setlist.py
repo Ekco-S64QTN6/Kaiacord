@@ -37,7 +37,7 @@ VERSION = 2
 #: edge from another method is not evidence, and neither is its absence.
 METHOD = 6
 # Playlist taste changes rebuild paths, not the expensive measured audio graph.
-SET_METHOD = 7
+SET_METHOD = 8
 MAX_SETS = 16
 #: A set runs about an hour: it is walked until it reaches SET_TARGET_S of
 #: played time, and one that cannot reach SET_MIN_S is not a set.
@@ -49,6 +49,11 @@ MAX_SET_RECORD_S = 900.0
 MAX_USES = 2
 #: Records the walk may visit looking for an hour, per set.
 WALK_BUDGET = 4000
+#: An artist comes back only after this many other records, and is in a set at
+#: most ARTIST_MAX times: one artist's sound five times in an hour is their
+#: album, not a set.
+ARTIST_GAP = 4
+ARTIST_MAX = 2
 #: What each step away from a set's kind of music costs against the phrase
 #: preference (about -0.8 to 0.3) and the step's flow (`flow_cost`): enough that
 #: a set leaves its family when the phrases inside it are poor or run out, not
@@ -753,13 +758,24 @@ def transition_rank(current, candidate, edge: Optional[dict], *, history=(),
 
 
 def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
-              *, profiles: Optional[dict] = None, key_sync: bool = True) -> list:
+              *, profiles: Optional[dict] = None, key_sync: bool = True,
+              step_ok: Optional[Callable[[str, str, int, int], bool]] = None,
+              keep: Optional[list] = None) -> list:
     """Build measured-lock sets, with profile preference and set-arc context.
 
     Technical feasibility remains the measured graph's hard boundary.
     Phrase evidence only reorders those edges: a cluttered moment is deferred
     when another measured option exists, but never silently deleted. Missing
     profiles fall back to the prior transition ranking.
+
+    `step_ok(a, b, a's key shift, b's key shift)`, where given, is asked before
+    the walk takes a step (`set_script.step_judge`: is the blend it plans there
+    a good one?); a step it refuses is not taken. A lock says only that two
+    beats can ride together somewhere.
+
+    `keep`, where given, are sets taken as they are (every record still live),
+    ahead of any walk: a set already heard to be good is not walked again when
+    another set is, so the walk changes only the sets it has to.
     """
     from utils.audio import library, musical_plan
     rng = rng or random.Random(1)
@@ -803,7 +819,9 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
         def options(cur):
             out = [b for b in edges.get(cur, {}) if used.get(b, 0) < MAX_USES
                    and not library.clash(live[start], live[b])
-                   and not any(library.same_song(live[b], live[x]) for x in path)]
+                   and not any(library.same_song(live[b], live[x]) for x in path)
+                   and not any(library.shares_artist(live[b], live[x]) for x in path[max(0, len(path) - ARTIST_GAP):])
+                   and sum(library.shares_artist(live[b], live[x]) for x in path) < ARTIST_MAX]
 
             def score(b):
                 ahead = sum(1 for x in edges.get(b, {}) if x not in path)
@@ -849,8 +867,11 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
                     if budget[0] <= 0:
                         return False
                     budget[0] -= 1
+                    shift = flow_cost(live[path[-1]], shifts[-1], live[b], edges[path[-1]][b], key_sync)[1]
+                    if step_ok is not None and not step_ok(path[-1], b, shifts[-1], shift):
+                        continue
                     path.append(b)
-                    shifts.append(flow_cost(live[path[-2]], shifts[-1], live[b], edges[path[-2]][b], key_sync)[1])
+                    shifts.append(shift)
                     if dfs():
                         return True
                     path.pop()
@@ -872,6 +893,11 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
         for grp in order:
             if grp:
                 starts.append(grp.pop(0))
+    for path in keep or []:
+        if len(sets) < MAX_SETS and len(path) >= 2 and all(p in live for p in path):
+            sets.append(list(path))
+            for p in path:
+                used[p] = used.get(p, 0) + 1
     for start in starts:
         if len(sets) >= MAX_SETS:
             break

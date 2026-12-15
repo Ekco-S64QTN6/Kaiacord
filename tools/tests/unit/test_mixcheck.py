@@ -413,13 +413,27 @@ def test_a_retagged_record_is_not_measured_again(tmp_path):
     assert setlist.needs_build(g, [r])
 
 
+@pytest.mark.parametrize("a, b, same", [
+    ("Remind Me - 4K Restoration", "Remind Me", True),
+    ("Beneath The Mask (remastered video)", "Beneath the mask (ill skillz remix)", True),
+    ("Insomnia - Live", "Insomnia", True),
+    ("Insomnia – Official Video", "Insomnia", True),
+    ("Insomnia - Part Two", "Insomnia", False),
+])
+def test_another_cut_of_a_song_is_the_same_song(a, b, same):
+    from utils.audio import library
+    rec = lambda title, path: library.Record(path, "Some Band", title, 124.0, "8A", "House")
+    assert library.same_song(rec(a, "/m/a.mp3"), rec(b, "/m/b.mp3")) is same
+
+
 def test_sets_hold_no_song_twice_and_run_about_an_hour():
     """A walk never takes another file or mix of a song already in the set,
     and keeps going until it has an hour of music."""
     from utils.audio import library, setlist
     names = ["One", "Two", "Two (Club Mix)", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
              "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen"]
-    recs = {f"/m/{i}.mp3": library.Record(f"/m/{i}.mp3", "Same Artist", n, 124.0, "8A", "House")
+    recs = {f"/m/{i}.mp3": library.Record(f"/m/{i}.mp3", "Same Artist" if n.startswith("Two") else f"Artist {n}",
+                                          n, 124.0, "8A", "House")
             for i, n in enumerate(names)}
     paths = list(recs)
     edge = {"ms": 0.0, "agree": 14, "bars": 16, "ratio": 1.0, "beats": 64, "back": 0, "cue": None}

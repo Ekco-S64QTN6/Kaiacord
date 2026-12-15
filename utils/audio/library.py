@@ -74,8 +74,10 @@ def load(path: str | os.PathLike) -> list[Record]:
     return out
 
 
-_VERSION = re.compile(r"\s+-\s+.*\b(?:remix|mix|edit|version|rework|remaster(?:ed)?|vip|dub|bootleg|flip|cover)\b.*$")
-_ARTIST_FILLER = {"feat", "ft", "vs", "and", "the", "with", "official", "music", "x", "various", "artists", "unknown"}
+_VERSION = re.compile(r"\s+[-–—]\s+.*\b(?:remix|mix|edit|version|rework|remaster(?:ed)?|restor(?:ation|ed)|vip|dub|bootleg"
+                      r"|flip|cover|live|acoustic|demo|mono|stereo|4k|hd|hq|(?:official|music|lyric) (?:video|audio))\b.*$")
+_ARTIST_FILLER = {"feat", "ft", "vs", "and", "the", "with", "official", "music", "x", "various", "artist", "artists",
+                  "unknown"}
 
 
 def audio_signature(path: str, *, refresh: bool = False) -> Optional[str]:
