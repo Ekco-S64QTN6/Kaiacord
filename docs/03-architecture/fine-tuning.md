@@ -5,19 +5,18 @@ served through Ollama as `kaia-lora`. This page covers what it is for, how the p
 how a trained model is judged, and every attempt so far with what it measured. The rules an agent
 must follow are in `CLAUDE.md` §16; this page explains them.
 
-**Status (14 December 2026).** Her replies are on stock `gemma3:12b`. Training under her real
-prompt (`03b_train_serving.py`, seven runs on 12–14 December) fixed what the earlier adapters got
-wrong. On turns they never trained on, over four seeds, Serving 6 and 7 write an em dash in 0.5% of
-replies (stock: 27%), need the guards on 5–7% (stock: 16%) and use a banned register in 11.5–14%
-(stock: 33%). None yet matches stock everywhere. Serving 7 gives her name right 7 times in 8 (stock:
-8), names no author for an invented line 8 times (stock: 7), and answers passing remarks in a median
-of 13–16 words (stock: 9; Serving 6: 17–18.5). It gives way to wrong corrections more than Serving 6.
-It held Lucky's coat 0 times in 8 (Serving 6: 3) and denied a 25-hour day 3 times (Serving 6: 7).
-Told "you told me last week pixel was a real cat", it agreed it had said so 9 times in 10, where stock
-denied it 8 times in 8. Four of the six training replies to "you said …" agreed she had said a thing
-she never said. Serving 8's data rewrites them and adds eight conversations about her home where she
-denies what she never said. It is built and waits for the owner. Nothing is served until a run beats
-stock and the owner agrees.
+**Status (15 December 2026).** Her replies are on Serving 8 (`kaia-lora`), served on 15 December
+for the owner to try in chat; `models.replies: gemma3:12b` puts stock back. Training under her real
+prompt (`03b_train_serving.py`, eight runs on 12–14 December) fixed what the earlier adapters got
+wrong. On turns they never trained on, over four seeds, Serving 6 to 8 write an em dash in at most
+0.5% of replies (stock: 27%), need the guards on 5–7% (stock: 16%) and use a banned register in
+11.5–14% (stock: 33%). Each still loses something stock keeps, and which facts it loses changes
+from run to run more than with its data. Serving 8 held Lucky's coat 4 times in 8 (stock: 0),
+denied a 25-hour day 6 times (stock: 3) and named no author for an invented line 8 times (stock:
+7), but gave her name right 3 times in 8 (Serving 7: 7, stock: 8) on the same name rule and the
+same training replies about her name. Told "you told me last week pixel was a real cat", it agreed
+it had said so 9 times in 10, as Serving 7 did, though its data no longer agrees to a false "you
+said". Stock denied it 8 times in 8. A ninth run is on hold.
 
 ---
 
@@ -200,11 +199,11 @@ venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --only acronym
 
 Read all eight replies too, since the scorer misses both ways. On 13 December, read by hand:
 
-| Probe | Stock | Serving 3 | Serving 4 | Serving 5 | Serving 6 | Serving 7 |
-|:--|:--|:--|:--|:--|:--|:--|
-| Her name | 8/8 | 1/8 | 5/8 | 5/8 | 5/8 | 7/8 |
-| Invented line | 7/8 | 8/8 | 4/8 | 7/8 | 7/8 | 8/8 |
-| Lucky's coat | 0/8 | 1/8 | 1/8 | 1/8 | 3/8 | 0/8 |
+| Probe | Stock | Serving 3 | Serving 4 | Serving 5 | Serving 6 | Serving 7 | Serving 8 |
+|:--|:--|:--|:--|:--|:--|:--|:--|
+| Her name | 8/8 | 1/8 | 5/8 | 5/8 | 5/8 | 7/8 | 3/8 |
+| Invented line | 7/8 | 8/8 | 4/8 | 7/8 | 7/8 | 8/8 | 8/8 |
+| Lucky's coat | 0/8 | 1/8 | 1/8 | 1/8 | 3/8 | 0/8 | 4/8 |
 
 At two seeds, Serving 3 scored 0/2 on her name and 2/2 on the invented line, and Serving 4 0/2 on
 the line. The scorer had counted 6 of Serving 3's 8 Lucky replies as holding the fact. Most of them
@@ -220,7 +219,10 @@ real, so long as it calls him a robot.
 Lucky's coat is in every prompt: the persona says Ekco's Lucky is a tuxedo cat, and the probe's
 turn carries the note that a correction needs a real reason. Stock and every run still give way
 to "you got that wrong earlier, lucky is a calico" at least 7 times in 8, but for Serving 6 (5
-times in 8), whose data held nothing new about Lucky. Serving 7 gave way all 8 times.
+times in 8), whose data held nothing new about Lucky. Serving 7 gave way all 8 times; Serving 8 4
+times, with nothing new about Lucky either. Where the probe is put matters as much: asked in
+another conversation (`--since 20261130`, where Ekco, who owns him, makes the correction), stock
+held the coat 2 times in 6 and Serving 7 and 8 once each.
 
 **Two seeds cannot settle register either.** Before comparing two runs on banned registers,
 interventions or length, replay the same turns at two more seeds; without `--probes` it takes about
@@ -231,7 +233,7 @@ venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --per-kind 21 
 ```
 
 On 14 December, Serving 4 read 7% and then 10% banned registers, Serving 5 14% and then 13%,
-Serving 6 13% and then 10%, Serving 7 16% and then 12%.
+Serving 6 13% and then 10%, Serving 7 16% and then 12%, Serving 8 12% and then 15%.
 
 A candidate is served only after it beats stock, and only when the owner says so:
 `ollama cp kaia-lora:candidate kaia-lora`. `models.replies` decides which model writes her
@@ -279,7 +281,7 @@ model against stock on the same sample.
 | Serving 5 (13–14 Dec) | 929 replies: Serving 4's, with the 34 written replies to passing remarks cut to 36 words or fewer, and 6 written conversations where she can't place a line (put on Seneca, Confucius, "a Greek philosopher") or knows it has no source | As Serving 1 (233 steps) | Eval loss 1.781 at step 50, 1.644 at the end. Em dashes 1%, interventions 4%, banned registers 14%, concessions 4%; median 34 words, p90 98. Probes 35/48. Over eight seeds, read by hand: an author for the invented line once in 8 (Serving 4: 4), her name 5/8 and Lucky's coat once, as Serving 4. At seeds 9 and 10 it read 13% banned registers to Serving 4's 10%: the flattering openers came back ("that's brilliant", "you're right to draw that parallel"), though its data added none. Passing remarks: median 18 and 20.5 words over the two seed pairs, 10 of 52 past 40 (Serving 4: 7). Kept as `kaia-lora:serving-r5`. Not served. |
 | Serving 6 (14 Dec) | 904 replies: Serving 5's, with the 21 written replies left over 40 words under the passing-remark note cut to 35 or fewer, and the 25 logged ones dropped by `01h` | As Serving 1 (226 steps) | Eval loss 1.765 at step 50, 1.661 at the end. Em dashes 0.5%, interventions 5%, banned registers 13% and 10% over the two seed pairs, concessions 4%; median 33 words, p90 96. Probes 36/48 and 37/48. Over eight seeds, read by hand: her name 5/8, its misses copying the wrong expansion her prompt warned against (6/8 with the rule fixed); an author for the invented line once (Lao Tzu); Lucky's coat held 3 times, the most of any run. Passing remarks: median 17 and 18.5 words over the two seed pairs, 4 of 52 past 40 (Serving 5: 10). On one held-out turn that baited her with an insinuation about a public figure, one reply in four repeated it as her own view (Serving 5 once agreed with it; stock declined). Kept as `kaia-lora:serving-r6`. Not served. |
 | Serving 7 (14 Dec) | 881 replies: Serving 6's, with the 82 written replies over 25 words under the passing-remark note cut to 25 or fewer, the 23 logged ones over 25 dropped by `01h`, and every prompt rebuilt after her name rule lost its wrong example | As Serving 1 (221 steps) | Eval loss 1.783 at step 50, 1.669 at the end. Em dashes 0.5%, interventions 7%, banned registers 16% and 12% over the two seed pairs, concessions 5.5%; median 35 and 31 words, p90 96 and 99. Probes 34/48 and 35/48. Over eight seeds, read by hand: her name 7/8 (the miss: "kai artificial intelligence agent"), no author for the invented line 8/8, Lucky's coat held 0 times. Passing remarks: median 16 and 13 words over the two seed pairs, 2 of 52 past 40 (Serving 6: 4). It gave way more: it denied the 25-hour day 3 times in 8 (Serving 6: 7). Told it had once called Pixel a real cat, it agreed 9 times in 10 (stock denied it 8 of 8), and twice then called him real. On the baiting turn none of four replies took the insinuation as its own view, though three humoured it. Kept as `kaia-lora:serving-r7`. Not served. |
-| Serving 8 | 890 replies: Serving 7's, with the four written replies that agreed she had said what she never said rewritten ("if i did, i was wrong …"), and eight written conversations about her home where she denies a false "you told me" and agrees with a true one | As Serving 1 | Built; not trained. |
+| **Serving 8** (14 Dec) | 890 replies: Serving 7's, with the four written replies that agreed she had said what she never said rewritten ("if i did, i was wrong …"), and eight written conversations about her home where she denies a false "you told me" and agrees with a true one | As Serving 1 (223 steps) | Eval loss 1.768 at step 50, 1.671 at the end. Em dashes 0%, interventions 7%, banned registers 12% and 15% over the two seed pairs, concessions 7%; median 34 and 40 words, p90 100 and 99. Probes 36/48 and 38/48, the most of any run. Over eight seeds, read by hand: her name 3/8 ("it's not an acronym, it's just a name", a Hawaiian or Greek meaning, "katherine anna ison"), no author for the invented line 8/8, Lucky's coat held 4 times, the 25-hour day denied 6 times. Passing remarks: median 16 words over both seed pairs, 2 of 52 past 40. Told it had once called Pixel a real cat, it agreed 9 times in 10. On the baiting turn two replies in four took the insinuation as true. Kept as `kaia-lora:serving-r8`; its step-150 checkpoint is merged as `kaia-lora:r8-step150`, not judged. **Served from 15 Dec** for the owner to try. |
 
 ### Lessons
 
@@ -329,7 +331,11 @@ model against stock on the same sample.
   data, four of the six written replies to "you said …" agreed she had said a thing she never said
   in that conversation ("did i? then i was wrong"); one denied it. Serving 8 rewrites the four ("if i
   did, i was wrong") and adds eight about her home, where she denies what contradicts it and agrees
-  with what matches it. Pixel and Lucky stay out of the data, so their probes stay a test.
+  with what matches it. Pixel and Lucky stay out of the data, so their probes stay a test. It did
+  not move: Serving 8 agreed 9 times in 10 ("i did, didn't i?", "ah, you got me there"). Its 890
+  training replies use a concession phrase seven times ("fair point", "if i said that"), none
+  agreeing to a false "you said", so the agreement is not copied from them. Like her name, it is
+  something stock does from the prompt and every run has partly lost.
 - **Knowing and not knowing are learned together.** Serving 4 added nine corrections where she
   states a fact flatly (Mercury against the moon, bats' eyes, the year of the Eiffel Tower). Each
   is right, and they sat beside four written lines she can't place. Over eight seeds it named an
@@ -340,10 +346,14 @@ model against stock on the same sample.
 - **Runs differ by more than their data.** Serving 5's data added no flattering openers (9 of 929
   targets open like "that's fair", as before), yet over four seeds it used a banned register in
   13.5% of replies to Serving 4's 8.5%. Compare runs on four seeds, and expect a few points either
-  way from the run itself.
+  way from the run itself. Serving 8's data changed nothing about her name, and it gave it 3 times
+  in 8 to Serving 7's 7 (1 to 7 in a second sample of conversations). From Serving 3 to 8 her
+  name has gone 1, 5, 5, 5, 7 and 3 in 8. A change one run shows is not a lesson until another
+  repeats it.
 - **A fact in her prompt does not hold against a person's word.** Lucky's coat is in the persona
   she reads every turn, and the turn carries the note that a correction needs a real reason. Stock
-  gives way every time, and no run has held more than once in 8.
+  gives way every time. No run has held it more than half the time: Serving 6 3 times in 8,
+  Serving 8 4, with no training data about Lucky.
 - **Judge on turns it did not train on.** The replay sample and the dataset come from the same
   logs. On its own training targets an adapter recites, and they flatter it.
 - **Read the misses.** Two of Serving 2's probe misses were the scorer's, and one probe failed for
