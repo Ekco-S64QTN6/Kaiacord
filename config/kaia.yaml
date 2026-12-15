@@ -274,6 +274,10 @@ radio:
 music:
   # !music records: the local record library (BPM, Camelot key, genre per file).
   library_catalog: "~/Music/music/dj_catalog.json"
+  # Share of the bars with a kick in both records that must agree on one lag
+  # for two beats to ride together (mixcheck.agree_share). A pair under it
+  # swaps for another record that locks, else an echo-out.
+  records_lock_agree: 0.7
 
 agent_boards:
   # Kaia on Moltbook, Agent Room and field notes (see default_config.yaml).

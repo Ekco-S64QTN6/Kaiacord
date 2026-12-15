@@ -208,6 +208,15 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
   48 bars, the melodies clashing (agreement 0.51). The stored plan for the pair: El Niño's end, 64 beats,
   *Children* cued at bar 8, both beats in all 16 bars, the melodies agreeing. Every pair is now planned at each
   of the booth's lengths, and a skip blends at most 64 beats and tries the stored plan's cue first.
+- **A swap for a pick that locks nowhere takes the first record over the floor** (15 Dec; Ekco, three blends in a
+  row in a rock set: "terrible", "bad also", "this mix is terrible"). The bot running predated the change above,
+  so every blend of the set was searched live. Twice the set's own next record (*Symphony Of Destruction*,
+  *Orange Crush*) locked nowhere in the search's seconds though a judged plan was stored for it (13/16, 11/16
+  bars), and `_alternatives` took the first other record that passed: Dashboard → *Queenstown* 9/16 bars (9 of
+  15 with both kicks, `needed(15)` = 9 at `AGREE` 0.6), *Queenstown* → *Never There* 9/16 the same, *Never
+  There* → *Can You Feel My Heart* 11/16. Live drummers give fewer clear bars (10 and 12 of 15–16), so rock pairs
+  sit at the floor. `music.records_lock_agree` is 0.7 since, which refuses all three (11 of 15, 12 of 16); a
+  pair under it swaps again or echoes out. Not yet heard: how many more echo-outs that makes in a rock set.
 - **A set's own choice of partner comes from measured locks.** 163 of 347 records had no measured partner in
   October because the check refused good pairs; a gap in the graph is more often the check than the records.
 

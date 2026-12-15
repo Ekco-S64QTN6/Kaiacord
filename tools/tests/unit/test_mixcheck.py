@@ -306,9 +306,10 @@ def test_the_slide_of_a_steady_pair_is_nothing_and_of_noise_is_unknown():
     assert M.tempo_error([(k, 0.001 * k) for k in range(4)], 4 * BEAT, BEAT) is None      # too few to say
 
 
-def test_a_short_overlap_must_agree_in_more_of_its_bars():
+def test_a_short_overlap_must_agree_in_more_of_its_bars(monkeypatch):
     """Searched in many places, a short overlap agrees by chance: four bars
     must all agree, eight need six."""
+    monkeypatch.setattr(M, "_agree_share", M.AGREE)       # the default share, whatever the owner's config says
     assert M.needed(4) == 4 and M.needed(8) == 6 and M.needed(16) == 10
     assert all(M.needed(n) <= n for n in range(1, 65))        # five bars that can clash can lock
     assert [M.needed(n) for n in (5, 6, 7)] == [5, 6, 6]
