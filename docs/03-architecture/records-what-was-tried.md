@@ -45,6 +45,7 @@ Wayland).
 | 2 Dec | Modest Mouse into EDM | 233 of 347 genres were "Electronic", and sets asked only whether grids lock | `library.kinds`/`clash`, genres looked up, sets held to their first record's kind |
 | 2 Dec | "terrible, waited till the very end"; "abruptly switches the bass from one song to the other" | the five below, together | rebuilt: attacks, evidence, fixed grids, tempo, blend shape |
 | 2 Dec | two singers: "you can barely hear the vocals in the background of the coming in track", worst "right on the bass swap", "not even a vocal only issue" | the new singer held at −26 to −36 dB for the whole ride, rising; both melodies up across the swap whatever their notes | stems: a voice or a melody on or off, changed between lines (`stems.arrange`); VOCAL and MELODY in the booth |
+| 15 Dec | "still pretty subpar", on blends replayed as planned and locked (13–16 of 16 bars) | the bands could not kill: the split (2nd-order, mids by subtraction) left a low band at zero 6 dB down at 60 Hz, so through the ride the incoming's bass sat 6 dB under itself and for bars after the swap the outgoing's 6–10 dB under; pre-limit peaks at +4.7 dBFS (at −11 LUFS 93% of records peak into the clipper alone); the record after a blend 2.6 dB quieter, its boost capped by its peaks | Linkwitz-Riley crossover (low at zero: −38 dB at 60 Hz, −25 at 90), every frame through it; a limiter in each deck and `TARGET_LUFS` −14; Rubber Band R3; sets walked only through blends judged good (*Choosing records*) |
 
 ### The five things wrong on 2 December
 
@@ -115,6 +116,13 @@ Rubberband places onsets within ±2 ms at small ratios, but 8–27 ms out at ±5
 small stretch is a better lock than a large one, so a pair within 2% is worth more than one at 5% whatever the
 graph says about keys. `atempo` is 20 ms early; its fallback is compensated. Key shifts keep formants
 (`formant=preserved:pitchq=quality`, channels together) and move no onset.
+
+Since 15 Dec the stretch runs on Rubber Band's R3 engine (`beatgrid.RUBBERBAND_FINER`): ffmpeg's filter has no
+engine option but ORs its integer options into Rubber Band's flags, so the engine bit goes in as the value of
+`transients`. On real records against the source timeline its onsets land 1–3 ms from the record's at 0.98, 1.02
+and 1.05 and a semitone up, the same as R2; it is the cleaner of the two on voices and held notes, which a key
+shift on every other step of a set had made audible. It costs three to four times the CPU: a deck with its stems,
+a stretch and a key shift decodes at 3× real time (R2: 5×), stretch alone 15× (40×).
 
 ### How to measure a blend
 
@@ -247,7 +255,9 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
 - The set walk and the live pick do not read the stems: a pair is still chosen without knowing who sings where.
   The stored plans do read them, to choose *where* in a chosen pair the blend goes.
 - The stored plans' judgment (`set_script.judge`, `audition`) is measured. The first set replayed as planned
-  (15 Dec: three blends at 64 and 32 beats, 13 to 16 of 16 bars locked) was "still pretty subpar" to Ekco.
+  (15 Dec: three blends at 64 and 32 beats, 13 to 16 of 16 bars locked) was "still pretty subpar" to Ekco; the
+  cause measured was the mixer's bands and levels (table above), not the plans. Not yet heard: a set on the new
+  crossover, limiters and judged walk.
   Not yet heard: the 256-beat plans, and a skip cued where its plan brings the record in.
 - Echo-outs are the fallback for a pair that locks nowhere; they are never a substitute for a better pair.
 - Beat This! (above) for records without a fixed tempo.

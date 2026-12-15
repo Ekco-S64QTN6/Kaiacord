@@ -156,12 +156,16 @@ def test_loop_repeats_exact_predecoded_pcm_and_wraps_only_the_source_clock(loop_
 
     while deck.played < start_frame:
         src.read()
-    first_cycle = [src.read() for _ in range(50)]
+    # The first pass is entered from the record before the loop, every later
+    # one from the loop's own end: the crossover's tail of that join differs,
+    # so passes repeat to the sample from the second on.
+    [src.read() for _ in range(50)]
     assert deck.played == start_frame + 50
     assert deck.at() == pytest.approx(4.0)
     second_cycle = [src.read() for _ in range(50)]
-    assert first_cycle == second_cycle
-    assert deck.played == start_frame + 100
+    third_cycle = [src.read() for _ in range(50)]
+    assert second_cycle == third_cycle
+    assert deck.played == start_frame + 150
     assert deck.at() == pytest.approx(4.0)
     assert src.plan is None
 
@@ -581,23 +585,67 @@ def test_one_voice_at_a_time_the_presence_band_changes_hands_with_the_mids():
     assert R.presence(cut, np.array([cut.drop - 0.1]), g) == (g[2], g[5])
 
 
-def test_the_four_bands_sum_back_to_the_frame_and_the_high_knob_turns_both_halves():
+def _band_level(deck, hz, gains=(1.0, 1.0, 1.0, 1.0), frames=60):
+    """dB of a sine at `hz` through a deck's crossover with these band gains
+    (low, mid, presence, air), against the sine itself, once it has settled."""
+    t = np.arange(frames * R.FRAME_SAMPLES) / R.RATE
+    x = np.repeat((8000 * np.sin(2 * np.pi * hz * t))[:, None], 2, axis=1).astype(np.int16)
+    out = [sum(g * p for g, p in zip(gains, deck.split(x[i:i + R.FRAME_SAMPLES].tobytes())))
+           for i in range(0, len(x), R.FRAME_SAMPLES)]
+    y, x = np.concatenate(out)[len(x) // 2:], x[len(x) // 2:].astype(np.float64)
+    return 10 * np.log10(float((y ** 2).mean()) / float((x ** 2).mean()))
+
+
+def test_the_four_bands_add_back_level_and_a_band_at_zero_is_gone():
+    """A DJ mixer's isolator: the bands together are the record at its own
+    level everywhere; a band at zero takes its part of the record away, not
+    6 dB of it (a kick's 60 Hz under a killed low band was both kicks)."""
+    deck = Deck(rec("one", 120, "8A"), 1.0, 5.0, tone(1000, 5.0))
+    try:
+        for hz in (40, 90, 180, 400, 1200, 2500, 4000, 6000, 10000):
+            deck._zi = None
+            assert _band_level(deck, hz) == pytest.approx(0.0, abs=0.05)
+        deck._zi = None
+        assert _band_level(deck, 60, (0.0, 1.0, 1.0, 1.0)) < -35           # low killed: the kick
+        deck._zi = None
+        assert _band_level(deck, 90, (0.0, 1.0, 1.0, 1.0)) < -22           # …and the bassline
+        deck._zi = None
+        assert _band_level(deck, 1000, (1.0, 0.0, 1.0, 1.0)) < -30         # mid killed: a voice
+        deck._zi = None
+        assert _band_level(deck, 10000, (1.0, 1.0, 1.0, 0.0)) < -20        # air killed: the hats
+        deck._zi = None
+        assert _band_level(deck, 60, (1.0, 0.0, 0.0, 0.0)) > -0.2          # the low band alone keeps the kick whole
+    finally:
+        deck.close()
+
+
+def test_the_high_knob_turns_both_halves_and_the_presence_gain_only_its_own():
     deck = Deck(rec("one", 120, "8A"), 1.0, 5.0, tone(1000, 5.0))
     try:
         rng = np.random.default_rng(1)
         frame = (rng.standard_normal((R.FRAME_SAMPLES, 2)) * 3000).astype(np.int16).tobytes()
         parts = deck.split(frame)
         assert len(parts) == 4
-        x = np.frombuffer(frame, dtype=np.int16).astype(np.float32).reshape(-1, 2)
-        assert np.allclose(sum(parts), x, atol=1e-2)
         whole = np.frombuffer(R.mix_frames(parts, None, R.SOLO), dtype=np.int16).reshape(-1, 2)
-        assert np.abs(whole - x).max() <= 1
+        assert np.abs(whole - sum(parts)).max() <= 1
         # HIGH killed at the booth: presence and air both go
         no_high = np.frombuffer(R.mix_frames(parts, None, R.SOLO, (1.0, 1.0, 0.0, 1.0)), dtype=np.int16).reshape(-1, 2)
         assert np.abs(no_high - (parts[0] + parts[1])).max() <= 1
         # the automix's presence gain reaches only the presence band
         no_pres = np.frombuffer(R.mix_frames(parts, None, R.SOLO, pres=(0.0, 0.0)), dtype=np.int16).reshape(-1, 2)
-        assert np.abs(no_pres - (x - parts[2])).max() <= 1
+        assert np.abs(no_pres - (parts[0] + parts[1] + parts[3])).max() <= 1
+    finally:
+        deck.close()
+
+
+def test_a_deck_starting_mid_record_does_not_ring():
+    """A deck opened mid-record (a cue, a headphone deck joining the one on
+    air) starts its crossover settled on its first sample: a held level comes
+    out as it went in from the first sample on."""
+    deck = Deck(rec("one", 120, "8A"), 1.0, 5.0, tone(1000, 5.0))
+    try:
+        frame = np.full((R.FRAME_SAMPLES, 2), (1206, -300), np.int16).tobytes()
+        assert np.allclose(sum(deck.split(frame)), [[1206, -300]], atol=1e-3)
     finally:
         deck.close()
 
@@ -1992,6 +2040,9 @@ def _blocking_frame_source():
 
         def at(self, frames=None):
             return 0.0
+
+        _zi = None
+        split = R.Deck.split
 
         def frame(self):
             entered.set()

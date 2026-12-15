@@ -291,11 +291,15 @@ def test_real_browser_holds_and_releases_a_slip_roll_on_the_live_deck(booth):
                 source.read()
             _wait_for_ui_state(page, "#deck1 [data-loop-status]", "SLIP 1")
 
-            first_cycle = [source.read() for _ in range(len(armed.frames))]
+            # The first pass is entered from the record before the roll, every
+            # later one from the roll's own end: the crossover's tail of that
+            # join differs, so passes repeat to the sample from the second on.
+            [source.read() for _ in range(len(armed.frames))]
             second_cycle = [source.read() for _ in range(len(armed.frames))]
-            assert first_cycle == second_cycle
+            third_cycle = [source.read() for _ in range(len(armed.frames))]
+            assert second_cycle == third_cycle
             assert deck._roll is not None
-            assert deck.played >= armed.start_played + 2 * len(armed.frames)
+            assert deck.played >= armed.start_played + 3 * len(armed.frames)
             live_after_hold = (
                 deck.played * R.FRAME_SAMPLES - deck.pad
             ) / R.RATE + deck.offset / deck.ratio

@@ -73,10 +73,22 @@ def probe_seconds(path: str) -> Optional[float]:
 
 #: Every record is brought to this integrated loudness (EBU R128, what the ear
 #: hears as loud), so the next one is not louder than the last. A record is
-#: raised only as far as its true peak allows, plus BOOST_HEADROOM_DB the soft
-#: limiter takes; it is lowered as far as needed whatever its peak.
-TARGET_LUFS = -11.0
-BOOST_HEADROOM_DB = 2.0
+#: raised only as far as its true peak allows under DECK_CEILING_DB, plus
+#: BOOST_HEADROOM_DB its deck's limiter takes; it is lowered as far as needed
+#: whatever its peak. Most of this library is mastered louder than this; a
+#: louder target sends nearly every record's peaks into the master's clipper on
+#: its own, and leaves the quieter records short of it, so the next record comes
+#: in quieter than the last.
+TARGET_LUFS = -14.0
+BOOST_HEADROOM_DB = 3.0
+#: Each deck's own look-ahead limiter (ffmpeg `alimiter`, in the decoder, before
+#: its samples become 16-bit): nothing a deck plays goes over this, so a record
+#: is never hard-clipped by its decoder and two of them together leave the
+#: master's soft clipper (`LIMIT_FROM`) little to do. Its look-ahead is taken
+#: back out (`latency=1`), so no beat moves.
+DECK_CEILING_DB = -2.0
+DECK_LIMITER = (f"alimiter=limit={10 ** (DECK_CEILING_DB / 20):.6f}:attack=5:release=50"
+                ":level=0:latency=1")
 
 
 def gain_db(path: str) -> float:
@@ -102,7 +114,7 @@ def _gain_db_cached(path: str, identity: str) -> float:
         return 0.0
     gain = TARGET_LUFS - lufs
     if gain > 0:
-        gain = min(gain, max(0.0, -1.0 - peak) + BOOST_HEADROOM_DB)
+        gain = min(gain, max(0.0, DECK_CEILING_DB - peak) + BOOST_HEADROOM_DB)
     return round(max(-12.0, min(gain, 12.0)), 1)
 
 
@@ -138,6 +150,7 @@ def open_pcm(path: str, ratio: float = 1.0, gain: float = 0.0, offset: float = 0
         filters.append(stretch)
     if abs(gain) >= 0.1:
         filters.append(f"volume={gain:.1f}dB")
+    filters.append(DECK_LIMITER)
     if stems:
         # The stems run out where the record does, or are padded to it: the
         # record alone says how long a deck plays. Their four channels are taken
@@ -242,14 +255,75 @@ MID_TOP_HZ = 2500
 PRESENCE_TOP_HZ = 6000
 
 
-def _bands():
+def _lr4(hz: float, kind: str) -> np.ndarray:
+    """A Linkwitz-Riley 4th-order half of a crossover: two 2nd-order Butterworths."""
     from scipy.signal import butter
-    return (butter(2, LOW_TOP_HZ, btype="low", fs=RATE, output="sos"),
-            butter(2, MID_TOP_HZ, btype="high", fs=RATE, output="sos"),
-            butter(2, PRESENCE_TOP_HZ, btype="high", fs=RATE, output="sos"))
+    s = butter(2, hz, btype=kind, fs=RATE, output="sos")
+    return np.vstack([s, s])
 
 
-_SOS = None
+def _allpass(hz: float) -> np.ndarray:
+    """What an LR4 crossover at `hz` does to the phase of everything it passes
+    (its two halves summed): a 2nd-order allpass, Q 1/√2."""
+    w0 = 2 * np.pi * hz / RATE
+    alpha, c = np.sin(w0) / np.sqrt(2.0), np.cos(w0)
+    b, a = np.array([1 - alpha, -2 * c, 1 + alpha]), np.array([1 + alpha, -2 * c, 1 - alpha])
+    return np.concatenate([b / a[0], a / a[0]])[None, :]
+
+
+def _bands() -> dict:
+    """The mixer's crossover: Linkwitz-Riley 4th order at LOW_TOP_HZ, MID_TOP_HZ
+    and PRESENCE_TOP_HZ, each band given the phase of the crossovers it does not
+    pass through, so the four add back to the record at an even level at every
+    frequency (an allpass). A band at zero is gone, as on a DJ mixer's
+    isolator: the low band killed leaves −38 dB at 60 Hz and −25 dB at 90 Hz.
+
+    Bands taken apart by subtraction (mids = record − lows − highs) add back
+    exactly but cannot kill: with the lows at zero a kick's 60 Hz is down 6 dB,
+    a bassline's 90 Hz 3 dB, and 180–250 Hz comes up 2 dB, so a bass swap plays
+    both kicks and both basslines."""
+    return {
+        "low": np.vstack([_lr4(LOW_TOP_HZ, "low"), _allpass(MID_TOP_HZ), _allpass(PRESENCE_TOP_HZ)]),
+        "rest": _lr4(LOW_TOP_HZ, "high"),
+        "mid": np.vstack([_lr4(MID_TOP_HZ, "low"), _allpass(PRESENCE_TOP_HZ)]),
+        "high": _lr4(MID_TOP_HZ, "high"),
+        "presence": _lr4(PRESENCE_TOP_HZ, "low"),
+        "air": _lr4(PRESENCE_TOP_HZ, "high"),
+    }
+
+
+def _crossover() -> dict:
+    """The crossover's filters (`_bands`), designed once."""
+    global _SOS
+    if _SOS is None:
+        _SOS = _bands()
+    return _SOS
+
+
+#: The order Deck.split runs the crossover's filters in, each from what it
+#: filters: the record itself (None) or another of them.
+_BAND_ORDER = (("low", None), ("rest", None), ("mid", "rest"), ("high", "rest"),
+               ("presence", "high"), ("air", "high"))
+
+
+def _settled(first: np.ndarray) -> tuple:
+    """The crossover's filter state as if the deck had been playing its first
+    sample for ever, so a deck that starts mid-record (a cue, a headphone deck
+    joining the one on air) starts without its filters ringing: the low band
+    and the low cut's input hold `first`, every filter after the low cut has
+    had nothing."""
+    from scipy.signal import sosfilt_zi
+    bands = _crossover()
+    state = []
+    for name, source in _BAND_ORDER:
+        z = np.zeros((bands[name].shape[0], 2, 2))
+        if source is None:
+            z += sosfilt_zi(bands[name])[:, :, None] * np.asarray(first, dtype=np.float64)[None, None, :]
+        state.append(z)
+    return tuple(state)
+
+
+_SOS: Optional[dict] = None
 
 
 @dataclass(frozen=True)
@@ -831,22 +905,24 @@ class Deck:
 
     def split(self, frame: bytes) -> tuple:
         """(low, mid, presence, air) of a frame as float stereo, filtered with
-        carried state so consecutive frames join without a seam. The four sum
-        back to the frame exactly; presence and air together are the HIGH band."""
-        global _SOS
+        carried state so consecutive frames join without a seam. The four add
+        back to the frame at an even level (`_bands`: an allpass, not a copy), so
+        every frame a deck plays goes through here, alone or in a blend, and its
+        sound does not change when a blend begins; presence and air together are
+        the HIGH band."""
         from scipy.signal import sosfilt
-        if _SOS is None:
-            _SOS = _bands()
-        lo_sos, hi_sos, air_sos = _SOS
+        bands = _crossover()
         x = np.frombuffer(frame, dtype=np.int16).astype(np.float32).reshape(-1, 2)
         zi = self._zi
-        if zi is None:
-            zi = tuple(np.zeros((sos.shape[0], 2, 2)) for sos in _SOS)
-        low, zl = sosfilt(lo_sos, x, axis=0, zi=zi[0])
-        high, zh = sosfilt(hi_sos, x, axis=0, zi=zi[1])
-        air, za = sosfilt(air_sos, x, axis=0, zi=zi[2])
-        self._zi = (zl, zh, za)
-        return low, x - low - high, high - air, air
+        if zi is None or len(zi) != len(_BAND_ORDER):
+            zi = _settled(x[0])
+        out: dict = {}
+        state = []
+        for (name, source), z in zip(_BAND_ORDER, zi):
+            out[name], z = sosfilt(bands[name], x if source is None else out[source], axis=0, zi=z)
+            state.append(z)
+        self._zi = tuple(state)
+        return out["low"], out["mid"], out["presence"], out["air"]
 
     def close(self) -> None:
         # A transition and session shutdown can both retire a deck.
@@ -1949,6 +2025,9 @@ class CrossfadeSource(_AudioSource):
                  verify: Optional[Callable] = None,
                  scripted: Optional[Callable[[Deck, Next], Optional[Plan]]] = None,
                  stored: Optional[Callable[[Deck, Next, int], Optional[dict]]] = None):
+        # Every frame goes through a deck's crossover from the first one on:
+        # scipy and the filters are readied here, not on the render path.
+        _crossover()
         self.current: Optional[Deck] = first
         self.incoming: Optional[Deck] = None
         self.plan: Optional[Plan] = None
@@ -3684,12 +3763,10 @@ class CrossfadeSource(_AudioSource):
             hands_now = rendered_hands + (1.0, 1.0, 1.0) if len(rendered_hands) == 3 else rendered_hands
             if any(float(np.abs(x - 1).max()) > 1e-4 for x in fac[:3]):
                 solo = tuple(fac[:3]) + (0.0, 0.0, 0.0)
-        if plan is None and hands.flat() and solo is SOLO:
-            frame = out
-            self.applied = SOLO
-            self.hands_now = hands_now
-            self.levels["b"] = -90.0
-        elif plan is None:
+        if plan is None:
+            # Alone, flat or not, the record goes through its deck's crossover
+            # (`Deck.split`): it adds back with the crossover's phase, and a
+            # frame let past it would change the sound where a blend begins.
             frame = mix_frames(cur.split(out) if out is not None else None, None, solo,
                                hands.channel(cur.slot), IDENTITY, hands.master)
             self.applied = tuple(round(float(np.asarray(x).reshape(-1)[-1]), 3) for x in solo)

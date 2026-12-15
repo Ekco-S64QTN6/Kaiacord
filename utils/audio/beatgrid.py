@@ -200,6 +200,17 @@ def has_rubberband() -> bool:
     return _RUBBERBAND
 
 
+#: Rubber Band's R3 engine (`RubberBandOptionEngineFiner`). ffmpeg's filter has
+#: no option for the engine, but ORs its integer options into Rubber Band's own
+#: flags, so it goes in as a value of one of them; a Rubber Band older than 3
+#: ignores the bit and stays on R2. R3 is the cleaner of the two on voices and
+#: sustained notes, at three to four times the CPU (a deck with its stems, a
+#: stretch and a key shift still decodes at 3× real time); onsets land within
+#: 1–3 ms of the record's at 0.98–1.05, as with R2. R2's transient options do
+#: nothing under R3.
+RUBBERBAND_FINER = 0x20000000
+
+
 def stretch_filter(ratio: float, semitones: int = 0) -> Optional[str]:
     """The ffmpeg filter that plays a record at `ratio` times its tempo, pitch
     kept (or moved by `semitones`, rubberband only), or None when nothing
@@ -216,7 +227,7 @@ def stretch_filter(ratio: float, semitones: int = 0) -> Optional[str]:
         # pitched path sits 1.8 ms off a plain stretch with or without them).
         pitch = (f":pitch={2 ** (semitones / 12):.6f}:formant=preserved:pitchq=quality"
                  if semitones else "")
-        return f"rubberband=tempo={ratio:.5f}{pitch}:transients=crisp:detector=percussive:channels=together"
+        return f"rubberband=tempo={ratio:.5f}{pitch}:transients={RUBBERBAND_FINER}:channels=together"
     return f"atempo={ratio:.5f}"
 
 
