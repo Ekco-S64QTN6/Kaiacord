@@ -751,6 +751,70 @@ setattr(last_strong_beat, "cache_clear", _last_strong_beat_cached.cache_clear)
 setattr(last_strong_beat, "cache_info", _last_strong_beat_cached.cache_info)
 
 
+#: Where a record's drive is read: shares of its length, each for DRIVE_WINDOW_S.
+DRIVE_AT = (0.2, 0.35, 0.5, 0.65, 0.8)
+DRIVE_WINDOW_S = 20.0
+_DRIVE_RATE, _DRIVE_N, _DRIVE_HOP = 22050, 2048, 512
+
+
+def drive_of(samples: np.ndarray, bpm: float, rate: int = _DRIVE_RATE) -> Optional[float]:
+    """How strongly a stretch of sound repeats with its beat: the full-band
+    spectral flux's autocorrelation one beat on or two (a half-time feel),
+    whichever is stronger, each at its nearest three lags."""
+    if bpm <= 0 or len(samples) < _DRIVE_N * 4:
+        return None
+    frames = np.lib.stride_tricks.sliding_window_view(samples, _DRIVE_N)[::_DRIVE_HOP] * np.hanning(_DRIVE_N)
+    level = np.log1p(np.abs(np.fft.rfft(frames, axis=1)) * 10.0)
+    flux = np.maximum(0.0, np.diff(level, axis=0)).sum(axis=1)
+    # Smoothed over three frames: a beat is rarely a whole number of frames, and
+    # sharp onsets a frame either side of the lag would read as no repeat.
+    flux = np.convolve(flux, (0.25, 0.5, 0.25), mode="same")
+    o = flux - flux.mean()
+    energy = float(np.dot(o, o))
+    beat = 60.0 / bpm * rate / _DRIVE_HOP
+    if energy <= 0 or 2 * beat + 2 >= len(o):
+        return None
+    best = -1.0
+    for k in (1, 2):
+        for lag in range(int(round(k * beat)) - 1, int(round(k * beat)) + 2):
+            if lag > 0:
+                best = max(best, float(np.dot(o[:-lag], o[lag:])) / energy)
+    return best
+
+
+@functools.lru_cache(maxsize=1024)
+def _drive_cached(path: str, bpm: float, duration: float, identity: str) -> Optional[float]:
+    """A record's drive (`drive_of`), averaged over DRIVE_AT of its length:
+    0.7–0.9 for a programmed or tight four to the floor, 0.3–0.4 for a band
+    whose drums sit under strummed guitars and a voice. Two records that lock
+    can be far apart in it: the kicks line up and the groove falls away."""
+    values = []
+    for share in DRIVE_AT:
+        start = max(0.0, duration * share - DRIVE_WINDOW_S / 2)
+        try:
+            raw = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-ss", f"{start:.2f}",
+                                  "-t", f"{DRIVE_WINDOW_S:.1f}", "-i", path, "-ac", "1", "-ar", str(_DRIVE_RATE),
+                                  "-f", "s16le", "pipe:1"], capture_output=True, timeout=60).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+        v = drive_of(np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0, bpm)
+        if v is not None:
+            values.append(v)
+    if len(values) < 3:
+        return None
+    result = round(float(np.mean(values)), 3)
+    return result if _audio_identity(path, refresh=True) == identity else None
+
+
+def drive(path: str, bpm: Optional[float], duration: Optional[float]) -> Optional[float]:
+    """A record's drive, or None when its tempo or length is not known or too
+    little of it decodes. Decodes 100 s of it: background planning only."""
+    if not bpm or not duration or duration < 60.0:
+        return None
+    identity = _audio_identity(path)
+    return _drive_cached(path, float(bpm), round(float(duration), 1), identity) if identity else None
+
+
 def _decode_stretched(path: str, start: float, seconds: float, ratio: float) -> np.ndarray:
     """`seconds` of a record as played at `ratio`, from `start` seconds of its own time."""
     af = stretch_filter(ratio) or "anull"

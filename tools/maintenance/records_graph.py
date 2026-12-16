@@ -105,6 +105,9 @@ def _walk(g: dict, crate: list, args) -> None:
     live = {r.path: r for r in crate if r.bpm}
     lengths = (args.mix_beats,) if args.mix_beats else set_script.LENGTHS
     progress = None if args.quiet else (lambda line: print(line, flush=True))
+    measured = setlist.ensure_drive(g, live)
+    if measured and progress:
+        progress(f"measured the drive of {measured} records")
     sets, scripts = set_script.walk_sets(
         g, live, profiles=setlist.build_profiles(live, g), key_sync=_key_sync(), lengths=lengths,
         mix_beats=args.mix_beats or _mix_beats(), render=not args.no_render, jobs=args.jobs, progress=progress)

@@ -88,6 +88,45 @@ def test_a_blend_near_the_end_beats_a_slightly_tighter_one_a_verse_early():
     assert any("left unheard" in n for n in notes)
 
 
+def _bass_side(bass_in, downbeat=1.0, beat=0.5):
+    side = _side()
+    side.bass_in = bass_in
+    side.grid = SimpleNamespace(bar_known=True, downbeat=downbeat, beat=beat)
+    return side
+
+
+def _cued(bars_in, downbeat=1.0, beat=0.5):
+    """A plan whose incoming is at its bar `bars_in` on the drop."""
+    plan = _plan(drop=200.0)
+    plan.offset = downbeat + 4 * beat * bars_in - (plan.drop - plan.start)
+    return plan
+
+
+@pytest.mark.parametrize("bass_in, bars_in, worth, said", [
+    (12, 4, set_script.BASS_ON_SWAP, "drops on the swap"),
+    (12, 8, set_script.BASS_MISSED, "under the kill"),
+    (8, 0, set_script.BASS_ON_SWAP, "drops on the swap"),
+    (16, 0, set_script.BASS_MISSED, "kick alone"),
+    (4, 0, 0.0, ""),                       # before the swap bar: no cue could put it there
+    (8, 16, 0.0, ""),                      # cued past it: its bassline plays from the start
+    (None, 0, 0.0, ""),
+])
+def test_where_the_incomings_bassline_drops_against_the_swap(bass_in, bars_in, worth, said):
+    """Shooting Stars cued 8 bars in dropped its bassline 4 bars into the ride,
+    under the kill: the swap then faded in a bassline already playing."""
+    got, note = set_script.bass_landing(_cued(bars_in), _bass_side(bass_in), 64)
+    assert got == worth and said in note
+
+
+def test_a_place_that_drops_the_bassline_on_the_swap_beats_a_tighter_one_that_wastes_it():
+    a, b = _side(), _bass_side(12)
+    how = {"beats": 64, "back": 0, "cue": None, "where": ""}
+    on_swap, _ = set_script.judge(_cued(4), mixcheck.Verdict(True, 16, 16, agree=12, kick_bars=16), how, a, b, 64)
+    wasted, notes = set_script.judge(_cued(8), mixcheck.Verdict(True, 16, 16, agree=15, kick_bars=16),
+                                     dict(how, cue=8), a, b, 64)
+    assert on_swap > wasted and "its bassline drops under the kill" in notes
+
+
 def test_judging_reads_whose_voice_is_cut(monkeypatch):
     from utils.audio import stems
     a, b = _side(), _side()

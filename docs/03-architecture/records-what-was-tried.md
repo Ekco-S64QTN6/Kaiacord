@@ -46,6 +46,7 @@ Wayland).
 | 2 Dec | "terrible, waited till the very end"; "abruptly switches the bass from one song to the other" | the five below, together | rebuilt: attacks, evidence, fixed grids, tempo, blend shape |
 | 2 Dec | two singers: "you can barely hear the vocals in the background of the coming in track", worst "right on the bass swap", "not even a vocal only issue" | the new singer held at −26 to −36 dB for the whole ride, rising; both melodies up across the swap whatever their notes | stems: a voice or a melody on or off, changed between lines (`stems.arrange`); VOCAL and MELODY in the booth |
 | 15 Dec | "still pretty subpar", on blends replayed as planned and locked (13–16 of 16 bars) | the bands could not kill: the split (2nd-order, mids by subtraction) left a low band at zero 6 dB down at 60 Hz, so through the ride the incoming's bass sat 6 dB under itself and for bars after the swap the outgoing's 6–10 dB under; pre-limit peaks at +4.7 dBFS (at −11 LUFS 93% of records peak into the clipper alone); the record after a blend 2.6 dB quieter, its boost capped by its peaks | Linkwitz-Riley crossover (low at zero: −38 dB at 60 Hz, −25 at 90), every frame through it; a limiter in each deck and `TARGET_LUFS` −14; Rubber Band R3; sets walked only through blends judged good (*Choosing records*) |
+| 15 Dec | "a bit meh" (into *Shooting Stars*); "an odd choice" (a techno remix into a 1985 new-wave record); "a huge vibe shift" (*Ready to Go* into *Queenstown*) | the judge did not ask where the incoming's bassline drops; a remix sat in its song's family; the walk weighed nothing of how hard a record drives | `bass_landing`; a remix's family from its title; `beatgrid.drive` and `drive_cost` |
 
 ### The five things wrong on 2 December
 
@@ -275,6 +276,31 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
   heard and good (lowest +2.50, median 3.46, the fall at most 10.5 dB). Rendered, the rock set's 19 blends
   peaked at +1.0 dBFS and changed level by 3.1 dB at most. At 32 and 256 beats 21 and 17 of those steps are not
   good: the walk judges at the bot's blend length only.
+- **A blend that locks can waste the incoming's drop** (15 Dec, "a bit meh"). *PROBLEMS* into *Shooting
+  Stars* scored 3.99, 15 of 16 bars locked, melodies agreeing, nothing dipped: the plan cued *Shooting
+  Stars* 8 bars in, and its bassline comes in at its bar 12, so it dropped 4 bars into the ride, under the
+  kill, and the swap 4 bars later faded in a bassline already playing. The live planner lines the bass entry
+  up with the swap (`late`), but a set's plan tries every cue, and the judge had nothing to say about where
+  the incoming's bassline lands: the place that dropped it on the swap locked 12 of 16 bars and lost by a few
+  bars of agreement. Of the sets' 208 blends at 64 beats, 36 dropped the incoming's bassline in the ride and 34
+  after the swap. `bass_landing` scores it now (on the swap +0.4; under the kill, where a cue could have put it
+  on the swap, or after the swap, -0.4). METHOD 4.
+- **A remix is not its song's kind of music** (15 Dec, "an odd choice"). The synthpop set went from Röyksopp's
+  *What Else Is There? (ARTBAT Remix)*, melodic techno, into 'Til Tuesday's *Love in a Vacuum*: the remix is
+  tagged with the song's "Electropop / Downtempo", so `family` put it in Synthwave & New Wave, the set's own,
+  and its kinds held new wave. 27 remixes carry their song's genre beside dance. A remix's family is now the
+  one its title's brackets name ("Afro House Edit"), else, from a song outside club music and rap,
+  "Electronic". `remade` read the artist's name too: every Lil Flip record was a remix ("flip"), and dance.
+- **Two records that lock can be a vibe apart** (15 Dec, "a huge vibe shift"). *Ready to Go* into *Queenstown*,
+  both "Rock & Alternative", 130 and 132 BPM, locked: a big-beat anthem into a band strumming over its drums.
+  What separates them is how strongly the sound repeats with the beat (`beatgrid.drive`): 0.70 against 0.32.
+  The steps heard as wrong in the rock set were the set's biggest changes of it (into *Queenstown* 0.38,
+  *Never There* into *Can You Feel My Heart* 0.30, out of it 0.44); a tenth of all the sets' steps changed by
+  more than 0.3 (median 0.12). A change past 0.15 costs the walk 3 a unit (`drive_cost`), about a key clash
+  for *Queenstown*'s. Rebuilt so, 8 of 215 steps changed by more than 0.3 (median 0.09), but the rock set
+  still went *Dashboard* → *Queenstown* → *Be a Rebel* (0.73 → 0.33 → 0.90) 15 steps in: a cost reorders the
+  steps, and the walk takes a costly one where the better ones after it were refused. A change past 0.35
+  (`DRIVE_MAX`) is not a step at all now. Not yet heard: whether the sets walked this way flow better.
 - **A set's own choice of partner comes from measured locks.** 163 of 347 records had no measured partner in
   October because the check refused good pairs; a gap in the graph is more often the check than the records.
 

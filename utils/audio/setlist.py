@@ -23,6 +23,7 @@ import json
 import math
 import os
 import random
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -37,7 +38,7 @@ VERSION = 2
 #: edge from another method is not evidence, and neither is its absence.
 METHOD = 6
 # Playlist taste changes rebuild paths, not the expensive measured audio graph.
-SET_METHOD = 8
+SET_METHOD = 10
 MAX_SETS = 16
 #: A set runs about an hour: it is walked until it reaches SET_TARGET_S of
 #: played time, and one that cannot reach SET_MIN_S is not a set.
@@ -73,9 +74,20 @@ TEMPO_FREE = 0.025
 TEMPO_PER_PCT = 0.12
 FLIP_COST = 0.4
 BLEND_WEIGHT = 0.15
+#: A step's change of drive (`beatgrid.drive`, how strongly a record's sound
+#: repeats with its beat), past DRIVE_FREE, costs DRIVE_PER a unit. Two records
+#: can lock and be a vibe apart: a big-beat anthem at 0.70 into an indie band
+#: strumming at 0.32 keeps the kicks and loses the groove. A tenth of a set's
+#: steps changed by more than 0.3 when nothing weighed it. A change past
+#: DRIVE_MAX is not a step in a set at all: weighed only, the walk still took one
+#: where the better steps after it were refused.
+DRIVE_FREE = 0.15
+DRIVE_PER = 3.0
+DRIVE_MAX = 0.35
 #: Genre families a set is held to where it can be, first match wins.
 FAMILIES = (
-    ("Drum & Bass", ("drum & bass", "drum and bass", "dnb", "jungle", "breakbeat", "breaks", "big beat")),
+    ("Drum & Bass", ("drum & bass", "drum and bass", "drum 'n bass", "drum n bass", "dnb", "jungle", "breakbeat",
+                     "breaks", "big beat")),
     ("Techno & Trance", ("techno", "trance", "industrial", "ebm", "hardstyle", "acid")),
     ("House & Disco", ("house", "disco", "garage", "french touch")),
     ("Synthwave & New Wave", ("synthwave", "synthpop", "synth-pop", "new wave", "darkwave", "retrowave",
@@ -544,6 +556,9 @@ def build(crate: list, budget_s: Optional[float] = None,
             if not g["records"][p].get("seconds"):
                 from utils.audio import records as R
                 g["records"][p]["seconds"] = R.probe_seconds(p)
+            if "drive" not in g["records"][p]:
+                from utils.audio import beatgrid
+                g["records"][p]["drive"] = beatgrid.drive(p, live[p].bpm, g["records"][p].get("seconds"))
         valid = {p for p in live if g["records"].get(p, {}).get("sig")}
         rows = []
         for a_path, a_rec in live.items():
@@ -598,10 +613,22 @@ def build(crate: list, budget_s: Optional[float] = None,
 
 
 def family(rec) -> str:
+    """The family of music a record is in, by its genre. A remix's genre names
+    its song's music, and the remix is somebody's record of that song: it is in
+    the family its title's brackets name ("Afro House Edit"), else, made from
+    a song outside club music and rap, in none ("Electronic"), not its song's."""
     from utils.audio import library
-    if library.kinds(rec) == {"rock"}:
+    found = library.kinds(rec)
+    if found == {"rock"}:
         return ROCK
     g = (getattr(rec, "genre", "") or "").lower()
+    if library.remade(rec):
+        named = " ".join(re.findall(r"[\(\[]([^\)\]]*)[\)\]]", (getattr(rec, "title", "") or "").lower()))
+        for name, words in FAMILIES:
+            if any(re.search(rf"\b{re.escape(w)}\b", named) for w in words):
+                return name
+        if not found <= {"dance", "rap", "phonk"}:
+            return "Electronic"
     for name, words in FAMILIES:
         if any(w in g for w in words):
             return name
@@ -648,6 +675,37 @@ def build_profiles(live: dict, graph: Optional[dict] = None) -> dict:
 
 def _seconds(g: dict, path: str) -> float:
     return float((g.get("records", {}).get(path) or {}).get("seconds") or 0.0)
+
+
+def drive_jump(g: dict, a: str, b: str) -> float:
+    """How far the drive changes from record `a` to `b`; 0 where either's drive
+    is not measured."""
+    records = g.get("records", {})
+    da, db = ((records.get(p) or {}).get("drive") for p in (a, b))
+    if da is None or db is None:
+        return 0.0
+    return abs(float(da) - float(db))
+
+
+def drive_cost(g: dict, a: str, b: str) -> float:
+    """What the change of drive from record `a` to `b` costs a step; nothing
+    where either's drive is not measured."""
+    return round(DRIVE_PER * max(0.0, drive_jump(g, a, b) - DRIVE_FREE), 3)
+
+
+def ensure_drive(g: dict, live: dict) -> int:
+    """Measure the drive of each record in `g` that has none yet (background
+    planning only: `beatgrid.drive` decodes 100 s a record). Returns how many
+    were measured."""
+    from utils.audio import beatgrid
+    n = 0
+    for p, rec in live.items():
+        entry = g.get("records", {}).get(p)
+        if entry is None or "drive" in entry:
+            continue
+        entry["drive"] = beatgrid.drive(p, rec.bpm, entry.get("seconds"))
+        n += 1
+    return n
 
 
 def played_seconds(g: dict, path: list, live: dict) -> float:
@@ -788,8 +846,10 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
         sec = _seconds(g, p)
         return not secs_known or (sec >= 30.0 and sec <= MAX_SET_RECORD_S)
     # A lock says two beats agree, not that the records belong together: a pair
-    # that clashes (`library.clash`) is not a step in a set.
-    edges = {a: {b: e for b, e in nb.items() if eligible(b) and not library.clash(live[a], live[b])}
+    # that clashes (`library.clash`), or whose drive changes past DRIVE_MAX, is
+    # not a step in a set.
+    edges = {a: {b: e for b, e in nb.items() if eligible(b) and not library.clash(live[a], live[b])
+                 and not drive_jump(g, a, b) > DRIVE_MAX}
              for a, nb in g.get("edges", {}).items() if eligible(a)}
     fam = {p: family(live[p]) for p in live}
     used: dict = {}
@@ -842,6 +902,7 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
                 # still measured locks.
                 style = style_step(live[start], live[b])
                 flow, _ = flow_cost(live[cur], shifts[-1], live[b], edges[cur][b], key_sync)
+                flow += drive_cost(g, cur, b)
                 return (round(STYLE_WEIGHT * style - preference + flow, 3), rank[:-1], used.get(b, 0), rng.random())
             # Keep the whole ranked frontier. The bounded DFS below widens
             # from the best five to further candidates when preferred paths

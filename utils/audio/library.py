@@ -158,8 +158,11 @@ _GOES_WITH = {
 }
 #: A title that says somebody made the song over for the floor. "Radio edit",
 #: "extended mix" and "Taylor's version" are the song itself.
-_REMADE = re.compile(r"\b(?:remix|rmx|rework|refunk|remode|bootleg|mash-?up|flip|vip|re-?edit)\b|\bvs\b"
-                     r"|[\(\[][^\)\]]*\b(?:dnb|drum|house|techno|trance|phonk|synthwave|dubstep|disco|club|dub)\b[^\)\]]*[\)\]]")
+_REMADE = re.compile(r"\b(?:remix|rmx|rework|refunk|remode|bootleg|mash-?up|vip|re-?edit)\b|\bvs\b"
+                     r"|[\(\[][^\)\]]*\b(?:flip|dnb|drum|house|techno|trance|phonk|synthwave|dubstep|disco|club|dub)\b"
+                     r"[^\)\]]*[\)\]]")
+#: Two artists' records mixed into one, credited "A vs B".
+_VERSUS = re.compile(r"\bvs\.?(?:\s|$)")
 _MIXED_BY = re.compile(r"[\(\[]([^\)\]]*?)\s+(?:mix|edit)\b[^\)\]]*[\)\]]")
 _OWN_MIX = re.compile(r"\b(?:radio|single|album|original|extended|full|long|short|video|clean|explicit|stereo|mono|demo"
                       r"|rough|main|lp|12\"|7\")\b")
@@ -167,9 +170,12 @@ _OWN_MIX = re.compile(r"\b(?:radio|single|album|original|extended|full|long|shor
 
 @functools.lru_cache(maxsize=4096)
 def remade(rec: Record) -> bool:
-    """Whether a record is somebody's remix of a song, by its title."""
-    t = f"{rec.artist} - {rec.title}".lower()
-    if _REMADE.search(t):
+    """Whether a record is somebody's remix of a song, by its title, or a
+    mashup by its artist ("A vs B"). Only the title is read for the words of a
+    remix, as an artist's own name is not one; "flip" is one only in brackets,
+    where a producer's version is named."""
+    t = rec.title.lower()
+    if _REMADE.search(t) or _VERSUS.search(rec.artist.lower()):
         return True
     m = _MIXED_BY.search(t)
     return bool(m and m.group(1) and not _OWN_MIX.search(m.group(1)))

@@ -50,7 +50,7 @@ DEFAULT_BEATS = 64
 #: How a pair is planned and judged. A stored plan from another method is
 #: planned again: bump this with anything that changes what wins, or how the
 #: mixer that renders it sounds.
-METHOD = 3
+METHOD = 4
 #: The best this many places, by `judge`, are rendered and heard.
 AUDITION = 3
 #: Seconds of music a blend may leave unheard, of either record, before it
@@ -213,6 +213,38 @@ def candidates(a, b, mix_beats: int, out_semis: int = 0, in_semis: int = 0,
     return found
 
 
+#: What the bar the incoming's bassline comes in (`beatgrid.bass_entry`) is
+#: worth against the blend's bass swap, the halfway bar. A DJ phrases the mix
+#: so the new record's drop is the swap. Dropped in the ride it plays under the
+#: kill, unheard, and the swap then fades in a bassline already running; after
+#: the swap the low end is its kick alone until it comes.
+BASS_ON_SWAP = 0.4
+BASS_MISSED = -0.4
+
+
+def bass_landing(plan, b, beats: int) -> tuple[float, str]:
+    """(points, note) for where the incoming's bassline comes in against the
+    swap; (0, "") where it plays from the incoming's start, or no grid or
+    bass entry is known. Its drop under the kill costs only where a cue could
+    have put it on the swap: where it comes in before the swap bar, it can't."""
+    bass, grid = getattr(b, "bass_in", None), getattr(b, "grid", None)
+    if not bass or grid is None or not getattr(grid, "bar_known", False):
+        return 0.0, ""
+    # The incoming's own time at the drop, from its bar one, in its bars.
+    at_drop = plan.offset + (plan.drop - plan.start) * plan.ratio / (getattr(plan, "playback_rate", 1.0) or 1.0)
+    comes = bass - int(round((at_drop - grid.downbeat) / (4 * grid.beat)))
+    swap = beats // 8
+    if comes <= 0:
+        return 0.0, ""
+    if abs(comes - swap) <= 1:
+        return BASS_ON_SWAP, "its bassline drops on the swap"
+    if comes > swap:
+        return BASS_MISSED, "the swap hands over to its kick alone"
+    if bass >= swap - 1:
+        return BASS_MISSED, "its bassline drops under the kill"
+    return 0.0, ""
+
+
 def judge(plan, v, how: dict, a, b, mix_beats: int, out_map=None, in_map=None,
           semitones: int = 0) -> tuple[float, list]:
     """(points, reasons) for one locking place: more is better. Reasons are the
@@ -235,6 +267,10 @@ def judge(plan, v, how: dict, a, b, mix_beats: int, out_map=None, in_map=None,
     elif how.get("where") == "break":
         points += 0.3
         notes.append("swap into its last breakdown")
+    worth, said = bass_landing(plan, b, beats)
+    if said:
+        points += worth
+        notes.append(said)
     voices = None
     if out_map is not None or in_map is not None:
         try:

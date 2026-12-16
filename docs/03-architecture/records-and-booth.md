@@ -194,7 +194,14 @@ or a fixed warm-up/build/peak template. Candidate ranking sums, on one scale,
 this profile/context preference, the step away from the set's kind of music
 (`STYLE_WEIGHT`), and the step's flow (`setlist.flow_cost`): the key as key sync
 will play it (in key, in key after a semitone, clashing even then, unknown), the
-stretch past 2.5%, a jump to half or double time, and the measured blend length.
+stretch past 2.5%, a jump to half or double time, and the measured blend length;
+and the change of drive from one record to the next (`drive_cost`).
+`beatgrid.drive` is how strongly a record's sound repeats with its beat (the
+full-band spectral flux's autocorrelation one beat or two on, over five stretches
+of its middle, kept in the graph's records): about 0.7–0.9 for a programmed or
+tight four to the floor, 0.3–0.4 for a band strumming over its drums. A change past
+`DRIVE_FREE` (0.15) costs `DRIVE_PER` a unit; one past `DRIVE_MAX` (0.35) is not a
+step in a set at all, as a clash of kinds is not.
 The existing blend/key/style/agreement/artist/stretch ranking breaks ties. Ranked
 behind the preference instead, key and tempo decided almost nothing (half the
 saved sets' steps clashed in key; see the tried file). All candidates being ranked
@@ -237,9 +244,12 @@ it; the bot starts one when a set has blends not yet planned).
   phrases earlier, the incoming cued at each phrase. Every one that locks is kept.
 - **Judged** (`judge`): agreement and kicks together, the blend length asked for,
   how much of either record goes unheard (past eight seconds, a point each further
-  30 s), a swap at the outro or breakdown, and, where the records are separated,
-  `stems.arrange`'s reading: an old voice cut on the bar or a new one coming in on
-  it costs, melodies that agree earn.
+  30 s), a swap at the outro or breakdown, where the incoming's bassline comes in
+  against the bass swap (`bass_landing`: on the swap earns; dropped in the ride,
+  under the kill, where a cue could have put it on the swap, or after the swap, so
+  the low end is the incoming's kick alone, costs), and, where the records are
+  separated, `stems.arrange`'s reading: an old voice cut on the bar or a new one
+  coming in on it costs, melodies that agree earn.
 - **Heard** (`audition`): the best three are rendered through `Deck` and
   `CrossfadeSource`, replaying the plan exactly as the set will, with her hands,
   key sync and stems; a dip of more than 3 dB below the quieter record, a rise of
@@ -722,7 +732,10 @@ a mix that sounded wrong:
   that the records belong together: "Dashboard" (136 BPM, 9A) locked with BICEP and sat in two sets between
   dance records. `library.kinds` reads a record's genre as rock, new wave, pop, rap, phonk, dance, mellow or
   groove; `library.clash` is two records with no pair of kinds in `_GOES_WITH`; a remix by its title
-  (`remade`) is also dance. The set builder drops clashing edges, the live pick avoids them while anything
+  (`remade`, read from its title, never its artist's name) is also dance. A remix's genre is its song's,
+  so its family (`setlist.family`) is the one its title's brackets name, else, made from a song outside
+  club music and rap, "Electronic": a melodic-techno remix tagged with its song's electropop is not
+  the synthpop set's own. The set builder drops clashing edges, the live pick avoids them while anything
   else fits, and `score` takes 20 off. A record whose genre says nothing ("Electronic" alone is dance;
   "Music" is none) is held back from nothing, so the genres have to be right:
   `tools/maintenance/record_genres.py` finds them for the records the catalog could only call "Electronic"

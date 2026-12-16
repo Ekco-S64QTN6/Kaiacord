@@ -7,6 +7,7 @@ preferred the long ones: on 31 Oct a third of the hour sets' transitions were
 import random
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from utils.audio import library, mixcheck, setlist
@@ -434,6 +435,35 @@ def test_a_set_never_steps_from_a_band_to_a_club_record():
     assert sets and all(rock.path not in s for s in sets)
 
 
+@pytest.mark.parametrize("artist, title, remade", [
+    ("Lil Flip", "I Can Do Dat", False),
+    ("lil flip", "Lil Flip - (Freestyle) I Got 5 On It", False),
+    ("Someone", "Song (Somebody Flip)", True),
+    ("Pegboard Nerds", "Emoji VIP", True),
+    ("A vs B", "Song", True),
+    ("Someone", "Song (Robert Norton Remix)", True),
+    ("Someone", "Song (Explicit Album Version)", False),
+])
+def test_a_remix_is_read_from_the_title_not_the_artists_name(artist, title, remade):
+    from utils.audio import library
+    assert library.remade(_kind("Hip-Hop", title, artist)) is remade
+
+
+@pytest.mark.parametrize("genre, title, family", [
+    ("Electropop / Downtempo", "What Else Is There? (ARTBAT Remix)", "Electronic"),
+    ("Pop", "Lavender Haze (Robert Norton Remix)", "Electronic"),
+    ("Hip-Hop", "Paint The Town Red (MAATT Afro House Edit)", "House & Disco"),
+    ("Soundtrack", "Floating Museum (Old Skool Drum 'n Bass Remix)", "Drum & Bass"),
+    ("Hip-Hop", "Kutt Free (Remix)", "Hip-hop & Phonk"),
+    ("Techno", "Song (Somebody Remix)", "Techno & Trance"),
+    ("Electropop / Downtempo", "What Else Is There?", "Synthwave & New Wave"),
+])
+def test_a_remix_is_not_in_its_songs_family_of_music(genre, title, family):
+    """A melodic-techno remix tagged with its song's electropop walked a synthpop
+    set and stepped from it into a 1985 new-wave record."""
+    assert setlist.family(_kind(genre, title)) == family
+
+
 def test_a_bands_records_are_a_family_of_their_own():
     assert setlist.family(_kind("Indie Rock")) == setlist.ROCK
     assert setlist.family(_kind("Garage Rock")) == setlist.ROCK
@@ -535,6 +565,86 @@ def test_a_set_keeps_its_keys_and_tempo_over_a_slightly_better_phrase(monkeypatc
     sets = setlist.make_sets(g, live, random.Random(1))
     steps = [b for s in sets if live[s[0]].artist == "C" for b in s[1:]]
     assert steps and sum(live[b].artist == "C" for b in steps) > 0.8 * len(steps)
+
+
+def _drive_graph():
+    """From every record measured partners alike in key and tempo, one and two
+    records on: as driving (D), and a band strumming (S)."""
+    recs, edges = {}, {}
+    for i in range(N):
+        recs[f"/m/D{i}.mp3"] = Record(f"/m/D{i}.mp3", "D", f"D{i}", 128.0, "8A", "Rock")
+        recs[f"/m/S{i}.mp3"] = Record(f"/m/S{i}.mp3", "S", f"S{i}", 128.0, "8A", "Rock")
+    for i in range(N - 1):
+        for own in "DS":
+            edges[f"/m/{own}{i}.mp3"] = {f"/m/{o}{j}.mp3": {"beats": 64, "back": 0, "cue": 0, "agree": 16}
+                                         for o in "DS" for j in (i + 1, i + 2) if j < N}
+    records = {p: {"seconds": 420.0, "drive": 0.7 if r.artist == "D" else 0.32} for p, r in recs.items()}
+    return {"records": records, "edges": edges}, recs
+
+
+def test_a_set_keeps_its_drive_over_a_slightly_better_phrase(monkeypatch):
+    """Ready to Go into Queenstown: the kicks locked and the groove fell away."""
+    from utils.audio import musical_plan
+
+    def assess(a, b, *rest):
+        return musical_plan.MusicalAssessment(True, 0.1 if b.artist == "S" else 0.0, "neutral", "", None, None,
+                                              "unknown", False, False, {}, ())
+    monkeypatch.setattr(musical_plan, "assess_transition", assess)
+    g, live = _drive_graph()
+    sets = setlist.make_sets(g, live, random.Random(1))
+    steps = [(a, b) for s in sets for a, b in zip(s, s[1:])]
+    assert steps and sum(live[a].artist == live[b].artist for a, b in steps) > 0.8 * len(steps)
+
+
+def test_a_set_never_steps_across_a_change_of_drive_past_the_cap(monkeypatch):
+    """Dashboard into Queenstown into Be a Rebel: weighed only, the walk took
+    both where better steps after them were refused."""
+    from utils.audio import musical_plan
+
+    def assess(a, b, *rest):
+        return musical_plan.MusicalAssessment(True, 1.0 if b.artist != a.artist else 0.0, "neutral", "", None, None,
+                                              "unknown", False, False, {}, ())
+    monkeypatch.setattr(musical_plan, "assess_transition", assess)
+    g, live = _drive_graph()
+    assert setlist.drive_jump(g, "/m/D0.mp3", "/m/S1.mp3") > setlist.DRIVE_MAX
+    sets = setlist.make_sets(g, live, random.Random(1))
+    steps = [(a, b) for s in sets for a, b in zip(s, s[1:])]
+    assert steps and all(live[a].artist == live[b].artist for a, b in steps)
+
+
+def test_what_a_change_of_drive_costs_a_step():
+    g = {"records": {"/a": {"drive": 0.70}, "/b": {"drive": 0.32}, "/c": {"drive": 0.62}, "/d": {}}}
+    assert setlist.drive_cost(g, "/a", "/b") == pytest.approx(setlist.DRIVE_PER * (0.38 - setlist.DRIVE_FREE))
+    assert setlist.drive_cost(g, "/b", "/a") == setlist.drive_cost(g, "/a", "/b")
+    assert setlist.drive_cost(g, "/a", "/c") == 0.0                  # within DRIVE_FREE
+    assert setlist.drive_cost(g, "/a", "/d") == 0.0                  # not measured
+    assert setlist.drive_cost(g, "/a", "/nowhere") == 0.0
+
+
+@pytest.mark.parametrize("bpm", [90.0, 128.0, 137.0])
+def test_a_steady_beat_drives_and_a_loose_one_does_not(bpm):
+    """The same kicks, on the beat and at random: a beat that is not a whole
+    number of frames still reads as repeating."""
+    from utils.audio import beatgrid
+    rate = 22050
+    rng = np.random.default_rng(1)
+    t = np.arange(int(rate * 20)) / rate
+    k = np.arange(int(0.25 * rate)) / rate
+    kick = np.sin(2 * np.pi * (50 + 80 * np.exp(-k * 30)) * k) * np.exp(-k * 12)
+
+    def track(times):
+        x = np.zeros_like(t)
+        for at in times:
+            i = int(at * rate)
+            n = len(x[i:i + len(kick)])
+            x[i:i + n] += kick[:n] * 0.8
+        return (x + 0.02 * rng.standard_normal(len(t))).astype(np.float32)
+    beat = 60.0 / bpm
+    hits = int(19.9 / beat)
+    steady = beatgrid.drive_of(track([j * beat for j in range(hits)]), bpm)
+    loose = beatgrid.drive_of(track(np.sort(rng.uniform(0, 19.9, size=hits))), bpm)
+    assert steady > 0.7 and loose < 0.2
+    assert beatgrid.drive_of(np.zeros(100, np.float32), bpm) is None
 
 
 def test_without_the_flow_cost_the_better_phrase_wins(monkeypatch):
