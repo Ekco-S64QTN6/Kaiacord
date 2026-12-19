@@ -20,6 +20,7 @@ What stays here is what is particular to starting a conversation:
 
 import asyncio
 from difflib import SequenceMatcher
+import hashlib
 import json
 import re
 import os
@@ -49,7 +50,8 @@ AROUND_DAYS = 14
 DIVERSITY_LOG_PATH = os.path.join("memory", "proactive_topics.json")
 MAX_DIVERSITY_HISTORY = 10
 MAX_SAME_SOURCE_IN_WINDOW = 3  # No source type more than 3× in last 10
-MAX_RECENT_MESSAGES = 50
+#: Openers kept, about two weeks of them: what `was_content_broadcast` can look back on.
+MAX_RECENT_MESSAGES = 300
 OPENER_DEDUPE_WINDOW_SECONDS = 60 * 60
 OPENER_DEDUPE_SIMILARITY = 0.88
 
@@ -103,6 +105,11 @@ SOURCE_WEIGHTS = {
     "mood_reflection": 8,        # Mood-driven idle thought (deprioritized)
     "own_experience": 12,        # Something she really did (kaia_day)
 }
+
+
+def _anchor_content_id(anchor: dict) -> str:
+    """What a stored memory is called in the diversity log, by its own words."""
+    return f"anchor:{hashlib.sha1(str(anchor.get('anchor_text', '')).encode()).hexdigest()[:10]}"
 
 
 def build_digest_content_id(timestamp) -> str:
@@ -719,7 +726,8 @@ class ProactiveEngine:
     def _get_anchor_callback(self, bot_state=None) -> Optional[Tuple[str, str]]:
         """Something that happened with someone who is around, or an old thought of
         her own, evenly. Never what a dream made of a person: said out loud, that
-        is talking about them behind their back."""
+        is talking about them behind their back. Nor one she has brought up
+        already: there are few of them, and a memory told twice in a week is a loop."""
         try:
             anchors_path = Path("memory") / "anchors.json"
             if not anchors_path.exists():
@@ -734,11 +742,13 @@ class ProactiveEngine:
                         and is_around(bot_state, a['user_name'], a.get('user_id'))]
             thoughts = [a for a in anchors if not a.get('user_name')
                         and not names_nothing(a.get('anchor_text', ''))]
-            either = [pool for pool in (happened, thoughts) if pool]
+            fresh = [[(cid, a) for a in pool for cid in [_anchor_content_id(a)] if not self.was_content_broadcast(cid)]
+                     for pool in (happened, thoughts)]
+            either = [pool for pool in fresh if pool]
             if not either:
                 return None
 
-            anchor = secrets.choice(secrets.choice(either))
+            content_id, anchor = secrets.choice(secrets.choice(either))
             theme = anchor.get('theme', '')
             text = anchor.get('anchor_text', '')
             user_name = anchor.get('user_name')
@@ -758,7 +768,7 @@ class ProactiveEngine:
                     f"You once thought this about '{theme}': \"{excerpt(text, 500)}\". "
                     f"Say the thought again in other words, like it just came back to you."
                 )
-            return (context, "anchor_callback", "", user_name)
+            return (context, "anchor_callback", content_id, user_name)
         except Exception as e:
             log_debug(f"Anchor callback source failed (non-fatal): {e}")
         return None

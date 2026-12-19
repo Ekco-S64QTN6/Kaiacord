@@ -271,3 +271,23 @@ def test_an_opener_recalls_what_happened_or_a_thought_not_a_dreams_view_of_someo
     assert len(said) == 2
     assert any("a concert" in s and "3 days ago with Jimjam" in s for s in said)
     assert any("strange comfort" in s for s in said)
+
+
+def test_a_memory_she_has_brought_up_is_not_brought_up_again(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from utils.core import kaia_proactive as kp
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "memory").mkdir()
+    monkeypatch.setattr(kp, "DIVERSITY_LOG_PATH", str(tmp_path / "memory" / "proactive_topics.json"))
+    thoughts = [{"theme": f"t{i}", "anchor_text": f"there's a strange comfort in order number {i}."} for i in range(4)]
+    (tmp_path / "memory" / "anchors.json").write_text(json.dumps(thoughts))
+    engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
+    told = []
+    for _ in thoughts:
+        context, source, content_id, _who = engine._get_anchor_callback(SimpleNamespace())
+        told.append(context)
+        engine.record_broadcast_sent("said in other words", 1, source, content_id=content_id, proactive=True)
+        for n in range(60):                             # three days of other openers
+            engine.record_broadcast_sent(f"something else {n}", 1, "knowledge", proactive=True)
+    assert len(set(told)) == 4
+    assert engine._get_anchor_callback(SimpleNamespace()) is None       # nothing new to bring up

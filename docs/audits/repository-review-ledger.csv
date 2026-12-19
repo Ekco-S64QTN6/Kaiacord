@@ -306,7 +306,7 @@ tools/tests/unit/test_logger_flush_at_exit.py,58b62041a96f9a85764d3c1fb8a4ccae3a
 tools/tests/unit/test_maintenance_tool_writes.py,1c94752521f4ecf55cf105e7c0e0db3e44a218c0,4639,test,medium,not_reviewed,,,
 tools/tests/unit/test_mandelbrot_viewport.py,ed70282cbc067c19645e308451d159b95afd20f0,7562,test,medium,not_reviewed,,,
 tools/tests/unit/test_mem_probe.py,3a43d6644e5395d27d0378981728c939758aa162,1721,test,medium,not_reviewed,,,
-tools/tests/unit/test_memory_anchors.py,935416fcb1557196790304f41f85e0badc4bd45b,13245,test,medium,not_reviewed,,,
+tools/tests/unit/test_memory_anchors.py,6e2a9bcbe583b60551f2c081ec31d28ae978208b,14420,test,medium,not_reviewed,,,
 tools/tests/unit/test_memory_layer_regressions.py,f7d89d5f6b555fd8adb28a78deaa12253f739ec6,15581,test,medium,not_reviewed,,,
 tools/tests/unit/test_message_chunking.py,babb4c2f69706d9503066f210f2f5351e6b321f0,2035,test,medium,not_reviewed,,,
 tools/tests/unit/test_migrate_record_identity.py,845f4b359b158dcb7268213dd943b9258fee404d,3272,test,medium,not_reviewed,,,
@@ -650,7 +650,7 @@ utils/core/kaia_monologue.py,1ddf0d96a2d685fae2c3fa1d5d61f878eb4b396e,15857,runt
 utils/core/kaia_mood.py,5ef12b091161232bac43642dd4c9c0bbbfddc39d,15765,runtime_python,high,not_reviewed,,,
 utils/core/kaia_notes.py,a5a2884b7d05626f9983d21d7d3fd8f8debac551,9096,runtime_python,high,not_reviewed,,,
 utils/core/kaia_presence.py,f8726f1933388305e02bed2bc4eddc423ca217f0,12506,runtime_python,high,not_reviewed,,,
-utils/core/kaia_proactive.py,8ab180dd1bd801d1d7963b14e1d2be0ead1f33e5,73648,runtime_python,high,not_reviewed,,,
+utils/core/kaia_proactive.py,993fb2038ea19c2357c8600221b257b90c3ea8a9,74271,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag.py,8e486d386e7f488d976b50442d292ae35d63f872,14308,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag_indexer.py,1a68fc776804abd0c437dec3dc9f0eba81eb04de,86440,runtime_python,high,not_reviewed,,,"Only manifest persistence/recovery call sites have been examined; the full 1,689-line module has not yet been reviewed. Keep not_reviewed until the remaining functions are read."
 utils/core/kaia_rag_persistence.py,03bf8987b3262a0f4ea88cb9417370d7cf530a45,23170,runtime_python,high,not_reviewed,,,#486
