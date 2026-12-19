@@ -125,6 +125,19 @@ async def send_kaia_response(channel, text, use_code_block=False) -> bool:
             log_error(f"Failed to send Discord message payload (len={len(chunk)}): {e}")
     return sent > 0
 
+#: Discord's ids are timestamps shifted 22 bits, so every real one is above this.
+#: A conversation elsewhere is filed under a crc32, which never is.
+_LARGEST_CRC32 = 2 ** 32
+
+
+def is_discord_channel_id(channel_id) -> bool:
+    """Whether channel memory filed under this id was said on Discord."""
+    try:
+        return int(channel_id) >= _LARGEST_CRC32
+    except (TypeError, ValueError):
+        return False
+
+
 # ─────────────────────────────────────────────
 # MOCKING INFRASTRUCTURE
 # Centralized mocks for external platforms

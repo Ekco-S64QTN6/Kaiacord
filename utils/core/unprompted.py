@@ -328,6 +328,56 @@ def cross_posts_x(source: str) -> bool:
     return cfg.get(f"unprompted.x.{source}", False) is True
 
 
+#: Openers that start from something a person said in the server.
+FROM_THE_SERVER = frozenset({"conversation_followup", "personal_memory", "overheard", "private_thought", "absence"})
+
+
+def names_in(text: str, bot_state=None) -> list:
+    """The people from the server this text names. Reads the log folders and the
+    name list: off the event loop."""
+    from pathlib import Path
+    from utils.core import pronouns
+    from utils.social.social_response_generator import known_names
+    logs = Path(__file__).resolve().parents[2] / "knowledge_base" / "user_logs"
+    names = set(known_names(logs)) if logs.is_dir() else set()
+    for uid, rel in dict(getattr(bot_state, "relationships", None) or {}).items():
+        if not str(uid).startswith("social_") and isinstance(rel, dict):
+            names |= {w for w in str(rel.get("display_name") or "").split() if len(w) >= 4}
+    names |= {w for n in pronouns.known() for w in n.split() if len(w) >= 4}
+    return [n for n in sorted(names, key=lambda n: (-len(n), n)) if n.lower() != "kaia" and _has_name(text, n)]
+
+
+def _has_name(text: str, name: str) -> bool:
+    return bool(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text or "", re.IGNORECASE))
+
+
+def without_server_names(reply: str, said_to_her: str, bot_state=None) -> str:
+    """A reply to a stranger without the people they never mentioned. The
+    sentence goes; a reply that was nothing else says "a friend" instead."""
+    names = [n for n in names_in(reply, bot_state) if not _has_name(said_to_her, n)]
+    if not names:
+        return reply
+    kept = " ".join(s for s in re.split(r"(?<=[.!?…])\s+", reply) if not any(_has_name(s, n) for n in names)).strip()
+    if len(kept.split()) >= 4:
+        return kept
+    for name in names:
+        reply = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "a friend", reply, flags=re.IGNORECASE)
+    return reply
+
+
+def keep_in_server(body: str, trigger: str = "", bot_state=None) -> str:
+    """Why a post stays off her public feeds, or "". What people say in the
+    server is said to the server: a post that names one of them, or that starts
+    from something they said, is not for strangers. If the check itself fails,
+    the post stays home."""
+    if (trigger or "").lower() in FROM_THE_SERVER:
+        return "it starts from something said in the server"
+    try:
+        return "it names someone from the server" if names_in(body, bot_state) else ""
+    except Exception as e:
+        return f"the check for names failed ({type(e).__name__})"
+
+
 def within_hours(now: Optional[datetime] = None) -> bool:
     """Inside the posting window — or is the window switched off?"""
     if not setting("respect_quiet_hours"):
@@ -666,7 +716,11 @@ async def speak(ctx, channel, source: str, text: str = "", *,
         except Exception as e:
             log_debug(f"[unprompted] channel memory not updated: {e}")
 
-    bluesky = None
+    bluesky, kept = None, ""
+    if cross_post and (cross_posts(source) or cross_posts_x(source)):
+        import asyncio
+        kept = await asyncio.to_thread(keep_in_server, body, trigger, bot_state)
+        cross_post = not kept
     if cross_post and cross_posts(source):
         try:
             if posts and len(posts) > 1:
@@ -694,6 +748,7 @@ async def speak(ctx, channel, source: str, text: str = "", *,
             desire_engine.satisfy("creative", 0.25)    # a quip is a small thing made
         except Exception as e:
             log_debug(f"[unprompted] creative need not discharged: {e}")
-    where = "" if bluesky is None else (" + Bluesky" if bluesky else " (Bluesky failed)")
+    where = f" (kept off her public feeds: {kept})" if kept else "" if bluesky is None \
+        else (" + Bluesky" if bluesky else " (Bluesky failed)")
     log_success(f"[unprompted] {source} posted as {label or '(no label)'}{where}: {body[:70]}")
     return Spoken(True, label=label, bluesky=bluesky)

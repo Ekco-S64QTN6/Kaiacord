@@ -35,11 +35,15 @@ from utils.infrastructure.logging.kaia_logger import (
     log_debug, log_info, log_warning, log_success,
 )
 from utils.core.sanitizer import excerpt, user_authored_text
+from utils.infrastructure.system.messaging import is_discord_channel_id
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 # The daily limit, the gap and the posting hours are the shared unprompted
 # allowance's — see utils/core/unprompted.py and `unprompted:` in config.
 ABSENCE_THRESHOLD_DAYS = 3  # User must be gone this long to trigger
+#: Somebody not seen for this long is not brought up in front of everyone else:
+#: to half the channel it is gossip about a name they don't know.
+AROUND_DAYS = 14
 
 # ── Diversity Constants ─────────────────────────────────────────────
 DIVERSITY_LOG_PATH = os.path.join("memory", "proactive_topics.json")
@@ -142,6 +146,21 @@ def mark_digest_broadcast(content_id: str) -> None:
         write_atomic(digest_path, json.dumps(history, indent=4))
     except Exception as e:
         log_debug(f"Marking digest as broadcast failed (non-fatal): {e}")
+
+
+def is_around(bot_state, name: str = "", user_id=None, now: Optional[float] = None) -> bool:
+    """Whether a person has spoken or posted in the last `AROUND_DAYS`. Someone
+    she has no record of is not around; with no record at all, nobody is judged."""
+    people = getattr(bot_state, "relationships", None)
+    if not isinstance(people, dict) or not people:
+        return True
+    rel = people.get(str(user_id)) if user_id else None
+    if rel is None and name:
+        rel = next((r for r in people.values() if _same_person(r.get("display_name", ""), name)), None)
+    if not isinstance(rel, dict):
+        return False
+    seen = max(float(rel.get("last_seen") or 0), float(rel.get("last_posted") or 0))
+    return (time.time() if now is None else now) - seen <= AROUND_DAYS * 86400
 
 
 def _same_person(a: str, b: str) -> bool:
@@ -389,7 +408,7 @@ class ProactiveEngine:
             log_debug(f"Absence trigger check failed (non-fatal): {e}")
         return None
 
-    def _get_personal_memory(self) -> Optional[Tuple[str, str]]:
+    def _get_personal_memory(self, bot_state=None) -> Optional[Tuple[str, str]]:
         """Pull a snippet from a recent user interaction log, biased toward
         more recent files.
 
@@ -410,6 +429,8 @@ class ProactiveEngine:
                 # People she has talked with here: not social feeds or her own
                 # channel log.
                 if user_dir.name.startswith(('social_', 'Kaia-')):
+                    continue
+                if not is_around(bot_state, user_id=user_dir.name.rsplit('_', 1)[-1], now=now):
                     continue
                 for log_file in user_dir.glob("interactions_*.md"):
                     try:
@@ -619,7 +640,7 @@ class ProactiveEngine:
 
     _ECHO_TYPES = frozenset({'belief_revised', 'belief_formed', 'relationship_insight', 'identity_shift'})
 
-    def _get_dream_echo(self) -> Optional[Tuple[str, str]]:
+    def _get_dream_echo(self, bot_state=None) -> Optional[Tuple[str, str]]:
         """Pull a recent growth event (any type) for dream-inspired musing."""
         try:
             growth_path = Path(telemetry_path("memory/growth_log.jsonl"))
@@ -645,6 +666,9 @@ class ProactiveEngine:
                     # Within the last week, and of a kind worded below: picked
                     # at random from every type, a set or a dream returned nothing.
                     if age < 7 * 86400 and evt.get('type') in self._ECHO_TYPES:
+                        if evt.get('type') == 'relationship_insight' \
+                                and not is_around(bot_state, evt.get('user', ''), evt.get('user_id')):
+                            continue
                         recent_events.append(evt)
                 except Exception:
                     continue
@@ -692,7 +716,7 @@ class ProactiveEngine:
             log_debug(f"Dream echo source failed (non-fatal): {e}")
         return None
 
-    def _get_anchor_callback(self) -> Optional[Tuple[str, str]]:
+    def _get_anchor_callback(self, bot_state=None) -> Optional[Tuple[str, str]]:
         """Pick a random episodic memory anchor for a callback."""
         try:
             anchors_path = Path("memory") / "anchors.json"
@@ -702,6 +726,9 @@ class ProactiveEngine:
             with open(anchors_path, 'r', encoding='utf-8') as f:
                 anchors = json.load(f)
 
+            anchors = [a for a in anchors or [] if isinstance(a, dict)
+                       and (not a.get('user_name')
+                            or is_around(bot_state, a['user_name'], a.get('user_id')))]
             if not anchors:
                 return None
 
@@ -811,14 +838,14 @@ class ProactiveEngine:
             # Collect substantive user messages across all channels
             substantive_msgs = []
             for ch_id, mem in bot_state.all_channel_memory_snapshot().items():
+                # Board, feed and stream conversations share channel_memory with
+                # Discord's, and a stranger from one means nothing to the server.
+                # The id tells them apart; a turn saved without `external` exists.
+                if not is_discord_channel_id(ch_id):
+                    continue
                 for msg in mem:
                     if msg.get('role') != 'user':
                         continue
-                    # Board and feed conversations are seeded into channel_memory
-                    # in the same shape as Discord turns and tagged `external`.
-                    # Without this filter an opener in Discord could follow up
-                    # a stranger nobody in the server has heard of, the leak
-                    # `kaia_monologue` guards against too.
                     if msg.get('external'):
                         continue
                     # A DM turn lives in channel memory marked private; an opener
@@ -990,13 +1017,13 @@ class ProactiveEngine:
         # Each source function returns (context, category) or None
         source_fns = [
             ("conversation_followup", lambda: self._get_conversation_followup(bot_state)),
-            ("personal_memory", self._get_personal_memory),
+            ("personal_memory", lambda: self._get_personal_memory(bot_state)),
             ("belief_musing", self._get_belief_musing),
             ("mood_reflection", self._get_mood_reflection),
             ("knowledge", lambda: self._get_knowledge_source(bot_state)),
-            ("dream_echo", self._get_dream_echo),
+            ("dream_echo", lambda: self._get_dream_echo(bot_state)),
             ("private_thought", lambda: self._get_private_thought(bot_state)),
-            ("anchor_callback", self._get_anchor_callback),
+            ("anchor_callback", lambda: self._get_anchor_callback(bot_state)),
             ("own_experience", self._get_own_experience),
             ("overheard", self._get_overheard_digest),
         ]

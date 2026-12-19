@@ -2967,9 +2967,12 @@ class MessageProcessor:
                 # four ellipses or five dashes from channel memory and the user
                 # log, and the user's own message with it; its pattern could not
                 # see a lone "…", and the collapsers before it leave fewer anyway.
-                # A DM's turns are marked private so nothing that reads across
-                # channels (the monologue) carries them into public.
-                _mark = {"private": True} if getattr(ctx, "is_dm", False) else {}
+                # A DM's turns are marked private, and a conversation on another
+                # platform external, so nothing that reads across channels (the
+                # monologue, an opener) carries either into the server.
+                _mark: dict = {"private": True} if getattr(ctx, "is_dm", False) else {}
+                if ctx.is_social:
+                    _mark["external"] = str(getattr(ctx.message, "platform", "") or "elsewhere")
                 self.bot_state.append_channel_turns(ctx.channel_id, [
                     {"role": "user", "content": user_msg_with_author, "timestamp": time.time(), **_mark},
                     {"role": "assistant", "content": bot_response, "timestamp": time.time(), **_mark},

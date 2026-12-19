@@ -151,8 +151,9 @@ unprompted:
   # true = nothing posts outside quiet_hour_start..quiet_hour_end (local).
   respect_quiet_hours: false
 
-  # Also posted to her Bluesky feed. Observations and proactive openers often
-  # name or quote people from the server. Check-ins to a person never go.
+  # Also posted to her Bluesky feed. A post that names someone from the server,
+  # or starts from something said there, stays on Discord whatever is set here.
+  # Check-ins to a person never go.
   bluesky:
     proactive: true
     quip: true

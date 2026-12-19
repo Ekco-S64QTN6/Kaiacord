@@ -109,7 +109,9 @@ rather than being dropped.
 
 Each post carries a short label that fits it (*Unspooling* when she revisits
 an earlier view, *Down the rabbit hole* for something she read), and you choose which kinds also
-go to her Bluesky feed.
+go to her Bluesky feed. A post that names someone from the server, or starts from something said
+there, stays in the server whatever you choose. Nor does it go the other way: an opener never takes
+up what a stranger said to her on Bluesky or Twitch, or somebody who hasn't been around for two weeks.
 
 A dream or a passing thought about someone can become how she opens a
 conversation with them (once a day at most, and only while they're around), and says who it is for.

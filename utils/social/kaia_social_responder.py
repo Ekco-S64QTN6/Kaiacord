@@ -169,7 +169,20 @@ async def _generate_response(mention_text: str, author_name: str, platform: str,
         
         if response:
             response = BotSpeakFilter.harden(response)
-            
+
+        # A stranger is not told about the people she talks to elsewhere.
+        if response:
+            from utils.core import unprompted
+            heard = " ".join(t for t in (author_name, mention_text, parent_text, root_text) if t)
+            try:
+                settled = await asyncio.to_thread(unprompted.without_server_names, response, heard)
+            except Exception as e:
+                log_warning(f"Reply to @{author_name} held: the check for server names failed ({type(e).__name__}).")
+                return None
+            if settled != response:
+                log_info(f"[social] someone from the server left out of the reply to @{author_name}.")
+                response = settled
+
         # Enforce char limit strictly for social (Try cutting at sentence end first)
         if response and len(response) > char_limit:
             # Try to cut at the last sentence end (., !, ?) within the limit

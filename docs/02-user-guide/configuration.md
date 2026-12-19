@@ -17,7 +17,7 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 | `unprompted.max_per_day` / `min_interval_minutes` | `8` / `90` | Daily posts across every source / each source's own gap. |
 | `unprompted.shared_gap_minutes` | `10` | Spacing between any two posts; a post held by it queues. |
 | `unprompted.per_source.<source>` | — | Per-source `min_interval_minutes` and `max_per_day`. |
-| `unprompted.bluesky.<name>` | `quip` only | Which kinds are also posted to Bluesky. |
+| `unprompted.bluesky.<name>` | `quip` only | Which kinds are also posted to Bluesky. A post that names someone from the server, or starts from something said there, stays on Discord whatever is set. |
 | `unprompted.letter_weekday` / `letter_time` | `6` / `11:00` | Her weekly letter: the day (0 = Monday, 6 = Sunday) and the hour it is first tried, for three hours, once a week. |
 | `mood.events` | empty | How far each thing that happens to her (a set, a piece, a vote, someone back after a week, something she looked up…) moves her mood; a kind left out keeps its default from `kaia_feelings.py`. |
 | `dream_mode.read_a_book` | `true` | She reads one book at a time, two passages a night, in order; her place is in `memory/reading.json`. |

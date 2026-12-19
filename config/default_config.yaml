@@ -381,9 +381,9 @@ unprompted:
   quiet_hour_end: 22
 
   # Which sources are also posted to her Bluesky feed (bluesky.enabled must be
-  # on too). Observations and proactive openers often name or quote people from
-  # the server; turning them on puts that on a public feed. A "haven't seen you
-  # in a while" check-in to a person is never cross-posted.
+  # on too). Whatever is set here, a post that names someone from the server, or
+  # starts from something said there, stays on Discord, and so does a "haven't
+  # seen you in a while" check-in to a person.
   bluesky:
     proactive: false
     quip: true

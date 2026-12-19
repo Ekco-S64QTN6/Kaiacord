@@ -101,11 +101,16 @@ never from anyone else's words, and is written for people who have seen none of 
 retrieves holds nobody's chat lines or profile, and it is written by the chat model, not the
 replies model.
 
+What people say in the server stays there. A post that names one of them, or an opener that starts
+from something they said, is posted in Discord only, whichever platforms are enabled; the log line
+for the post says why.
+
 ### Mention replies
 At the configured polling interval, Kaia checks for mentions on both platforms. When found:
 1. Fetches the mention text and thread context (parent/root posts)
 2. Generates a response using her full AI persona pipeline (RAG, memory, persona), on the replies model (`models.replies`)
-3. Replies in-thread
+3. Leaves out anyone from the server the mention didn't name
+4. Replies in-thread
 
 ### Thread safety
 - **Per-user cap:** at most 5 replies to one person in a thread (`MAX_THREAD_REPLIES`), so two

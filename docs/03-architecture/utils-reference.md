@@ -66,7 +66,7 @@ shows how they fit together.
 | `kaia_home.py` | Her apartment kept straight: the section of `knowledge_base/kaia_home.md` (the tank, Pixel, the sign, the coffee, the desk, the bar) a message mentions goes beside it as a note |
 | `kaia_monologue.py` | Private thought stream: channel observations, and about one in three about her own life: her day (`kaia_day`), what is coming up, then a change in what she's been into (`kaia_lately`) |
 | `kaia_proactive.py` | Autonomous conversation initiation (10-source trigger engine, gated by `kaia_desires`); opener deduplication uses the first 16 punctuation-normalized lexical words over a one-hour, channel-aware window |
-| `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post) |
+| `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post). `keep_in_server` holds a post back from the public feeds when it names someone from the server or starts from something said there; `without_server_names` does the same for a reply to a stranger |
 | `kaia_presence.py` | Mood-aware Discord status driven by emotional arc |
 | `kaia_webcam.py` | Her webcam: one picture of the room, looked at through her own pipeline; the occasional glance posted in words, skipped when the room is dark or unchanged |
 | `memory_anchors.py` | Dream-extracted thematic anchors and nightly episodes (100-cap) for cross-session callbacks; recalled ones kept as they age, faded ones offered as fragments |
