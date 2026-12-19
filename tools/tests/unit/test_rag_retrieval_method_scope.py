@@ -40,6 +40,12 @@ class _QueryBM25:
             return [(self.keyword, 1.0)]
         return [(self.keyword, 1.0), (self.general, 0.9)]
 
+    def rare_words(self, query):
+        return frozenset()
+
+    def on_topic(self, query, node):
+        return True
+
 
 def _scored(results):
     """Mirror the metadata hand-off performed by _score_and_filter_nodes()."""

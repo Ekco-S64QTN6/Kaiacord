@@ -364,10 +364,10 @@ def test_padding_is_dropped_on_an_ordinary_turn():
 
 
 def test_a_question_keeps_the_nearest_two():
-    from utils.core.kaia_rag_query import VECTOR_ONLY_ON_A_QUESTION, without_padding
+    from utils.core.kaia_rag_query import NEAREST_ON_A_QUESTION, without_padding
     nodes = [_node("bm25", score=1.2)] + [_node("vector") for _ in range(5)]
     kept = without_padding(nodes, "what is the answer to everything?")
-    assert len(kept) == 1 + VECTOR_ONLY_ON_A_QUESTION
+    assert len(kept) == 1 + NEAREST_ON_A_QUESTION
 
 
 def _keyword_only(on_topic, **extra):
@@ -382,6 +382,23 @@ def test_the_best_of_a_bad_keyword_match_is_padding():
     assert without_padding([answers, chance], "do you know what a hiplet is?") == [answers]
     assert without_padding([answers, chance], "kaia what is a hiplet") == [answers], "a question without its mark"
     assert without_padding([answers, chance], "negative, it appears to be a controlled access point") == []
+
+
+def test_found_by_both_searches_is_padding_too_when_it_is_about_something_else():
+    from utils.core.kaia_rag_query import NEAREST_ON_A_QUESTION, without_padding
+    chance, about = _node("hybrid", score=1.2), _node("hybrid", score=0.9)
+    chance["metadata"]["_on_topic"], about["metadata"]["_on_topic"] = False, True
+    assert without_padding([chance, about], "my cat knocked my coffee all over my keyboard") == [about]
+    assert len(without_padding([chance] * 5, "does coffee kill a keyboard?")) == NEAREST_ON_A_QUESTION
+
+
+def test_one_common_word_of_a_title_does_not_name_the_document():
+    from llama_index.core.schema import TextNode
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever
+    nodes = [TextNode(text=f"the stats were up again, entry {i}") for i in range(200)]
+    bm25 = SimpleBM25Retriever(nodes + [TextNode(text="neuromancer opens under a dead sky")])
+    bm25.retrieve("warm", top_k=1)
+    assert bm25.rare_words("your stats, and neuromancer again") == {"neuromancer"}
 
 
 def test_a_document_the_turn_names_is_never_padding():

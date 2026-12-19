@@ -213,14 +213,13 @@ def _whole_document(chunks, query_words, path) -> List[Dict[str, Any]]:
             for text, meta in selected]
 
 
-#: A document only one of the two searches found. Every chunk scores 0.8 or better on
-#: cosine alone, and the best keyword hit ranks first however little it matched, so the
-#: slots left over from a top-k were filled with whatever was nearest: "how many e's are
-#: in strawberry" brought supermarket hacks and Brave New World, "yes." the Hitchhiker's
-#: Guide.
+#: Every chunk scores 0.8 or better on cosine alone, and the best keyword hit ranks first
+#: however little it matched, so a top-k is always full: "yes." brought the Hitchhiker's
+#: Guide. Found by both searches says no more than that: a cat and a keyboard brought a
+#: novel. What was found has to be about the message (`SimpleBM25Retriever.on_topic`).
 #: A question may still get the nearest two by meaning, since it may be asking in other
 #: words than the document's, and (asked with or without its mark) a keyword hit on its topic.
-VECTOR_ONLY_ON_A_QUESTION = 2
+NEAREST_ON_A_QUESTION = 2
 _QUESTION = re.compile(
     r"\?|^\W*(?:(?:hey|hi|so|and|ok|okay)\W+)?(?:kaia\W+)?(?:who|whose|what|when|where|which|why|how|tell\s+me|talk\s+(?:to\s+me\s+)?about|"
     r"explain|describe|define)\b", re.I)
@@ -230,24 +229,26 @@ def without_padding(nodes: List[Dict[str, Any]], query: str, strategy=None) -> L
     """`nodes` without the documents that are only there to fill the top-k, on an
     ordinary turn. Needs a keyword hit somewhere to know keyword search is running;
     a turn with none is left as it is, and so is any turn asking for a document. A
-    document the turn's own words name ("named") is never padding."""
+    document the turn's own words name ("named": two words of its title, or a rare one;
+    "stats" names nothing) is never padding."""
     if strategy not in (None, "", "GENERAL", "CONVERSATIONAL"):
         return nodes
     methods = [(n.get("metadata") or {}).get("retrieval_method") for n in nodes]
     if not any(m in ("hybrid", "bm25") for m in methods):
         return nodes
     asks = bool(_QUESTION.search(query))
-    allowed = VECTOR_ONLY_ON_A_QUESTION if "?" in query else 0
+    allowed = NEAREST_ON_A_QUESTION if "?" in query else 0
     kept = []
     for node, method in zip(nodes, methods):
         meta = node.get("metadata") or {}
         if meta.get("source_type") == "general_knowledge" and not node.get("named"):
-            if method == "vector":
+            about = method != "vector" and meta.get("_on_topic", True)
+            if method == "bm25" and not (asks and about):
+                continue
+            if not about:
                 if allowed <= 0:
                     continue
                 allowed -= 1
-            elif method == "bm25" and not (asks and meta.get("_on_topic", True)):
-                continue
         kept.append(node)
     return kept
 
@@ -1230,7 +1231,7 @@ class RAGQueryMixin:
             metadata["retrieval_method"] = retrieval_method
             
             scored_nodes.append({"content": content, "metadata": metadata, "label": label,
-                                 "score": final_score, "own_line": own_line, "named": bool(path_boost),
+                                 "score": final_score, "own_line": own_line, "named": len(word_overlap) >= 2 or bool(word_overlap & (metadata.get("_rare") or frozenset())),
                                  "node_id": getattr(node, 'node_id', None) or getattr(node, 'id_', None)})
 
         scored_nodes.sort(key=lambda x: x["score"], reverse=True)
@@ -1245,6 +1246,7 @@ class RAGQueryMixin:
         for n in top_results:
             n.pop("named", None)
             n["metadata"].pop("_on_topic", None)
+            n["metadata"].pop("_rare", None)
         if top_results:
             avg_score = sum(n["score"] for n in top_results) / len(top_results)
             # Normalize: scores typically 0.3–2.0 after boosting; practical ceiling 1.5

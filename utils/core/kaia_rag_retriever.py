@@ -151,6 +151,13 @@ class SimpleBM25Retriever:
     TOPIC_WORD = 0.56
     TOPIC_COVERAGE = 0.4
 
+    def rare_words(self, query: str) -> frozenset:
+        """The words of `query` that few documents hold: the ones that can name something."""
+        if not self.bm25 or not self.bm25.idf:
+            return frozenset()
+        idf, rarest = self.bm25.idf, max(self.bm25.idf.values())
+        return frozenset(t for t in set(self._tokenize(query)) if idf.get(t, 0.0) >= self.TOPIC_WORD * rarest)
+
     def on_topic(self, query: str, node) -> bool:
         """Whether `node` holds a topic word of the query and a fair share of what it says.
         Fusion ranks rather than scores, so the best keyword hit for "do you know what a
@@ -224,6 +231,7 @@ class HybridRetriever:
         top_items = heapq.nlargest(top_k, combined_scores.items(), key=lambda x: x[1])
         
         results = []
+        rare = self.bm25.rare_words(query)
         for nid, score in top_items:
             # Determine if this was primarily a BM25 or Vector match based on presence
             in_bm25 = any(n.node_id == nid for n, _ in bm25_results)
@@ -231,8 +239,9 @@ class HybridRetriever:
             method = "hybrid" if (in_bm25 and in_vector) else ("bm25" if in_bm25 else "vector")
             
             node = copy_node_with_retrieval_method(node_map[nid], method)
-            if method == "bm25":
+            if method != "vector":
                 node.metadata["_on_topic"] = self.bm25.on_topic(query, node)
+            node.metadata["_rare"] = rare
             node_with_score = NodeWithScore(node=node, score=float(score * self.multiplier))
             results.append(node_with_score)
             

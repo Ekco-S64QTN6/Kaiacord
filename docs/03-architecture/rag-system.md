@@ -68,10 +68,10 @@ flowchart TD
   `rag_recency_half_life_by_type` override them), and penalties for audit-flagged nodes.
 - **No padding** (`without_padding`): cosine alone scores every chunk 0.8 or better, and the best
   keyword hit ranks first however little it matched, so the top-k is not topped up with whatever
-  is nearest. On an ordinary turn a document only one of the two searches found is dropped. A
-  question keeps the nearest two by meaning, and a keyword hit that is on its topic
-  (`SimpleBM25Retriever.on_topic`: it holds a rare word of the question, and a fair share of what
-  the question says). A document the turn names is kept either way.
+  is nearest. On an ordinary turn a document passage is kept only if it is about the message
+  (`SimpleBM25Retriever.on_topic`: it holds a rare word of it, and a fair share of what it says),
+  even when both searches found it. A question also keeps the nearest two by meaning. A document
+  the turn names is kept either way: two words of its title, or one that few documents hold.
 - **A filename match is on the words that name something**: the question's and the title's common
   words (`_FILENAME_NOISE`), bare numbers and the speaker's own names do not count.
 - **Whose logs**: a question about "me" or about her is scoped to the asker. A question naming
