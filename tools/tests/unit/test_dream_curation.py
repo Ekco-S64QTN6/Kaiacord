@@ -223,3 +223,17 @@ def test_the_weekly_task_triages_before_it_consolidates():
 
     src = inspect.getsource(CoreTaskManager._make_dream_curation_task)
     assert src.index("triage_dreams.py") < src.index("consolidate_dreams.py")
+
+
+def test_a_dream_about_a_renamed_person_is_filed_under_them(tmp_path, monkeypatch):
+    """The folder keeps the first name they had, and nothing they say now carries it:
+    their dreams went into the month's document instead."""
+    for folder, speaker in (("GnowmaticFlux_7", "GuardNGnowm"), ("Tenno_Henka_9", "Tenno Henka")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "interactions_20261201.md").write_text(
+            f"[2026-12-01 10:00:00] {speaker}: hello\n[2026-12-01 10:00:05] Kaia: hi\n", encoding="utf-8")
+    monkeypatch.setattr(consol, "USER_LOGS", tmp_path)
+    users = consol.known_users()
+    dream = Path("interactions/dream_20261202_030000_interactions_20261201.md")
+    for speaker in ("GuardNGnowm", "Tenno Henka"):
+        assert consol.subject_of(dream, "a quiet one.", f"{speaker}: hello", "2026-12-02", users) == ("people", speaker)

@@ -136,14 +136,12 @@ def reads_as_essay(text: str) -> str:
 # ── Reading ──────────────────────────────────────────────────────────
 
 def known_users() -> list:
-    """Her regulars, from the user-log directories."""
+    """Her regulars, under the names they go by now: the conversations a dream is
+    about are written with those, and so is the document it goes into."""
+    from utils.core.rag_utils import name_now
     if not USER_LOGS.exists():
         return []
-    out = []
-    for d in USER_LOGS.iterdir():
-        if d.is_dir():
-            out.append(d.name.rsplit("_", 1)[0])
-    return out
+    return [name_now(d).replace(" ", "_") for d in USER_LOGS.iterdir() if d.is_dir()]
 
 
 def read_reflection(path: Path):
