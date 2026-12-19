@@ -138,6 +138,24 @@ def test_a_name_in_full_capitals_is_put_as_the_messages_put_it(logs):
     assert ep.as_written("I told STARKIND's cat about XYZ.", turns) == "I told Starkind's cat about XYZ."
 
 
+def test_curly_quotes_and_a_possessive_do_not_make_it_untrue(logs):
+    turns = _turns(logs)
+    got = ep.check({"theme": "nala", "text": "I told them she’s picked Starkind’s warmest spot.",
+                    "quote": "she’s picked the warmest spot in the flat.", "names": ["Starkind"]}, turns, {"starkind"})
+    assert got and got["text"].startswith("I told them")
+    assert ep.check({"theme": "nala", "text": "I told them she’s picked Lune’s warmest spot.",
+                     "quote": "she’s picked the warmest spot in the flat."}, turns, set()) is None
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("Starkind shared an image with me.", False), ("Starkind asked me for my thoughts on something.", False),
+    ("Starkind asked me for my status.", False), ("Starkind shared a link from X with me.", False),
+    ("Starkind shared an image of Nala with me.", True), ("Starkind asked me to play something calm.", True)])
+def test_that_something_was_shared_is_no_memory_by_itself(logs, text, kept):
+    got = ep.check({"theme": "a thing", "text": text, "quote": "can you play something calm later"}, _turns(logs), set())
+    assert bool(got) is kept
+
+
 @pytest.mark.parametrize("folder, name", [("Tenno_Henka", "Tenno Henka"), ("GnowmaticFlux", "GuardNGnowm")])
 def test_someone_is_called_what_their_messages_call_them(tmp_path, monkeypatch, folder, name):
     """A folder's name is not what anybody said, so an episode using it was always dropped."""

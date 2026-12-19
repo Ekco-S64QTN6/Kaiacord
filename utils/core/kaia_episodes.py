@@ -11,8 +11,9 @@ over the last day (at most `MAX_PEOPLE`, the busiest first) writes up to
 really in them, and every number, quoted phrase and person's name it uses must
 appear there too, or it is dropped: the same check as the overnight log. One
 that grades or diagnoses the person is dropped as well, as a dream impression
-would be. A kept episode is a person-bound anchor (`memory_anchors`, kind
-"episode"), recalled when that person talks to her about the same thing.
+would be, and so is one that only says something was shared or asked. A kept
+episode is a person-bound anchor (`memory_anchors`, kind "episode"), recalled
+when that person talks to her about the same thing.
 
 DMs and private threads are logged elsewhere (`memory/dm_logs/`) and are never
 read here.
@@ -43,6 +44,18 @@ _QUOTED = re.compile(r"\"([^\"]{4,})\"|“([^”]{4,})”")
 _WORD = re.compile(r"[a-z0-9]+")
 _CAPITAL = re.compile(r"\b[A-Z][\w'-]*")
 _SHOUTED = re.compile(r"\b[A-Z]{3,}\b")
+_POSSESSIVE = re.compile(r"['’]s\b|['’]$")
+_TYPED = str.maketrans("‘’“”", "''\"\"")
+#: Words that say a thing was passed over or asked for, and not what it was.
+_HOLLOW = frozenset("""
+i me my mine we us our you your they them their he him his she her it its a an the this that these those some something
+anything someone one several few many more another other and or but so as at by for from in into of on out over to up with
+about what which who how when where if is are was were be been being do does did have has had will would can could should
+share shared shares sharing show showed shown showing send sent post posted give gave link links linked url video videos
+image images picture pictures photo photos screenshot gif gifs meme memes file files clip thing things message messages
+ask asked asking tell told say said saying mentioned talk talked thought thoughts opinion view question questions know
+status again today yesterday x twitter youtube tweet
+""".split())
 
 
 def _folders() -> list:
@@ -118,7 +131,15 @@ def people_today(now: float) -> list:
 
 
 def _flat(text: str) -> str:
-    return " ".join(str(text).lower().split())
+    """For comparing: one case, one space, and straight quotes, which the model turns curly."""
+    return " ".join(str(text).translate(_TYPED).lower().split())
+
+
+def says_something(text: str, people) -> bool:
+    """False for "Ekco shared a link with me": nothing is left to remember once
+    who it was and the handing over are taken out."""
+    who = set(_WORD.findall(" ".join(people).lower())) | {"kaia"}
+    return any(w not in _HOLLOW and w not in who for w in _WORD.findall(_POSSESSIVE.sub("", text.translate(_TYPED)).lower()))
 
 
 def as_written(text: str, turns: list) -> str:
@@ -206,11 +227,12 @@ def check(episode, turns: list, known: set) -> Optional[dict]:
     # every listed name, and every capitalised word but the first and "I".
     listed = episode.get("names")
     names: list = listed if isinstance(listed, list) else []
-    capitals = [m.group() for m in _CAPITAL.finditer(text) if m.start() > 0 and m.group() != "I"]
+    capitals = [_POSSESSIVE.sub("", m.group()) for m in _CAPITAL.finditer(text.translate(_TYPED))
+                if m.start() > 0 and m.group() != "I"]
     if any(_flat(str(n)) not in said for n in names + capitals if str(n).strip()):
         return None
     from utils.core.kaia_dream import DreamEngine
-    if DreamEngine.DIAGNOSIS.search(text):
+    if DreamEngine.DIAGNOSIS.search(text) or not says_something(text, {who for _, who, _ in turns}):
         return None
     return {"theme": theme, "text": as_written(text, turns), "quote": quote}
 
