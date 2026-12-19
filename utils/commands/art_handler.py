@@ -347,6 +347,18 @@ def flock_embed() -> discord.Embed:
     return embed
 
 
+def _piece_at(message_id: int) -> str:
+    """The title of the piece a message posted, or "". A piece is remembered as
+    its picture is sent, and a message's id holds the time it was sent: the sheep
+    alone won't do, since one sheep is in several pieces."""
+    from utils.core import kaia_day
+    sent = discord.utils.snowflake_time(message_id).timestamp()
+    near = [(abs(float(r.get("ts") or 0) - sent), str(r.get("title") or "")) for r in kaia_day._rows()
+            if r.get("type") == "creation" and r.get("kind") == "art"]
+    gap, title = min(near, default=(61.0, ""))
+    return title if gap <= 60 else ""
+
+
 def install_vote_listener(bot) -> None:
     """👍 / 👎 on a posted sheep is a vote for it (`kaia_flock.vote`)."""
     from utils.core import kaia_flock
@@ -366,9 +378,11 @@ def install_vote_listener(bot) -> None:
                 from utils.core import kaia_day
                 voter = getattr(getattr(payload, "member", None), "display_name", "") or ""
                 up = emoji == kaia_flock.UP
+                title = await asyncio.to_thread(_piece_at, payload.message_id)
+                piece = f'"{title}"' if title else "a piece"
                 await asyncio.to_thread(
-                    kaia_day.record, "vote", f"had a piece voted {'up' if up else 'down'} ({emoji})",
-                    people=(voter,) if voter else (), detail={"up": up})
+                    kaia_day.record, "vote", f"had {piece} voted {'up' if up else 'down'} ({emoji})",
+                    people=(voter,) if voter else (), detail={"up": up, **({"title": title} if title else {})})
         except Exception as e:
             log_warning(f"[art] couldn't count a vote: {e}")
 

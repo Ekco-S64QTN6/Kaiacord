@@ -118,6 +118,29 @@ def test_the_vote_listener_ignores_her_own_reactions(flocks):
     assert kf.score("electricsheep.248.00541") == 0
 
 
+def test_a_vote_is_remembered_with_the_piece_it_was_for(flocks, monkeypatch):
+    import discord
+    from datetime import datetime, timezone
+    from utils.commands.art_handler import install_vote_listener
+    from utils.core import kaia_day
+    sent = datetime(2026, 12, 17, 21, 54, tzinfo=timezone.utc)
+    post, older, kept = discord.utils.time_snowflake(sent), discord.utils.time_snowflake(sent.replace(day=2)), []
+    sheep = ["electricsheep.248.00541"]
+    monkeypatch.setattr(kaia_day, "_rows", lambda: [
+        {"type": "creation", "kind": "art", "title": "bloom", "ts": sent.timestamp() - 3 * 86400, "detail": {"sheep": sheep}},
+        {"type": "creation", "kind": "art", "title": "fracture", "ts": sent.timestamp() + 2, "detail": {"sheep": sheep}},
+        {"type": "creation", "kind": "set", "title": "a set", "ts": sent.timestamp()}])
+    monkeypatch.setattr(kaia_day, "record", lambda kind, line, **k: kept.append((line, k["detail"])))
+    listeners = {}
+    bot = SimpleNamespace(user=SimpleNamespace(id=99), add_listener=lambda fn, name: listeners.__setitem__(name, fn))
+    install_vote_listener(bot)
+    for message in (post, older):
+        kf.record_post(message, 5, sheep)
+        asyncio.run(listeners["on_raw_reaction_add"](SimpleNamespace(user_id=1, message_id=message, emoji="👍")))
+    assert kept == [('had "fracture" voted up (👍)', {"up": True, "title": "fracture"}),
+                    ("had a piece voted up (👍)", {"up": True})]
+
+
 def test_an_unknown_sheep_is_said_so_not_drawn(flocks, monkeypatch):
     from utils.commands import art_handler
     monkeypatch.setattr(art_handler, "_sheep_ready", lambda: True)
