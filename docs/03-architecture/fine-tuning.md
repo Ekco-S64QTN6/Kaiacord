@@ -357,8 +357,9 @@ model against stock on the same sample.
   in her prompt word for word. Neither is served.
 - **Nothing in the data speaks about her.** In none of the 890 training messages does a person call
   her "she" or "kaia" to somebody else's question, and Serving 8 answers such a line about a third
-  person. No note beside the message moved it; putting the line to her as "you" did
-  (`utils/core/whos_who.py`). A next run needs such lines, and "your" things that are hers.
+  person. So does stock ("tell them to ask her directly"), so it is not the training that brought
+  it, only that the training never took it away. No note beside the message moved it; putting the
+  line to her as "you" did, on both (`utils/core/whos_who.py`). A next run needs such lines, and "your" things that are hers.
 - **A fact in her prompt does not hold against a person's word.** Lucky's coat is in the persona
   she reads every turn, and the turn carries the note that a correction needs a real reason. Stock
   gives way every time. No run has held it more than half the time: Serving 6 3 times in 8,

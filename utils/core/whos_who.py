@@ -20,11 +20,15 @@ _QUOTED = re.compile(r"[\"“][^\n]*[\"”]")
 #: Her name as who a sentence is about: "can you make it where kaia can look
 #: around", "my coworker says kaia is just a chatbot". Only after a word that
 #: leads into a subject: "what we see with our eyes kaia is the light" and "are
-#: you sure kaia is right" differ by nothing else.
-_LEADS_IN = (r"(?:where|that|if|when|while|because|so|how|why|what|whether|and|but|than|says?|said|thinks?|thought|"
-             r"hopes?|bet|wish|guess|sure|seen|see|saw|watch|heard|let|make|made|have|until|till)")
+#: you sure kaia is right" differ by nothing else. Nor when a question follows:
+#: "so kaia is it raining" calls her, and so may "so kaia is the light on".
+_LEADS_IN = (r"(?:(?P<opens>so|how|why|what|and|but)|where|that|if|when|while|because|whether|than|says?|said|thinks?|"
+             r"thought|hopes?|bet|wish|guess|sure|seen|see|saw|watch|heard|let|make|made|have|until|till)")
+_ASKED_OF = r"(?:you|u|i|we|it|that|this|there|these|those|he|she|they|any\w*|some\w*)"
+_THING = r"(?:the|a|an|my|your|our|his|her|their)"
 _NAMED = re.compile(
-    rf"\b{_LEADS_IN}\s+(?P<her>kaia)(?:['’]s)?\s+(?!\w+\s+(?:you|u|i|we)\b)"
+    rf"\b{_LEADS_IN}\s+(?P<her>kaia)(?:['’]s)?\s+(?!\w+\s+{_ASKED_OF}\b)"
+    rf"(?(opens)(?!\w+\s+{_THING}\b))"
     r"(?:is|was|can|could|will|would|does|did|has|had|might|should|gets?|looks?|says?|said|thinks?|knows?|likes?|seems?)\b",
     re.IGNORECASE)
 #: A pasted page or log is not somebody talking about her.

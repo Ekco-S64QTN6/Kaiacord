@@ -41,6 +41,12 @@ def test_a_she_who_is_somebody_else(words):
     ("Starkind is not sure of what path you Kaia will follow", False),
     ("kaia would you fight for the users like Tron?", False),
     ("So your relationship with Kaia is transactional?", False),                   # said to somebody else
+    ("so kaia is it raining where you are", False),                # a question to her, her name only calling her
+    ("and kaia does that sound right to you", False),
+    ("but kaia did they ever fix it", False),
+    ("so kaia is the light on", False),
+    ("if kaia is the one mixing then we're good", True),
+    ("i love it when kaia gets going", True),
 ])
 def test_her_name_as_a_subject_and_not_a_call(words, hers):
     """Told of a webcam set up so "kaia can look around", she wondered what "she" would see."""
