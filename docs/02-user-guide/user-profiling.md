@@ -32,7 +32,8 @@ when and how often they talk, and a summary written by the model. It is the only
 file. There is no `knowledge_base/user_profiles/` folder.
 
 **When profiles are refreshed.** The nightly dream cycle regenerates a profile that is at least
-7 days old with 15 KB of new conversation since, or at least 3 days old with 100 KB. To refresh
+7 days old with 15 KB of new conversation since, 3 days old with 100 KB, or 30 days old with 2 KB,
+so somebody who says little is kept up with too. To refresh
 by hand:
 
 ```bash
