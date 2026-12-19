@@ -65,7 +65,7 @@ shows how they fit together.
 | `kaia_desires.py` | Needs vector (social/intellectual/creative/rest) driving whether she initiates |
 | `kaia_home.py` | Her apartment kept straight: the section of `knowledge_base/kaia_home.md` (the tank, Pixel, the sign, the coffee, the desk, the bar) a message mentions goes beside it as a note |
 | `kaia_monologue.py` | Private thought stream: channel observations, and about one in three about her own life: her day (`kaia_day`), what is coming up, then a change in what she's been into (`kaia_lately`) |
-| `kaia_proactive.py` | Autonomous conversation initiation (10-source trigger engine, gated by `kaia_desires`); opener deduplication uses the first 16 punctuation-normalized lexical words over a one-hour, channel-aware window |
+| `kaia_proactive.py` | Autonomous conversation initiation (10-source trigger engine, gated by `kaia_desires`); opener deduplication uses the first 16 punctuation-normalized lexical words over a one-hour, channel-aware window, and what an opener was about is not raised again for about two weeks |
 | `unprompted.py` | The one gate, label picker and sender for everything she says unasked (daily cap, gap, quiet hours, Bluesky cross-post). `keep_in_server` holds a post back from the public feeds when it names someone from the server or starts from something said there; `without_server_names` does the same for a reply to a stranger |
 | `kaia_presence.py` | Mood-aware Discord status driven by emotional arc |
 | `kaia_webcam.py` | Her webcam: one picture of the room, looked at through her own pipeline; the occasional glance posted in words, skipped when the room is dark or unchanged |
@@ -271,7 +271,7 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | `social_tasks.py`, `social_bluesky_polling.py`, `social_twitter_polling.py` | The idle-quip and mention loops, per-platform polling and replies |
 | `social_tracker.py` | Per-thread reply counts that stop bot loops |
 | `kaia_social_responder.py` | Multi-platform social mention listener & responder |
-| `social_response_generator.py` | Her quips and longer posts: what they start from (a reflection, or a line of hers that stands alone), how they are asked for, and the feed's filters |
+| `social_response_generator.py` | Her quips and longer posts: what they start from (a reflection, or a line of hers that stands alone, each used once in about two weeks), how they are asked for, and the feed's filters |
 | `draft_checks.py` | Checks on a post before it goes out: generation-failure strings, repetition against her recent posts, and a thread's interest score |
 | `agent_boards.py` | Moltbook, Agent Room and field notes: reading, replying and posting through the chat pipeline, boxed copies to `#kaia-opolis` |
 | `agent_board_verify.py` | Moltbook's obfuscated maths challenges, solved in Python |
