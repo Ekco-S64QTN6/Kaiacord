@@ -335,3 +335,30 @@ def test_a_line_is_followed_up_once_and_not_quoted_back_later(tmp_path, monkeypa
     engine.record_broadcast_sent("louder how?", 1, source, content_id=content_id, proactive=True)
     assert engine._get_conversation_followup(state) is None
     assert engine._get_personal_memory(state) is None
+
+
+def test_an_echo_is_of_her_own_mind_and_heard_once(tmp_path, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    from utils.core import kaia_proactive as kp
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "memory").mkdir()
+    log = tmp_path / "growth_log.jsonl"
+    monkeypatch.setattr(kp, "telemetry_path", lambda _path: str(log))
+    monkeypatch.setattr(kp, "DIVERSITY_LOG_PATH", str(tmp_path / "proactive_topics.json"))
+    monkeypatch.setattr(kp, "is_around", lambda *a, **k: True)
+    view = "a tool worth keeping can be mended."
+    events = [{"type": "relationship_insight", "user": "Jimjam", "summary": "jimjam is hiding something."},
+              {"type": "belief_formed", "topic": "tools", "position": view},
+              {"type": "identity_shift", "content": "i listen more than i used to."}]
+    log.write_text("\n".join(json.dumps(dict(e, ts=time.time() - 60)) for e in events))
+    (tmp_path / "memory" / "beliefs.json").write_text(json.dumps([{"topic": "tools", "position": view}]))
+    engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
+    heard = []
+    for _ in range(2):
+        context, source, content_id = engine._get_dream_echo(SimpleNamespace())
+        heard.append(context)
+        engine.record_broadcast_sent("said in other words", 1, source, content_id=content_id, proactive=True)
+    assert len(set(heard)) == 2 and not any("jimjam" in h.lower() for h in heard)
+    assert engine._get_dream_echo(SimpleNamespace()) is None
+    assert engine._get_belief_musing() is None                      # the same view, already aired

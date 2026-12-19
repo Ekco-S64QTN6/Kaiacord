@@ -649,10 +649,18 @@ class ProactiveEngine:
             log_debug(f"Knowledge source failed (non-fatal): {e}")
         return None
 
-    _ECHO_TYPES = frozenset({'belief_revised', 'belief_formed', 'relationship_insight', 'identity_shift'})
+    _ECHO_TYPES = frozenset({'belief_revised', 'belief_formed', 'identity_shift'})
 
-    def _get_dream_echo(self, bot_state=None) -> Optional[Tuple[str, str]]:
-        """Pull a recent growth event (any type) for dream-inspired musing."""
+    @staticmethod
+    def _echo_id(evt: dict) -> str:
+        """A view of hers goes by the same id here as in a belief musing."""
+        if evt.get('type') == 'identity_shift':
+            return _content_id("shift", evt.get('content'))
+        return _content_id("belief", evt.get('new_position') or evt.get('position'))
+
+    def _get_dream_echo(self, bot_state=None) -> Optional[Tuple[str, str, str]]:
+        """A view or a change in her from the last week that she hasn't brought up yet.
+        Never what a dream made of a person (see `_get_anchor_callback`)."""
         try:
             growth_path = Path(telemetry_path("memory/growth_log.jsonl"))
             if not growth_path.exists():
@@ -669,6 +677,7 @@ class ProactiveEngine:
             lines = tail.strip().splitlines()
             recent_events = []
             now = time.time()
+            told = self._broadcast_ids()
 
             for line in reversed(lines[-15:]):
                 try:
@@ -677,8 +686,7 @@ class ProactiveEngine:
                     # Within the last week, and of a kind worded below: picked
                     # at random from every type, a set or a dream returned nothing.
                     if age < 7 * 86400 and evt.get('type') in self._ECHO_TYPES:
-                        if evt.get('type') == 'relationship_insight' \
-                                and not is_around(bot_state, evt.get('user', ''), evt.get('user_id')):
+                        if self._echo_id(evt) in told:
                             continue
                         recent_events.append(evt)
                 except Exception:
@@ -705,14 +713,6 @@ class ProactiveEngine:
                     f"You've been forming a view on '{topic}': \"{position}\". "
                     f"Share the thought naturally, like it just crystallized."
                 )
-            elif evt_type == 'relationship_insight':
-                user = evt.get('user', 'someone')
-                summary = evt.get('summary', '')[:150]
-                context = (
-                    f"You had a realization about your dynamic with {user}: "
-                    f"\"{summary}\". Mention it indirectly — "
-                    f"don't name them unless it's natural."
-                )
             elif evt_type == 'identity_shift':
                 content = evt.get('content', '')[:200]
                 context = (
@@ -722,7 +722,7 @@ class ProactiveEngine:
             else:
                 return None
 
-            return (context, "dream_echo")
+            return (context, "dream_echo", self._echo_id(evt))
         except Exception as e:
             log_debug(f"Dream echo source failed (non-fatal): {e}")
         return None
