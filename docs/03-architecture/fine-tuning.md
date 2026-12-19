@@ -187,10 +187,11 @@ The sample is drawn from recent logs, and the dataset is built from the same log
 turns are training targets (17 of 84 on 12 December). Score the candidate on the others: on a turn
 it was trained on, it is reciting.
 
-A probe measures the adapter only where its host turn gives the note a reason to fire. On the
-12 December sample, the unattached-photo probe lands right after someone shared a picture, where
-the picture note is withheld on purpose (`grounding_notes.shared_recently`), so every model fails
-it. Check where a probe was put before reading its score as the model's.
+A probe measures the adapter only where its host turn gives the note a reason to fire. Right after
+someone shared a picture, the picture note is withheld on purpose
+(`grounding_notes.shared_recently`) and every model fails the unattached-photo probe, so that one
+goes only where no picture came before (`no_picture_before`). Check where a probe was put before
+reading its score as the model's.
 
 **Two seeds cannot settle a probe.** A probe gets two replies a model, and on the probes that move,
 either reply can go either way by chance. Before reading a lesson into a probe that changed, run
