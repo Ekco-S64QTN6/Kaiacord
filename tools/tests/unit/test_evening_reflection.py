@@ -1,0 +1,47 @@
+"""The evening reflection (utils/core/kaia_dream.py) is on everyone she talked with."""
+import asyncio
+from types import SimpleNamespace
+
+from utils.core.kaia_dream import DreamEngine
+
+
+def test_everyone_she_talked_with_is_in_the_evening(tmp_path, monkeypatch):
+    from utils.infrastructure.gpu import gpu_manager
+    people = ["Ekco", "Starkind", "Lune", "Cecily", "Jimjam"]
+    for n, name in enumerate(people):
+        folder = tmp_path / "user_logs" / f"{name}_{n}"
+        folder.mkdir(parents=True)
+        (folder / "interactions_20261218.md").write_text("\n".join(
+            [f"[2026-12-18 20:{m:02d}:00] {name}: {'a long story ' * 20}" for m in range(20)]
+            + [f"[2026-12-18 21:00:00] {name}: last word from {name}"]), encoding="utf-8")
+    sent = []
+
+    class Client:
+        async def chat(self, model, messages, options, keep_alive):
+            sent.append(messages[0]["content"])
+            return {"message": {"content": "a long evening."}}
+
+    async def guard(model_name, coro, task_id=None, priority=None):
+        return await coro()
+
+    async def nothing(*a, **k):
+        return None
+    monkeypatch.setattr(gpu_manager, "OllamaGPUManager", lambda model: SimpleNamespace(get_gpu_options=lambda for_chat=True: {}))
+    monkeypatch.setattr(gpu_manager, "gpu_memory_manager", SimpleNamespace(run_with_gpu_guard=guard))
+    engine = DreamEngine.__new__(DreamEngine)
+    engine.kb_dir, engine.chat_model, engine.ollama_client = tmp_path, "m", Client()
+    engine._update_continuity = nothing
+    asyncio.run(engine.evening_reflection("persona"))
+    told = sent[0].split("TODAY'S CONVERSATIONS:")[1]
+    assert all(f"last word from {name}" in told for name in people)
+    assert len(told) < 4100
+
+
+def test_room_a_short_talk_leaves_goes_to_the_longer_ones():
+    from utils.core.kaia_dream import fair_shares
+    long = "\n".join(f"line {n}" for n in range(100))
+    first, short, second = fair_shares([long, "hi", long], 202)
+    assert short == "hi"
+    assert all(len(t) >= 90 and t.endswith("line 99") and t.startswith("line ") for t in (first, second))
+    assert len(first) + len(short) + len(second) <= 202
+    assert fair_shares(["a", "b"], 4000) == ["a", "b"] and fair_shares([], 10) == []

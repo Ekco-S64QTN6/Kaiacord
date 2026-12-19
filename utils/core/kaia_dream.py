@@ -32,6 +32,20 @@ IDENTITY_RECORD_PER_KIND = 3
 IDENTITY_RECORD_LINES = 10
 
 
+def fair_shares(texts: list[str], total: int) -> list[str]:
+    """The latest lines of each text within an equal share of `total` characters,
+    in the order given; room a short one leaves goes to the longer ones."""
+    left, kept = total, dict(enumerate(texts))
+    by_length = sorted(kept, key=lambda i: len(texts[i]))
+    for n, i in enumerate(by_length):
+        share = max(1, left // (len(by_length) - n))
+        if len(texts[i]) > share:
+            tail = texts[i][-share:]
+            kept[i] = tail.split("\n", 1)[1] if "\n" in tail else tail
+        left -= len(kept[i])
+    return [kept[i] for i in range(len(texts))]
+
+
 def identity_record_block(now: float | None = None) -> str:
     """What she did in the last two days, from her record (`kaia_day`), for the
     identity journal's prompt. Nothing recorded says so: the journal must not
@@ -1336,7 +1350,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         if not snippets:
             return
             
-        combined_snippets = "\n\n".join(snippets)[:4000]
+        # Joined and then cut, whoever came late in the folder's order was not in her day.
+        combined_snippets = "\n\n".join(fair_shares(snippets, 4000))
 
         # 3. Generate Reflection
         reflection_instruction = f"""
