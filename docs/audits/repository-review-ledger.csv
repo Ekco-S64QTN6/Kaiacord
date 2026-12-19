@@ -405,7 +405,7 @@ tools/tests/unit/test_sanitize_cap.py,e32189853c62ff3deea1ef3f1dad8cdc464f3130,5
 tools/tests/unit/test_scanner_audio_fanout.py,ce479d6c437c14b489b9f86da891b5c3fa964de9,1689,test,medium,not_reviewed,,,
 tools/tests/unit/test_scanner_hardware_check.py,47db82e968ec7285c619d41a750b62da1bb741d8,2374,test,medium,not_reviewed,,,
 tools/tests/unit/test_scanner_streets.py,0e6ff9d4641dfde5255c3497f516a77fc4605b3c,3742,test,medium,not_reviewed,,,
-tools/tests/unit/test_self_claims.py,c2c1cd9880a6dc5f08c770eb37a71d38137c5e20,1716,test,medium,not_reviewed,,,
+tools/tests/unit/test_self_claims.py,1c4f9b78a23873a7dd6943c4500972ea3f5b8ca8,2643,test,medium,not_reviewed,,,
 tools/tests/unit/test_self_correction.py,fde43483e874ff79de7befa580ad71c3d71022c4,5036,test,medium,not_reviewed,,,
 tools/tests/unit/test_self_healing.py,bd9cb2840d45a9806bdabe8963cb778a0b08b09b,1432,test,medium,not_reviewed,,,
 tools/tests/unit/test_set_script.py,d6722805873b50e10c1d53af5f2f2b63e3ab5f43,24930,test,medium,not_reviewed,,,
@@ -684,7 +684,7 @@ utils/core/response_filter.py,30ea2419f934e75876d05040a0a0645633fbabd0,96947,run
 utils/core/review_flags.py,5b55866cc14e0be29ff1bc70e896b67f8c3c3a52,5429,runtime_python,high,not_reviewed,,,
 utils/core/safety_pipeline.py,b98dbe828042dcc429259f2332025590b30d9f1c,85774,runtime_python,high,not_reviewed,,,
 utils/core/sanitizer.py,e6f805a600b09e8fe0bcfdd187bab64a88fb2e57,20261,runtime_python,high,not_reviewed,,,#486
-utils/core/self_claims.py,d111c3624740b651e6a808ea699fef70ae05a755,9085,runtime_python,high,not_reviewed,,,
+utils/core/self_claims.py,bb5a5cf63e92d35061981acd53d414c3f0478bf6,9434,runtime_python,high,not_reviewed,,,
 utils/core/self_correction.py,4f219096720e3e22c5d3357687e51c9fb416454f,13185,runtime_python,high,not_reviewed,,,
 utils/core/self_model.py,53493af4df0477a3753aa8f3f57d7a187847a2f3,6228,runtime_python,high,not_reviewed,,,
 utils/core/sky_facts.py,b823a6b1038c3d31a62b9701e3b150d2750112fc,6234,runtime_python,high,not_reviewed,,,

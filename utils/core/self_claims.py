@@ -34,16 +34,20 @@ REVIEW_PER_NIGHT = 6
 UP, DOWN = 0.05, 0.12
 RETIRE_BELOW = 0.25
 
-_KAIA_TURN = re.compile(r"^\[(\d{4}-\d\d-\d\d) [\d:]{8}\] Kaia: (.+)$")
+_KAIA_TURN = re.compile(r"^\[(\d{4}-\d\d-\d\d [\d:]{8})\] Kaia: (.+)$")
 ABOUT_HER = re.compile(
     r"\b(what are you like|are you (?:always|usually|ever)|you (?:always|never|tend to|usually)|"
     r"do you (?:usually|ever|always)|how would you describe yourself|what kind of person)\b", re.I)
 
 
 def her_turns(days: int, now: Optional[datetime] = None, limit: int = 80) -> List[str]:
-    """Her own lines from people's logs over the last `days` days, newest last."""
+    """Her own lines from people's logs over the last `days` times 24 hours, newest last.
+
+    By the clock and not the date: this is asked in the small hours, when today has
+    hardly begun and the day she is looking back on is yesterday."""
     now = now or datetime.now()
-    wanted = {(now - timedelta(days=d)).strftime("%Y%m%d") for d in range(days)}
+    since = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    wanted = {(now - timedelta(days=d)).strftime("%Y%m%d") for d in range(days + 1)}
     lines = []
     if not LOGS.is_dir():
         return lines
@@ -56,7 +60,7 @@ def her_turns(days: int, now: Optional[datetime] = None, limit: int = 80) -> Lis
                 continue
             for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
                 m = _KAIA_TURN.match(line.strip())
-                if m and len(m.group(2)) > 30:
+                if m and m.group(1) >= since and len(m.group(2)) > 30:
                     lines.append((m.group(1), m.group(2)[:400]))
     lines.sort()
     return [text for _, text in lines[-limit:]]
@@ -169,6 +173,7 @@ async def nightly(ctx, log_growth=None) -> int:
     seeding = len(live) < TARGET // 2
     turns = await asyncio.to_thread(her_turns, SEED_DAYS if seeding else 1)
     if len(turns) < (20 if seeding else 5):
+        log_info(f"🪞 Self-model not reviewed: {len(turns)} line(s) of hers to go by")
         return 0
     if seeding:
         prompt, chosen = seed_prompt(turns), []

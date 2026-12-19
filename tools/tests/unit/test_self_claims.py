@@ -28,3 +28,19 @@ def test_the_self_model_is_shown_only_when_asked(tmp_path, monkeypatch):
     sc.save([{"claim": "i admit when i don't know", "confidence": 0.7}])
     assert "i admit when i don't know (0.7)" in sc.note("kaia, what are you like when you're stuck?")
     assert sc.note("what's the weather like") == ""
+
+
+def test_the_small_hours_look_back_on_the_day_before(tmp_path, monkeypatch):
+    """Asked at a quarter to four for "today", she had said next to nothing yet, and no
+    claim was held up against anything for ten nights."""
+    from datetime import datetime
+    folder = tmp_path / "Ekco_1"
+    folder.mkdir()
+    long = "that is the sort of thing i would say about it, number"
+    for day, hours in (("2026-12-16", (2, 20)), ("2026-12-17", (2, 5, 14, 21, 23)), ("2026-12-18", (1,))):
+        (folder / f"interactions_{day.replace('-', '')}.md").write_text("".join(
+            f"[{day} {h:02d}:10:00] Ekco: go on\n[{day} {h:02d}:10:05] Kaia: {long} {day[-2:]}-{h}.\n" for h in hours),
+            encoding="utf-8")
+    monkeypatch.setattr(sc, "LOGS", tmp_path)
+    said = sc.her_turns(1, datetime(2026, 12, 18, 3, 45))
+    assert [t.rsplit(" ", 1)[1].rstrip(".") for t in said] == ["17-5", "17-14", "17-21", "17-23", "18-1"]
