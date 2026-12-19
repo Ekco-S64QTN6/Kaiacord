@@ -291,3 +291,47 @@ def test_a_memory_she_has_brought_up_is_not_brought_up_again(tmp_path, monkeypat
             engine.record_broadcast_sent(f"something else {n}", 1, "knowledge", proactive=True)
     assert len(set(told)) == 4
     assert engine._get_anchor_callback(SimpleNamespace()) is None       # nothing new to bring up
+
+
+def test_a_belief_and_a_quoted_line_are_brought_up_once(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from utils.core import kaia_proactive as kp
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "memory").mkdir()
+    logs = tmp_path / "knowledge_base" / "user_logs" / "Jimjam_1"
+    logs.mkdir(parents=True)
+    monkeypatch.setattr(kp, "DIVERSITY_LOG_PATH", str(tmp_path / "memory" / "proactive_topics.json"))
+    monkeypatch.setattr(kp, "is_around", lambda *a, **k: True)
+    (tmp_path / "memory" / "beliefs.json").write_text(json.dumps(
+        [{"topic": f"t{i}", "position": f"old tools outlast new ones, case {i}."} for i in range(3)]))
+    (logs / "interactions_20261201.md").write_text("\n".join(
+        f"[2026-12-01 10:0{i}:00] Jimjam: the concert on saturday was louder than number {i}" for i in range(3)))
+    engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
+    for pick in (engine._get_belief_musing, lambda: engine._get_personal_memory(SimpleNamespace())):
+        told = []
+        for _ in range(3):
+            context, source, content_id = pick()[:3]
+            told.append(context)
+            engine.record_broadcast_sent("said in other words", 1, source, content_id=content_id, proactive=True)
+        assert len(set(told)) == 3 and pick() is None
+
+
+def test_a_line_is_followed_up_once_and_not_quoted_back_later(tmp_path, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    from utils.core import kaia_proactive as kp
+    monkeypatch.chdir(tmp_path)
+    logs = tmp_path / "knowledge_base" / "user_logs" / "Jimjam_1"
+    logs.mkdir(parents=True)
+    monkeypatch.setattr(kp, "DIVERSITY_LOG_PATH", str(tmp_path / "proactive_topics.json"))
+    monkeypatch.setattr(kp, "is_around", lambda *a, **k: True)
+    line = "the concert on saturday was louder than anything i have been to in years"
+    (logs / "interactions_20261201.md").write_text(f"[2026-12-01 10:00:00] Jimjam: {line}")
+    memory = {1262583859278680000: [{"role": "user", "content": f"Jimjam: {line}", "timestamp": time.time() - 3600}]}
+    state = SimpleNamespace(channel_memory=memory, all_channel_memory_snapshot=lambda: memory)
+    engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
+    _context, source, content_id, who = engine._get_conversation_followup(state)
+    assert who == "Jimjam"
+    engine.record_broadcast_sent("louder how?", 1, source, content_id=content_id, proactive=True)
+    assert engine._get_conversation_followup(state) is None
+    assert engine._get_personal_memory(state) is None

@@ -107,9 +107,9 @@ SOURCE_WEIGHTS = {
 }
 
 
-def _anchor_content_id(anchor: dict) -> str:
-    """What a stored memory is called in the diversity log, by its own words."""
-    return f"anchor:{hashlib.sha1(str(anchor.get('anchor_text', '')).encode()).hexdigest()[:10]}"
+def _content_id(kind: str, text) -> str:
+    """What a memory, a belief or a quoted line is called in the diversity log, by its own words."""
+    return f"{kind}:{hashlib.sha1(str(text or '').encode()).hexdigest()[:10]}"
 
 
 def build_digest_content_id(timestamp) -> str:
@@ -269,15 +269,11 @@ class ProactiveEngine:
         reached chat, so both the random proactive path and the direct
         observation-digest broadcast can dedupe against the same record.
         """
-        if not content_id:
-            return False
-        try:
-            return any(
-                h.get("content_id") == content_id
-                for h in self._load_diversity_log()
-            )
-        except Exception:
-            return False
+        return bool(content_id) and content_id in self._broadcast_ids()
+
+    def _broadcast_ids(self) -> set:
+        """The content_id of everything in the diversity log, for a source choosing among many."""
+        return {h.get("content_id") for h in self._load_diversity_log() if isinstance(h, dict) and h.get("content_id")}
 
     def has_recent_duplicate_opener(
         self, message: str, channel_id: int, now: Optional[float] = None
@@ -493,20 +489,24 @@ class ProactiveEngine:
             if not lines:
                 return None
 
-            content = _said(secrets.choice(lines))
+            told = self._broadcast_ids()
+            fresh = [ln for ln in lines if _content_id("said", _said(ln)) not in told]
+            if not fresh:
+                return None
+            content = _said(secrets.choice(fresh))
 
             context = (
                 f"You're thinking about a past conversation with {display_name}. "
                 f"They said: \"{excerpt(content, 500)}\". "
                 f"Mention it casually."
             )
-            return (context, "personal_memory", "", display_name)
+            return (context, "personal_memory", _content_id("said", content), display_name)
         except Exception as e:
             log_debug(f"Personal memory source failed (non-fatal): {e}")
         return None
 
-    def _get_belief_musing(self) -> Optional[Tuple[str, str]]:
-        """Pick a random belief from beliefs.json for idle musing."""
+    def _get_belief_musing(self) -> Optional[Tuple[str, str, str]]:
+        """Pick a random belief she hasn't mused on lately, for idle musing."""
         try:
             beliefs_path = Path("memory") / "beliefs.json"
             if not beliefs_path.exists():
@@ -521,6 +521,8 @@ class ProactiveEngine:
             from utils.core.beliefs_store import about_a_person
             beliefs = [b for b in beliefs if isinstance(b, dict) and b.get('topic') and b.get('position')
                        and not about_a_person(b['position'])]
+            told = self._broadcast_ids()
+            beliefs = [b for b in beliefs if _content_id("belief", b['position']) not in told]
             if not beliefs:
                 return None
             belief = secrets.choice(beliefs)
@@ -531,7 +533,7 @@ class ProactiveEngine:
                 f"Your current take: \"{position[:200]}\". "
                 f"Share a thought about it like you've been mulling it over."
             )
-            return (context, "belief_musing")
+            return (context, "belief_musing", _content_id("belief", position))
         except Exception as e:
             log_debug(f"Belief musing source failed (non-fatal): {e}")
         return None
@@ -742,7 +744,8 @@ class ProactiveEngine:
                         and is_around(bot_state, a['user_name'], a.get('user_id'))]
             thoughts = [a for a in anchors if not a.get('user_name')
                         and not names_nothing(a.get('anchor_text', ''))]
-            fresh = [[(cid, a) for a in pool for cid in [_anchor_content_id(a)] if not self.was_content_broadcast(cid)]
+            told = self._broadcast_ids()
+            fresh = [[(cid, a) for a in pool for cid in [_content_id("anchor", a.get('anchor_text'))] if cid not in told]
                      for pool in (happened, thoughts)]
             either = [pool for pool in fresh if pool]
             if not either:
@@ -854,6 +857,7 @@ class ProactiveEngine:
             cutoff = now - (48 * 3600)  # Last 48 hours
 
             # Collect substantive user messages across all channels
+            told = self._broadcast_ids()
             substantive_msgs = []
             for ch_id, mem in bot_state.all_channel_memory_snapshot().items():
                 # Board, feed and stream conversations share channel_memory with
@@ -880,7 +884,11 @@ class ProactiveEngine:
                     # Skip reactions, pasted links, and Kaia's own channel logs
                     if len(content) < 60 or author.lower().startswith('kaia'):
                         continue
+                    content_id = _content_id("said", content)
+                    if content_id in told:
+                        continue
                     substantive_msgs.append({
+                        'content_id': content_id,
                         'author': author,
                         'content': content[:300],
                         'ts': ts,
@@ -921,7 +929,7 @@ class ProactiveEngine:
                 f"observation about it. Don't repeat what they said — "
                 f"build on it or take it somewhere new."
             )
-            return (context, "conversation_followup", "", author)
+            return (context, "conversation_followup", chosen['content_id'], author)
         except Exception as e:
             log_debug(f"Conversation followup source failed (non-fatal): {e}")
         return None
