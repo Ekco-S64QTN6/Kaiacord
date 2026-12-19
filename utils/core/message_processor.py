@@ -26,6 +26,16 @@ def _is_check_in(ctx) -> bool:
             and bool(getattr(ctx, "replies_to_her", False) or not getattr(ctx, "parent_context", None)))
 
 
+def _answers_itself(ctx) -> bool:
+    """A check-in, or praise for her set: what answers it is how she is or what
+    she is playing. A search of the logs finds the last time it was said, and
+    her answer to that comes back word for word."""
+    if _is_check_in(ctx):
+        return True
+    from utils.core.her_set import is_praise
+    return not getattr(ctx, "shows_picture", False) and is_praise(getattr(ctx, "own_words", "") or "")
+
+
 def _retrieval_metrics(result) -> tuple[float, int]:
     """Return metrics carried by one retrieval result, never shared RAG state."""
     try:
@@ -859,7 +869,7 @@ class MessageProcessor:
         # own line quoted back needs none: it is already in the history.
         if (ctx.intent and ctx.intent.confidence >= 0.9
                 and ctx.intent.suggested_strategy in ["SOCIAL_GREETING", "COMMAND_EXECUTION"]
-                and not _is_check_in(ctx)              # asked how she is, she is told how she is
+                and not _answers_itself(ctx)           # asked how she is, she is told how she is
                 and (ctx.replies_to_her or not getattr(ctx, "parent_context", None))):
             from utils.social.kaia_social_responder import load_persona_async
             log_info(f"Adaptive Skip: Bypassing RAG for high-confidence {ctx.intent.suggested_strategy}")
@@ -1471,7 +1481,7 @@ class MessageProcessor:
         tasks['persona'] = asyncio.create_task(load_persona_async())
         tasks['traits'] = asyncio.create_task(self.personalization_engine.get_user_traits(ctx.author_id))
 
-        if _is_check_in(ctx):
+        if _answers_itself(ctx):
             return tasks, False, False, clean_query
 
         is_observational = _asks_what_was_seen(ctx)
@@ -1992,6 +2002,17 @@ class MessageProcessor:
         except Exception:
             pass
 
+        # 2.8 Told her set is good, she is told what is on (utils/core/her_set.py).
+        try:
+            if messages and messages[-1].get("role") == "user":
+                from utils.core import her_set
+                _set = her_set.note(ctx.own_words or "")
+                if _set:
+                    messages[-1]["content"] += f"\n\n{_set}"
+                    log_info("[her_set] praise for her set: told what is playing")
+        except Exception:
+            pass
+
         # 3. LLM Generation (flag active to block quips/dreams)
         if self.bot_state:
             self.bot_state.is_generating = True
@@ -2130,7 +2151,7 @@ class MessageProcessor:
 
         # Epistemic honesty: when retrieval was weak, tell the model to hedge
         if (hasattr(ctx, 'retrieval_confidence') and ctx.retrieval_confidence < 0.45 and ctx.retrieval_node_count < 2
-                and not _is_check_in(ctx)):
+                and not _answers_itself(ctx)):
             rag_block += (
                 f"\n[note: memory retrieval was weak (confidence={ctx.retrieval_confidence:.2f}), "
                 "speak from what you know, hedge where uncertain, do not invent]"

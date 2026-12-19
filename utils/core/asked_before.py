@@ -32,9 +32,9 @@ SAME = 0.5
 _WORD = re.compile(r"[a-z0-9]+")
 _FILLER = frozenset(("kaia", "hey", "hi", "the", "a", "an", "that", "this", "is", "was", "it", "so", "and", "to", "of",
                      "on", "in", "for", "good", "nice", "great", "decent", "awesome", "amazing", "job", "work", "one"))
-_PRAISE = re.compile(r"\b(?:nice|good|great|decent|awesome|amazing|sick|love(?:d|ly)?)\b", re.IGNORECASE)
+PRAISE = re.compile(r"\b(?:nice|good|great|decent|awesome|amazing|sick|love(?:d|ly)?)\b", re.IGNORECASE)
 #: What she is praised for here: her sets. "nice mix" and "good djing" are one remark.
-_HER_SET = re.compile(r"\b(?:mix(?:ing|es)?|dj(?:ing|s)?|set|blend|transition)\b", re.IGNORECASE)
+HER_SET = re.compile(r"\b(?:mix(?:ing|es)?|dj(?:ing|s)?|set|blend|transition)\b", re.IGNORECASE)
 
 
 def _words(text: str) -> set:
@@ -43,12 +43,13 @@ def _words(text: str) -> set:
 
 def same_ask(a: str, b: str) -> bool:
     """Whether two messages ask or say the same small thing."""
+    from utils.core.her_set import is_praise
+    if is_praise(a) and is_praise(b):
+        return True
     if max(len((a or "").split()), len((b or "").split())) > MAX_WORDS:
         return False
     from utils.core.kaia_day import asks_after_her
     if asks_after_her(a) and asks_after_her(b):
-        return True
-    if all(_PRAISE.search(t or "") and _HER_SET.search(t or "") for t in (a, b)):
         return True
     left, right = _words(a), _words(b)
     return bool(left and right) and len(left & right) / len(left | right) >= SAME
@@ -62,7 +63,8 @@ def _said(turn: dict) -> str:
 
 def without_old_answers(history: list, own_words: str, now: Optional[float] = None) -> list:
     """`history` without earlier exchanges that asked the same as `own_words`."""
-    if not own_words or len(own_words.split()) > MAX_WORDS:
+    from utils.core.her_set import is_praise
+    if not own_words or (len(own_words.split()) > MAX_WORDS and not is_praise(own_words)):
         return history
     from utils.core.kaia_day import is_check_in
     now = time.time() if now is None else now
