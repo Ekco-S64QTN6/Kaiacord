@@ -166,17 +166,18 @@ class InnerMonologue:
         except Exception:
             pronouns_line = "Anyone you mention: they/them unless you know otherwise — or just use their name."
         prompt = (
-            "You are Kaia, observing recent conversation activity in your Discord server. "
-            "Generate ONE brief internal thought — something you've noticed, a pattern, "
-            "a connection, or a quiet observation. This is your private inner monologue, "
-            "not a message to send.\n\n"
+            "You are Kaia, reading along in your Discord server. Pick the one thing in it that "
+            "interests you most and think ONE brief thought about that thing: what you know of "
+            "it, like or dislike about it, or would want to find out. This is your private inner "
+            "monologue, not a message to send.\n\n"
             f"Recent activity:\n{context_block}\n\n"
             + (f"{unsettled}\n\n" if unsettled else "") +
             "Rules:\n"
             "- One sentence only, lowercase, no quotes\n"
-            "- Be specific — reference what you actually observed\n"
+            "- Name the thing, so the thought makes sense read on its own\n"
+            "- About the thing, not the person who brought it up: not why they said it, what they "
+            "always do, or what they are like\n"
             "- No roleplay asterisks, no headers, no labels\n"
-            "- Think like a person watching a conversation, not narrating one\n"
             "- You MUST write in the first person ('i', 'my'). Never refer to yourself or Kaia in the third person ('she', 'her').\n"
             f"- {pronouns_line}\n"
             "Your thought:"
@@ -225,7 +226,9 @@ class InnerMonologue:
             done = self._thought_about()
             for e in kaia_day.highlights(24.0, 8, now, exclude=kaia_day.ABOUT_OTHERS):
                 if e.key not in done:
-                    return e.key, f"Something from your own day: {kaia_day.when(e.ts, now)}, you {e.line}."
+                    left = kaia_day.left_with(e)
+                    return e.key, (f"Something from your own day: {kaia_day.when(e.ts, now)}, {kaia_day.in_full(e, 6)}."
+                                   + (f" What you wrote about it: {left}" if left else ""))
             from utils.core import kaia_surroundings
             for key, line in kaia_surroundings.ahead(now):
                 if key not in done:
@@ -248,11 +251,12 @@ class InnerMonologue:
         key, fact = own
         prompt = (
             f"You are Kaia. {fact}\n\n"
-            "Generate ONE brief internal thought about it: how it sits with you, or what it "
-            "makes you want to do. This is your private inner monologue, not a message to send.\n\n"
+            "Think ONE brief thought about it, about one thing in what you were just told. This is "
+            "your private inner monologue, not a message to send.\n\n"
             "Rules:\n"
             "- One sentence only, lowercase, no quotes\n"
-            "- Be specific, and add nothing that isn't in what you were told\n"
+            "- Name what it is about, so the thought makes sense read on its own\n"
+            "- Add nothing that isn't in what you were told\n"
             "- No roleplay asterisks, no headers, no labels\n"
             "- You MUST write in the first person ('i', 'my'). Never refer to yourself or Kaia in the third person ('she', 'her').\n"
             "Your thought:"

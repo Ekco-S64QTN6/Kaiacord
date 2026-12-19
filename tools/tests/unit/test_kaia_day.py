@@ -444,3 +444,13 @@ def test_what_she_wrote_about_a_reading_is_found_by_its_time(tmp_path):
     assert left.startswith("The cuttlefish stayed with me.") and left.endswith("orphids.") and len(left) <= 420
     assert kaia_day.left_with(kaia_day.Experience(ts + 60, "book", "read on"), kb=str(tmp_path)) == ""
     assert kaia_day.left_with(kaia_day.Experience(ts, "set", "played records"), kb=str(tmp_path)) == ""
+
+
+def test_a_passing_thought_is_given_what_was_in_the_set(tmp_path, monkeypatch):
+    from utils.core.kaia_monologue import InnerMonologue
+    monkeypatch.setattr(InnerMonologue, "LOG_PATH", tmp_path / "monologue.jsonl")
+    played = kaia_day.Experience(1_800_000_000.0, "set", "played 2 records for 9 minutes", ("Ekco",),
+                                 {"records": ["New Order \u2014 Blue Monday", "Republica \u2014 Ready to Go"]})
+    monkeypatch.setattr(kaia_day, "highlights", lambda *a, **k: [played])
+    _key, fact = InnerMonologue()._own_life_pick(played.ts + 60)
+    assert "Blue Monday by New Order, Ready to Go by Republica. Ekco listened" in fact
