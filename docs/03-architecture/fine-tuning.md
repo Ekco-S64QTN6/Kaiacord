@@ -5,8 +5,9 @@ served through Ollama as `kaia-lora`. This page covers what it is for, how the p
 how a trained model is judged, and every attempt so far with what it measured. The rules an agent
 must follow are in `CLAUDE.md` §16; this page explains them.
 
-**Status (15 December 2026).** Her replies are on Serving 8 (`kaia-lora`), served on 15 December
-for the owner to try in chat; `models.replies: gemma3:12b` puts stock back. Training under her real
+**Status (19 December 2026).** Her replies are on Serving 8 (`kaia-lora`), served on 15 December
+for the owner to try in chat. The owner's word on it: pretty good, but she mixes up who is who, her
+and the person talking to her. `models.replies: gemma3:12b` puts stock back. Training under her real
 prompt (`03b_train_serving.py`, eight runs on 12–14 December) fixed what the earlier adapters got
 wrong. On turns they never trained on, over four seeds, Serving 6 to 8 write an em dash in at most
 0.5% of replies (stock: 27%), need the guards on 5–7% (stock: 16%) and use a banned register in
@@ -52,7 +53,7 @@ The dataset, adapters, checkpoints and exports are local.
 | Hardware | `02_check_hardware.py` | Free VRAM (not total), the pinned toolchain, and the dataset. |
 | Train | `03_train.py` | Unsloth + TRL under the short system prompt. Kept for comparison. |
 | Train (serving) | `03b_train_serving.py` | HF + PEFT, each reply trained after its real prompt (below). `--probe` times the longest prompts first. |
-| Merge | `04_merge_export.py` | Merges an adapter (`--adapter`) into the base model and exports a Q4_K_M GGUF plus the vision projector. |
+| Merge | `04_merge_export.py` | Merges an adapter (`--adapter`) into the base model and exports a Q4_K_M GGUF plus the vision projector. `--strength 0.5` merges it at half its trained effect, without training again. |
 | Smoke test | `05b_test_ollama.py` | Seven prompts printed for reading. |
 | Persona check | `05c_evaluate_persona.py` | Counts how often the live filters would have to change real content, compared with stock. Uses the short prompt, so it is not the deciding test. |
 
@@ -350,6 +351,14 @@ model against stock on the same sample.
   in 8 to Serving 7's 7 (1 to 7 in a second sample of conversations). From Serving 3 to 8 her
   name has gone 1, 5, 5, 5, 7 and 3 in 8. A change one run shows is not a lesson until another
   repeats it.
+- **A run at part strength is another run, not a milder one.** Serving 8 merged at 0.5 and 0.75
+  (`--strength`) was tried in the hope of her voice with stock's facts. Both still spoke of her as
+  somebody else in the same conversations; at 0.5 her check-ins varied more and copied the journal
+  in her prompt word for word. Neither is served.
+- **Nothing in the data speaks about her.** In none of the 890 training messages does a person call
+  her "she" or "kaia" to somebody else's question, and Serving 8 answers such a line about a third
+  person. No note beside the message moved it; putting the line to her as "you" did
+  (`utils/core/whos_who.py`). A next run needs such lines, and "your" things that are hers.
 - **A fact in her prompt does not hold against a person's word.** Lucky's coat is in the persona
   she reads every turn, and the turn carries the note that a correction needs a real reason. Stock
   gives way every time. No run has held it more than half the time: Serving 6 3 times in 8,

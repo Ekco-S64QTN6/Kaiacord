@@ -6,14 +6,13 @@ Loads the base model + the saved adapter from training, merges them, and
 exports a q4_k_m GGUF and the vision projector, ready for Ollama.
 """
 
+import json
 import os
 import sys
 
 # Disable HF Hub network activity/telemetry checking
 # os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
-
-from unsloth import FastLanguageModel
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -40,6 +39,33 @@ LOAD_IN_4BIT   = True
 MIN_FREE_GB = 60
 
 
+def at_strength(adapter_dir, strength, out_dir):
+    """A copy of the adapter that merges at `strength` times its trained effect.
+
+    The merge scales the adapter by lora_alpha / r, so only lora_alpha changes;
+    the weights are linked, not copied. Returns the directory to merge.
+    """
+    if strength == 1.0:
+        return adapter_dir
+    if not 0 < strength < 1:
+        raise ValueError(f"strength must be above 0 and at most 1, not {strength}")
+    with open(os.path.join(adapter_dir, "adapter_config.json"), encoding="utf-8") as f:
+        config = json.load(f)
+    if config.get("alpha_pattern") or config.get("use_rslora"):
+        raise ValueError("this adapter's scale is not lora_alpha / r alone; it can't be weakened this way")
+    config["lora_alpha"] = config["lora_alpha"] * strength
+    os.makedirs(out_dir, exist_ok=True)
+    for name in os.listdir(adapter_dir):
+        link = os.path.join(out_dir, name)
+        if os.path.lexists(link):
+            os.remove(link)
+        if name != "adapter_config.json":
+            os.symlink(os.path.join(os.path.abspath(adapter_dir), name), link)
+    with open(os.path.join(out_dir, "adapter_config.json"), "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2)
+    return out_dir
+
+
 def main():
     import argparse
     import shutil
@@ -47,7 +73,10 @@ def main():
     ap = argparse.ArgumentParser(description="Merge the LoRA adapter and export GGUF + vision projector.")
     ap.add_argument("--adapter", default=ADAPTER_DIR,
                     help="adapter to merge: the trained one by default, or a checkpoint directory")
-    ADAPTER_DIR = os.path.abspath(ap.parse_args().adapter)
+    ap.add_argument("--strength", type=float, default=1.0,
+                    help="merge at this fraction of the trained effect (0.5 is halfway back to stock)")
+    args = ap.parse_args()
+    ADAPTER_DIR = os.path.abspath(args.adapter)
     free_gb = shutil.disk_usage(SCRIPT_DIR).free / 1024 ** 3
     if free_gb < MIN_FREE_GB:
         print(f"ERROR: {free_gb:.0f} GB free; the merge and export need about {MIN_FREE_GB} GB.")
@@ -58,6 +87,10 @@ def main():
         print(f"ERROR: Adapter directory not found: {ADAPTER_DIR}")
         print("Run 03_train.py first.")
         sys.exit(1)
+    ADAPTER_DIR = at_strength(ADAPTER_DIR, args.strength,
+                              os.path.join(SCRIPT_DIR, "output", "kaia_lora_weakened"))
+
+    from unsloth import FastLanguageModel
 
     # -----------------------------------------------------------------
     # 1. Load base model + adapter
@@ -65,6 +98,7 @@ def main():
     print(f"\n{'='*60}")
     print(f"Loading base model + LoRA adapter")
     print(f"Adapter:        {ADAPTER_DIR}")
+    print(f"Strength:       {args.strength}")
     print(f"MAX_SEQ_LENGTH: {MAX_SEQ_LENGTH}")
     print(f"{'='*60}\n")
 

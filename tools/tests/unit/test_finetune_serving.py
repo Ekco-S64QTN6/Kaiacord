@@ -322,3 +322,28 @@ def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatc
     # A second run refuses to start on the first one's checkpoints; --resume at the last step has nothing left.
     assert run("--epochs", "1") == 1
     assert run("--epochs", "1", "--resume") == 0
+
+
+def test_an_adapter_can_be_merged_at_part_strength(tmp_path):
+    """The merge scales by lora_alpha / r, so a weaker version is the same
+    weights under a smaller alpha, and the trained adapter is not touched."""
+    import importlib.util
+    import json
+    spec = importlib.util.spec_from_file_location("merge_export", pathlib.Path("finetune/04_merge_export.py"))
+    merge = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(merge)
+    trained, out = tmp_path / "trained", tmp_path / "weaker"
+    trained.mkdir()
+    (trained / "adapter_config.json").write_text(json.dumps({"lora_alpha": 32, "r": 16}))
+    (trained / "adapter_model.safetensors").write_bytes(b"weights")
+    assert merge.at_strength(str(trained), 1.0, str(out)) == str(trained)
+    half = pathlib.Path(merge.at_strength(str(trained), 0.5, str(out)))
+    assert json.loads((half / "adapter_config.json").read_text())["lora_alpha"] == 16
+    assert (half / "adapter_model.safetensors").read_bytes() == b"weights"
+    assert json.loads((trained / "adapter_config.json").read_text())["lora_alpha"] == 32
+    for wrong in (0, -1, 1.5):
+        with pytest.raises(ValueError):
+            merge.at_strength(str(trained), wrong, str(out))
+    (trained / "adapter_config.json").write_text(json.dumps({"lora_alpha": 32, "r": 16, "use_rslora": True}))
+    with pytest.raises(ValueError):
+        merge.at_strength(str(trained), 0.5, str(out))
