@@ -136,3 +136,24 @@ def test_a_name_in_full_capitals_is_put_as_the_messages_put_it(logs):
     assert ep.check(shouted, turns, {"starkind"})["text"] == (
         "Starkind showed me Nala, and the NASA camera at McMurdo.")
     assert ep.as_written("I told STARKIND's cat about XYZ.", turns) == "I told Starkind's cat about XYZ."
+
+
+@pytest.mark.parametrize("folder, name", [("Tenno_Henka", "Tenno Henka"), ("GnowmaticFlux", "GuardNGnowm")])
+def test_someone_is_called_what_their_messages_call_them(tmp_path, monkeypatch, folder, name):
+    """A folder's name is not what anybody said, so an episode using it was always dropped."""
+    import time
+    from datetime import datetime
+    now = time.time()
+    day = tmp_path / f"{folder}_123456789012345678"
+    day.mkdir()
+    for n, (who, text) in enumerate([(name, "i finally finished the cabin roof today"), ("Kaia", "how does it look?"),
+                                     (name, "crooked, but dry"), (name, "photos tomorrow")]):
+        at = datetime.fromtimestamp(now - 600 + n)
+        with open(day / f"interactions_{at:%Y%m%d}.md", "a", encoding="utf-8") as f:
+            f.write(f"[{at:%Y-%m-%d %H:%M:%S}] {who}: {text}\n")
+    monkeypatch.setattr(ep, "LOGS", tmp_path)
+    [(_uid, called, turns)] = ep.people_today(now + 1)
+    assert called == name and f"you (Kaia) and {name}," in ep.prompt_for(called, turns)
+    told = {"theme": "the cabin roof", "text": f"{called} told me they finished the cabin roof.",
+            "quote": "i finally finished the cabin roof today", "names": [called]}
+    assert ep.check(told, turns, set())

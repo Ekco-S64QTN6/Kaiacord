@@ -83,13 +83,15 @@ def day_turns(folder: Path, now: float, hours: float = 24.0) -> list:
 
 def people_today(now: float) -> list:
     """[(user id, name, turns)] for the people she talked with in public over
-    the last day, at most MAX_PEOPLE, the most turns first."""
+    the last day, at most MAX_PEOPLE, the most turns first. The name is the one
+    their messages carry: a folder's has "_" for a space, or is an older one, and
+    an episode naming them by it fails the check against what was said."""
     found = []
-    for uid, name, folder in _folders():
+    for uid, _name, folder in _folders():
         turns = day_turns(folder, now)
-        theirs = sum(1 for _, who, _ in turns if who != "Kaia")
-        if theirs >= MIN_THEIR_TURNS and any(who == "Kaia" for _, who, _ in turns):
-            found.append((uid, name, turns))
+        theirs = [who for _, who, _ in turns if who != "Kaia"]
+        if len(theirs) >= MIN_THEIR_TURNS and len(theirs) < len(turns):
+            found.append((uid, max(theirs, key=theirs.count), turns))
     found.sort(key=lambda p: -len(p[2]))
     return found[:MAX_PEOPLE]
 
