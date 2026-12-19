@@ -41,6 +41,7 @@ _NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
 _QUOTED = re.compile(r"\"([^\"]{4,})\"|“([^”]{4,})”")
 _WORD = re.compile(r"[a-z0-9]+")
 _CAPITAL = re.compile(r"\b[A-Z][\w'-]*")
+_SHOUTED = re.compile(r"\b[A-Z]{3,}\b")
 
 
 def _folders() -> list:
@@ -95,6 +96,21 @@ def people_today(now: float) -> list:
 
 def _flat(text: str) -> str:
     return " ".join(str(text).lower().split())
+
+
+def as_written(text: str, turns: list) -> str:
+    """`text` with each name in full capitals put the way the day's messages put
+    it: asked for capitalised names, the model writes "EKCO asked about PIXEL"."""
+    seen = " ".join(f"{who} {said}" for _, who, said in turns)
+
+    def put(m: re.Match) -> str:
+        word = m.group()
+        forms = re.findall(rf"\b{word}\b", seen, re.IGNORECASE)
+        if not forms or word in forms:
+            return word
+        return next((f for f in forms if f != f.lower()), forms[0].capitalize())
+
+    return _SHOUTED.sub(put, text)
 
 
 def prompt_for(name: str, turns: list) -> str:
@@ -164,7 +180,7 @@ def check(episode, turns: list, known: set) -> Optional[dict]:
     from utils.core.kaia_dream import DreamEngine
     if DreamEngine.DIAGNOSIS.search(text):
         return None
-    return {"theme": theme, "text": text, "quote": quote}
+    return {"theme": theme, "text": as_written(text, turns), "quote": quote}
 
 
 async def _ask(ctx, prompt: str) -> list:

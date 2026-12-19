@@ -128,3 +128,11 @@ def test_a_model_failure_skips_the_person_and_keeps_nothing(logs, monkeypatch):
 def test_names_in_the_messages_are_kept_whatever_their_case(logs):
     ep_ = dict(GOOD, text="Starkind showed me Nala asleep on the router.", names=["Starkind", "Nala"])
     assert ep.check(ep_, _turns(logs), {"starkind"})["text"] == "Starkind showed me Nala asleep on the router."
+
+
+def test_a_name_in_full_capitals_is_put_as_the_messages_put_it(logs):
+    turns = [*_turns(logs), (0.0, "Starkind", "NASA has a McMurdo cam, nala would love it")]
+    shouted = dict(GOOD, text="STARKIND showed me NALA, and the NASA camera at MCMURDO.")
+    assert ep.check(shouted, turns, {"starkind"})["text"] == (
+        "Starkind showed me Nala, and the NASA camera at McMurdo.")
+    assert ep.as_written("I told STARKIND's cat about XYZ.", turns) == "I told Starkind's cat about XYZ."
