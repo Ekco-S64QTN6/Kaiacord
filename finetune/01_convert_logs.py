@@ -8,6 +8,7 @@ every exchange read and why each one that did not become a target was dropped.
     python finetune/01_convert_logs.py            # report only
     python finetune/01_convert_logs.py --apply    # write the dataset
     python finetune/01_convert_logs.py --apply --reviewed-only   # only reviewed targets
+    python finetune/01_convert_logs.py --apply --until 20261214  # nothing logged after that day
 
 How an example is made:
 
@@ -301,7 +302,9 @@ def cap_person_share(windows_in: list[tuple[str, str, list]], reviewed: set[str]
     return [x for x in windows_in if x[0] not in over or x[1] in keep_ids]
 
 
-def build(reviewed_only: bool = False) -> tuple[list[dict], list[dict], dict]:
+def build(reviewed_only: bool = False, until: str | None = None) -> tuple[list[dict], list[dict], dict]:
+    """`until` (YYYYMMDD): leave out replies logged after that day. Once an adapter
+    writes her replies, the log is its own output, and a run on it learns itself."""
     reviews = q.load_reviews()
     stats: Counter = Counter()
     per_person: Counter = Counter()
@@ -324,6 +327,12 @@ def build(reviewed_only: bool = False) -> tuple[list[dict], list[dict], dict]:
                 if u.role != "user" or a.role != "assistant":
                     continue
                 stats["exchanges_read"] += 1
+                if until and u.ts and u.ts.strftime("%Y%m%d") > until:
+                    stats["dropped_after_the_cut_off"] += 1
+                    if run:
+                        runs.append(run)
+                        run = []
+                    continue
                 user = clean_user(u.content)
                 reply = q.without_names(a.content, names)
                 target, why = q.clean_target(reply) if user else (None, "user_turn_empty")
@@ -449,10 +458,14 @@ def main() -> int:
                     help="write dataset/train.jsonl and eval.jsonl (the previous ones are kept as .prev)")
     ap.add_argument("--reviewed-only", action="store_true",
                     help="use only targets kept or edited in dataset/review.jsonl")
+    ap.add_argument("--until", metavar="YYYYMMDD",
+                    help="leave out replies logged after this day, such as those an adapter wrote")
     args = ap.parse_args()
+    if args.until and not re.fullmatch(r"20\d{6}", args.until):
+        ap.error("--until takes a day as YYYYMMDD")
 
     q.quiet()
-    train, evaluation, report = build(reviewed_only=args.reviewed_only)
+    train, evaluation, report = build(reviewed_only=args.reviewed_only, until=args.until)
     print(json.dumps(report, indent=2))
     if not args.apply:
         print("\n(dry run: nothing written. Re-run with --apply.)")

@@ -253,6 +253,10 @@ venv/bin/python3 finetune/03b_train_serving.py --probe 6      # seconds and peak
 scripts/run_finetune.sh --serving                             # train, merge, kaia-lora:candidate, 05b, 05c
 ```
 
+Once an adapter writes her replies, the newest logs are its own output. `01_convert_logs.py --until
+YYYYMMDD` (the last day before it was served) leaves them out, so a run does not train on the one
+before it.
+
 `01h` refuses a dataset built without sources, and `run_finetune.sh --serving` refuses serving rows
 older than `train.jsonl`. Options after `--` go to the trainer
 (`scripts/run_finetune.sh --serving -- --lr 1e-4`). Checkpoints go to

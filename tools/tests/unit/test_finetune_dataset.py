@@ -203,6 +203,18 @@ def test_her_own_channel_is_not_read(builder, tmp_path, monkeypatch):
     assert train == [] and evaluation == []
 
 
+def test_nothing_logged_after_the_cut_off_is_trained_on(builder, tmp_path, monkeypatch):
+    """Once an adapter writes her replies, the newest log is its own output."""
+    later = LOG.replace("2026-09-20", "2026-09-21").replace("cron job. it ran twice", "timer. it fired twice")
+    files = {"Ekco_1/interactions_20260920.md": LOG, "Ekco_1/interactions_20260921.md": later}
+    train, evaluation, _ = _build(builder, tmp_path, monkeypatch, files)
+    assert any("it fired twice" in t for t in _targets(train + evaluation))
+    train, evaluation, report = builder.build(until="20260920")
+    assert len(_targets(train + evaluation)) == 5                 # the day itself is kept
+    assert not any("it fired twice" in t for t in _targets(train + evaluation))
+    assert report["stages"]["dropped_after_the_cut_off"] == 6
+
+
 def test_a_session_goes_wholly_to_train_or_to_eval(builder, tmp_path, monkeypatch):
     files = {f"P{i}_{i}/interactions_20260920.md": LOG.replace("patch", f"patch {i}") for i in range(40)}
     train, evaluation, _ = _build(builder, tmp_path, monkeypatch, files)
