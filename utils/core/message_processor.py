@@ -1704,9 +1704,10 @@ class MessageProcessor:
             # Living identity stream, after the persona: it changes with every
             # dream, and ahead of the persona it moved the prompt's first tokens,
             # so the persona the warm-up caches (prompt_prefix) never matched the
-            # start of a real prompt.
+            # start of a real prompt. Not beside a check-in: with nothing else to
+            # quote she gives its last entry word for word, every time.
             identity_stream = self._identity_cache.get("identity_stream", "")
-            if identity_stream:
+            if identity_stream and not _is_check_in(ctx):
                 ctx.system_prompt = (
                     f"{ctx.system_prompt}\n\n"
                     f"[RECENT PERSPECTIVE SHIFTS: background context only. "

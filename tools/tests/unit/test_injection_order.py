@@ -87,6 +87,33 @@ async def test_injection_order_constitution_first(mock_log_debug, mock_log_info)
     )
 
 
+@pytest.mark.parametrize("words,shown", [("status kaia", False), ("how did the mix go last night", True)])
+@pytest.mark.asyncio
+async def test_her_journal_is_not_beside_a_check_in(words, shown):
+    """Asked how she is, with nothing else to quote, she gave its last entry word
+    for word, to everyone who asked."""
+    from utils.core.message_context import MessageContext
+    from utils.core.message_processor import MessageProcessor
+    bot = MagicMock()
+    bot.config.knowledge_base_dir = "/tmp"
+    processor = MessageProcessor(ctx=bot, context_optimizer=MagicMock(), news_enhancer=MagicMock(),
+                                 rag_enhancer=MagicMock())
+    processor._identity_cache = {"identity_stream": "**2026-12-17**\nthe old manifestos read differently now."}
+    processor._identity_cache_time = float('inf')
+    processor.rag = MagicMock()
+    processor.personalization_engine = MagicMock()
+    processor.personalization_engine.adapt_prompt = lambda p, t: p
+    message = MagicMock(content=words)
+    message.author.id, message.author.display_name = 123, "tester"
+    turn = MessageContext(message=message, sanitized_content=words, is_social=False, is_mention=True)
+    turn.category, turn.intent, turn.fast_intent_strategy = "general", None, None
+    await processor._process_retrieval_results(
+        turn, {'persona': "the persona", 'rag': [], 'traits': {}}, ask_whats_new=False, is_news_query=False,
+        clean_query=words)
+    assert "the persona" in turn.system_prompt
+    assert ("old manifestos" in turn.system_prompt) is shown
+
+
 # ── Prompt ordering and the KV prefix cache ──────────────────────────
 
 def test_the_stable_persona_precedes_every_volatile_block():

@@ -41,7 +41,7 @@ gates (`_perform_classification`'s early return and `_retrieve_and_generate`'s b
 **A check-in is answered from her own state.** "How are you" or "status kaia" and nothing more
 (`kaia_day.is_check_in`) takes the full prompt, with her mood, the hour and her day, but searches
 nothing: a search finds the last check-in, and her answer to it comes back word for word. For the
-same reason she is shown only the conversation they are in (`asked_before`). One that asks anything
+same reason she is shown only the conversation they are in (`asked_before`), and not her journal. One that asks anything
 else as well is searched for the rest of it.
 
 **A line about her is put to her as "you".** Somebody telling her what others say ("a friend asked
