@@ -29,3 +29,32 @@ def test_no_text_is_lost_when_nothing_is_cut():
         assert all(0 < len(p) <= 300 for p in posts)
         squash = lambda s: re.sub(r"\s", "", s.replace("…", ""))
         assert "".join(squash(p) for p in posts) == squash(text.strip())
+
+
+def test_the_end_of_a_thought_that_fits_is_not_dropped():
+    """Split only between sentences, seven of 190 characters took seven posts of the
+    five allowed, and the last two were cut though there was room for all of them."""
+    import random
+    words = "the quiet part, of any system; is what it does when nobody is looking at all".split()
+    sentences = []
+    for n in range(7):
+        sentence = f"number {n}"
+        while len(sentence) < 185:
+            sentence += " " + words[len(sentence) % len(words)]
+        sentences.append(sentence + ".")
+    text = " ".join(sentences)
+    assert len(text) < 1400
+    posts = _split_into_thread(text)
+    assert len(posts) <= 5 and all(len(p) <= 300 for p in posts)
+    assert " ".join(p.removesuffix("…") for p in posts) == text
+
+    rng = random.Random(3)
+    for _ in range(400):
+        text = " ".join("w" * rng.randint(1, 14) + rng.choice(["", "", "", ",", ".", "?"])
+                        for _ in range(rng.randint(40, 330)))
+        posts = _split_into_thread(text)
+        assert len(posts) <= 5 and all(0 < len(p) <= 300 for p in posts)
+        if len(text) <= 1400:
+            assert " ".join(p.removesuffix("…") for p in posts) == text
+        elif len(text) > 1500:
+            assert posts[-1].endswith("…"), "what did not fit is said to be missing"

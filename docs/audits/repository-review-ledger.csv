@@ -197,7 +197,7 @@ tools/tests/unit/test_bait_expansion.py,276846f3edc74aadd533196628484b26866b5852
 tools/tests/unit/test_belief_recall.py,b50b1118d7d55172cd57633d9109a81b01ed0261,3616,test,medium,not_reviewed,,,
 tools/tests/unit/test_beliefs_store.py,24b93aa76f42f2e92006579264bcaf281cee7e1f,8544,test,medium,not_reviewed,,,
 tools/tests/unit/test_bluesky.py,11b2bdcea79beb01fdb2e1d028a1e37d46b2a134,7070,test,medium,not_reviewed,,,
-tools/tests/unit/test_bluesky_thread_split.py,6c76a5c20b08103a36fdedbedba8c105077a3997,1303,test,medium,not_reviewed,,,
+tools/tests/unit/test_bluesky_thread_split.py,e930ee6fe9e170514c305d50aed75bce763997c7,2635,test,medium,not_reviewed,,,
 tools/tests/unit/test_bot_state_save.py,70b0862e69556a5898d6f04979642d204823aa9c,11992,test,medium,not_reviewed,,,#480
 tools/tests/unit/test_changed_line_coverage.py,0a3fdac9bcdee26ea7a069492d2d38d346abac69,3138,test,medium,not_reviewed,,,
 tools/tests/unit/test_channel_memory_lifecycle.py,a0380d369857f83e7fb5f9127a33bae84ce9a701,4916,test,medium,not_reviewed,,,
@@ -769,7 +769,7 @@ utils/social/__init__.py,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,runtime_pyth
 utils/social/agent_board_verify.py,2282ffe7b02b91e03410268375cf270953a4cff8,12016,runtime_python,high,not_reviewed,,,
 utils/social/agent_boards.py,43cd3bcf956078cbdfe96014a2fcf7782dd7b062,52854,runtime_python,high,not_reviewed,,,
 utils/social/draft_checks.py,36858664af1d50e0f92ee15670f3b8a2a6585ae0,8466,runtime_python,high,not_reviewed,,,
-utils/social/kaia_bluesky.py,520b0d4a2296b8e4065275956ed62eecb8bcb12d,11610,runtime_python,high,not_reviewed,,,
+utils/social/kaia_bluesky.py,4167a36258f8c68a483faee0e5817514c53296b1,13164,runtime_python,high,not_reviewed,,,
 utils/social/kaia_social_responder.py,76880bef505e651caf839f0b471437c5761cf3be,17951,runtime_python,high,not_reviewed,,,
 utils/social/kaia_twitch.py,cb4441bc089dd629e73a7ae8906eb84b511188c9,19885,runtime_python,high,not_reviewed,,,
 utils/social/kaia_twitter.py,d5a6da841b16de9612dec8f20305ce06a94edaff,21339,runtime_python,high,not_reviewed,,,

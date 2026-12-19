@@ -92,6 +92,38 @@ async def get_bluesky_client(force_new: bool = False):
         return _client
 
 
+#: Room a filled post may leave unused: the word that did not fit, and the ellipsis.
+_FILL_SLACK = 20
+
+
+def _fill_posts(text: str, max_chars: int, max_posts: int) -> Optional[list[str]]:
+    """The whole text in at most `max_posts`, or None when it does not fit.
+
+    Each post ends on a sentence when what is left still fits after it, else between
+    words with an ellipsis, after a comma or the like if there is one far enough on."""
+    import re
+    posts: list[str] = []
+    rest = text.strip()
+    while len(rest) > max_chars:
+        left = max_posts - len(posts) - 1
+        if left < 1:
+            return None
+        least = len(rest) - left * (max_chars - _FILL_SLACK)      # what has to go in this one
+        gaps = [m.start() for m in re.finditer(r"\s+", rest[:max_chars + 1])]
+        ends = [g for g in gaps if g >= least and rest[g - 1] in ".!?"]
+        if ends:
+            cut, mark = ends[-1], ""
+        else:
+            words = [g for g in gaps if 0 < g < max_chars]
+            if not words:
+                return None
+            clauses = [g for g in words if g >= least and rest[g - 1] in ",;:—"]
+            cut, mark = (clauses or words)[-1], "…"
+        posts.append(rest[:cut].rstrip() + mark)
+        rest = rest[cut:].strip()
+    return posts + [rest] if rest else posts
+
+
 def _split_into_thread(text: str, max_chars: int = 300, max_posts: int = 5) -> list[str]:
     """Split text into posts of at most `max_chars`, at sentence boundaries.
 
@@ -99,8 +131,10 @@ def _split_into_thread(text: str, max_chars: int = 300, max_posts: int = 5) -> l
     stays a paragraph break. A sentence too long for one post is cut between
     words, and a single token too long for one post (a URL) is cut outright:
     Bluesky rejects an oversized post, which would leave the thread without
-    its tail. Anything past `max_posts` is dropped, and the last post says so
-    with an ellipsis rather than ending as if the thought were complete.
+    its tail. A text that comes to more than `max_posts` this way is packed
+    tighter (`_fill_posts`), so the end of it is not lost to unused room. What
+    still does not fit is dropped, and the last post says so with an ellipsis
+    rather than ending as if the thought were complete.
     """
     import re
 
@@ -152,6 +186,9 @@ def _split_into_thread(text: str, max_chars: int = 300, max_posts: int = 5) -> l
         chunks.append(cur.rstrip())
 
     if len(chunks) > max_posts:
+        filled = _fill_posts(text, max_chars, max_posts)
+        if filled:
+            return filled
         log_warning(f"Bluesky thread cut to {max_posts} of {len(chunks)} posts")
         chunks = chunks[:max_posts]
         last = chunks[-1].rstrip("…")
