@@ -89,7 +89,7 @@ knowledge_base/README.md,0f62891372c5ce3483ee3ef48de1a35a8710e56c,3530,documenta
 knowledge_base/_ingress/README.md,9a130f77327f02cef66793f266567f7441cb064b,579,documentation,low,not_reviewed,,,
 knowledge_base/kaia_dreams/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,
 knowledge_base/kaia_home.md,b7166ea527191bbe10cb9cde58d5423d3060d8a7,2550,documentation,low,not_reviewed,,,
-knowledge_base/kaia_persona.md,3950ad4bdfd2f3f8064f22c09997a5849d7aa325,18599,documentation,low,not_reviewed,,,
+knowledge_base/kaia_persona.md,8a57ef9138365092c9ba89a200268b74dbe8f57c,18398,documentation,low,not_reviewed,,,
 knowledge_base/news/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,
 knowledge_base/user_logs/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,
 pytest.ini,45228f74ddc1464f9fb8f7a528b7018b72d34e33,972,configuration_or_data,medium,not_reviewed,,,
