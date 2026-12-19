@@ -713,8 +713,26 @@ class BotState:
         else:
             return "inner_circle"
 
+    def known_here_as(self, user_id: str) -> Optional[dict]:
+        """The relationship of the server member whose account elsewhere this is
+        (`people.accounts`), or None. Read only: each account keeps its own log."""
+        try:
+            from utils.infrastructure.system.yaml_config import config
+            accounts = config.get("people.accounts", {}) or {}
+            member = {str(k).strip().lower(): str(v).strip() for k, v in dict(accounts).items()}.get(str(user_id).lower())
+        except Exception:
+            return None
+        return self.relationships.get(member) if member and member != str(user_id) else None
+
     def get_stage_injection(self, user_id: str, user_name: str) -> str:
         """Return a behavioral directive for system prompt based on relationship stage."""
+        member = self.known_here_as(user_id)
+        if member and member.get('display_name'):
+            # Their own log there is short, so the stage alone calls a friend a
+            # stranger. Those chats are public, so it doesn't invite shared history.
+            return (f"[relationship: {user_name} is {member['display_name']}, someone you know well from your own "
+                    f"server ({member.get('interaction_count', 0)} exchanges). be as easy with them as you are there. "
+                    f"anyone can read this chat.]")
         stage = self.get_relationship_stage(user_id)
         rel = self.relationships.get(str(user_id))
         count = rel.get('interaction_count', 0) if rel else 0

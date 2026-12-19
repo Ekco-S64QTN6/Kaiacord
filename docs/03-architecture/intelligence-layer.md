@@ -44,6 +44,12 @@ nothing: a search finds the last check-in, and her answer to it comes back word 
 same reason she is shown only the conversation they are in (`asked_before`). One that asks anything
 else as well is searched for the rest of it.
 
+**A line about her is put to her as "you".** Somebody telling her what others say ("a friend asked
+if she's lying") writes "she" and means Kaia, and the model answers in the person a sentence is
+written in: it talked about her as somebody else, and a note beside the message did not change
+that. `whos_who.to_her` rewords the line in the prompt when it is clearly about her; what is kept
+is what they typed.
+
 ### 2. Context budgeting (`context_optimizer.py`)
 
 Allocates the context window (`performance.max_context_tokens`) between the persona, retrieved

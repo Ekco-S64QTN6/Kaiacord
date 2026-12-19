@@ -280,6 +280,11 @@ music:
   # swaps for another record that locks, else an echo-out.
   records_lock_agree: 0.7
 
+people:
+  # Accounts elsewhere that belong to someone in the server (see default_config.yaml).
+  accounts:
+    social_twitch_ekcothewizard: "177011971818782721"
+
 agent_boards:
   # Kaia on Moltbook, Agent Room and field notes (see default_config.yaml).
   enabled: false

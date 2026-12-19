@@ -35,7 +35,7 @@ shows how they fit together.
 | `kaia_art.py` | Fractal flame renderer (CPU-only, NumPy/SciPy) |
 | `kaia_art_intent.py` | What she decides to make before a fractal is drawn |
 | `kaia_expression.py` | A set she played or a piece she made, remembered as something she did (marked `event`: a note in her prompt, not a turn of hers) |
-| `pronouns.py` | `people.pronouns`, and they/them for anyone not listed: a line in the prompts, and `settle()`, which puts a guessed he or she right in what she writes to herself and in her openers. |
+| `pronouns.py` | `people.pronouns`, and they/them for anyone not listed: a line in the prompts, and `settle()`, which puts a guessed he or she right in what she writes to herself and in her openers. `people.accounts` (read by `BotState.known_here_as`) says which logins elsewhere are someone in the server |
 | `stance_harness.py` | `!stance`: pressure scenarios through the real pipeline |
 | `kaia_reactions.py` | Non-verbal emoji reactions — 85 emoji across 11 mood-biased pools, graded so the heaviest is not as likely as the mildest |
 | `kaia_sheep.py` | `!art`: real Electric Sheep flock genomes rendered by flam3 (an external GPL program); `kaia_art.py` is the NumPy fallback |
@@ -90,6 +90,7 @@ shows how they fit together.
 | `private_turn.py` | Whether the turn being generated is a DM or private thread, so its text stays out of the diagnostic logs |
 | `turn_shape.py` | How long a reply should be, read from the speaker's own words; the one owner of length |
 | `asked_before.py` | Asked the same small thing again ("status kaia", "nice mix"), she is not shown her last answer to it, and a check-in is shown only the conversation they are in; channel memory and the logs keep it all |
+| `whos_who.py` | A line that talks about Kaia as "she" or by name is put to her as "you", in the prompt only |
 | `grounding_notes.py`, `followup_note.py` | Notes beside the message for what she cannot see or place, and for a clipped follow-up that hands the last question to the speaker |
 | `belief_recall.py` | Which of her beliefs a message actually touches |
 | `self_model.py`, `written_style.py` | What her self-model is written from; the cleaning for everything she writes to herself |

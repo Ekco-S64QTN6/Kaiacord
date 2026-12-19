@@ -2481,6 +2481,18 @@ class MessageProcessor:
         except Exception:
             pass
 
+        # "my coworker says kaia is just a chatbot": a line about her is put to
+        # her as "you" (utils/core/whos_who.py). Only here; what is kept is typed.
+        try:
+            from utils.core import whos_who
+            _typed = ctx.own_words or ""
+            _to_her = whos_who.to_her(_typed)
+            if _to_her != _typed and _typed in user_msg_content:
+                user_msg_content = user_msg_content.replace(_typed, _to_her, 1)
+                log_info("[whos_who] a line about her was put to her as \"you\".")
+        except Exception as _who_err:
+            log_debug(f"A line about her left as typed: {_who_err}")
+
         if context_reminder:
             messages.append({"role": "user", "content": f"{context_reminder}\n\n[You are speaking exclusively to {ctx.author_name}. Do NOT greet or address other users.]\n{ctx.author_name}: {user_msg_content}{held_note}"})
         else:

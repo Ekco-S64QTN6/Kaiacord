@@ -975,3 +975,8 @@ people:
   # server (lowercase is fine), e.g.  someone: she/her. Anyone not listed is
   # "they" in her replies and thoughts — never a guess from a name.
   pronouns: {}
+  # Accounts elsewhere that belong to someone in the server, so she knows who
+  # is talking: social_<platform>_<login>: "<their Discord user id>", e.g.
+  # social_twitch_somelogin: "123456789012345678". Unlisted accounts are people
+  # she knows only from there.
+  accounts: {}
