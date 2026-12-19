@@ -379,3 +379,10 @@ def test_a_check_in_looks_nothing_up_and_keeps_her_state():
         return set(tasks)
     assert asyncio.run(keys("status kaia")) == {"persona", "traits"} and not looked
     assert "rag" in asyncio.run(keys("how are you, did the storm take the fence out")) and looked
+
+
+def test_a_dream_on_old_conversations_names_the_person_not_the_folder():
+    from utils.core import kaia_day
+    logs = "knowledge_base/user_logs/"
+    assert kaia_day.source_title(logs + "Tenno_Henka_123456789012345678/interactions_20261212.md")[1] == ("Tenno Henka",)
+    assert kaia_day.source_title(logs + "Ekco_123456789012345678/interactions_20261212.md")[1] == ("Ekco",)

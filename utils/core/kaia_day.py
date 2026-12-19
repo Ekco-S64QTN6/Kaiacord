@@ -104,7 +104,7 @@ def source_title(path: str) -> tuple:
     stem = os.path.splitext(os.path.basename(rel))[0]
     if "user_logs/" in rel:
         folder = rel.split("user_logs/", 1)[1].split("/", 1)[0]
-        name = folder.rsplit("_", 1)[0] if "_" in folder else folder
+        name = folder.rsplit("_", 1)[0].replace("_", " ")
         return "old conversations", ((name,) if name else ())
     if stem.startswith("interactions_"):
         return "old conversations", ()
