@@ -155,6 +155,13 @@ ceiling; the same kind again within the mood's half-life now moves her half as m
 morning" for any hour before noon and posted "a quiet morning" at 2 a.m.; they now get the real hour and the
 weather at her window.
 
+**Fixed 19 December, from what her memory was missing:** the night's episodes called people by their log folder, so
+anyone whose name has a space lost every one to the fact check; and they were written from the last 60 lines of a
+day, so a long talk was remembered by its end only. The evening reflection cut everybody's lines to one length
+together, which left out whoever came late in the folder order. A vote on her art is kept with the piece it was for.
+Her continuity, her place in the book and the thoughts her openers quote end on a sentence. An opener that echoes a
+dream keeps to her own views, and none of them is brought up twice.
+
 **Built 6 December, evening** (the owner said yes): *which of her posts people answer*: every unprompted post
 is recorded with its message ids and what it was about, and a Discord reply to one is recorded against it with how
 long it took (`post_answers`, no names kept, nothing from a DM or private thread), shown on KAIA // OPS (WORLD tab).

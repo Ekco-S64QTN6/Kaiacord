@@ -75,10 +75,13 @@ flowchart TD
   of the weakest of those rather than of a view on something else.
 - **Memory anchors.** Up to 100 weighted memories: themes from her dreams, and episodes, a few
   concrete things that happened with each person she talked with, written each night and checked
-  against that day's messages. At most 40 may be thoughts tied to nobody, the oldest making room,
+  against that day's messages; a long day is read in parts, so its start counts as much as its
+  end. At most 40 may be thoughts tied to nobody, the oldest making room,
   so they don't crowd out what happened with people. The ones she keeps recalling are kept
   as they age, and one that has faded comes back as a fragment ("something about a boat — I've
   lost the rest") rather than a reconstruction.
+- **Her evening.** Around ten at night she looks back over the day in two or three sentences, on
+  everyone she talked with in equal measure. It is part of what the night's dreams start from.
 - **Notes.** When she says she's adding something to her notes, she writes one (what was shared
   and what she made of it) into `knowledge_base/kaia_notes/`, where retrieval finds it again.
 - **Open threads.** Questions she has wondered about on more than one day (something to find out,
