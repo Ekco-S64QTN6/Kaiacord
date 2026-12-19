@@ -1090,6 +1090,8 @@ class CoreTaskManager:
                                 await kaia_episodes.nightly(self.ctx)
                             except Exception as ep_err:
                                 log_warning(f"Episodes skipped: {ep_err}")
+                        from utils.core import kaia_lab
+                        await kaia_lab.nightly(self.ctx, persona_content)                # off unless lab.enabled
                         
                         from utils.core.rag_executor import run_rag as run_rag_func
                         

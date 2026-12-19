@@ -293,7 +293,7 @@ she says none is visible; a quote without a verified source is unverified.
 
 ## 6. LLM call paths
 
-Check this against the real `ollama_client` calls before editing, and fix it when it disagrees.
+Check it against the real `ollama_client` calls before editing.
 
 | Path | Entry point | Pipeline |
 |:--|:--|:--|
@@ -306,6 +306,7 @@ Check this against the real `ollama_client` calls before editing, and fix it whe
 | Observation digest | `background_tasks._make_observation_digest_task()` | Direct call; the digest is posted verbatim |
 | Dream engine | `kaia_dream.py` | Direct call: reflection, belief and anchor extraction |
 | Inner monologue | `kaia_monologue.py` | Direct call |
+| Her lab | `kaia_lab.nightly()` | Direct calls; nobody's words, ever |
 | Episodes | `kaia_episodes.nightly()` | Direct call per person; each quote, number and name must be in that day's turns |
 
 `utils/audio/` makes no model call.

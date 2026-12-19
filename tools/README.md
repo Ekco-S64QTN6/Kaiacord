@@ -112,6 +112,11 @@ nobody is talking to her.
 | `export_x_cookies.py` | Writes `memory/x_cookies.json` for twikit from a browser session, a profile file, or two pasted cookies. |
 | `smoke_test_x.py` | Logs into X and reads the account back. |
 
+## lab/
+
+Her own small computer, a Raspberry Pi nothing depends on: the program her key starts there, and the script that
+sets up her account. [`lab/README.md`](lab/README.md) has the steps.
+
 ## simulation/
 
 | Script | What it does |

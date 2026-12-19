@@ -924,6 +924,21 @@ sky:
   surroundings: true
 
 # ============================================================================
+# Lab — her own small computer, a Raspberry Pi nothing depends on
+# ============================================================================
+# Once a night, after the dreams, she sits down at it: one model call for each
+# thing she does there, then a note to herself. Nothing anyone said to her is
+# shown to her while she is at it. What she may do
+# is set on the Pi (/etc/kaia-lab/level), not here. Setting one up:
+# tools/lab/README.md. Every session is kept in memory/lab/sessions.jsonl.
+lab:
+  enabled: false
+  host: ""                   # its address on the cluster's network
+  user: kaia
+  key: "~/.ssh/kaia_lab"     # a key of its own, never the owner's
+  steps: 5                   # things she may do in one night
+
+# ============================================================================
 # Radio — shortwave feeds, KiwiSDR listening, and the local RTL-SDR scanner
 # ============================================================================
 radio:

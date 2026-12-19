@@ -17,6 +17,7 @@ happens and never from a private conversation:
     return       someone back after a week or more away (message_processor)
     correction   a correction she posted of something she said (self_correction)
     look         a picture she took through the webcam (kaia_webcam)
+    lab          a session at her own small computer (kaia_lab)
 
 `recent()` reads them back, newest first, with the scanner's night added from
 its own ledger. A line is a past-tense phrase with no subject and no person's
@@ -43,7 +44,7 @@ from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 #: How much a kind of experience is worth saying when only a few fit. Her own
 #: making and listening first; a dream is one of several every night.
 WEIGHT = {"set": 3, "art": 3, "book": 3, "radio": 3, "curiosity": 3, "scanner": 2, "vote": 2,
-          "correction": 2, "return": 1, "dream": 1, "look": 1}
+          "lab": 2, "correction": 2, "return": 1, "dream": 1, "look": 1}
 
 #: Kinds about someone else rather than her own life.
 ABOUT_OTHERS = frozenset({"return"})
@@ -300,6 +301,9 @@ def in_full(e: Experience, records: int = 12) -> str:
     elif e.kind == "art":
         line += f" for {who[0]}" if who else ""
         line += f". what you said of it: {detail['about']}" if detail.get("about") else ""
+    elif e.kind == "lab":
+        line += f". what it is: {detail['what'].rstrip('.')}" if detail.get("what") else ""
+        line += f". the note you left yourself: {detail['note']}" if detail.get("note") else ""
     return line
 
 

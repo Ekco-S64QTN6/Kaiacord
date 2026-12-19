@@ -90,6 +90,12 @@ flowchart TD
   strongest one up: if her library holds a passage that answers it, one of the night's dreams is on
   that passage, her day records what she looked up, and the thread closes until she wonders about it
   again.
+- **Her own small computer.** When she has one (a Raspberry Pi nothing depends on, `lab.enabled`),
+  she sits down at it once a night after the dreams. She decides on one small thing to make and
+  works on it night after night until she calls it finished. Plain code offers her a short list of
+  things she can do there, she picks one at a time and sees what came back, and she ends with a note
+  to herself that she reads the next night. Her day records what really ran. Nothing anyone has said
+  to her is shown to her while she is at it (`kaia_lab`, `tools/lab/README.md`).
 - **Dreams.** Between 03:00 and 05:00 she reads over the day, writes reflections, extracts
   beliefs and updates a rolling identity journal. About half the night is on recent conversations;
   the rest is drawn in turn from older ones, books, documents and the last fortnight's news, so the
