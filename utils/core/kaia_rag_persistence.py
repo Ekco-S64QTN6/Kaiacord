@@ -88,7 +88,7 @@ class RAGPersistenceMixin:
                 return True
                 
         except Exception as e:
-            log_error(f"Error adding memory: {e}")
+            log_error(f"Error adding memory: {type(e).__name__}: {e}")
             return False
 
     async def log_user_interaction_async(self, user_id: int, user_name: str, message_content: str, bot_response: str) -> bool:
@@ -127,7 +127,7 @@ class RAGPersistenceMixin:
                     log_path, message_content, bot_response, user_name, user_id
                 )
             except Exception as e:
-                log_error(f"Error preparing interaction log state: {e}")
+                log_error(f"Error preparing interaction log state: {type(e).__name__}: {e}")
                 traceback.print_exc()
                 return False
 
@@ -294,7 +294,7 @@ class RAGPersistenceMixin:
 
             return True
         except Exception as e:
-            log_error(f"Error logging user interaction to disk: {e}")
+            log_error(f"Error logging user interaction to disk: {type(e).__name__}: {e}")
             traceback.print_exc()
             return False
 
@@ -460,7 +460,7 @@ class RAGPersistenceMixin:
                     persisted.append(itype)
                 except Exception as e:
                     failed.append(itype)
-                    log_error(f"Failed to persist {itype} index: {e}")
+                    log_error(f"Failed to persist {itype} index: {type(e).__name__}: {e}")
 
             if not failed:
                 # Clear the dirty flag while _data_lock is still held. Clearing

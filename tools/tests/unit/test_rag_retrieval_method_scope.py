@@ -173,3 +173,20 @@ def test_latest_news_candidates_labels_a_copy_not_the_docstore_node():
         "source_type": "news",
         "file_path": "/tmp/knowledge_base/news/2026-11-27-brief.md",
     }
+
+
+def test_a_search_that_timed_out_is_logged_by_name(monkeypatch):
+    """A TimeoutError has no text of its own: the line ended at the colon."""
+    import asyncio
+
+    from utils.core import kaia_rag_query
+    from utils.core.kaia_rag import KaiaRAG
+
+    async def slow(itype):
+        raise asyncio.TimeoutError
+
+    rag, said = KaiaRAG.__new__(KaiaRAG), []
+    monkeypatch.setattr(rag, "bm25_for", slow, raising=False)
+    monkeypatch.setattr(kaia_rag_query, "log_error", said.append)
+    assert asyncio.run(rag._execute_hybrid_retrieval("logs", "the roof", 5)) == []
+    assert said == ["Retrieval failed for logs: TimeoutError: "]

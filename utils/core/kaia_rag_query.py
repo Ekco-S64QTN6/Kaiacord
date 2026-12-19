@@ -883,7 +883,7 @@ class RAGQueryMixin:
                     except Exception as repair_err:
                         log_error(f"Failed to repair {itype} index: {repair_err}")
             
-            log_error(f"Retrieval failed for {itype}: {e}")
+            log_error(f"Retrieval failed for {itype}: {type(e).__name__}: {e}")
             return []
 
     async def _person_candidates(self, itype: str, query: str, ids: Set[str], count: int = OWN_LOG_POOL) -> list:
@@ -1548,7 +1548,7 @@ class RAGQueryMixin:
 
             
         except Exception as e:
-            log_error(f"Error during retrieval: {e}")
+            log_error(f"Error during retrieval: {type(e).__name__}: {e}")
             log_debug(traceback.format_exc())
             return RetrievalResults()
 
@@ -1664,7 +1664,7 @@ class RAGQueryMixin:
             return results
             
         except Exception as e:
-            log_error(f"Failed to get highlights: {e}")
+            log_error(f"Failed to get highlights: {type(e).__name__}: {e}")
             return []
 
     def search_recent_events(self, query: str, hours: int = 24, limit: int = 5) -> List[Dict[str, Any]]:
@@ -1792,7 +1792,7 @@ class RAGQueryMixin:
                                     node_count=len(scored_events))
             
         except Exception as e:
-            log_error(f"Failed to search recent events: {e}")
+            log_error(f"Failed to search recent events: {type(e).__name__}: {e}")
             return RetrievalResults([], confidence=0.5, node_count=0)
 
 

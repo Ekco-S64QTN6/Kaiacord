@@ -340,7 +340,7 @@ class RAGIndexerMixin:
             stopwords.ensure_loaded()
             nltk_words.ensure_loaded()               # Force eager load — NLTK lazy loader is not thread-safe
         except Exception as e:
-            log_warning(f"NLTK pre-load failed: {e}")
+            log_warning(f"NLTK pre-load failed: {type(e).__name__}: {e}")
 
     def get_stats(self) -> Dict[str, Any]:
         """Get RAG statistics for dashboard"""
@@ -404,7 +404,7 @@ class RAGIndexerMixin:
                                 os.makedirs(itype_dir)
                             self.indices[itype].storage_context.persist(persist_dir=itype_dir)
                     except Exception as e:
-                        log_error(f"Error initializing {itype} index (corruption suspected): {e}")
+                        log_error(f"Error initializing {itype} index (corruption suspected): {type(e).__name__}: {e}")
                         if recovery_attempted:
                             # A failed backup validation/promotion must not fall
                             # through to the empty-index rebuild path.
@@ -1087,7 +1087,7 @@ class RAGIndexerMixin:
             log_debug(f"Saved {len(self.indexed_files)} entries to {self.state_file}")
             return True
         except Exception as e:
-            log_error(f"Failed to save indexed files state: {e}")
+            log_error(f"Failed to save indexed files state: {type(e).__name__}: {e}")
             return False
 
     def _load_indexed_files(self):
@@ -1123,7 +1123,7 @@ class RAGIndexerMixin:
                 log_info("No existing RAG manifest found; will perform initial population.")
                 
         except Exception as e:
-            log_error(f"Failed to load indexed files state: {e}")
+            log_error(f"Failed to load indexed files state: {type(e).__name__}: {e}")
             self.indexed_files = {}
 
     def _find_changed_files(self) -> List[Tuple[str, bool, bool, str]]:
@@ -1199,14 +1199,14 @@ class RAGIndexerMixin:
             return self._index_regular_file(file_path, abs_path, itype)
         except Exception as e:
             if 'WordListCorpusReader' in str(e) or 'LazyCorpusLoader' in str(e):
-                log_warning(f"NLTK lazy-load error indexing {file_path} — skipping this cycle (not corrupt): {e}")
+                log_warning(f"NLTK lazy-load error indexing {file_path} — skipping this cycle (not corrupt): {type(e).__name__}: {e}")
                 return False
             if "status code: 400" in str(e) or "loading model" in str(e).lower():
-                log_warning(f"Ollama server busy while indexing {file_path}. Skipping for this cycle: {e}")
+                log_warning(f"Ollama server busy while indexing {file_path}. Skipping for this cycle: {type(e).__name__}: {e}")
                 return False
             if 'skipping' in str(e).lower():
                 return False
-            log_error(f"Failed to load file {file_path}: {e}")
+            log_error(f"Failed to load file {file_path}: {type(e).__name__}: {e}")
             return self._handle_corrupt_file(file_path, itype, corrupt_dir)
 
     def _index_log_tail(self, file_path: str, abs_path: str, itype: str) -> bool:
@@ -1505,7 +1505,7 @@ class RAGIndexerMixin:
                     log_success(f"Index '{itype}' persisted.")
                     persisted.add(itype)
                 except Exception as e:
-                    log_error(f"Failed to persist {itype}: {e}")
+                    log_error(f"Failed to persist {itype}: {type(e).__name__}: {e}")
 
             # The manifest is global across index types. A partial snapshot batch
             # cannot advance it, and none of the pending types can be forgotten.
@@ -1621,7 +1621,7 @@ class RAGIndexerMixin:
                             if indexed:
                                 return itype
                         except Exception as e:
-                            log_error(f"Error indexing {file_path}: {e}")
+                            log_error(f"Error indexing {file_path}: {type(e).__name__}: {e}")
                         finally:
                             read += 1
                             _say_loading("refresh", "reading what is new in her library", read, len(new_file_paths))
@@ -1674,7 +1674,7 @@ class RAGIndexerMixin:
                 
         except Exception as e:
             refresh_ok = False
-            log_error(f"Error in parallel RAG refresh: {e}")
+            log_error(f"Error in parallel RAG refresh: {type(e).__name__}: {e}")
             log_debug(traceback.format_exc())
         finally:
             _loading_over("refresh")
@@ -1738,7 +1738,7 @@ class RAGIndexerMixin:
                 return None
         except Exception as e:
             self._pdf_breaker.record_failure()
-            log_error(f"Error converting PDF to MD: {e}")
+            log_error(f"Error converting PDF to MD: {type(e).__name__}: {e}")
             return None
 
     def _convert_docx_to_md(self, docx_path: str) -> Optional[str]:
@@ -1776,6 +1776,6 @@ class RAGIndexerMixin:
                 return None
         except Exception as e:
             self._docx_breaker.record_failure()
-            log_error(f"Error converting DOCX to MD: {e}")
+            log_error(f"Error converting DOCX to MD: {type(e).__name__}: {e}")
             return None
 
