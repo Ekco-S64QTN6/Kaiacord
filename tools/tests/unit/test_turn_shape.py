@@ -101,3 +101,17 @@ def test_the_note_sits_beside_the_message_not_in_the_system_prompt(build_message
     assert "a line or two" in messages[-1]["content"]
     assert "a line or two" not in messages[0]["content"]
     assert "a line or two" not in turn("tell me about the boat")[-1]["content"]
+
+
+@pytest.mark.parametrize("text, asks", [
+    ("kaia name 3 tool songs", True),
+    ("list documents in knowledge base blogs", True),
+    ("rank all the users by how late they stay up", True),
+    ("ok give me a good sandwich", True),
+    ("rate limited again, great", False),
+    ("list price on that thing is insane", False),
+    ("name checks out", False),
+    ("creating a mess in here", False),
+])
+def test_a_short_request_is_not_told_to_stop_after_a_line(text, asks):
+    assert bool(turn_shape.note_for(text)) is not asks

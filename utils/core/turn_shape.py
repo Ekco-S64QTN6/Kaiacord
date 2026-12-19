@@ -53,6 +53,18 @@ _INVITATION = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+# A short message that asks her to produce something is no passing remark: "name 3
+# songs" needs more than a line. Read at its opening only, and only where the
+# words after it make it a request ("rate limited again" is a remark).
+_REQUEST = re.compile(
+    r"^(?:(?:ok|okay|so|and|now|please|pls|hey)\s+)*(?:(?:can|could|would|will)\s+(?:you|u)\s+)?(?:(?:please|pls|just)\s+)*(?:"
+    r"list(?!\s+price)|translate|recommend|suggest|generate|create|convert|define|"
+    r"name\s+(?:\d+|an?|one|two|three|four|five|ten|some|your|every|all)|"
+    r"(?:rank|rate)\s+(?:this|that|these|those|them|all|every|each|my|your|the|me)|"
+    r"(?:give|teach|remind|help)\s+(?:me|us)"
+    r")\b",
+    re.IGNORECASE,
+)
 # A question typed without its "?" opens like one: "whats" with no apostrophe,
 # "why", or "how" asking for a number or a reason. A bare "how" is left out:
 # "how's pixel and the tank" is a check-in.
@@ -102,6 +114,8 @@ def kind_of(own_words: str) -> str:
         return "long"
     if _CHECK_IN.match(" ".join(words)):
         return "aside"
+    if _REQUEST.match(" ".join(words)):
+        return "invitation"
     if "?" in text or _QUESTION_OPENER.match(" ".join(words)):
         return "question" if len(words) <= QUICK_QUESTION_WORDS else "statement"
     if len(words) <= ASIDE_WORDS:
