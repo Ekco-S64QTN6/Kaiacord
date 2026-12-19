@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from utils.infrastructure.logging.unified_logging import replace_all_logging
 from utils.core.atomic_write import write_atomic
+from utils.core.rag_utils import name_now
 
 LOG_DIR = Path("knowledge_base/user_logs")
 
@@ -54,14 +55,6 @@ GROUNDING RULES:
 Output ONLY the profile markdown. No preamble, no commentary."""
 
 
-def display_name(folder: str) -> str:
-    """The name a person goes by, from their log folder: "Tenno_Henka_9197…" is
-    Tenno Henka. The folder name itself, id and all, was what the profile called
-    them — and so, in turn, what she could call them."""
-    m = re.match(r"^(.+?)_(\d+)$", folder)
-    return (m.group(1) if m else folder).replace("_", " ")
-
-
 async def generate_profile(user_dir: Path, dry_run: bool = False) -> bool:
     import ollama as _ollama
     username = user_dir.name
@@ -86,8 +79,9 @@ async def generate_profile(user_dir: Path, dry_run: bool = False) -> bool:
 
     log_content = "\n\n".join(combined)[:8000]
     from utils.core import pronouns
-    prompt = PROMPT_TEMPLATE.format(username=display_name(username), log_content=log_content,
-                                    pronouns=pronouns.line([display_name(username)]))
+    called = name_now(user_dir)
+    prompt = PROMPT_TEMPLATE.format(username=called, log_content=log_content,
+                                    pronouns=pronouns.line([called]))
 
     print(f"  Generating profile for {username}...")
     if dry_run:
@@ -130,7 +124,7 @@ async def generate_profile(user_dir: Path, dry_run: bool = False) -> bool:
             f"---\ngenerated: {datetime.now().isoformat()}\n"
             f"source: generate_user_profiles.py\n"
             f"---\n\n"
-            f"# INTERNAL MEMORY: {display_name(username)}\n\n"
+            f"# INTERNAL MEMORY: {called}\n\n"
         )
         write_atomic(profile_path, header + profile_text)
         print(f"  ✔ Wrote {profile_path}")

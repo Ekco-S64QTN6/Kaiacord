@@ -103,8 +103,9 @@ def source_title(path: str) -> tuple:
     rel = str(path).replace("\\", "/")
     stem = os.path.splitext(os.path.basename(rel))[0]
     if "user_logs/" in rel:
-        folder = rel.split("user_logs/", 1)[1].split("/", 1)[0]
-        name = folder.rsplit("_", 1)[0].replace("_", " ")
+        from utils.core.rag_utils import name_now
+        head, _, tail = rel.partition("user_logs/")
+        name = name_now(f"{head}user_logs/{tail.split('/', 1)[0]}")
         return "old conversations", ((name,) if name else ())
     if stem.startswith("interactions_"):
         return "old conversations", ()

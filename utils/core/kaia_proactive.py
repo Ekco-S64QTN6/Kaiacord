@@ -467,10 +467,9 @@ class ProactiveEngine:
                     chosen_idx = i
                     break
 
-            log_file, user_dir_name, _ = candidates[chosen_idx]
-            # Extract display name from directory name (format: Name_ID)
-            display_name = (user_dir_name.rsplit('_', 1)[0] if '_' in user_dir_name
-                            else user_dir_name).replace('_', ' ')
+            log_file = candidates[chosen_idx][0]
+            from utils.core.rag_utils import name_now
+            display_name = name_now(log_file.parent)
 
             # Read and find a substantive exchange
             text = log_file.read_text(encoding='utf-8', errors='ignore')

@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from utils.core.rag_utils import name_now
 from utils.core.written_style import sanitize_repetitive_starts, sanitize_style_artifacts
 
 LOG_CHARS = 15_000
@@ -51,7 +52,7 @@ def gather_logs(user_logs: Path, days: int = 60, budget: int = LOG_CHARS) -> str
         dated = sorted(((d, f) for f in folder.glob("interactions_*.md") if (d := _dated(f)) and d >= cutoff),
                        reverse=True)[:5]
         if dated:
-            people.append((dated[0][0], folder.name.rsplit("_", 1)[0].replace("_", " "), [f for _, f in dated]))
+            people.append((dated[0][0], name_now(folder), [f for _, f in dated]))
     people.sort(key=lambda p: p[0], reverse=True)
 
     chunks, total = [], 0

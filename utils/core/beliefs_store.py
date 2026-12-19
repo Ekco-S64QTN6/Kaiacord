@@ -96,12 +96,12 @@ _ABOUT_SOMEBODY = re.compile(
 
 @lru_cache(maxsize=4)
 def _people(_stamp: int) -> tuple:
-    names = []
+    from utils.core.rag_utils import name_now
+    names: list = []
     for folder in USER_LOGS.iterdir() if USER_LOGS.is_dir() else ():
         if folder.is_dir() and not folder.name.startswith((".", "social_", "Kaia")):
-            name = folder.name.rsplit("_", 1)[0].replace("_", " ").strip()
-            if len(name) >= 4:
-                names.append(name)
+            called = {folder.name.rsplit("_", 1)[0].replace("_", " ").strip(), name_now(folder)}
+            names += [n for n in called if len(n) >= 4]
     return tuple(names)
 
 

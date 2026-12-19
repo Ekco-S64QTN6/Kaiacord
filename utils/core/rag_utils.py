@@ -1,3 +1,7 @@
+import os
+import re
+
+
 def get_node_text(node) -> str:
     """Extract text content from RAG node regardless of format (DRY helper)."""
     if not node: return ""
@@ -82,6 +86,41 @@ def speaker_from_log_path(path: str) -> str:
     import re as _re
     name = _re.sub(r"_\d{5,}$", "", folder)
     return name.replace("_", " ").strip()
+
+
+#: How many of a person's newest logs are read for the name they go by.
+NAME_LOGS_READ = 3
+_LOG_SPEAKER = re.compile(r"^\[\d{4}-\d{2}-\d{2} [\d:]{8}\] ([^:\n]{2,32}):", re.M)
+
+
+def log_speakers(user_dir) -> dict:
+    """{name: lines} heading the lines of a user_logs folder's newest logs; Kaia apart."""
+    heads: dict = {}
+    try:
+        logs = sorted((e.path for e in os.scandir(user_dir) if e.name.startswith("interactions_")),
+                      reverse=True)[:NAME_LOGS_READ]
+        for log in logs:
+            with open(log, encoding="utf-8", errors="replace") as f:
+                for m in _LOG_SPEAKER.finditer(f.read()):
+                    name = m.group(1).strip()
+                    if name.lower() != "kaia":
+                        heads[name] = heads.get(name, 0) + 1
+    except OSError:
+        pass
+    return heads
+
+
+def name_now(user_dir) -> str:
+    """The name the owner of a user_logs folder goes by now, as their newest logs write
+    it. The folder keeps the name they first had: naming someone to her from it makes
+    one person two. A folder that is not a person's, or holds no lines, gives its own."""
+    folder = os.path.basename(str(user_dir).rstrip("/"))
+    stem, _, uid = folder.rpartition("_")
+    if uid.isdigit() and not folder.startswith(("Kaia-", "social_")):
+        heads = log_speakers(user_dir)
+        if heads:
+            return max(heads, key=lambda n: heads[n])
+    return (stem or folder).replace("_", " ")
 
 
 # ── Asking the live bot to reindex ──────────────────────────────────────────

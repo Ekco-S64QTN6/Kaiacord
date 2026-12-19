@@ -37,6 +37,7 @@ from utils.core.kaia_rag_retriever import (
     thread_safe_rag_operation,
 )
 from utils.core.context_optimizer import Intent
+from utils.core.rag_utils import log_speakers, name_now
 
 
 # Knowledge candidates fetched for a news turn, so recency has a field to rank.
@@ -134,38 +135,14 @@ def asks_about_self(own_words: str) -> bool:
     return len(own_words.split()) <= OWN_LIFE_MAX_WORDS and bool(_OWN_LIFE.search(own_words))
 
 
-#: A person's newest logs read for the names they go by, and how often a name must head a line.
-NAME_LOGS_READ = 3
+#: How often a name must head a line of someone's newest logs to be one they go by.
 NAME_MIN_LINES = 3
-_LOG_SPEAKER = re.compile(r"^\[\d{4}-\d{2}-\d{2} [\d:]{8}\] ([^:\n]{2,32}):", re.M)
-
-
-def _log_speakers(logs_dir: str, folder: str) -> Dict[str, int]:
-    """Who heads the lines of a folder's newest logs, and how many each; Kaia apart."""
-    heads: Dict[str, int] = {}
-    try:
-        logs = sorted((e.path for e in os.scandir(os.path.join(logs_dir, folder))
-                       if e.name.startswith("interactions_")), reverse=True)[:NAME_LOGS_READ]
-        for log in logs:
-            with open(log, encoding="utf-8", errors="replace") as f:
-                for m in _LOG_SPEAKER.finditer(f.read()):
-                    name = m.group(1).strip()
-                    if name.lower() != "kaia":
-                        heads[name] = heads.get(name, 0) + 1
-    except OSError:
-        pass
-    return heads
 
 
 def current_names(logs_dir: str, folders: List[str]) -> Dict[str, str]:
-    """person's id -> the name they go by now, as their newest logs write it."""
-    names: Dict[str, str] = {}
-    for folder in folders:
-        stem, _, uid = folder.rpartition("_")
-        if uid.isdigit() and not folder.startswith("Kaia-"):
-            heads = _log_speakers(logs_dir, folder)
-            names[uid] = max(heads, key=lambda n: heads[n]) if heads else stem.replace("_", " ")
-    return names
+    """person's id -> the name they go by now."""
+    return {uid: name_now(os.path.join(logs_dir, folder)) for folder in folders
+            if (uid := folder.rpartition("_")[2]).isdigit() and not folder.startswith("Kaia-")}
 
 
 def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]:
@@ -178,7 +155,7 @@ def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]
         stem, _, uid = folder.rpartition("_")
         known = {stem.replace("_", " ").lower()}
         if uid.isdigit() and not folder.startswith("Kaia-"):
-            known |= {n.lower() for n, c in _log_speakers(logs_dir, folder).items()
+            known |= {n.lower() for n, c in log_speakers(os.path.join(logs_dir, folder)).items()
                       if c >= NAME_MIN_LINES and len(n) >= 3}
         names[folder] = known
     firsts: Dict[str, Set[str]] = {}

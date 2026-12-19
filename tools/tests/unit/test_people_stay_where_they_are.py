@@ -66,6 +66,49 @@ def test_people_long_gone_are_not_brought_up(tmp_path, monkeypatch):
     assert {engine._get_personal_memory(state)[3] for _ in range(12)} == {"Cecily"}
 
 
+def test_someone_who_changed_their_name_is_one_person_everywhere(tmp_path, monkeypatch):
+    """Their log folder keeps the first one: an opener named GnowmaticFlux, whom her
+    notes know as GuardNGnowm, so what she knew of them was not found either."""
+    import asyncio
+    import sys
+    from datetime import datetime
+    from pathlib import Path
+    from utils.core import beliefs_store, kaia_day, self_model
+    from tools.maintenance import generate_user_profiles as profiles
+    from utils.infrastructure.gpu import gpu_manager
+    log = tmp_path / "knowledge_base" / "user_logs" / "GnowmaticFlux_7" / f"interactions_{datetime.now():%Y%m%d}.md"
+    log.parent.mkdir(parents=True)
+    log.write_text("[2026-12-16 10:00:00] GuardNGnowm: the rig only gets sixty frames now, it's a shame\n"
+                   "[2026-12-16 10:00:09] Kaia: sixty is plenty for that one.\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    state = _state(people={"7": {"display_name": "GuardNGnowm", "last_seen": time.time(), "last_posted": 0}})
+    context, _, _, whom = kp.ProactiveEngine.__new__(kp.ProactiveEngine)._get_personal_memory(state)
+    assert whom == "GuardNGnowm" and "GnowmaticFlux" not in context
+    assert kaia_day.source_title(str(log))[1] == ("GuardNGnowm",)
+    assert self_model.gather_logs(log.parent.parent).startswith("[GuardNGnowm — ")
+    monkeypatch.setattr(beliefs_store, "USER_LOGS", log.parent.parent)
+    beliefs_store._people.cache_clear()
+    assert beliefs_store.about_a_person("GuardNGnowm leans on certainty.")
+    assert beliefs_store.about_a_person("GnowmaticFlux leans on certainty.")
+    beliefs_store._people.cache_clear()
+
+    asked = []
+
+    class Client:
+        async def chat(self, **kw):
+            asked.append(kw["messages"][0]["content"])
+            return {"message": {"content": "## A\n## B\n## C\n" + "they like an old rig. " * 20}}
+
+    async def guard(model_name, coro, **_):
+        return await coro()
+
+    monkeypatch.setitem(sys.modules, "ollama", types.SimpleNamespace(AsyncClient=Client))
+    monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
+    assert asyncio.run(profiles.generate_profile(Path(log.parent)))
+    assert "USER: GuardNGnowm\n" in asked[0] and "GnowmaticFlux" not in asked[0]
+    assert "# INTERNAL MEMORY: GuardNGnowm\n" in (log.parent / "user_profile.md").read_text(encoding="utf-8")
+
+
 @pytest.fixture
 def names(monkeypatch):
     import utils.social.social_response_generator as srg
