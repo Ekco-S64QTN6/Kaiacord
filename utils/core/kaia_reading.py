@@ -133,6 +133,7 @@ def lead_in() -> str:
 def advance(end: int, reflection: str = "") -> None:
     """She read up to `end`: move the bookmark, and finish the book at its end."""
     from utils.core import kaia_day
+    from utils.core.written_style import whole_sentences
     with _lock:
         state = _load()
         book = state.get("book")
@@ -141,7 +142,7 @@ def advance(end: int, reflection: str = "") -> None:
         total = len(body(book))
         state["offset"] = max(int(state.get("offset") or 0), int(end))
         if reflection:
-            state["last"] = " ".join(reflection.split())[:300]
+            state["last"] = whole_sentences(" ".join(reflection.split()), 300)
         title = title_of(book)
         if state["offset"] >= total - 50:
             state.setdefault("finished", []).append(book)

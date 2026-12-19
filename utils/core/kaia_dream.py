@@ -20,7 +20,8 @@ from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 from utils.infrastructure.gpu.gpu_manager import voice_sampling
 from utils.core import self_model
 from utils.core.written_style import (sanitize_repetitive_starts as _sanitize_repetitive_starts,
-                                      sanitize_style_artifacts as _sanitize_style_artifacts)
+                                      sanitize_style_artifacts as _sanitize_style_artifacts,
+                                      whole_sentences as _whole_sentences)
 
 
 
@@ -452,7 +453,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             existing = self._load_continuity_sync()
             timestamp = datetime.now().strftime('%Y-%m-%d')
             clean_reflection = _sanitize_style_artifacts(new_reflection)
-            new_entry = f"\n\n---\n**{timestamp} — {source_label}**\n{clean_reflection[:400].strip()}"
+            new_entry = f"\n\n---\n**{timestamp} — {source_label}**\n{_whole_sentences(clean_reflection, 400)}"
             combined = (existing + new_entry).strip()
 
             # Trim to ~3000 chars (approx 500 words) by removing oldest entries from top
@@ -719,7 +720,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
 
                     # Update the continuity thread with a brief summary of what was just dreamed
                     await self._update_continuity(
-                        new_reflection=reflection[:400],
+                        new_reflection=reflection,
                         source_label=display_path
                     )
 
@@ -854,7 +855,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                 # Log identity shift to growth arc
                 await self._log_growth_event_async({
                     "type": "identity_shift",
-                    "content": identity_text[:300]
+                    "content": _whole_sentences(identity_text, 300)
                 })
         except Exception as e:
             log_warning(f"Identity stream update failed: {e}")

@@ -6,7 +6,6 @@ Contains:
 - get_random_memories: Things she has said that stand on their own
 - get_random_dream_reflection: Pick random dream reflections
 - clean_quip: Clean up generated text while preserving substance
-- whole_sentences: As many whole sentences as fit a length
 - generate_social_thread: Generate a longer post
 - generate_quip: Generate social posts via the full Kaia engine
 """
@@ -21,6 +20,7 @@ import html
 import unicodedata
 from pathlib import Path
 
+from utils.core.written_style import whole_sentences
 from utils.infrastructure.logging.kaia_logger import (
     log_info, log_success, log_warning, log_error, log_action, log_debug
 )
@@ -327,15 +327,6 @@ def clean_quip(quip_text, max_chars=800):  # Increased default
             clean_text = clean_text[:max_chars-3] + '...'
     
     return clean_text.strip()
-
-
-def whole_sentences(text: str, limit: int) -> str:
-    """As much of `text` as fits in `limit`, ending where a sentence ends."""
-    text = (text or "").strip()
-    if len(text) <= limit:
-        return text
-    ends = [m.end(1) for m in re.finditer(r"([.!?…][\"”’')]*)(?=\s|$)", text[:limit])]
-    return text[:ends[-1]].strip() if ends else text[:limit].rsplit(" ", 1)[0].strip()
 
 
 #: A longer post is up to this; the feed splits it at sentences (Bluesky, 300 a post).

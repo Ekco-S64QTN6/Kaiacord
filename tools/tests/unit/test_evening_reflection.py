@@ -45,3 +45,11 @@ def test_room_a_short_talk_leaves_goes_to_the_longer_ones():
     assert all(len(t) >= 90 and t.endswith("line 99") and t.startswith("line ") for t in (first, second))
     assert len(first) + len(short) + len(second) <= 202
     assert fair_shares(["a", "b"], 4000) == ["a", "b"] and fair_shares([], 10) == []
+
+
+def test_what_she_carries_to_the_next_night_ends_on_a_sentence(tmp_path):
+    engine = DreamEngine.__new__(DreamEngine)
+    engine.continuity_file = tmp_path / "kaia_continuity.md"
+    engine._update_continuity_sync("i read it twice before it made sense. " * 12, "Neuromancer")
+    kept = engine.continuity_file.read_text(encoding="utf-8")
+    assert kept.endswith("made sense.") and 300 < len(kept) < 450

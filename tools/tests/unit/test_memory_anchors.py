@@ -362,3 +362,17 @@ def test_an_echo_is_of_her_own_mind_and_heard_once(tmp_path, monkeypatch):
     assert len(set(heard)) == 2 and not any("jimjam" in h.lower() for h in heard)
     assert engine._get_dream_echo(SimpleNamespace()) is None
     assert engine._get_belief_musing() is None                      # the same view, already aired
+
+
+def test_an_echo_quotes_her_in_whole_sentences(tmp_path, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    from utils.core import kaia_proactive as kp
+    log = tmp_path / "growth_log.jsonl"
+    monkeypatch.setattr(kp, "telemetry_path", lambda _path: str(log))
+    monkeypatch.setattr(kp, "DIVERSITY_LOG_PATH", str(tmp_path / "proactive_topics.json"))
+    view = "a tool worth keeping can be mended. " * 4 + "the rest of it is only packaging, and i would rather not."
+    log.write_text(json.dumps({"type": "belief_formed", "topic": "tools", "position": view, "ts": time.time() - 60}))
+    context, *_ = kp.ProactiveEngine.__new__(kp.ProactiveEngine)._get_dream_echo(SimpleNamespace())
+    quoted = context.split('"')[1]
+    assert quoted.endswith(".") and view.startswith(quoted)

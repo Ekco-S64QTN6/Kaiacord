@@ -12,6 +12,15 @@ from utils.core.response_filter import EmergencyContaminationFilter
 from utils.infrastructure.logging.kaia_logger import log_warning
 
 
+def whole_sentences(text: str, limit: int) -> str:
+    """As much of `text` as fits in `limit`, ending where a sentence ends."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    ends = [m.end(1) for m in re.finditer(r"([.!?…][\"”’')]*)(?=\s|$)", text[:limit])]
+    return text[:ends[-1]].strip() if ends else text[:limit].rsplit(" ", 1)[0].strip()
+
+
 def sanitize_style_artifacts(text: str) -> str:
     """Dashes, ellipses and single-asterisk emphasis out; sentences and paragraphs kept."""
     if not text:

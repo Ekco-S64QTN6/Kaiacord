@@ -695,12 +695,13 @@ class ProactiveEngine:
             if not recent_events:
                 return None
 
+            from utils.core.written_style import whole_sentences
             evt = secrets.choice(recent_events)
             evt_type = evt.get('type', '')
 
             if evt_type == 'belief_revised':
                 topic = evt.get('topic', 'something')
-                new_pos = evt.get('new_position', '')[:150]
+                new_pos = whole_sentences(evt.get('new_position', ''), 200)
                 context = (
                     f"You recently changed your mind about '{topic}'. "
                     f"Your new take: \"{new_pos}\". "
@@ -708,13 +709,13 @@ class ProactiveEngine:
                 )
             elif evt_type == 'belief_formed':
                 topic = evt.get('topic', 'something')
-                position = evt.get('position', '')[:150]
+                position = whole_sentences(evt.get('position', ''), 200)
                 context = (
                     f"You've been forming a view on '{topic}': \"{position}\". "
                     f"Share the thought naturally, like it just crystallized."
                 )
             elif evt_type == 'identity_shift':
-                content = evt.get('content', '')[:200]
+                content = whole_sentences(evt.get('content', ''), 300)
                 context = (
                     f"You've noticed something shifting in how you see things: "
                     f"\"{content}\". Share the shift, not the meta-awareness."

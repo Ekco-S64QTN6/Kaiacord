@@ -224,3 +224,14 @@ def test_no_book_means_no_note(shelf):
 def test_a_novel_lasts_weeks_and_not_months():
     """A book of ninety thousand words, at her pace."""
     assert 14 <= 90_000 / (kaia_reading.PASSAGE_WORDS * kaia_reading.PASSAGES_PER_NIGHT) <= 24
+
+
+def test_where_she_left_off_ends_on_a_sentence(monkeypatch):
+    from utils.core import kaia_day, kaia_reading
+    state = {"book": "Book - Neuromancer by William Gibson.md", "offset": 0}
+    monkeypatch.setattr(kaia_reading, "_load", lambda: state)
+    monkeypatch.setattr(kaia_reading, "_save", lambda new: state.update(new))
+    monkeypatch.setattr(kaia_reading, "body", lambda book: "x" * 9000)
+    monkeypatch.setattr(kaia_day, "record", lambda *a, **k: None)
+    kaia_reading.advance(5000, "i read it twice before it made sense. " * 12)
+    assert state["last"].endswith("made sense.") and len(state["last"]) > 200
