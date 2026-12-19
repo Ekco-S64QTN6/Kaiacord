@@ -835,14 +835,17 @@ class BotState:
         # Gather last open loop
         open_loop = rel.get('last_open_loop', '').strip()
 
-        # Gather top 2 memory anchors by weight for this user
+        # Two memories with them: the latest, and one of the others, another each time
+        # they come back. Picked by weight, it is the same two for months.
         top_anchors = []
         try:
             from utils.core.memory_anchors import _load_anchors
             all_anchors = _load_anchors()
             user_anchors = [a for a in all_anchors if str(a.get('user_id')) == uid]
-            user_anchors.sort(key=lambda a: a.get('weight', 0.5), reverse=True)
-            for a in user_anchors[:2]:
+            user_anchors.sort(key=lambda a: a.get('happened_at') or a.get('created_at') or 0, reverse=True)
+            others = user_anchors[1:]
+            turn = int(last_seen // 3600) % len(others) if others else 0
+            for a in user_anchors[:1] + others[turn:turn + 1]:
                 theme = a.get('theme', '')
                 text = a.get('anchor_text', '')
                 if theme and text:

@@ -95,3 +95,31 @@ def test_the_dossier_does_not_call_a_repair_message_s_words_topics(monkeypatch):
     out = bs.get_user_dossier("1", "starkind")
     assert "begin" not in out and "recent topics" not in out
     assert "interests: varied" not in bs.get_relationship_summary("1", "starkind")
+
+
+def test_somebody_coming_back_is_not_met_with_the_same_two_memories(monkeypatch):
+    """The two heaviest were shown every time, and a weight hardly moves: the same two,
+    three months old, at each return."""
+    from utils.infrastructure.system import bot_state as bsm
+    from utils.core import memory_anchors
+    now = time.time()
+    held = [{"user_id": "1", "theme": f"theme {n}", "anchor_text": f"memory {n}", "weight": 0.9 - n / 100,
+             "created_at": now - (90 - n) * 86400} for n in range(6)]
+    held += [{"user_id": "1", "theme": "an evening", "anchor_text": "the latest", "weight": 0.5,
+              "created_at": now - 80 * 86400, "happened_at": now - 2 * 86400},
+             {"user_id": "2", "theme": "theirs", "anchor_text": "somebody else's", "weight": 1.0, "created_at": now}]
+    monkeypatch.setattr(memory_anchors, "_load_anchors", lambda: list(held))
+    bs = bsm.BotState.__new__(bsm.BotState)
+    bs._dossier_primed_users = {}
+
+    def back_after(hours):
+        bs.relationships = {"1": {"last_seen": now - hours * 3600, "interaction_count": 600,
+                                  "first_seen": now - 9e6, "topic_counts": {}}}
+        out = bs.get_user_dossier("1", "starkind")
+        assert "the latest" in out and "somebody else's" not in out
+        return [n for n in range(6) if f"memory {n}" in out]
+
+    shown = [back_after(h) for h in range(3, 9)]
+    assert all(len(s) == 1 for s in shown) and {s[0] for s in shown} == set(range(6)), "each of the others in turn"
+    held[:] = held[6:7]
+    assert back_after(20) == [], "one memory is shown once"
