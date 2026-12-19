@@ -113,7 +113,7 @@ def test_a_dream_is_dated_by_its_name_not_by_when_it_was_last_rewritten(tmp_path
     now = time.mktime(time.strptime("20261207_032000", "%Y%m%d_%H%M%S"))
     other = tmp_path / "kaia_dreams" / "other"
     other.mkdir(parents=True)
-    body = "## Kaia's Reflection\nThe stock market hitting a new high while tech giants tank in Asia? Noise.\n"
+    body = "## Kaia's Reflection\nWho profits when the market climbs while tech giants tank in Asia? Noise.\n"
     old = other / "dream_20260910_032019_news_brief_20260806.md"
     old.write_text(body)
     os.utime(old, (now - 4 * 86400, now - 4 * 86400))          # rewritten on 3 Dec

@@ -5,11 +5,13 @@ passing thought or at the end of a dream — or a belief someone is arguing
 with her about. It survives restarts because its sources do
 (`memory/monologue_log.jsonl`, `kaia_dreams/`, `memory/belief_arguments.jsonl`).
 
-Two rules keep it from failing the way the spec warns:
+Three rules keep it from failing the way the spec warns:
 
 - Wonderings about *people* are left out. Most of her monologue is "i wonder
   if starkind is subtly…"; feeding that back in would teach her to read
   motives into everyone, which is the fault that produced "a user named l".
+- A thing to decide ("i wonder if i should…") and a headline said as a question are not
+  wonderings: nothing she reads settles either, and shown back to her they only repeat.
 - It is never an obligation. "I still owe you an answer on X" is the failed
   version; the prompt line says what she has been turning over and that it
   may colour what catches her interest, nothing more.
@@ -51,6 +53,12 @@ signal simply genuinely sort probably possibly rather somehow somewhere perhaps 
 _WORD = re.compile(r"[a-z][a-z'’-]{3,}")
 # "the data breaches are a constant, aren't they?" is a reaction, not a question.
 _TAG = re.compile(r",\s*(?:is|are|was|were|do|does|did|has|have|can|could|would|will)n['’]?t\s+(?:it|they|there|that|he|she|we|you)\s*\?$", re.I)
+# "i wonder if i should adjust the lighting" is a thing to decide, and nothing
+# she could read settles it; "could i build…" has a subject, and stays.
+_DECIDES = re.compile(r"\bwonder(?:ing)?\s+(?:if|whether)\s+(?:i|we)(?:['’](?:ll|d|ve)|\s+(?:should|need|can|will|have|ought|want|even|still|ever))\b", re.I)
+# A headline with a question mark on it asks nothing.
+_ASKS = re.compile(r"\bwonder|^\W*(?:(?:and|but|so|or|then)\s+)?(?:who|whose|what|when|where|why|how|which|is|are|was|were|do|does|did"
+                   r"|can|could|would|will|has|have|should)(?:['’]s)?\b", re.I)
 _DREAMED = re.compile(r"dream_(\d{8}_\d{6})")
 _cache: tuple[float, Optional[list]] = (0.0, None)
 
@@ -95,6 +103,11 @@ def _names_someone(text: str, people: set[str]) -> bool:
     return any(re.search(r"\b" + re.escape(n) + r"(?:'s|’s)?\b", low) for n in people)
 
 
+def _a_question(text: str) -> bool:
+    """Something to be found out: not a thing to decide, nor a headline in a questioning tone."""
+    return bool(_ASKS.search(text)) and not _DECIDES.search(text)
+
+
 def _wonderings(now: float, people: set[str]) -> list[tuple[float, str]]:
     out = []
     try:
@@ -105,7 +118,8 @@ def _wonderings(now: float, people: set[str]) -> list[tuple[float, str]]:
                 except ValueError:
                     continue
                 t, when = e.get("thought") or "", float(e.get("epoch") or 0)
-                if now - when <= WINDOW_S and "wonder" in t.lower() and not _names_someone(t, people):
+                if now - when <= WINDOW_S and "wonder" in t.lower() and _a_question(t) \
+                        and not _names_someone(t, people):
                     out.append((when, t.strip()))
     except OSError:
         pass
@@ -126,7 +140,7 @@ def _wonderings(now: float, people: set[str]) -> list[tuple[float, str]]:
         for s in re.split(r"(?<=[.!?])\s+", refl):
             s = s.strip()
             if 30 <= len(s) <= 240 and (s.endswith("?") or s.lower().startswith("i wonder")) \
-                    and not _TAG.search(s) and not _names_someone(s, people):
+                    and _a_question(s) and not _TAG.search(s) and not _names_someone(s, people):
                 out.append((when, s))
     return out
 

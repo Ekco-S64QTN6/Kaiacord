@@ -81,7 +81,8 @@ flowchart TD
   lost the rest") rather than a reconstruction.
 - **Notes.** When she says she's adding something to her notes, she writes one (what was shared
   and what she made of it) into `knowledge_base/kaia_notes/`, where retrieval finds it again.
-- **Open threads.** Ideas she has wondered about on more than one day come back in her passing
+- **Open threads.** Questions she has wondered about on more than one day (something to find out,
+  not a thing to decide) come back in her passing
   thoughts, and colour her interest when a conversation touches them. Each night she looks the
   strongest one up: if her library holds a passage that answers it, one of the night's dreams is on
   that passage, her day records what she looked up, and the thread closes until she wonders about it

@@ -53,3 +53,14 @@ def test_a_thread_she_looked_into_closes_until_she_wonders_again(setup):
     ot.close(thread, now=NOW)
     assert ot.threads(NOW) == []
     assert ot.note_for("does anyone even remember the early internet?") == ""
+
+
+def test_only_something_to_find_out_is_a_wondering():
+    for asked in ("i wonder if i could build a miniature neural network.", "i wonder what dial-up sounded like to them.",
+                  "How much control do these companies really have?", "And why did the old forums go quiet?",
+                  "I wonder if people even remember what it was like."):
+        assert ot._a_question(asked), asked
+    for other in ("i wonder if i should adjust the lighting.", "i wonder if i'll ever finish that soundtrack.",
+                  "i wonder if i need a day just to feel like myself again.", "i wonder if i can see it from the east window.",
+                  "The stock market hitting a new high while tech giants tank in Asia?", "Someone trademarking cyberspace?"):
+        assert not ot._a_question(other), other
