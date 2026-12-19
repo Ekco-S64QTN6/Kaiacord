@@ -92,17 +92,19 @@ def _opener_signatures_match(left: str, right: str) -> bool:
 # ── Source Weights ──────────────────────────────────────────────────
 # Higher weight = more likely to be selected.
 # Conversation-grounded sources are heavily favored over generic ones
-# to avoid cookie-cutter "AI social media post" vibes.
+# to avoid cookie-cutter "AI social media post" vibes. People answer an opener
+# about something they said far more than a musing of hers: read
+# memory/post_answers.jsonl by `about` before changing one.
 SOURCE_WEIGHTS = {
     "conversation_followup": 35,  # Follow-up on recent channel conversations
-    "personal_memory": 25,       # Callback to specific user interactions
+    "personal_memory": 40,       # Callback to specific user interactions
     "overheard": 20,             # Reaction to overheard conversation themes
-    "belief_musing": 15,         # Musing on a formed belief
+    "belief_musing": 8,          # Musing on a formed belief
     "anchor_callback": 15,       # Episodic memory callback
     "dream_echo": 10,            # Growth event / belief revision echo
     "private_thought": 20,       # A dream or monologue thought about someone who is here
     "knowledge": 8,              # Recent ingestion reference (deprioritized)
-    "mood_reflection": 8,        # Mood-driven idle thought (deprioritized)
+    "mood_reflection": 4,        # Mood-driven idle thought (deprioritized)
     "own_experience": 12,        # Something she really did (kaia_day)
 }
 
