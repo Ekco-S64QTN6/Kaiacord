@@ -140,6 +140,7 @@ class KaiaRAG(RAGIndexerMixin, RAGPersistenceMixin, RAGQueryMixin):
         
         self._known_users_cache = []
         self._known_user_names = {}
+        self._names_now = {}
         self._last_user_scan = 0
 
         self._user_scan_interval = getattr(config, 'rag_user_scan_interval', 300)

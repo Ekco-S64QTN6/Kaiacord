@@ -320,7 +320,7 @@ tools/tests/unit/test_mood_line.py,81256cbf6469b6ff9c71c964afdd666285a19039,1656
 tools/tests/unit/test_music_handler_records_requests.py,8c5d5a160e7d2b1c82c7a21de1ac7fdce17ae924,2879,test,medium,not_reviewed,,,
 tools/tests/unit/test_music_tracks.py,d0c843239e9a1aa2787ab09b6f39971d3522fe77,7142,test,medium,not_reviewed,,,
 tools/tests/unit/test_musical_plan.py,ec7d48e70aa832008b3630c8b9fee0650508fb9f,4352,test,medium,not_reviewed,,,
-tools/tests/unit/test_news_and_short_queries.py,540e7b7439b1821ff4c4b30c9aac17aa95e437b8,15891,test,medium,not_reviewed,,,
+tools/tests/unit/test_news_and_short_queries.py,e92c8c6fb95b9cc059f6b3f75e4a1beb3233209f,17370,test,medium,not_reviewed,,,
 tools/tests/unit/test_news_brief.py,d0b21dffc209cb6802f0c0681ce5832c9c563403,3172,test,medium,not_reviewed,,,
 tools/tests/unit/test_news_feeds.py,cc201d428f231f7ccf8cf5b8ac30721fa11f8248,4780,test,medium,not_reviewed,,,
 tools/tests/unit/test_news_followup_retry.py,90588bb752c88f07aff2d7ef2d6c38ece93df8bb,6929,test,medium,not_reviewed,,,#490
@@ -652,10 +652,10 @@ utils/core/kaia_mood.py,5ef12b091161232bac43642dd4c9c0bbbfddc39d,15765,runtime_p
 utils/core/kaia_notes.py,a5a2884b7d05626f9983d21d7d3fd8f8debac551,9096,runtime_python,high,not_reviewed,,,
 utils/core/kaia_presence.py,f8726f1933388305e02bed2bc4eddc423ca217f0,12506,runtime_python,high,not_reviewed,,,
 utils/core/kaia_proactive.py,0e59ac494ee252b81f79d518a93d91dfc02803d3,75212,runtime_python,high,not_reviewed,,,
-utils/core/kaia_rag.py,8e486d386e7f488d976b50442d292ae35d63f872,14308,runtime_python,high,not_reviewed,,,
+utils/core/kaia_rag.py,d56fd9f37d709870cb9fcb855db2dce2a339b8f6,14337,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag_indexer.py,1a68fc776804abd0c437dec3dc9f0eba81eb04de,86440,runtime_python,high,not_reviewed,,,"Only manifest persistence/recovery call sites have been examined; the full 1,689-line module has not yet been reviewed. Keep not_reviewed until the remaining functions are read."
 utils/core/kaia_rag_persistence.py,03bf8987b3262a0f4ea88cb9417370d7cf530a45,23170,runtime_python,high,not_reviewed,,,#486
-utils/core/kaia_rag_query.py,b5dbb676063d387b356c011f02cf119167a1806d,95019,runtime_python,high,not_reviewed,,,
+utils/core/kaia_rag_query.py,bf3653b27cdb9ea02a6b0d12b693e8c61c824174,96826,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag_retriever.py,b0787f7c2e6f765f5b24d0bea601a0e04cd54367,20761,runtime_python,high,not_reviewed,,,
 utils/core/kaia_reactions.py,b6299d7403458a8a66ce8e030f3971ff63c96be4,12469,runtime_python,high,not_reviewed,,,
 utils/core/kaia_reading.py,c2a831ce8f6e4a35ff2da790a4ed299b48ed1b53,9131,runtime_python,high,not_reviewed,,,

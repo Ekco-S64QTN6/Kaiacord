@@ -248,6 +248,28 @@ def test_a_question_names_people_by_the_name_they_go_by_now(tmp_path):
     assert rag._own_names({"9"}) == {"tenno henka", "tenno"}
 
 
+def test_an_old_passage_is_shown_under_the_name_its_person_has_now(tmp_path):
+    """Headed GnowmaticFlux over lines signed GuardNGnowm, one person read as two."""
+    from utils.core.kaia_rag_query import current_names
+    _people(tmp_path)
+    rag = RAGQueryMixin()
+    rag.indices = {}
+    rag._names_now = current_names(str(tmp_path), ["GnowmaticFlux_7", "Tenno_Henka_9", "Kaia-Autonomous_channel_5"])
+    assert rag._names_now == {"7": "GuardNGnowm", "9": "Tenno Henka"}
+    old = ("[2026-05-01 10:00:00] GnowmaticFlux: GnowmaticFlux: that was my name\n"
+           "[2026-05-01 10:00:05] Kaia: GnowmaticFlux, noted")
+    nodes = [_node("/kb/user_logs/GnowmaticFlux_7/interactions_20260501.md", old,
+                   source_type="user_logs", user_id="7", user_name="GnowmaticFlux"),
+             _node("/kb/user_logs/Tenno_Henka_9/interactions_20261201.md", "[2026-12-01 10:00:00] Tenno Henka: hello",
+                   source_type="user_logs", user_id="9", user_name="Tenno_Henka")]
+    out = rag._score_and_filter_nodes(nodes, "who is starkind", {"7", "9"}, _ROUTING, 20, False, False)
+    assert {r["metadata"]["user_name"] for r in out} == {"GuardNGnowm", "Tenno Henka"}
+    [shown] = [r["content"] for r in out if r["metadata"]["user_id"] == "7"]
+    # The signature, not what anybody wrote.
+    assert shown == old.replace("] GnowmaticFlux: ", "] GuardNGnowm: ", 1)
+    assert nodes[0].node.metadata["user_name"] == "GnowmaticFlux", "the index is not written to"
+
+
 def test_a_name_is_taken_out_of_a_topic_search_whole():
     without = RAGQueryMixin._without_names
     assert without("Starkind would replace Starkind's word", {"starkind"}).split() == ["would", "replace", "word"]

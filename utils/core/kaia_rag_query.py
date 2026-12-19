@@ -140,6 +140,34 @@ NAME_MIN_LINES = 3
 _LOG_SPEAKER = re.compile(r"^\[\d{4}-\d{2}-\d{2} [\d:]{8}\] ([^:\n]{2,32}):", re.M)
 
 
+def _log_speakers(logs_dir: str, folder: str) -> Dict[str, int]:
+    """Who heads the lines of a folder's newest logs, and how many each; Kaia apart."""
+    heads: Dict[str, int] = {}
+    try:
+        logs = sorted((e.path for e in os.scandir(os.path.join(logs_dir, folder))
+                       if e.name.startswith("interactions_")), reverse=True)[:NAME_LOGS_READ]
+        for log in logs:
+            with open(log, encoding="utf-8", errors="replace") as f:
+                for m in _LOG_SPEAKER.finditer(f.read()):
+                    name = m.group(1).strip()
+                    if name.lower() != "kaia":
+                        heads[name] = heads.get(name, 0) + 1
+    except OSError:
+        pass
+    return heads
+
+
+def current_names(logs_dir: str, folders: List[str]) -> Dict[str, str]:
+    """person's id -> the name they go by now, as their newest logs write it."""
+    names: Dict[str, str] = {}
+    for folder in folders:
+        stem, _, uid = folder.rpartition("_")
+        if uid.isdigit() and not folder.startswith("Kaia-"):
+            heads = _log_speakers(logs_dir, folder)
+            names[uid] = max(heads, key=lambda n: heads[n]) if heads else stem.replace("_", " ")
+    return names
+
+
 def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]:
     """folder -> the lowercased names its person is called by: the folder's, the display
     names heading their newest logs, and the first word of a longer one when it is nobody
@@ -150,17 +178,8 @@ def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]
         stem, _, uid = folder.rpartition("_")
         known = {stem.replace("_", " ").lower()}
         if uid.isdigit() and not folder.startswith("Kaia-"):
-            try:
-                logs = sorted((e.path for e in os.scandir(os.path.join(logs_dir, folder))
-                               if e.name.startswith("interactions_")), reverse=True)[:NAME_LOGS_READ]
-                heads: Dict[str, int] = {}
-                for log in logs:
-                    with open(log, encoding="utf-8", errors="replace") as f:
-                        for m in _LOG_SPEAKER.finditer(f.read()):
-                            heads[m.group(1).strip().lower()] = heads.get(m.group(1).strip().lower(), 0) + 1
-                known |= {n for n, c in heads.items() if c >= NAME_MIN_LINES and len(n) >= 3 and n != "kaia"}
-            except OSError:
-                pass
+            known |= {n.lower() for n, c in _log_speakers(logs_dir, folder).items()
+                      if c >= NAME_MIN_LINES and len(n) >= 3}
         names[folder] = known
     firsts: Dict[str, Set[str]] = {}
     for folder, known in names.items():
@@ -907,9 +926,9 @@ class RAGQueryMixin:
             path = os.path.join(self.knowledge_base_dir, "user_logs")
             folders = [d.name for d in os.scandir(path)
                        if d.is_dir() and "_" in d.name] if os.path.exists(path) else []
-            return folders, names_people_go_by(path, folders)
+            return folders, names_people_go_by(path, folders), current_names(path, folders)
 
-        self._known_user_folders, self._known_user_names = await asyncio.to_thread(_scan)
+        self._known_user_folders, self._known_user_names, self._names_now = await asyncio.to_thread(_scan)
         self._known_users_cache = [
             f.rsplit("_", 1)[0].replace("_", " ") for f in self._known_user_folders
         ]
@@ -932,6 +951,20 @@ class RAGQueryMixin:
             if said:
                 ids |= self._resolve_identity_mappings(uid)
         return ids
+
+    def _named_now(self, text: str, meta: Dict[str, Any]) -> tuple:
+        """(text, metadata) of a passage from someone's log under the name they go by
+        now, in its heading and on the lines signed with their folder's. A folder keeps
+        the name someone first had, and one person under two names reads as two people.
+        Only what she is shown: the log keeps what was written."""
+        uid = str((meta or {}).get("user_id") or "")
+        now = getattr(self, "_names_now", {}).get(uid)
+        was = str((meta or {}).get("user_name") or "")
+        if not now or not was or was == now:
+            return text, meta
+        signed = "|".join(re.escape(n) for n in {was, was.replace("_", " ")})
+        return (re.sub(rf"(?m)^(\[\d{{4}}-\d\d-\d\d [\d:]{{8}}\] )(?:{signed})(?=:)", lambda m: m.group(1) + now, text),
+                {**meta, "user_name": now})
 
     def _own_names(self, ids: Set[str]) -> Set[str]:
         """The names the people with these ids go by."""
@@ -1079,6 +1112,8 @@ class RAGQueryMixin:
             node_user_id = str(metadata.get('user_id', ''))
             if is_profile_node(metadata):
                 source_type = 'user_profile'
+            if source_type in ('user_logs', 'user_profile'):
+                content, metadata = self._named_now(content, metadata)
 
             # FILTERS
             if not include_news and is_news_node(metadata): continue
@@ -1697,7 +1732,7 @@ class RAGQueryMixin:
                     content = c_text.lower()
                     matches = sum(1 for word in query_words if word in content)
                     if matches > 0:
-                        scored_events.append((matches, c_text.strip(), node.metadata))
+                        scored_events.append((matches, *self._named_now(c_text.strip(), node.metadata)))
             
             if not scored_events:
                 # Fall back: return all recent nodes sorted by recency
@@ -1715,7 +1750,7 @@ class RAGQueryMixin:
                         f_path = node.metadata.get('file_path', '')
                         if f_path and os.path.exists(f_path):
                             ts = os.path.getmtime(f_path)
-                    fallback.append((ts, c_text, node.metadata))
+                    fallback.append((ts, *self._named_now(c_text, node.metadata)))
                 fallback.sort(key=lambda x: x[0], reverse=True)
                 
                 top_fallback = [
@@ -1734,7 +1769,7 @@ class RAGQueryMixin:
                             "retrieval_method": "fallback"
                         },
                         "label": ("Recent Log: "
-                                  + (speaker_from_log_path(meta.get("file_path", "")) or "unknown")
+                                  + (meta.get("user_name") or speaker_from_log_path(meta.get("file_path", "")) or "unknown")
                                   + f" ({os.path.basename(meta.get('file_path') or 'unknown')})"),
                         "score": 0.3,
                     }
@@ -1766,7 +1801,7 @@ class RAGQueryMixin:
                         "retrieval_method": "search"
                     },
                     "label": ("Recent Log: "
-                              + (speaker_from_log_path(meta.get("file_path", "")) or "unknown")
+                              + (meta.get("user_name") or speaker_from_log_path(meta.get("file_path", "")) or "unknown")
                               + f" ({os.path.basename(meta.get('file_path') or 'unknown')})"),
                     "score": round(0.3 + (0.5 * (matches / max(max_matches, 1))), 3),
                 }
