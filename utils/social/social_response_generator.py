@@ -257,6 +257,34 @@ def repeats_opening(quip: str, recent: list, window: int = 5) -> str:
     return ""
 
 
+#: Ways into a post that say only that a thought was had. Each is worded a little
+#: differently every time, so counting first words never sees them repeat.
+_FRAMES = (
+    ("says it's funny or weird", re.compile(
+        r"\bit['’]s (?:(?:just|kind of|a bit|a little|so|really) )?(?:funny|weird|strange|odd|interesting|wild|crazy)\b", re.I)),
+    ("says something got her thinking", re.compile(
+        r"\b(?:got|gets|getting|made|makes|making|has|had) me (?:think|wonder|consider)", re.I)),
+    ("says she was just thinking", re.compile(
+        r"\b(?:i was|i['’]ve been|i keep|been) (?:just )?(?:thinking|remembering|wondering)\b", re.I)),
+)
+#: A frame is how a post begins; further in, the same words are part of the thought.
+_FRAME_REACH = 120
+
+
+def frames(post: str) -> set:
+    head = (post or "")[:_FRAME_REACH]
+    return {name for name, pattern in _FRAMES if pattern.search(head)}
+
+
+def worn_frame(post: str, recent: list, window: int = 5) -> str:
+    """Why `post` begins with a frame one of her last few posts used, or ""."""
+    used = [frames(r) for r in recent if isinstance(r, str)][-window:]
+    for name in sorted(frames(post)):
+        if any(name in u for u in used):
+            return f"{name}, like one of the last {len(used)}"
+    return ""
+
+
 def clean_quip(quip_text, max_chars=800):  # Increased default
     """Clean up generated text while preserving substance."""
     if not quip_text:
@@ -597,7 +625,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
             if not quip:
                 log_warning("Quip was empty after formatting.")
                 return
-            worn = repeats_opening(quip, recent_posts)
+            worn = repeats_opening(quip, recent_posts) or worn_frame(quip, recent_posts)
             if not worn:
                 break
             if attempt == 2:

@@ -491,7 +491,7 @@ class ProactiveEngine:
             context = (
                 f"You're thinking about a past conversation with {display_name}. "
                 f"They said: \"{excerpt(content, 500)}\". "
-                f"Mention it casually, like it just crossed your mind."
+                f"Mention it casually."
             )
             return (context, "personal_memory", "", display_name)
         except Exception as e:
@@ -1366,7 +1366,9 @@ class ProactiveEngine:
                 f"ask a question, or share a related thought. "
                 f"Don't rehash what was said. Build on it or take "
                 f"it somewhere the conversation didn't go. "
-                + (f"Say that it was {trigger.target_user}'s point, and what the point was. "
+                + (f"{trigger.target_user} is the one reading: put it to them as 'you', and say what they said. "
+                   if trigger.target_user and is_active_user else
+                   f"Name {trigger.target_user} and say what they said, then your own thought. "
                    if trigger.target_user else "")
             ),
             "absence": (
@@ -1377,7 +1379,7 @@ class ProactiveEngine:
             "personal_memory": (
                 f"You're recalling something from a past conversation with {trigger.target_user}, "
                 f"who is the person you are currently talking to. "
-                f"Bring it up like it just crossed your mind, addressing them directly as 'you'. "
+                f"Bring it up with them directly, as 'you'. "
                 if is_active_user else
                 f"You're recalling something that {trigger.target_user} said in a past conversation. "
                 f"Since you are speaking in a general channel where {trigger.target_user} is not the main "
@@ -1385,7 +1387,7 @@ class ProactiveEngine:
                 f"Instead, refer to {trigger.target_user} by name. "
             ) if trigger.target_user else (
                 "You're recalling something from a past conversation. "
-                "Bring it up like it just crossed your mind. "
+                "Bring it up the way a person would. "
             ),
             "belief_musing": (
                 "You've been reflecting on a topic and want to share "
@@ -1454,8 +1456,10 @@ class ProactiveEngine:
             f"Rules:\n"
             f"- 1-2 sentences max, lowercase, casual\n"
             f"- No roleplay asterisks, no headers, no markdown\n"
-            f"- Sound like a person who just thought of something, "
-            f"not a bot making an announcement\n"
+            f"- Start with the thing itself. Leave out that it crossed your mind, how it feels "
+            f"to think of it, and that you were thinking at all\n"
+            f"- CONTEXT is what prompted you, not your message: none of its sentences again. What somebody said "
+            f"is theirs; give the gist in a few words and say what you make of it\n"
             f"- Don't start with 'hey everyone' — be specific or direct\n"
             f"- You have broad interests — don't default to tech jargon "
             f"unless the topic is explicitly technical\n"
@@ -1544,7 +1548,7 @@ class ProactiveEngine:
             # posts is drafted once more, as the quip is: one stock opening
             # ("it's funny, i was just thinking about...") otherwise heads half
             # her openers, and members notice.
-            from utils.social.social_response_generator import repeats_opening
+            from utils.social.social_response_generator import repeats_opening, worn_frame
             from utils.core import unprompted
             recent = (unprompted.recent_posts(bot_state)
                       or [e.get("summary", "") for e in self._load_diversity_log()
@@ -1554,7 +1558,7 @@ class ProactiveEngine:
                 raw = await _draft()
                 if not raw:
                     return None
-                worn = repeats_opening(raw, recent)
+                worn = repeats_opening(raw, recent) or worn_frame(raw, recent)
                 if not worn:
                     break
                 if attempt == 2:

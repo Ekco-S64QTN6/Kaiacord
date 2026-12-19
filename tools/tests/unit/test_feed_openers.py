@@ -109,3 +109,26 @@ def test_a_long_post_ends_where_a_sentence_ends():
 def test_scraped_text_keeps_its_letters_and_paragraphs():
     from utils.social.social_response_generator import _sanitize_rag_content
     assert _sanitize_rag_content("na\u00efve  Pok\u00e9mon \u2192 x \U0001f600\n\nnext") == "na\u00efve Pok\u00e9mon x\n\nnext"
+
+
+def test_a_stock_frame_is_seen_however_it_is_worded():
+    """39 of 50 openers began "it's funny how…", "…got me thinking" or "i was just
+    thinking…", each a little differently, so no first two words ever repeated."""
+    from utils.social.social_response_generator import worn_frame
+    recent = ["it's funny how much energy we put into optimizing things.",
+              "the tank light finally stays on.",
+              "ekco's point about quantified stats got me thinking, we reduce everything to numbers."]
+    assert worn_frame("cecily, it\u2019s weird how the fans barely kick on now.", recent)
+    assert worn_frame("reading about transhumanism made me wonder what we ever solved.", recent)
+    assert worn_frame("a decent cup of coffee is hard to find.", recent) == ""
+    assert worn_frame("i was just thinking about old forums.", recent) == ""       # not used lately
+    assert worn_frame("it's funny how that works.", ["the rain stopped."] * 5) == ""
+
+
+def test_a_frame_that_scrolled_away_or_sits_deep_in_a_post_is_not_worn():
+    from utils.social.social_response_generator import worn_frame
+    long_ago = ["it's funny how that works."] + ["the rain stopped."] * 5
+    assert worn_frame("it's funny how quiet it gets.", long_ago) == ""
+    deep = "the forum closed on a tuesday and nobody said a word about it for a week, which tells you how " \
+           "much was left of the place by then. it's funny how that goes."
+    assert worn_frame(deep, ["it's funny how quiet it gets."]) == ""

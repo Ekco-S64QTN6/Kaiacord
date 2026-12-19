@@ -36,7 +36,7 @@ def test_a_private_thought_names_who_it_is_for():
 def test_a_follow_up_is_asked_whose_point_it_was_and_a_thought_of_hers_is_not():
     _, followup = _opener(kp.ProactiveTrigger(trigger_type="conversation_followup", channel_id=CHANNEL,
                                               target_user="Starkind", context="x"), "starkind's point about ice holds.")
-    assert "Starkind's point" in followup
+    assert "Name Starkind and say what they said" in followup
     _, anchor = _opener(kp.ProactiveTrigger(trigger_type="anchor_callback", channel_id=CHANNEL, context="x"),
                         "levers get pulled, online or off.")
     assert "nobody said it to you" in anchor and "'s point" not in anchor
@@ -75,3 +75,27 @@ def test_a_belief_about_somebody_is_not_held_recalled_or_mused(tmp_path, monkeyp
              "confidence": 0.9, "aliases": ["manipulation and control"]}]
     assert belief_recall.relevant("what do you make of manipulation and control?", held) == []
     beliefs_store._people.cache_clear()
+
+
+def test_the_person_it_is_about_is_spoken_to_when_they_are_the_one_there():
+    from types import SimpleNamespace
+    trigger = kp.ProactiveTrigger(trigger_type="conversation_followup", channel_id=CHANNEL, target_user="Starkind",
+                                  context="x")
+    for there, expected in (("Starkind", "put it to them as 'you'"), ("Cecily", "Name Starkind")):
+        state = SimpleNamespace(channel_memory={CHANNEL: [{"role": "user", "content": f"{there}: hi"}]},
+                                unprompted_recent=[])
+        seen = {}
+
+        class Client:
+            async def chat(self, **kw):
+                seen["prompt"] = kw["messages"][-1]["content"]
+                return {"message": {"content": "starkind, the ice holds because it's thick."}}
+
+        async def guard(model_name, coro, task_id=None, priority=None):
+            return await (coro() if callable(coro) else coro)
+
+        engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
+        with patch.object(kp.ProactiveEngine, "_gather_cognitive_injections", lambda *a, **k: ""), \
+             patch("utils.infrastructure.gpu.gpu_manager.gpu_memory_manager.run_with_gpu_guard", guard):
+            asyncio.run(engine.generate_opener(trigger, Client(), "gemma3:12b", "persona", state))
+        assert expected in seen["prompt"]

@@ -129,7 +129,8 @@ and a thought that was hers is credited to nobody. Her idle posts start from one
 from something she has said that stands on its own; nothing anyone else said is retrieved for one. An
 opener is shown what people said in the channel, never her own lines (her posts, her replies or a
 summary of them), so a post doesn't retell one; and a post that opens like two of her last five, even after a name ("ekco, it's funny"),
-is drafted again.
+is drafted again. So is one that begins with a stock way in that any of those five used, however it is worded: that
+something is funny or weird, that it got her thinking, or that she was just thinking.
 
 Whether anyone answers is recorded: a Discord reply to one of her posts is kept
 against what kind of post it was and how soon it came (no names), and KAIA // OPS shows the share of
