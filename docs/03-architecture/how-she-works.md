@@ -140,7 +140,9 @@ is drafted again. So is one that begins with a stock way in that any of those fi
 something is funny or weird, that it got her thinking, or that she was just thinking.
 
 Nothing is brought up twice in about two weeks: a memory, a belief, a line somebody said or a dream she has
-posted about is passed over, and when one kind of opener has nothing new she uses another.
+posted about is passed over, and when one kind of opener has nothing new she uses another. Nor does
+she speak to somebody again who has said nothing since her last opener to them: until they do, she
+says something of her own, or picks somebody else.
 
 Whether anyone answers is recorded: a Discord reply to one of her posts is kept
 against what kind of post it was and how soon it came (no names), and KAIA // OPS shows the share of

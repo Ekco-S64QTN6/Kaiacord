@@ -53,7 +53,7 @@ docs/02-user-guide/user-profiling.md,e646973bbca367741e9934bb8a1e5405e157be7a,21
 docs/03-architecture/fine-tuning.md,d420fe6c22fe50c39e2be88cd6585c27cda84569,35898,documentation,low,not_reviewed,,,
 docs/03-architecture/gpu-bootstrap-recovery-review.md,6f8a08d36d75c5efc45bcf0482e5890c3f51f39f,9881,documentation,low,not_reviewed,,,
 docs/03-architecture/gpu-management.md,2e5ee2a9afa74b0d797e3a9e0b40f2160153ba42,9955,documentation,low,not_reviewed,,,
-docs/03-architecture/how-she-works.md,6d8f086c6e6e74ff14e56b769e9a7c27d528337f,11783,documentation,low,not_reviewed,,,
+docs/03-architecture/how-she-works.md,20d44736870f225f86585a94b58d92ceb2e9e99b,11942,documentation,low,not_reviewed,,,
 docs/03-architecture/intelligence-layer.md,582aeea6bddf2b9d7f09a8c22aa18123268d3c25,8662,documentation,low,not_reviewed,,,
 docs/03-architecture/overview.md,39a96477bd3ef21fc9c35dcf3371af02bb38b3fe,13062,documentation,low,not_reviewed,,,
 docs/03-architecture/radio.md,2189fdcf16a45b8827f687f84de463e58a552393,24092,documentation,low,not_reviewed,,,
@@ -334,7 +334,7 @@ tools/tests/unit/test_observational_grounding.py,b0a20a8995aeae331b11dd77769c309
 tools/tests/unit/test_ollama_runner_cleanup.py,c76f10612513993ad79454bb6bb69339fa925f1f,2071,test,medium,not_reviewed,,,
 tools/tests/unit/test_open_loops.py,dc0109d67591ea1856057e594af132a88ceb97cc,4518,test,medium,not_reviewed,,,
 tools/tests/unit/test_open_threads.py,35fa05a036737ca402c62fd273a65485c4bab55b,3148,test,medium,not_reviewed,,,
-tools/tests/unit/test_opener_subjects.py,6f374fa25f9f2004d84e2e773a4e5b0785c56343,5301,test,medium,not_reviewed,,,
+tools/tests/unit/test_opener_subjects.py,503ff30d4a388acb2980574c32825b7c71d81c03,7069,test,medium,not_reviewed,,,
 tools/tests/unit/test_opener_time_of_day.py,f07d68fb1478db06959de1c1e07c0fe98eeb805f,1130,test,medium,not_reviewed,,,
 tools/tests/unit/test_own_posts_read_nobody.py,89b4fc935cd87207bc9c45c4cc8b1a9f585fd07e,4567,test,medium,not_reviewed,,,
 tools/tests/unit/test_pdf_worker.py,7f009e19ac81d2f94053118d0ecf57711379eb53,13073,test,medium,reviewed,7f009e19ac81d2f94053118d0ecf57711379eb53,"Reviewed the complete 386-line real-process regression suite. It covers extraction; malformed, encrypted and oversized input; invalid limits; resource ceilings; timeout; child termination and reap; queue and active cancellation; bounded file reads; shared semaphore admission.",
@@ -651,7 +651,7 @@ utils/core/kaia_monologue.py,904e27e2077468aca92de8d2d1e695834f1c1f83,16158,runt
 utils/core/kaia_mood.py,5ef12b091161232bac43642dd4c9c0bbbfddc39d,15765,runtime_python,high,not_reviewed,,,
 utils/core/kaia_notes.py,a5a2884b7d05626f9983d21d7d3fd8f8debac551,9096,runtime_python,high,not_reviewed,,,
 utils/core/kaia_presence.py,f8726f1933388305e02bed2bc4eddc423ca217f0,12506,runtime_python,high,not_reviewed,,,
-utils/core/kaia_proactive.py,7ec5d2820ff13751ca04425c02597d561a7f22db,75081,runtime_python,high,not_reviewed,,,
+utils/core/kaia_proactive.py,4ba732c0d920c3668504bed7efda43fb0658b046,76148,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag.py,d56fd9f37d709870cb9fcb855db2dce2a339b8f6,14337,runtime_python,high,not_reviewed,,,
 utils/core/kaia_rag_indexer.py,1a68fc776804abd0c437dec3dc9f0eba81eb04de,86440,runtime_python,high,not_reviewed,,,"Only manifest persistence/recovery call sites have been examined; the full 1,689-line module has not yet been reviewed. Keep not_reviewed until the remaining functions are read."
 utils/core/kaia_rag_persistence.py,03bf8987b3262a0f4ea88cb9417370d7cf530a45,23170,runtime_python,high,not_reviewed,,,#486

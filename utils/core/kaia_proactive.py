@@ -157,19 +157,35 @@ def mark_digest_broadcast(content_id: str) -> None:
         log_debug(f"Marking digest as broadcast failed (non-fatal): {e}")
 
 
+def _last_word(people: dict, name: Optional[str] = "", user_id=None) -> Optional[float]:
+    """When a person last spoke to her or posted; None for someone she has no record of."""
+    rel = people.get(str(user_id)) if user_id else None
+    if rel is None and name:
+        rel = next((r for r in people.values() if _same_person(r.get("display_name", ""), name)), None)
+    if not isinstance(rel, dict):
+        return None
+    return max(float(rel.get("last_seen") or 0), float(rel.get("last_posted") or 0))
+
+
 def is_around(bot_state, name: str = "", user_id=None, now: Optional[float] = None) -> bool:
     """Whether a person has spoken or posted in the last `AROUND_DAYS`. Someone
     she has no record of is not around; with no record at all, nobody is judged."""
     people = getattr(bot_state, "relationships", None)
     if not isinstance(people, dict) or not people:
         return True
-    rel = people.get(str(user_id)) if user_id else None
-    if rel is None and name:
-        rel = next((r for r in people.values() if _same_person(r.get("display_name", ""), name)), None)
-    if not isinstance(rel, dict):
+    seen = _last_word(people, name, user_id)
+    return seen is not None and (time.time() if now is None else now) - seen <= AROUND_DAYS * 86400
+
+
+def awaiting(bot_state, name: Optional[str], history: list) -> bool:
+    """Whether her last opener to this person is still unanswered: they have said
+    nothing since. Saying another thing to them then is talking at somebody."""
+    people = getattr(bot_state, "relationships", None)
+    to_them = [float(h.get("timestamp") or 0) for h in history if name and _same_person(h.get("to", ""), name)]
+    if not to_them or not isinstance(people, dict):
         return False
-    seen = max(float(rel.get("last_seen") or 0), float(rel.get("last_posted") or 0))
-    return (time.time() if now is None else now) - seen <= AROUND_DAYS * 86400
+    seen = _last_word(people, name)
+    return seen is not None and max(to_them) > seen
 
 
 def _same_person(a: str, b: str) -> bool:
@@ -1041,6 +1057,7 @@ class ProactiveEngine:
         Returns list of (source_type, weight, context_string, content_id, target_user) tuples.
         """
         candidates = []
+        history = self._load_diversity_log()
 
         # Each source function returns (context, category) or None
         source_fns = [
@@ -1069,6 +1086,8 @@ class ProactiveEngine:
                         context, category, content_id = result
                     else:
                         context, category = result
+                    if awaiting(bot_state, target_user, history):
+                        continue
                     weight = SOURCE_WEIGHTS.get(source_type, 10)
                     # Scale by how badly the need this source serves is unmet.
                     # A multiplier reshapes the configured weights rather than
@@ -1606,6 +1625,7 @@ class ProactiveEngine:
     def record_broadcast_sent(
         self, message: str, channel_id: int, source: str,
         now: Optional[float] = None, content_id: str = "", proactive: bool = False,
+        to: Optional[str] = None,
     ) -> None:
         """Record a successfully delivered automated broadcast for cross-source dedupe.
 
@@ -1623,6 +1643,8 @@ class ProactiveEngine:
                 entry["broadcast_only"] = True
             if content_id:
                 entry["content_id"] = content_id
+            if to:
+                entry["to"] = to
             history = self._load_diversity_log()
             history.append(entry)
             self._save_diversity_log(history)
@@ -1667,4 +1689,5 @@ class ProactiveEngine:
             now=now,
             content_id=content_id,
             proactive=True,
+            to=target_user,
         )

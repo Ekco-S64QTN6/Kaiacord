@@ -99,3 +99,27 @@ def test_the_person_it_is_about_is_spoken_to_when_they_are_the_one_there():
              patch("utils.infrastructure.gpu.gpu_manager.gpu_memory_manager.run_with_gpu_guard", guard):
             asyncio.run(engine.generate_opener(trigger, Client(), "gemma3:12b", "persona", state))
         assert expected in seen["prompt"]
+
+
+def test_she_says_nothing_more_to_somebody_who_has_not_answered(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    now = 1_800_000_000.0
+    monkeypatch.setattr(kp, "DIVERSITY_LOG_PATH", str(tmp_path / "topics.json"))
+    people = {"177": {"display_name": "Ekco", "last_seen": now - 7200, "last_posted": now - 9000},
+              "519": {"display_name": "Tenno Henka", "last_seen": now - 7200}}
+    state = SimpleNamespace(relationships=people, save=lambda: None)
+    engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
+    for name in ("_get_belief_musing", "_get_mood_reflection", "_get_own_experience", "_get_overheard_digest"):
+        monkeypatch.setattr(engine, name, lambda: None, raising=False)
+    for name in ("_get_knowledge_source", "_get_dream_echo", "_get_private_thought", "_get_anchor_callback"):
+        monkeypatch.setattr(engine, name, lambda state=None: None, raising=False)
+    monkeypatch.setattr(engine, "_get_conversation_followup", lambda state: ("x", "conversation_followup", "said:1", "Ekco"))
+    monkeypatch.setattr(engine, "_get_personal_memory", lambda state=None: ("y", "personal_memory", "said:2", "Tenno_Henka"))
+    to = lambda: [c[4] for c in engine._gather_candidate_sources(state)]
+    assert to() == ["Ekco", "Tenno_Henka"]
+    trigger = kp.ProactiveTrigger("conversation_followup", CHANNEL, "x", "Ekco", "conversation_followup", "said:1")
+    with patch.object(kp.time, "time", lambda: now - 3600):
+        engine.record_sent(state, trigger, "ekco, about that tank.")
+    assert to() == ["Tenno_Henka"]                    # they have not said a word since
+    people["177"]["last_posted"] = now - 60           # a post in the server is a word, whoever it was for
+    assert to() == ["Ekco", "Tenno_Henka"]
