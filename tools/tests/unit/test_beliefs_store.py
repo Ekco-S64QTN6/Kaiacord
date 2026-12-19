@@ -31,11 +31,11 @@ def test_the_dream_engine_writes_through_the_store(store):
     from utils.core.kaia_dream import DreamEngine
     engine = DreamEngine.__new__(DreamEngine)
     engine._log_growth_event = lambda event: None
-    engine._update_beliefs({"topic": "Open Source", "position": "complicated", "confidence": 0.6})
-    engine._update_beliefs({"topic": "cron jobs", "position": "fragile", "confidence": 0.5})
+    engine._update_beliefs({"topic": "Open Source", "position": "open source is complicated now", "confidence": 0.6})
+    engine._update_beliefs({"topic": "cron jobs", "position": "cron jobs are always fragile", "confidence": 0.5})
     by_topic = {b["topic"]: b for b in beliefs_store.load()}
-    assert by_topic["open source"]["position"] == "complicated"
-    assert by_topic["cron jobs"]["position"] == "fragile"
+    assert by_topic["open source"]["position"] == "open source is complicated now"
+    assert by_topic["cron jobs"]["position"] == "cron jobs are always fragile"
 
 
 def test_a_failing_change_writes_nothing(store):
@@ -92,3 +92,73 @@ def test_a_belief_formed_in_a_full_store_is_still_there_afterwards(store):
     assert len(held) == 100
     formed = [b for b in held if b["topic"] == "garden channels"]
     assert formed and formed[0]["confidence"] == engine.NEW_BELIEF_CONFIDENCE
+
+
+@pytest.mark.parametrize("position", [
+    "Skeptical; views claims of AI consciousness as exaggerated and attention-seeking.",
+    "Shifted from seeking validation through online forums to recognizing its superficiality.",
+    "Concerned about the systematic dismantling of digital spaces.",
+    "strongly disapproving, recognizes it as harmful",
+    "It’s become a series of walled gardens controlled by people who don’t care about community.",
+    "those felt immediate; now they feel like echoes from a different era of fear",
+    "the potential for technology to both liberate and enslave",
+    "it just is",
+])
+def test_only_a_view_she_could_say_out_loud_is_taken(store, position):
+    """It comes back a month later as her own opinion, with nothing around it."""
+    from utils.core.kaia_dream import DreamEngine
+    engine = DreamEngine.__new__(DreamEngine)
+    engine._log_growth_event = lambda event: None
+    engine._update_beliefs({"topic": "a new subject", "position": position, "confidence": 0.9})
+    assert "a new subject" not in {b["topic"] for b in beliefs_store.load()}
+
+
+@pytest.mark.parametrize("position", [
+    "Critical infrastructure and widely used software are increasingly vulnerable.",
+    "It’s easy to lose track of what sparks genuine enthusiasm these days.",
+    "That feeling of something new being unleashed is almost quaint now.",
+    "we traded connection for efficiency, shared spaces for personalized pipelines",
+    "the real work isn’t in building bigger models; it’s figuring out what to do with them",
+    "The belief that one person can hold all the answers is a trap.",
+    "i think quiet rooms help",
+])
+def test_her_own_sentences_are_taken(position):
+    assert beliefs_store.not_a_position(position) == ""
+
+
+def _held(n, topic, confidence, age_days, now):
+    return [{"topic": f"{topic} {i}", "position": "p", "confidence": confidence, "access_count": 0,
+             "last_updated": now - age_days * 86400} for i in range(n)]
+
+
+def test_one_subject_does_not_crowd_out_the_rest():
+    """What she reads is mostly about technology, and each new view of it used to
+    push out the weakest settled belief whatever that one was about."""
+    now = 1_800_000_000.0
+    held = (_held(1, "gardening", 0.5, 60, now) + _held(90, "subject", 0.9, 30, now)
+            + _held(9, "ai", 0.9, 30, now))
+    for i, b in enumerate(held[1:91]):
+        b["topic"] = f"thing{i}"                     # ninety unrelated subjects
+    held.append({"topic": "ai hype", "position": "p", "confidence": 0.6, "last_updated": now})
+    gone = beliefs_store.evict_weakest(held, keep_topic="ai hype", now=now)
+    assert gone["topic"].startswith("ai ")
+    assert {"gardening 0", "ai hype"} <= {b["topic"] for b in held}
+
+
+def test_a_subject_with_room_takes_the_weakest_of_all():
+    now = 1_800_000_000.0
+    held = _held(1, "gardening", 0.5, 60, now) + _held(5, "ai", 0.9, 30, now)
+    held += [{**b, "topic": f"thing{i}"} for i, b in enumerate(_held(94, "x", 0.9, 30, now))]
+    held.append({"topic": "ai hype", "position": "p", "confidence": 0.6, "last_updated": now})
+    assert beliefs_store.evict_weakest(held, keep_topic="ai hype", now=now)["topic"] == "gardening 0"
+
+
+def test_a_new_view_on_a_full_subject_does_not_push_out_last_nights():
+    """A belief has a week to be recalled or reached again, on a full subject too."""
+    now = 1_800_000_000.0
+    held = [{**b, "topic": f"thing{i}"} for i, b in enumerate(_held(88, "x", 0.9, 30, now))]
+    held += _held(9, "ai", 0.9, 30, now) + [
+        {"topic": f"ai lately {i}", "position": "p", "confidence": 0.6, "last_updated": now - 86400} for i in range(3)]
+    held.append({"topic": "ai hype", "position": "p", "confidence": 0.6, "last_updated": now})
+    gone = beliefs_store.evict_weakest(held, keep_topic="ai hype", now=now)
+    assert gone["topic"] in {f"ai {i}" for i in range(9)}

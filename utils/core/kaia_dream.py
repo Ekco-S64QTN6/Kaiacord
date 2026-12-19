@@ -1054,6 +1054,10 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         if beliefs_store.about_a_person(position):
             log_info(f"🧠 Belief not taken: '{topic}' is about somebody ({position[:60]!r})")
             return
+        why_not = beliefs_store.not_a_position(position)
+        if why_not:
+            log_info(f"🧠 Belief not taken: '{topic}' is {why_not} ({position[:60]!r})")
+            return
         # Aliases: related search terms for smarter matching at inference time
         aliases = [a.lower().strip() for a in belief.get('aliases', []) if isinstance(a, str) and a.strip()]
 

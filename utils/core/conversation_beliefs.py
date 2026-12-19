@@ -143,6 +143,9 @@ def validate_verdict(verdict) -> dict:
         if not isinstance(position, str) or len(position.strip()) < 10:
             raise ValueError("a revise verdict requires a substantive position")
         position = position.strip()[:200]
+        why_not = beliefs_store.not_a_position(position)
+        if why_not:
+            raise ValueError(f"the revised position is {why_not}")
     else:
         position = ""
     why = verdict.get("why", "")

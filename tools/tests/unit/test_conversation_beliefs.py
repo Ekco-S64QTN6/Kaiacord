@@ -70,6 +70,7 @@ def test_an_ordinary_word_alias_alone_is_not_the_belief():
     {"verdict": "agree"},
     {"verdict": "revise"},
     {"verdict": "revise", "position": "short"},
+    {"verdict": "revise", "position": "Skeptical; views remote work as overrated."},
 ])
 def test_invalid_model_verdicts_are_rejected(verdict):
     with pytest.raises(ValueError):

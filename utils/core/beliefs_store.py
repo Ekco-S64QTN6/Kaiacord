@@ -40,6 +40,51 @@ PROTECT_NEW_S = 7 * 86400
 PROBATION_SLOTS = 20
 
 
+#: More settled beliefs than this on one subject and the subject is full: a new one
+#: on it takes the place of the weakest of them. Most of what she reads is about
+#: technology, and it crowded out everything else she has a view on.
+SUBJECT_FULL = 8
+
+#: A note on what she thinks, in a third person's words, where the thought should
+#: be: "Skeptical; views claims of…", "Shifted from believing…".
+_NOTE_ABOUT_HER = re.compile(
+    r"^\s*(?:(?:strongly|critically|deeply|highly|increasingly|somewhat|generally)\s+\w+(?:ing|ed|ive|al|ous)\b"
+    r"|(?:significant|increased|growing|strong)\s+(?:and\s+\w+\s+)?(?:concern|skepticism|caution|doubt|awareness|challenge|distrust)\b"
+    r"|(?:shift(?:s|ed|ing)?\s+(?:from|to)|rejects?|rejecting|rejection\s+of|recogni[sz](?:es|ing|ed)|acknowledg(?:es|ing|ed)"
+    r"|believes|believing|agrees|disagrees|views|values|favou?rs|favou?ring|prefers|emphasi[sz](?:es|ing)|questions|finds"
+    r"|concerned|skeptical|opposed\s+to|supportive\s+of|critical\s+of|wary|ineffective|need\s+to|acceptance\s+of)\b)",
+    re.IGNORECASE)
+#: "it's become a series of walled gardens", "those felt immediate": a sentence
+#: cut from its paragraph, about something only the paragraph named.
+_CUT_LOOSE = re.compile(
+    r"^\s*(?:and|but|so|or|because)?\s*(?:(?:it|they|those|these|he|she)\b|(?:that|this)(?:['’]s|\s+(?:is|was|has|had|felt|feels|seems|makes|made))\b)",
+    re.IGNORECASE)
+#: "it's easy to lose track of…" names its own subject after the fact.
+_IT_STANDS = re.compile(
+    r"^\s*(?:and|but|so)?\s*it(?:['’]s|\s+is|\s+was|\s+takes|\s+gets?)\s+(?:\w+\s+){0,3}(?:to|that|when|if|how|who|what)\b(?!\s+(?:is|was)\b)",
+    re.IGNORECASE)
+#: "the potential for technology to both liberate and enslave" says nothing of it.
+_NO_VERB = re.compile(r"^\s*(?:the|an?|that|this)\s+(?:potential|possibility|idea|notion|importance|need|danger|feeling|value|role|"
+                      r"power|risk|rise|loss|lack)\s+(?:of|for|that|to)\b", re.IGNORECASE)
+_FINITE = re.compile(r"\b(?:is|are|was|were|has|have|had|does|do|did|can|could|will|would|should|must|may|might|matters?|isn|aren|"
+                     r"doesn|don|won|feels?|seems?|makes?|means?|gets?|comes?|goes)\b", re.IGNORECASE)
+
+
+def not_a_position(position: str) -> str:
+    """Why this is no belief she could say out loud, or "". A belief is put in
+    front of her a month later as her own view, with none of what it came from."""
+    text = " ".join((position or "").split())
+    if len(text.split()) < 4:
+        return "too short to say anything"
+    if _NOTE_ABOUT_HER.match(text):
+        return "a note about her view, not the view"
+    if _CUT_LOOSE.match(text) and not _IT_STANDS.match(text):
+        return "about something it doesn't name"
+    if _NO_VERB.match(text) and not _FINITE.search(text):
+        return "not a whole sentence"
+    return ""
+
+
 _ABOUT_SOMEBODY = re.compile(
     r"^\s*(?:the|this)\s+(?:individual|user|person)(?:\s*\([^)]*\))?\s+(?:is|was|has|had|\w+ed)\b", re.IGNORECASE)
 
@@ -81,11 +126,26 @@ def retention_score(belief: dict, now: float) -> float:
     return conf + min(0.25, 0.05 * accesses) - min(0.30, 0.01 * age_days)
 
 
+def _subject_words(topic: str) -> set:
+    from utils.core.belief_recall import content_words
+    return set(content_words((topic or "").replace("/", " ").replace("&", " ")))
+
+
+def crowded(beliefs: List[dict], topic: str, among: List[int]) -> List[int]:
+    """Which of `among` are on the fullest subject `topic` belongs to, when more
+    than SUBJECT_FULL of them are; else []."""
+    held = {i: _subject_words(str(beliefs[i].get("topic", ""))) for i in among}
+    full = [[i for i in among if w in held[i]] for w in _subject_words(topic)]
+    return max((f for f in full if len(f) > SUBJECT_FULL), key=len, default=[])
+
+
 def evict_weakest(beliefs: List[dict], keep_topic: str = "", now: Optional[float] = None) -> Optional[dict]:
     """Over the cap, drop the single weakest belief and return it. While fewer than
     PROBATION_SLOTS beliefs are inside their protection, that is the weakest
-    settled one; past that, the weakest of the new. Never `keep_topic`, the one
-    being written. A burst of new beliefs cannot wipe a block, and file order stays."""
+    settled one; past that, the weakest of the new. When more than
+    SUBJECT_FULL of those are on the subject of `keep_topic`, the one being written,
+    it is the weakest of them. Never `keep_topic` itself. A burst of new beliefs cannot wipe a
+    block, and file order stays."""
     if len(beliefs) <= MAX_BELIEFS:
         return None
     now = time.time() if now is None else now
@@ -97,6 +157,7 @@ def evict_weakest(beliefs: List[dict], keep_topic: str = "", now: Optional[float
                if now - float(beliefs[i].get("last_updated", 0) or 0) >= PROTECT_NEW_S]
     new = [i for i in candidates if i not in set(settled)]
     pool = new if (len(new) >= PROBATION_SLOTS or not settled) else settled
+    pool = crowded(beliefs, keep_topic, pool) or pool
     weakest = min(pool, key=lambda i: retention_score(beliefs[i], now))
     evicted = beliefs.pop(weakest)
     log_info(f"🧠 Belief evicted (store at cap): '{str(evicted.get('topic', '?'))[:40]}' "

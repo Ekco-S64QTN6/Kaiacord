@@ -70,7 +70,9 @@ flowchart TD
   depth and how readily she speaks first (`!scores` shows it as one of five labels, stranger to
   inner circle).
 - **Beliefs.** A store of up to 100 positions with confidence, formed and revised overnight. They
-  are about things: what she makes of a person stays in her notes on them.
+  are about things: what she makes of a person stays in her notes on them. Each is a sentence she
+  could say out loud, and once she holds more than eight on a subject, a new one takes the place
+  of the weakest of those rather than of a view on something else.
 - **Memory anchors.** Up to 100 weighted memories: themes from her dreams, and episodes, a few
   concrete things that happened with each person she talked with, written each night and checked
   against that day's messages. The ones she keeps recalling are kept
