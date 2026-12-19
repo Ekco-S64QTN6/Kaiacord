@@ -127,8 +127,10 @@ a forward pass, a backward pass and their activations.
 
 Steps are four replies, token-weighted. The optimizer is 8-bit AdamW on a cosine schedule at
 2e-4. Eval runs on a fixed subset of 40 replies at each save. `--resume` continues from a saved
-step and refuses if the dataset changed. If a reply runs out of memory, its step is dropped and
-the reply is left out from then on.
+step and refuses if the dataset changed. If a reply runs out of memory, its step is run again
+on the other three and the reply is left out from then on. What fits depends on what the desktop
+holds: with 1 GB in use a pass has 10.1 GB, and a long reply (over about 230 tokens) on a
+16,000-token prompt does not fit. `--max-context` leaves the longest prompts out from the start.
 
 ### Traps it avoids
 

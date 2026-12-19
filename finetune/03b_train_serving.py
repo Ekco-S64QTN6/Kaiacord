@@ -118,6 +118,28 @@ def evaluate(model, rows: list[dict]) -> float:
     return total / max(1, tokens)
 
 
+def accumulate(model, group: list[dict]) -> tuple[float, dict | None]:
+    """The gradients of one step over `group`: its loss and None, or 0.0 and the
+    reply that ran out of memory. A backward cut short leaves part of a gradient
+    behind, so the caller clears them and runs the step again without that reply."""
+    import torch
+    tokens = sum(len(r["target"]) for r in group)
+    total = 0.0
+    for r in group:
+        # Token-weighted over the step, as the trainer weighs a batch.
+        try:
+            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK)
+            (loss * len(r["target"]) / tokens).backward()
+            value = loss.item()
+            # The loss holds its graph, and the graph the prompt's cache: released
+            # here, not when the next reply's loss replaces it, or two caches coexist.
+            del loss
+        except torch.cuda.OutOfMemoryError:
+            return 0.0, r
+        total += value * len(r["target"]) / tokens
+    return total, None
+
+
 def probe(model, rows: list[dict], n: int) -> None:
     """Seconds and peak memory of a training pass on the `n` longest prompts; nothing is saved."""
     import torch
@@ -247,30 +269,18 @@ def main() -> int:
         skip = set(state.get("out_of_memory", []))
         group = [r for r in (train[i] for i in order[(step - 1) * GRAD_ACCUM: step * GRAD_ACCUM])
                  if r["key"] not in skip]
-        tokens = sum(len(r["target"]) for r in group)
-        step_loss, failed = 0.0, None
-        for r in group:
-            # Token-weighted over the step, as the trainer weighs a batch.
-            try:
-                loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK)
-                (loss * len(r["target"]) / tokens).backward()
-                value = loss.item()
-                # The loss holds its graph, and the graph the prompt's cache: released
-                # here, not when the next reply's loss replaces it, or two caches coexist.
-                del loss
-            except torch.cuda.OutOfMemoryError:
-                # A backward cut short leaves part of a gradient behind: the step's is dropped
-                # whole, and that reply is left out from here on.
-                failed = r
+        step_loss = 0.0
+        while group:
+            step_loss, failed = accumulate(model, group)
+            if failed is None:
                 break
-            step_loss += value * len(r["target"]) / tokens
-        if failed is not None:
             optimizer.zero_grad(set_to_none=True)
             torch.cuda.empty_cache()
             state["out_of_memory"].append(failed["key"])
-            print(f"step {step}: out of memory on a {len(failed['context'])}-token prompt; "
-                  "the step is skipped and that reply left out", flush=True)
-        elif group:
+            group = [r for r in group if r["key"] != failed["key"]]
+            print(f"step {step}: out of memory on a {len(failed['context'])}-token prompt with a "
+                  f"{len(failed['target'])}-token reply; left out, the step runs on the other {len(group)}", flush=True)
+        if group:
             torch.nn.utils.clip_grad_norm_(params, MAX_GRAD_NORM)
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)

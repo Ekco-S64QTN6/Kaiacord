@@ -290,7 +290,8 @@ def _serving_rows(n, tag):
         {"role": "assistant", "content": f"reply number {i}, short."}]}) + "\n" for i in range(n))
 
 
-def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatch):
+def _tiny_trainer(tmp_path, monkeypatch):
+    """The trainer on a tiny model in a scratch folder: torch, the model, the module and its command line."""
     torch, model, _c, _t = _tiny("multimodal")
     trainer = _load("ft_trainer_serving_test", "03b_train_serving.py")
     (tmp_path / "train.jsonl").write_text(_serving_rows(10, "t"), encoding="utf-8")
@@ -310,6 +311,11 @@ def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatc
         monkeypatch.setattr(sys, "argv", ["03b_train_serving.py", *argv])
         return trainer.main()
 
+    return torch, model, trainer, run
+
+
+def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatch):
+    torch, model, _trainer, run = _tiny_trainer(tmp_path, monkeypatch)
     before = {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad}
     assert run("--epochs", "1", "--save-every", "2", "--eval-limit", "2") == 0
     import json
@@ -322,6 +328,28 @@ def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatc
     # A second run refuses to start on the first one's checkpoints; --resume at the last step has nothing left.
     assert run("--epochs", "1") == 1
     assert run("--epochs", "1", "--resume") == 0
+
+
+def test_a_reply_that_runs_out_of_memory_costs_itself_and_not_its_step(tmp_path, monkeypatch):
+    import json
+    torch, _model, _trainer, run = _tiny_trainer(tmp_path, monkeypatch)
+    too_big = [5 + (ord(c) % 240) for c in "reply number 4"]
+    real, trained = serving.reply_loss, []
+
+    def reply_loss(model, context, target, **kw):
+        if kw.get("checkpoint", True):                       # a training pass, not an eval
+            if list(target[:len(too_big)]) == too_big:
+                raise torch.cuda.OutOfMemoryError("no room")
+            trained.append(bytes(t - 5 for t in target[:14]).decode())
+        return real(model, context, target, **kw)
+
+    monkeypatch.setattr(serving, "reply_loss", reply_loss)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    assert run("--epochs", "1", "--save-every", "2", "--eval-limit", "2") == 0
+    record = json.loads((tmp_path / "out" / "run.json").read_text())
+    assert record["left_out_out_of_memory"] == ["t4"]
+    assert [step for step, _loss in record["train_loss"]] == [1, 2, 3]          # no step was lost with it
+    assert {f"reply number {i}" for i in range(10) if i != 4} == set(trained)
 
 
 def test_an_adapter_can_be_merged_at_part_strength(tmp_path):
