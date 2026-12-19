@@ -53,3 +53,22 @@ def test_what_she_carries_to_the_next_night_ends_on_a_sentence(tmp_path):
     engine._update_continuity_sync("i read it twice before it made sense. " * 12, "Neuromancer")
     kept = engine.continuity_file.read_text(encoding="utf-8")
     assert kept.endswith("made sense.") and 300 < len(kept) < 450
+
+
+def test_any_part_of_a_short_file_can_be_dreamed_on(tmp_path):
+    """A file under ten thousand bytes was read from its first line and cut at four
+    thousand characters, so the rest of it never came up."""
+    import random
+    from utils.core.kaia_dream import DreamEngine
+    engine = DreamEngine.__new__(DreamEngine)
+    random.seed(7)
+    day = tmp_path / "interactions_20261201.md"
+    day.write_text("---\ntitle: a day\n---\n\n" + "".join(f"[line {i:03d}] {'word ' * 12}\n" for i in range(120)),
+                   encoding="utf-8")
+    assert 4000 < day.stat().st_size <= 10000
+    drawn = [engine._extract_snippet(day) for _ in range(200)]
+    assert all(d.startswith("[line ") and len(d) <= 4000 for d in drawn)
+    assert {i for i in range(120) if any(f"[line {i:03d}]" in d for d in drawn)} == set(range(120))
+    brief = tmp_path / "brief.md"
+    brief.write_text("---\ntitle: short\n---\n\nall of it.\nevery line.\n", encoding="utf-8")
+    assert engine._extract_snippet(brief) == "all of it. every line."

@@ -33,6 +33,26 @@ IDENTITY_RECORD_PER_KIND = 3
 IDENTITY_RECORD_LINES = 10
 
 
+#: A text file up to this size is read whole, and how much of one a dream is given.
+WHOLE_FILE_BYTES = 10000
+EXCERPT_CHARS = 4000
+
+
+def any_stretch(text: str, chars: int = EXCERPT_CHARS) -> str:
+    """A stretch of a short file from anywhere in it, starting on a line, without its
+    frontmatter: read from the top every time, the second half of a day's talk or of a
+    news brief is never dreamed on."""
+    text = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL).strip()
+    if len(text) <= chars:
+        return text
+    starts = [0]
+    for m in re.finditer(r"\n+", text):
+        starts.append(m.end())
+        if m.end() >= len(text) - chars:        # from here the end is in reach
+            break
+    return text[random.choice(starts):][:chars]
+
+
 def fair_shares(texts: list[str], total: int) -> list[str]:
     """The latest lines of each text within an equal share of `total` characters,
     in the order given; room a short one leaves goes to the longer ones."""
@@ -1494,20 +1514,21 @@ TODAY'S CONVERSATIONS:
             
             else:
                 with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
-                    if file_size > 10000:
+                    if file_size <= WHOLE_FILE_BYTES:
+                        content = any_stretch(f.read())
+                    else:
                         start_bound = int(file_size * 0.10)
                         end_bound = int(file_size * 0.85)
                         offset = random.randint(start_bound, end_bound)
                         f.seek(offset)
-                        f.readline() 
-                    
-                    content = f.read(5000)
+                        f.readline()
+                        content = f.read(5000)
                     clean_content = content.replace("\n", " ").strip()
-                    snippet = clean_content[:4000]
+                    snippet = clean_content[:EXCERPT_CHARS]
                     
                     # Skip frontmatter
                     if snippet.startswith("---") and "---" in snippet[3:]:
-                        snippet = snippet.split("---", 2)[-1].strip()[:4000]
+                        snippet = snippet.split("---", 2)[-1].strip()[:EXCERPT_CHARS]
             
             if snippet:
                 printable_ratio = sum(c.isprintable() for c in snippet[:200]) / min(200, len(snippet))
