@@ -93,7 +93,8 @@ flowchart TD
 
 ### 3. Into the prompt (`context_optimizer.py`)
 Each retrieved chunk is labelled by what it is, because the label is how she knows whether she
-said it, thought it or read it: `CONVERSATION HISTORY` (with speaker and date),
+said it, thought it or read it: `CONVERSATION HISTORY` (with speaker and date; the speaker under
+the name they go by now, in the heading and on the lines, whatever their log folder is called),
 `USER PROFILE SUMMARY`, `CONVERSATION SNAPSHOT`, `INTERNAL REFLECTION (DREAM)` for her
 reflections, `YOUR OWN NOTE`, and `<recorded_knowledge>` for documents and the source fragment a
 dream was about. Whatever does not fit the retrieval budget is dropped here; there is no second

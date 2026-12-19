@@ -160,7 +160,9 @@ anyone whose name has a space lost every one to the fact check; and they were wr
 day, so a long talk was remembered by its end only. The evening reflection cut everybody's lines to one length
 together, which left out whoever came late in the folder order. A vote on her art is kept with the piece it was for.
 Her continuity, her place in the book and the thoughts her openers quote end on a sentence. An opener that echoes a
-dream keeps to her own views, and none of them is brought up twice.
+dream keeps to her own views, and none of them is brought up twice. Someone who changed their name is one person to
+her: old conversations, openers, profiles, dreams and her self-model took the name from the log folder, which keeps
+the first one. A dream can start anywhere in a short file, where it only ever had the first 4,000 characters.
 
 **Built 6 December, evening** (the owner said yes): *which of her posts people answer*: every unprompted post
 is recorded with its message ids and what it was about, and a Discord reply to one is recorded against it with how
