@@ -62,7 +62,8 @@ flowchart TD
   absence). It shapes her vocabulary, how often she reacts, and the status line under her name.
 - **Her day.** One line per real experience, written where it happens: a set, a piece and its
   votes, a recording, a dream's source, the book she is reading, something she looked up, a
-  correction she posted. Asked how she is, she is told a few of them, what she will really do next
+  correction she posted. Asked how she is, she is told a few of them she hasn't already brought up in
+  that conversation, what she will really do next
   (tonight's reading; the weekly letter when it is due), the weather at her window and what is coming
   up; about one private thought in three is about them; and on Sundays she writes a letter of her week.
 - **Relationships.** A per-person event log and a familiarity score, which shapes her tone, her
@@ -84,7 +85,9 @@ flowchart TD
   again.
 - **Dreams.** Between 03:00 and 05:00 she reads over the day, writes reflections, extracts
   beliefs and updates a rolling identity journal. Two of the night's reflections are on the next
-  passages of the one book she is reading, in order. The journal is read into every reply as her
+  passages of the one book she is reading, in order, about 5,000 words a night, so a novel takes two
+  to three weeks; asked about it, she is told how far in she is and what last night's part left her
+  with. The journal is read into every reply as her
   own history, so its writer is given her record of the last two days: what it says she did, she did.
 
 ### Direct messages stay private

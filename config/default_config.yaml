@@ -718,7 +718,7 @@ dream_mode:
   dream_age_min_days: 2
 
   # She reads one book from knowledge_base/books/ at a time, in order: each
-  # night two passages of about 700 words, cut on paragraph breaks, take the
+  # night two passages of about 2,500 words, cut on paragraph breaks, take the
   # place of two of the night's other sources. Her place is kept in
   # memory/reading.json; a finished book is followed by one she hasn't read.
   read_a_book: true

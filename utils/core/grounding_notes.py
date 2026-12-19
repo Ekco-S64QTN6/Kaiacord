@@ -17,6 +17,7 @@ was given. Pure Python, no model call. Read the speaker's own words.
 from __future__ import annotations
 
 import re
+from typing import Optional
 
 _PICTURE = re.compile(
     r"\b(?:this|my|the|these)\s+(?:pic|picture|photo|image|screenshot|selfie|meme)s?\b"
@@ -109,12 +110,15 @@ def last_seen_note(own_words: str, last_seen: dict, now: float) -> str:
 
 
 def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given: str,
-              history: list = None, last_seen: dict = None, now: float = None) -> str:
+              history: list = None, last_seen: dict = None, now: float = None,
+              said_lately: Optional[list] = None) -> str:
     """Every note this turn needs, joined, or "".
 
     `tried_pictures`: the pipeline found a picture to load; whether it loaded is
     then the vision path's own note to give. `history`: the turns before this one.
     `last_seen`: display name -> when that person last posted or spoke to her.
+    `said_lately`: the channel's turns as kept, for what she has already told;
+    `history` is what is shown, and an old answer may have been left out of it.
     """
     import time
     notes = [quote_note(own_words, given)]
@@ -123,7 +127,14 @@ def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given:
     notes.append(last_seen_note(own_words, last_seen or {}, time.time() if now is None else now))
     try:
         from utils.core import kaia_day
-        notes.append(kaia_day.status_note(own_words, now))
+        told = " ".join(str(m.get("content", "")) for m in said_lately or history or []
+                        if m.get("role") == "assistant")
+        notes.append(kaia_day.status_note(own_words, now, told))
+    except Exception:
+        pass
+    try:
+        from utils.core import kaia_reading
+        notes.append(kaia_reading.note(own_words))
     except Exception:
         pass
     try:

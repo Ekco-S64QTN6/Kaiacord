@@ -19,6 +19,13 @@ current_channel_id_var = contextvars.ContextVar("current_channel_id", default=No
 
 
 
+def _is_check_in(ctx) -> bool:
+    """"how are you", "status kaia": answered from her own state and day."""
+    from utils.core.kaia_day import is_check_in
+    return (not getattr(ctx, "shows_picture", False) and is_check_in(getattr(ctx, "own_words", "") or "")
+            and bool(getattr(ctx, "replies_to_her", False) or not getattr(ctx, "parent_context", None)))
+
+
 def _retrieval_metrics(result) -> tuple[float, int]:
     """Return metrics carried by one retrieval result, never shared RAG state."""
     try:
@@ -852,6 +859,7 @@ class MessageProcessor:
         # own line quoted back needs none: it is already in the history.
         if (ctx.intent and ctx.intent.confidence >= 0.9
                 and ctx.intent.suggested_strategy in ["SOCIAL_GREETING", "COMMAND_EXECUTION"]
+                and not _is_check_in(ctx)              # asked how she is, she is told how she is
                 and (ctx.replies_to_her or not getattr(ctx, "parent_context", None))):
             from utils.social.kaia_social_responder import load_persona_async
             log_info(f"Adaptive Skip: Bypassing RAG for high-confidence {ctx.intent.suggested_strategy}")
@@ -941,7 +949,7 @@ class MessageProcessor:
         primary_rag_result = results.get("rag")
         ctx.retrieval_confidence, ctx.retrieval_node_count = _retrieval_metrics(primary_rag_result)
         # Update Kaia's coherence state with this retrieval's own quality.
-        if self.bot_state:
+        if self.bot_state and "rag" in results:          # nothing looked up is not a memory that failed
             self.bot_state.update_kaia_state(coherence_sample=ctx.retrieval_confidence)
         log_debug(f"Retrieval confidence: {ctx.retrieval_confidence:.2f} "
                   f"({ctx.retrieval_node_count} nodes)")
@@ -1463,6 +1471,9 @@ class MessageProcessor:
         tasks['persona'] = asyncio.create_task(load_persona_async())
         tasks['traits'] = asyncio.create_task(self.personalization_engine.get_user_traits(ctx.author_id))
 
+        if _is_check_in(ctx):
+            return tasks, False, False, clean_query
+
         is_observational = _asks_what_was_seen(ctx)
         is_recap = (ctx.fast_intent_strategy == "RECAP_QUERY") or (ctx.intent and ctx.intent.suggested_strategy == "RECAP_QUERY")
 
@@ -1954,10 +1965,13 @@ class MessageProcessor:
                 _seen = {}
                 if self.bot_state is not None and hasattr(self.bot_state, "last_seen_by_name"):
                     _seen = self.bot_state.last_seen_by_name()
+                # As kept, not as shown: `ctx.history` is unset on the fast path.
+                _kept = list(self.bot_state.channel_memory.get(ctx.channel_id, [])) if self.bot_state else []
                 _ground = grounding_notes.notes_for(
                     _own, has_picture=bool(messages[-1].get("images")),
                     tried_pictures=bool(attachments_to_process or camera_frames), given=_given,
-                    history=messages[:-1], last_seen=_seen if isinstance(_seen, dict) else {})
+                    history=messages[:-1], last_seen=_seen if isinstance(_seen, dict) else {},
+                    said_lately=_kept)
                 if _ground:
                     messages[-1]["content"] += f"\n\n{_ground}"
                     log_info(f"[grounding_notes] {_ground[:60]}…")
@@ -2004,6 +2018,15 @@ class MessageProcessor:
             log_debug(f"Injected notes not undashed: {_dash_err}")
         context_str = optimized['rag']
         optimized_history = optimized.get('history', [])
+        # Asked the same small thing again, she is not shown what she said last
+        # time: that line came back word for word (utils/core/asked_before.py).
+        try:
+            from utils.core import asked_before
+            _asked_at = message_instant(ctx.message)          # None for a message from outside Discord
+            optimized_history = asked_before.without_old_answers(
+                optimized_history, ctx.own_words or "", _asked_at.timestamp() if _asked_at else None)
+        except Exception as _asked_err:
+            log_debug(f"Old answers not left out: {_asked_err}")
         try:
             from utils.core.safety_pipeline import PostGenerationSafetyPipeline
             optimized_history = PostGenerationSafetyPipeline.detemplate_history(optimized_history)
@@ -2105,7 +2128,8 @@ class MessageProcessor:
                 rag_block += "\n\nCRITICAL: No specific records found. Do not invent details."
 
         # Epistemic honesty: when retrieval was weak, tell the model to hedge
-        if hasattr(ctx, 'retrieval_confidence') and ctx.retrieval_confidence < 0.45 and ctx.retrieval_node_count < 2:
+        if (hasattr(ctx, 'retrieval_confidence') and ctx.retrieval_confidence < 0.45 and ctx.retrieval_node_count < 2
+                and not _is_check_in(ctx)):
             rag_block += (
                 f"\n[note: memory retrieval was weak (confidence={ctx.retrieval_confidence:.2f}), "
                 "speak from what you know, hedge where uncertain, do not invent]"

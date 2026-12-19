@@ -32,7 +32,9 @@ from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 STATE = "memory/reading.json"
 BOOKS = Path(__file__).resolve().parents[2] / "knowledge_base" / "books"
-PASSAGE_WORDS = 700
+#: Two sittings a night, sized so a novel takes two or three weeks: what she is
+#: reading comes up every day, and a book that lasts months is all she talks about.
+PASSAGE_WORDS = 2500
 PASSAGES_PER_NIGHT = 2
 _lock = threading.Lock()
 
@@ -167,6 +169,53 @@ def progress_line() -> str:
     if pct <= 0:
         return f"you've just started reading {title_of(book)}"
     return f"you're partway through {title_of(book)} (about {pct}%), reading a little each night"
+
+
+#: A question about her reading, not about books: "what are you reading",
+#: "how's the book", "how long till you finish that one". "the best book on
+#: linux" and "which book should i read" are not.
+_ABOUT_BOOK = re.compile(
+    r"\b(?:you(?:['’]re|\s+are|\s+been|\s+still)?|still)\s+reading\b"
+    r"(?!\s+(?:my|this|these\s+(?!days)|me|our|us|messages?|chat|the\s+(?:chat|room|logs?|messages?)))"
+    r"|\bhow(?:['’]?s|\s+is|\s+was)\s+(?:the|that|your)\s+(?:book|novel|reading)\b"
+    r"|\byour\s+(?:book|novel)\b"
+    r"|\byou\s+(?:\w+\s+)?finish(?:ed|ing)?\s+(?:(?:that|the|this|your)\s+)?(?:one|book|novel|reading)\b", re.IGNORECASE)
+_ANYONE_ELSES = re.compile(r"\b(?:i['’]m|i\s+am|i['’]ve\s+been|my)\s+(?:\w+\s+)?(?:reading|book|novel)\b", re.IGNORECASE)
+
+
+def _first_sentences(text: str, limit: int = 260) -> str:
+    """Whole sentences of `text` within `limit`, or ""."""
+    flat = " ".join((text or "").split())
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", flat[:limit])]
+    return flat[:ends[-1]] if ends else ""
+
+
+def note(own_words: str) -> str:
+    """Beside a question about what she is reading: the book, how far in, and
+    what last night's part left her with. "" for anything else."""
+    words = own_words or ""
+    state = _load()
+    book = state.get("book")
+    if not book:
+        return ""
+    title, _, author = title_of(book).partition(" by ")
+    named = any(re.search(rf"\b{re.escape(n)}\b", words, re.IGNORECASE)
+                for n in (title, author.split()[-1] if author else "") if len(n) > 3)
+    if not named and (not _ABOUT_BOOK.search(words) or _ANYONE_ELSES.search(words)):
+        return ""
+    where = progress_line().replace("you're partway through", "you're reading").replace("you've just started reading",
+                                                                                       "you've just started")
+    if not where:
+        return ""
+    days = int((time.time() - float(state.get("started") or time.time())) // 86400)
+    parts = [f"{where}. it's your first time through it" + (f", and you started it {days} days ago" if days > 1 else "")]
+    stayed = _first_sentences(state.get("last") or "")
+    if stayed:
+        parts.append(f"what you thought of last night's part: {stayed}")
+    done = [title_of(p) for p in (state.get("finished") or [])[-1:]]
+    if done:
+        parts.append(f"the one before it was {done[0]}")
+    return f"[{'. '.join(p.rstrip('.') for p in parts)}.]"
 
 
 def reading_now() -> Optional[str]:

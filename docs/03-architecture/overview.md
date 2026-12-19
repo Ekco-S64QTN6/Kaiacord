@@ -98,8 +98,8 @@ Run modes (curses or simple), startup tasks and shutdown.
 ### Message pipeline (`utils/core/message_processor.py`)
 
 1. **Entry checks:** rate limit, ignored users and channels, the boot guard.
-2. **Intent:** regex matching (`IntentParser.fast_parse`), no model. A greeting or a command
-   skips retrieval.
+2. **Intent:** regex matching (`IntentParser.fast_parse`), no model. A greeting, a command
+   or a check-in ("status kaia") skips retrieval.
 3. **Retrieval and notes:** retrieval, channel history, news when asked for, and the notes beside
    the message, gathered in parallel.
 4. **Generation:** one context budget (`optimize_context`), then generation through the output

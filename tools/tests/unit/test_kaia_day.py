@@ -303,3 +303,79 @@ def test_nothing_that_will_not_run_is_promised(schedule):
     values["dream_mode.read_a_book"] = True
     values["features.dream_mode_enabled"] = False
     assert PLANS(at("2026-12-12 20:00")) == []
+
+
+def test_what_she_has_already_told_is_not_told_again(day, monkeypatch):
+    """Every check-in for two weeks was "reading rucker again"."""
+    import utils.core.kaia_reading as reading
+    from utils.core import grounding_notes as g
+    monkeypatch.setattr(reading, "progress_line", lambda: "you're partway through Postsingular by Rudy Rucker (about 13%)")
+    now = at("2026-12-06 10:00")
+    kaia_day.record("book", "read on in Postsingular by Rudy Rucker, about 13% through", now=now - 7 * 3600)
+    kaia_day.record("radio", "recorded E11 on 14410 kHz", now=now - 8 * 3600)
+    fresh = kaia_day.status_note("status kaia", now)
+    assert "Rucker" in fresh and "E11" in fresh
+    again = kaia_day.status_note("status kaia", now, told="reading rucker again, the usual distraction.")
+    assert "Rucker" not in again and "Postsingular" not in again and "E11" in again
+    # the answer left out of the shown history still counts as told
+    kept = [{"role": "user", "content": "Ekco: status kaia"}, {"role": "assistant", "content": "reading rucker again."}]
+    note = g.notes_for("status kaia", has_picture=False, tried_pictures=True, given="", now=now,
+                       history=[], said_lately=kept)
+    assert "E11" in note and "Rucker" not in note
+
+
+@pytest.mark.parametrize("line,told,known", [
+    ("played 7 records for 20 minutes, starting with The Hand That Feeds by Nine Inch Nails", "played some Nine Inch Nails", True),
+    ("recorded E11 on 14410 kHz", "i read a little and played records", False),
+    ("read on in Postsingular by Rudy Rucker", "rucker's good company", True),
+    ("read on in Postsingular by Rudy Rucker", "", False),
+])
+def test_a_thing_is_told_when_its_name_was_said(line, told, known):
+    assert kaia_day.already_told(line, told) is known
+
+
+@pytest.mark.parametrize("words,only", [
+    ("status kaia", True), ("status kaia, how are you", True), ("Speaking of checking in, how are you kaia", True),
+    ("hey kaia, what have you been up to lately?", True), ("what did you do last night", True),
+    ("how are you, did the storm take the fence out", False), ("how are you kaia? what was that book about ships", False),
+    ("nice mix kaia", False), ("status of the build kaia", False),
+])
+def test_a_check_in_asks_nothing_else(words, only):
+    """One that does still searches her memory for the rest of it."""
+    assert kaia_day.is_check_in(words) is only
+
+
+def test_a_check_in_looks_nothing_up_and_keeps_her_state():
+    """"status kaia" got the bare persona, without her mood or the hour; "status
+    kaia, how are you" got the log of the last one, and repeated it."""
+    import asyncio
+    import types
+    from unittest.mock import AsyncMock, patch
+    from utils.core import message_processor as mp
+    looked = []
+
+    class Processor(mp.MessageProcessor):
+        def __init__(self):
+            self.personalization_engine = types.SimpleNamespace(get_user_traits=AsyncMock(return_value={}))
+            self.config = types.SimpleNamespace(rag_top_k=5, news_auto_trigger=False)
+            self.rag = types.SimpleNamespace(retrieve=None)
+            self.bot_state, self.bot = None, None
+
+        async def run_rag(self, *a, **k):
+            looked.append(a)
+            return []
+
+    def turn(words):
+        return types.SimpleNamespace(
+            message=types.SimpleNamespace(author=types.SimpleNamespace(display_name="Ekco"), channel=None), author_id=1,
+            author_name="Ekco", own_words=words, sanitized_content=words, pointed_at=None, replies_to_her=False,
+            parent_context=None, shows_picture=False, fast_intent_strategy=None, intent=None, category="general",
+            channel_id=1)
+
+    async def keys(words):
+        with patch.object(mp, "load_persona_async", AsyncMock(return_value="p")):
+            tasks, *_ = await Processor()._setup_retrieval_tasks(turn(words))
+            await asyncio.gather(*tasks.values())
+        return set(tasks)
+    assert asyncio.run(keys("status kaia")) == {"persona", "traits"} and not looked
+    assert "rag" in asyncio.run(keys("how are you, did the storm take the fence out")) and looked

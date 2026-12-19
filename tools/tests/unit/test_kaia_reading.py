@@ -130,7 +130,7 @@ def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
     from utils.core import kaia_dream
     from utils.audio import voice_busy
     books, recorded, state = shelf
-    _book(books, "Neuromancer by William Gibson", 40)
+    _book(books, "Neuromancer by William Gibson", 80)
     other = tmp_path / "kb" / "news" / "news_brief_20261201.md"
     other.parent.mkdir(parents=True)
     other.write_text("news", encoding="utf-8")
@@ -194,3 +194,33 @@ def test_the_same_thing_again_soon_moves_her_less(monkeypatch):
     clock[0] += kaia_feelings.HABITUATION_S              # after a quiet half-life, in full again
     kaia_feelings.felt("set", {})
     assert moved[-1] == pytest.approx(0.10)
+
+
+@pytest.mark.parametrize("words,hers", [
+    ("how much longer till you finish that one kaia", True), ("what are you reading these days", True),
+    ("how's the book", True), ("still on gibson?", True), ("did you finish your book", True),
+    ("i'm reading a book about ships", False), ("what's the best book on linux", False),
+    ("which book should i read next", False), ("are you reading my messages", False),
+    ("you reading this kaia?", False), ("nice mix kaia", False),
+])
+def test_a_question_about_her_reading_gets_where_she_is_and_what_she_thought(shelf, words, hers):
+    """Asked how long until she finished, she had a title and a percentage and
+    made up "the first few chapters are good"."""
+    books, _, state = shelf
+    _book(books, "Neuromancer by William Gibson", 80)
+    first = kaia_reading.tonight(n=1)
+    kaia_reading.advance(first[0][2], "Case is a wreck. I like that nobody pretends otherwise. " + "and then " * 60)
+    note = kaia_reading.note(words)
+    assert bool(note) is hers
+    if hers:
+        assert "Neuromancer by William Gibson" in note and "first time through it" in note
+        assert note.endswith("nobody pretends otherwise.]")          # whole sentences only
+
+
+def test_no_book_means_no_note(shelf):
+    assert kaia_reading.note("what are you reading") == ""
+
+
+def test_a_novel_lasts_weeks_and_not_months():
+    """A book of ninety thousand words, at her pace."""
+    assert 14 <= 90_000 / (kaia_reading.PASSAGE_WORDS * kaia_reading.PASSAGES_PER_NIGHT) <= 24

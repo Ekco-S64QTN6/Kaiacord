@@ -297,6 +297,24 @@ def asks_after_her(own_words: str) -> bool:
     return bool(_STATUS.search(own_words or ""))
 
 
+#: Words around a check-in that ask nothing more.
+_AROUND_A_CHECK_IN = frozenset((
+    "kaia", "hey", "hi", "hello", "yo", "ok", "okay", "so", "and", "then", "well", "speaking", "of", "checking", "in", "just",
+    "status", "doing", "feeling", "today", "tonight", "now", "lately", "this", "the", "morning", "evening", "afternoon",
+    "night", "last", "yesterday", "weekend", "week", "been", "are", "you", "going", "it", "lol", "there", "my", "friend"))
+
+
+def is_check_in(own_words: str) -> bool:
+    """Asked how she is, or what she has been up to, and nothing else. What
+    answers it is her own state and day, not a search of old conversations: that
+    finds the last check-in, and her answer to it comes back word for word."""
+    text = own_words or ""
+    if not asks_after_her(text):
+        return False
+    left = re.findall(r"[a-z']+", _STATUS.sub(" ", text).lower())
+    return not [w for w in left if w not in _AROUND_A_CHECK_IN]
+
+
 def plans(now: Optional[float] = None, book: bool = True) -> list:
     """What a scheduler of hers will really do next: tonight's reading in the
     dream cycle (`book`), and the weekly letter when it is due within a day."""
@@ -332,26 +350,46 @@ def plans(now: Optional[float] = None, book: bool = True) -> list:
     return out
 
 
-def status_note(own_words: str, now: Optional[float] = None) -> str:
+_NAMES = re.compile(r"(?<![\w.])[A-Z][\w'’]{3,}")
+#: Capitalised in a line, and no name: "played 7 records", "read on in".
+_NOT_NAMES = frozenset(("read", "played", "made", "dreamed", "book", "with", "from", "into", "over", "about"))
+
+
+def already_told(line: str, told: str) -> bool:
+    """Whether her own recent turns (`told`) already name what this line is about:
+    the book or its author, the record, the piece."""
+    said = (told or "").lower()
+    names = {n.lower().removesuffix("'s") for n in _NAMES.findall(line or "")} - _NOT_NAMES
+    return any(re.search(rf"\b{re.escape(n)}\b", said) for n in names)
+
+
+def status_note(own_words: str, now: Optional[float] = None, told: str = "") -> str:
     """Beside a "how are you" or "what have you been up to": the real things from
     her last day, and what she will really do next. "" when it isn't one, or when
-    there is nothing to say."""
+    there is nothing to say.
+
+    `told` is what she has said in this conversation lately. A thing she has
+    already brought up is left out: the book is the weightiest line of every
+    day she is reading it, so every check-in would be about the book."""
     if not asks_after_her(own_words):
         return ""
     now = time.time() if now is None else now
-    picked = highlights(30.0, 4, now, exclude=ABOUT_OTHERS)
+    picked = [e for e in highlights(30.0, len(WEIGHT), now, exclude=ABOUT_OTHERS)
+              if not already_told(e.line, told)][:4]
     items = [f"{when(e.ts, now)}, you {e.line}" for e in picked]
     reading_said = False
     if not any(e.kind == "book" for e in picked):
         try:
             from utils.core import kaia_reading
             book = kaia_reading.progress_line()
-            if book:
+            if book and already_told(book, told):
+                reading_said = True                # nor is tonight's reading news
+            elif book:
                 items.append(book)
                 reading_said = True                # it says she reads a little each night
         except Exception:
             pass
-    ahead = plans(now, book=not reading_said)
+    ahead = [p for p in plans(now, book=not reading_said) if not already_told(p, told)]
     around = []
     try:
         from utils.core import kaia_surroundings

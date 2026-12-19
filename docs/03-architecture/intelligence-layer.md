@@ -38,6 +38,12 @@ A one-word body on a reply points at the quote, and the quote is what the turn i
 gates (`_perform_classification`'s early return and `_retrieve_and_generate`'s bypass) check
 `ctx.parent_context` and send it through retrieval.
 
+**A check-in is answered from her own state.** "How are you" or "status kaia" and nothing more
+(`kaia_day.is_check_in`) takes the full prompt, with her mood, the hour and her day, but searches
+nothing: a search finds the last check-in, and her answer to it comes back word for word. For the
+same reason she is shown only the conversation they are in (`asked_before`). One that asks anything
+else as well is searched for the rest of it.
+
 ### 2. Context budgeting (`context_optimizer.py`)
 
 Allocates the context window (`performance.max_context_tokens`) between the persona, retrieved
@@ -131,7 +137,7 @@ suffixed `.test`, so fixtures are never mistaken for production incidents.
 
 1. **Gatekeeper:** rate limit and safety check.
 2. **Match:** an `Intent` by regex; high-confidence greetings skip retrieval, unless the message
-   quotes a post.
+   quotes a post; so does a check-in, which keeps the rest of the prompt.
 3. **Enrich:** reply context, URLs, attachments.
 4. **Retrieve:** `KaiaRAG`, hybrid BM25 + vector with RRF, scoped to the asker and anyone the
    message names; each chunk is labelled by what it is (her conversation, her dream, her note, a
