@@ -16,7 +16,11 @@ Two models on the card at most, one at a time; intent is matched by regex, with 
 is gemma3:12b with her persona LoRA merged in, the same size and context budget. Only one of the
 two fits in 12 GB: other work (a quip, an opener, a night's dreams) evicts the replies model, and
 once that work has been quiet for 30 s `prompt_prefix.after_model_use` loads it back with the
-persona (about 5 s), so the background job pays the swap and the next reply does not. The
+persona (about 5 s), so the background job pays the swap and the next reply does not. The warm-up
+request needs a user turn: `kaia-lora`'s template writes the system text inside the first user
+message, so a system message alone reaches the model as one token, caches nothing and clears what
+was cached. Every reply then reads its whole prompt (8.5 s for 9,300 tokens against 4.9 s). The
+warm-up checks the token count that came back and warns when it was not the persona. The
 warm-up waits its turn behind the GPU semaphore like any other call: the guard reports the model
 only after leaving its own context, so the task it starts does not count as already holding the GPU.
 

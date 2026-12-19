@@ -15,8 +15,32 @@ def test_nothing_changes_inside_the_persona_turn_to_turn():
 def test_the_warm_prompt_stops_inside_what_every_prompt_shares():
     persona = "x" * 1000
     messages = pp.warm_messages(persona)
-    assert len(messages) == 1 and messages[0]["role"] == "system"
+    assert messages[0]["role"] == "system"
     assert persona.startswith(messages[0]["content"]) and len(messages[0]["content"]) == 1000 - pp.TRIM_CHARS
+
+
+def test_the_warm_prompt_has_a_user_turn():
+    """`kaia-lora`'s template writes the system text inside the first user message.
+    Without one the warm-up reached the model as a single token, 239 times, and
+    each cleared the cache it was there to fill."""
+    messages = pp.warm_messages("x" * 1000)
+    assert [m["role"] for m in messages] == ["system", "user"] and messages[1]["content"]
+    template = Path("finetune/Modelfile").read_text(encoding="utf-8").split('TEMPLATE """')[1].split('"""')[0]
+    assert "$system" in template.split('eq .Role "user"')[1].split("else if")[0], \
+        "the template no longer writes the system text in the first user turn: check the warm-up against it"
+
+
+def test_a_warm_up_the_template_swallowed_is_reported_not_counted(monkeypatch):
+    said = []
+    monkeypatch.setattr(pp, "log_warning", said.append)
+
+    async def warm(tokens):
+        client = AsyncMock()
+        client.chat.return_value = {"prompt_eval_count": tokens, "message": {"content": ""}}
+        with patch("utils.social.kaia_social_responder.load_persona_async", AsyncMock(return_value="p" * 22_000)):
+            return await pp.warm(client, "kaia-lora")
+    assert asyncio.run(warm(1)) is False and "1 tokens" in said[0]
+    assert asyncio.run(warm(4374)) is True and len(said) == 1
 
 
 def test_cold_is_told_from_warm_by_the_measured_rates():
