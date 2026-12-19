@@ -102,6 +102,7 @@ def test_eviction_spares_the_new_and_keeps_what_she_recalls():
                   for i in range(40)]
                + [{"anchor_text": f"new {i}", "created_at": now, "access_count": 0, "effective_weight": 0.2}
                   for i in range(30)])
+    anchors = [dict(a, user_id="1") for a in anchors]
     kept = ma._evict(anchors, now)
     assert len(kept) == ma.MAX_ANCHORS
     texts = {a["anchor_text"] for a in kept}
@@ -222,3 +223,51 @@ def test_an_unreadable_store_is_kept_aside_not_overwritten(store):
     kept = list(store.parent.glob("anchors.json.unreadable-*"))
     assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == "[{\"theme\": \"half-written"
     assert [a["theme"] for a in json.loads(store.read_text(encoding="utf-8"))] == ["trust"]
+
+
+def _anchor(i, now, days, **more):
+    return {"theme": f"t{i}", "anchor_text": f"text {i}", "user_id": None, "weight": 0.9, "effective_weight": 0.9,
+            "access_count": 9, "created_at": now - days * 86400, **more}
+
+
+def test_thoughts_do_not_crowd_out_what_happened_with_people():
+    """A dream leaves several thoughts a night and an episode is rarer: seventy of
+    her hundred memories had come to belong to nobody."""
+    now = 1_800_000_000.0
+    thoughts = [_anchor(i, now, days=90 - i) for i in range(70)]
+    people = [_anchor(100 + i, now, days=20, user_id="1", weight=0.5, effective_weight=0.5, access_count=0)
+              for i in range(30)]
+    new = _anchor(999, now, days=0, user_id="1", weight=0.8, effective_weight=0.8, access_count=0)
+    kept = ma._evict([*thoughts, *people, new], now, keep=new)
+    assert len(kept) == ma.MAX_ANCHORS and new in kept
+    assert all(p in kept for p in people) and thoughts[0] not in kept       # the oldest thought went
+
+
+def test_a_new_thought_takes_the_place_of_the_oldest_one():
+    now = 1_800_000_000.0
+    thoughts = [_anchor(i, now, days=90 - i) for i in range(ma.THOUGHTS_MAX)]
+    people = [_anchor(100 + i, now, days=20, user_id="1") for i in range(ma.MAX_ANCHORS - ma.THOUGHTS_MAX)]
+    new = _anchor(999, now, days=0, access_count=0)
+    kept = ma._evict([*thoughts, *people, new], now, keep=new)
+    assert new in kept and thoughts[0] not in kept and all(p in kept for p in people)
+
+
+def test_an_opener_recalls_what_happened_or_a_thought_not_a_dreams_view_of_someone(tmp_path, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    from utils.core import kaia_proactive as kp
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "memory").mkdir()
+    monkeypatch.setattr(kp, "is_around", lambda *a, **k: True)
+    person = {"theme": "pressure", "user_id": "1", "user_name": "Jimjam"}
+    impression = {**person, "anchor_text": "jimjam is always pushing, suggesting i'm not keeping up."}
+    episode = {**person, "kind": "episode", "anchor_text": "Jimjam told me about a concert.",
+               "happened_at": time.time() - 3 * 86400}
+    nothing = {"theme": "dread", "anchor_text": "It's a constant low hum in the background."}
+    thought = {"theme": "systems", "anchor_text": "there's a strange comfort in order coming out of chaos."}
+    (tmp_path / "memory" / "anchors.json").write_text(json.dumps([impression, episode, nothing, thought]))
+    engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
+    said = {engine._get_anchor_callback(SimpleNamespace())[0] for _ in range(60)}
+    assert len(said) == 2
+    assert any("a concert" in s and "3 days ago with Jimjam" in s for s in said)
+    assert any("strange comfort" in s for s in said)

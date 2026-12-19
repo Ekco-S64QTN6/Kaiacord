@@ -35,6 +35,9 @@ MIN_OVERLAP = 2         # distinct content words the message and anchor share
 # enough to fade (see _evict).
 PROTECT_NEW_S = 14 * 86400
 RECALLED = 2           # recalls that make an anchor worth keeping as it fades
+#: Anchors tied to nobody are thoughts a dream left, several a night. Past this
+#: many, the oldest goes first, so they can't crowd out what happened with people.
+THOUGHTS_MAX = 40
 FADED_BELOW = 0.4       # effective weight under which a recalled anchor is half-remembered
 
 _lock = threading.RLock()
@@ -214,7 +217,8 @@ def save_anchor(
 
 
 def _evict(anchors: List[Dict], now: float, keep: Optional[Dict] = None) -> List[Dict]:
-    """Down to MAX_ANCHORS, in this order: old anchors she has rarely
+    """Down to MAX_ANCHORS. While more than THOUGHTS_MAX belong to nobody, the
+    oldest of those; then, in this order: old anchors she has rarely
     recalled, then new ones, weakest first; old ones she keeps recalling go
     last of all. Never `keep`, the one being written: once every old anchor had
     been recalled, a new anchor about something she read was the weakest in the
@@ -233,7 +237,10 @@ def _evict(anchors: List[Dict], now: float, keep: Optional[Dict] = None) -> List
     order = (sorted([a for a in anchors if is_old(a) and not recalled(a)], key=weight)
              + sorted([a for a in anchors if not is_old(a)], key=weight)
              + sorted([a for a in anchors if is_old(a) and recalled(a)], key=weight))
-    order = [a for a in order if a is not keep]
+    thoughts = sorted((a for a in anchors if not a.get('user_id')), key=lambda a: a.get('created_at', now))
+    passing = thoughts[:max(0, len(thoughts) - THOUGHTS_MAX)]
+    first = {id(a) for a in passing}
+    order = [a for a in passing + [a for a in order if id(a) not in first] if a is not keep]
     drop = {id(a) for a in order[:excess]}
     return [a for a in anchors if id(a) not in drop]
 

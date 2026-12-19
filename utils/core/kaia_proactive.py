@@ -717,7 +717,9 @@ class ProactiveEngine:
         return None
 
     def _get_anchor_callback(self, bot_state=None) -> Optional[Tuple[str, str]]:
-        """Pick a random episodic memory anchor for a callback."""
+        """Something that happened with someone who is around, or an old thought of
+        her own, evenly. Never what a dream made of a person: said out loud, that
+        is talking about them behind their back."""
         try:
             anchors_path = Path("memory") / "anchors.json"
             if not anchors_path.exists():
@@ -726,13 +728,17 @@ class ProactiveEngine:
             with open(anchors_path, 'r', encoding='utf-8') as f:
                 anchors = json.load(f)
 
-            anchors = [a for a in anchors or [] if isinstance(a, dict)
-                       and (not a.get('user_name')
-                            or is_around(bot_state, a['user_name'], a.get('user_id')))]
-            if not anchors:
+            from utils.core.beliefs_store import names_nothing
+            anchors = [a for a in anchors or [] if isinstance(a, dict)]
+            happened = [a for a in anchors if a.get('kind') == 'episode' and a.get('user_name')
+                        and is_around(bot_state, a['user_name'], a.get('user_id'))]
+            thoughts = [a for a in anchors if not a.get('user_name')
+                        and not names_nothing(a.get('anchor_text', ''))]
+            either = [pool for pool in (happened, thoughts) if pool]
+            if not either:
                 return None
 
-            anchor = secrets.choice(anchors)
+            anchor = secrets.choice(secrets.choice(either))
             theme = anchor.get('theme', '')
             text = anchor.get('anchor_text', '')
             user_name = anchor.get('user_name')
@@ -741,9 +747,11 @@ class ProactiveEngine:
                 return None
 
             if user_name:
+                from utils.core.kaia_day import when
+                at = anchor.get('happened_at') or anchor.get('created_at') or time.time()
                 context = (
-                    f"You're remembering something about {user_name} and '{theme}': "
-                    f"\"{excerpt(text, 500)}\". Bring it up naturally."
+                    f"Something from {when(float(at))} with {user_name} came back to you. You wrote it down then, "
+                    f"as yourself: \"{excerpt(text, 500)}\". Bring it up naturally."
                 )
             else:
                 context = (

@@ -51,7 +51,8 @@ def test_people_long_gone_are_not_brought_up(tmp_path, monkeypatch):
     assert not kp.is_around(state, "Somebody Else")
     assert kp.is_around(_state(), "anyone")                                         # no record: nobody is judged
     (tmp_path / "memory").mkdir()
-    anchor = {"theme": "pressure", "anchor_text": "always pushing.", "user_name": "Jimjam", "user_id": "1"}
+    anchor = {"theme": "pressure", "anchor_text": "always pushing.", "user_name": "Jimjam", "user_id": "1",
+              "kind": "episode"}
     (tmp_path / "memory" / "anchors.json").write_text(json.dumps([anchor]))
     monkeypatch.chdir(tmp_path)
     engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)

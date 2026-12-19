@@ -75,7 +75,8 @@ flowchart TD
   of the weakest of those rather than of a view on something else.
 - **Memory anchors.** Up to 100 weighted memories: themes from her dreams, and episodes, a few
   concrete things that happened with each person she talked with, written each night and checked
-  against that day's messages. The ones she keeps recalling are kept
+  against that day's messages. At most 40 may be thoughts tied to nobody, the oldest making room,
+  so they don't crowd out what happened with people. The ones she keeps recalling are kept
   as they age, and one that has faded comes back as a fragment ("something about a boat — I've
   lost the rest") rather than a reconstruction.
 - **Notes.** When she says she's adding something to her notes, she writes one (what was shared

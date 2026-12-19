@@ -1010,6 +1010,13 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         log_info(f"⚓ Anchor not kept: about an unnamed person ({anchor.get('anchor_text', '')[:60]!r})")
                         return
 
+                    from utils.core.beliefs_store import names_nothing
+                    if names_nothing(anchor.get('anchor_text', '')):
+                        # "It feels less like innovation…": weeks later nobody,
+                        # she included, can say what it was about.
+                        log_info(f"⚓ Anchor not kept: doesn't say what it is about ({anchor.get('anchor_text', '')[:60]!r})")
+                        return
+
                     # Base weight is 0.7, but emotionally salient dreams scale it up to 0.9!
                     init_weight = min(0.9, 0.6 + (salience / 10.0))
 

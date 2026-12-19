@@ -70,6 +70,11 @@ _FINITE = re.compile(r"\b(?:is|are|was|were|has|have|had|does|do|did|can|could|w
                      r"doesn|don|won|feels?|seems?|makes?|means?|gets?|comes?|goes)\b", re.IGNORECASE)
 
 
+def names_nothing(text: str) -> bool:
+    """Whether this is a sentence about something only its paragraph named."""
+    return bool(_CUT_LOOSE.match(text or "")) and not _IT_STANDS.match(text or "")
+
+
 def not_a_position(position: str) -> str:
     """Why this is no belief she could say out loud, or "". A belief is put in
     front of her a month later as her own view, with none of what it came from."""
@@ -78,7 +83,7 @@ def not_a_position(position: str) -> str:
         return "too short to say anything"
     if _NOTE_ABOUT_HER.match(text):
         return "a note about her view, not the view"
-    if _CUT_LOOSE.match(text) and not _IT_STANDS.match(text):
+    if names_nothing(text):
         return "about something it doesn't name"
     if _NO_VERB.match(text) and not _FINITE.search(text):
         return "not a whole sentence"
