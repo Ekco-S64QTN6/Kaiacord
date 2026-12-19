@@ -226,3 +226,60 @@ async def test_a_chat_model_not_yet_loaded_is_not_announced_in_the_channel():
     said = [str(getattr(c.kwargs.get("embed"), "description", "")) + str(c.args) for c in channel.send.call_args_list]
     assert said, "the quip was not posted"
     assert not any("waking up" in s for s in said), said
+
+
+@pytest.mark.asyncio
+async def test_a_dream_is_posted_about_once(monkeypatch):
+    from collections import deque
+    from types import SimpleNamespace
+    from utils.core import unprompted
+    from utils.infrastructure.system.bot_state import BotState
+    from utils.social import social_response_generator as g
+
+    class State(MagicMock):
+        add_quip = BotState.add_quip
+    state = State()
+    state.quip_seeds, state.quip_history = deque(), deque()
+    state.get_recent_quips.return_value = []
+    state.last_quip_time = state.last_manual_quip_time = state.last_interaction_time = 0.0
+    dreams = [{"text": f"the old radio in the attic still hums, take {n}.", "source": "x", "category": "other"}
+              for n in ("one", "two")]
+    channel = AsyncMock()
+    channel.name = "kaia-opolis"
+    drafted = AsyncMock(side_effect=["rust keeps its own calendar.", "static is a kind of weather.", "oven clocks lie."])
+    monkeypatch.setattr(g, "get_random_dream_reflection", AsyncMock(return_value=dreams))
+    monkeypatch.setattr(g, "get_random_memories", AsyncMock(return_value=[]))
+    monkeypatch.setattr(g.random, "random", lambda: 0.5)                    # a dream, and not a thread
+    monkeypatch.setattr(g.random, "choice", lambda items: items[0])
+    monkeypatch.setattr(unprompted, "speak", AsyncMock(return_value=SimpleNamespace(
+        posted=True, queued=False, bluesky=None, reason="")))
+    monkeypatch.setattr("utils.infrastructure.system.external_mention.process_external_mention", drafted)
+    ctx = MagicMock(bot_state=state, rag=MagicMock())
+    for _ in range(3):
+        await generate_quip(ctx, is_manual=True, target_channel=channel)
+    about = [c.kwargs["content"] for c in drafted.call_args_list]
+    assert "take one" in about[0] and "take two" in about[1]
+    assert "attic" not in about[2]                                          # both used: something else
+
+
+def test_what_quips_were_about_outlasts_a_restart(tmp_path):
+    import json
+    from utils.infrastructure.system.bot_state import BotState
+
+    path = tmp_path / "bot_state.json"
+    state = BotState(state_file=str(path))
+    try:
+        state.add_quip("rust keeps its own calendar.", "abc123")
+        state.add_quip("a quip about nothing stored")
+    finally:
+        state.close()
+    again = BotState(state_file=str(path))
+    again.close()
+    assert list(again.quip_seeds) == ["abc123"] and len(again.quip_history) == 2
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["quip_seeds"]                                     # a state saved before there were any
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    older = BotState(state_file=str(path))
+    older.close()
+    assert list(older.quip_seeds) == [] and len(older.quip_history) == 2

@@ -11,6 +11,7 @@ Contains:
 - generate_quip: Generate social posts via the full Kaia engine
 """
 
+import hashlib
 import asyncio
 import re
 import random
@@ -399,6 +400,11 @@ async def _log_post(rag_instance, channel, text) -> None:
         log_error(f"Failed to log quip to RAG: {e}")
 
 
+def _seed_id(text) -> str:
+    """What a quip was about, by the words of the dream or line behind it."""
+    return hashlib.sha1(str(text or "").encode()).hexdigest()[:10]
+
+
 def _seed(reflection_target, context_type) -> str:
     target = (reflection_target or "").strip()
     return f"{target}\n\n(this came up via {context_type})" if context_type else target
@@ -497,7 +503,11 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         # 1. MINE DREAMS AND MEMORIES for reflection context
         dreams = await get_random_dream_reflection(limit=5)
         memories = await get_random_memories(limit=10)
-        
+        # A dream or a line she has posted about is not posted about again.
+        used = set(bot_state.quip_seeds)
+        dreams = [d for d in dreams or [] if _seed_id(d["text"]) not in used]
+        memories = [m for m in memories or [] if _seed_id(m["text"]) not in used]
+
         reflection_target = None
         context_type = None
         
@@ -560,7 +570,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
                         "skeet thread sent ✓" if spoken.bluesky else "skeet thread failed ✗")
 
                 await _log_post(rag_instance, channel, post)
-                bot_state.add_quip(post)
+                bot_state.add_quip(post, _seed_id(reflection_target))
                 if not is_manual:
                     bot_state.consecutive_quips += 1
                     bot_state.last_quip_time = time.time()
@@ -670,7 +680,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         await _log_post(rag_instance, channel, quip)
 
         # 8. UPDATE state
-        bot_state.add_quip(quip)
+        bot_state.add_quip(quip, _seed_id(reflection_target))
         if not is_manual:
             bot_state.consecutive_quips += 1
             bot_state.last_quip_time = time.time()

@@ -30,6 +30,10 @@ def _lifecycle_setting(path: str, default: int) -> int:
         return default
 
 
+#: Quips whose material is not used again: over two weeks of them at eight a day.
+QUIP_SEEDS_KEPT = 120
+
+
 class BotState:
     """Encapsulates global bot state and persistence (thread-safe)"""
     def __init__(self, state_file: Optional[str] = None):
@@ -60,6 +64,7 @@ class BotState:
         self.last_manual_quip_time: float = 0.0
         self.last_quip_time: float = 0.0  # Time of last generated quip (manual or idle)
         self.quip_history: Deque[str] = deque(maxlen=10)
+        self.quip_seeds: Deque[str] = deque(maxlen=QUIP_SEEDS_KEPT)  # what recent quips were about
         self.is_generating_image: bool = False
         self._boot_complete: bool = False
         self.boot_complete_time: float = 0.0
@@ -169,6 +174,7 @@ class BotState:
                         # Load quip history
                         history = state.get('quip_history', [])
                         self.quip_history = deque(history, maxlen=10)
+                        self.quip_seeds = deque(state.get('quip_seeds') or [], maxlen=QUIP_SEEDS_KEPT)
                         
                         # Load memory contexts.
                         # Type contract: channel_memory uses int keys (Discord channel IDs).
@@ -370,6 +376,7 @@ class BotState:
                             'last_manual_quip_time': self.last_manual_quip_time,
                             'last_quip_time': self.last_quip_time,
                             'quip_history': list(self.quip_history),
+                            'quip_seeds': list(self.quip_seeds),
                             'recent_ingestions': copy.deepcopy(list(self.recent_ingestions)),
                             'last_dream_date': self.last_dream_date,
                             'kaia_engagement': self.kaia_engagement,
@@ -456,9 +463,11 @@ class BotState:
             self.last_active_channel_id = channel_id
             self.save()
 
-    def add_quip(self, quip: str):
-        """Add a quip to history to avoid repetition"""
+    def add_quip(self, quip: str, seed: str = ""):
+        """Add a quip to history to avoid repetition, with the id of the dream or line it came from."""
         self.quip_history.append(quip)
+        if seed:
+            self.quip_seeds.append(seed)
         self.last_manual_quip_time = time.time()
         self.last_quip_time = time.time()
         self.save()
