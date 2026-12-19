@@ -458,7 +458,7 @@ tools/tests/unit/test_user_log_atomic_append.py,e30883a13a564f5fd6d2b1d744abc52f
 tools/tests/unit/test_user_log_structure.py,79347bdb7ec857e1619e8339520331c5c93c8533,12616,test,medium,not_reviewed,,,
 tools/tests/unit/test_uvk5.py,73ba7cbd3c6909f0153f7e1ab9f57481d40e95ce,6188,test,medium,not_reviewed,,,
 tools/tests/unit/test_vision_fetch_security.py,7d7974f74687f6f574895f328afb34dae4572da6,8338,test,medium,reviewed,7d7974f74687f6f574895f328afb34dae4572da6,"Complete 264-line suite reviewed. Covers pre-session private URL rejection, redirect-to-metadata rejection and public redirect resolution with manual redirects, bounded body before decode, dimension budget and JPEG draft downscaling, attachment-count limits, and truthful notes when images fail to load.",#366
-tools/tests/unit/test_voice_busy.py,adddd02e4099cadddbc1107e52117449c5ce9054,13873,test,medium,not_reviewed,,,
+tools/tests/unit/test_voice_busy.py,e25d446f5abfc99bf8b073b407e0c8ce86077c11,15500,test,medium,not_reviewed,,,
 tools/tests/unit/test_voice_checks.py,d4330163a8d28b98f2849d88cc1338d6b4137c14,6659,test,medium,not_reviewed,,,
 tools/tests/unit/test_voice_dependency_specs.py,af41a3f616cf4648746652880f3cfb562cceff14,1689,test,medium,not_reviewed,,,
 tools/tests/unit/test_voice_sampling.py,8db161afe81f013b21632987cbb370d7df78dc42,4339,test,medium,not_reviewed,,,
@@ -638,7 +638,7 @@ utils/core/kaia_art_intent.py,ae897273e186e6c749de6aaa718f6599c15fe8d5,19388,run
 utils/core/kaia_curiosity.py,6aed5bf38a85d6fa669fbfb2a49367b22b659168,5164,runtime_python,high,not_reviewed,,,
 utils/core/kaia_day.py,dd8c37a7835b8ae110e2ad0e275927bf72b0fb1a,17564,runtime_python,high,not_reviewed,,,
 utils/core/kaia_desires.py,17b347251585aa8f263f9760d5a06c680a3c8577,10714,runtime_python,high,not_reviewed,,,
-utils/core/kaia_dream.py,00c8db76987d8ff5678d009b924c17951fd3cab6,80409,runtime_python,high,not_reviewed,,,
+utils/core/kaia_dream.py,b2913d367dddb72a70d33032b8b67a2b55a0f799,81273,runtime_python,high,not_reviewed,,,
 utils/core/kaia_episodes.py,ff1878408445232c40953938d813688d29f8a329,11109,runtime_python,high,not_reviewed,,,
 utils/core/kaia_expression.py,742fecba973dd1c32c774b3a5b06aca46325000a,2764,runtime_python,high,not_reviewed,,,
 utils/core/kaia_feelings.py,ce0191d196866eee10fe1fbd255ef46d5ddac3ac,3994,runtime_python,high,not_reviewed,,,

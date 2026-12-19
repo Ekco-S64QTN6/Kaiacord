@@ -121,6 +121,37 @@ def test_a_profile_is_rewritten_when_it_is_old_and_there_is_enough_new_talk(tmp_
     assert profile_stale(prof, logs)[0] is False
 
 
+def test_what_was_said_before_the_month_was_put_away_counts_for_a_profile(tmp_path):
+    """The days between a profile and the end of its month were in no daily file any
+    more, so they were never counted, and somebody who says little was never renewed."""
+    import os
+    from datetime import datetime, timedelta
+    from utils.core.kaia_dream import profile_stale
+    folder = tmp_path / "Lune_1"
+    folder.mkdir()
+    profile = folder / "user_profile.md"
+    profile.write_text("profile")
+    made = datetime.now() - timedelta(days=40)
+    os.utime(profile, (made.timestamp(),) * 2)
+
+    def archive(month, *said):
+        path = folder / f"interactions_{month:%Y%m}_archive.md"
+        path.write_text("# put away\n\n" + "".join(f"[{day:%Y-%m-%d} 10:00:00] Lune: {'x' * size}\n" for day, size in said),
+                        encoding="utf-8")
+        return path
+
+    before = archive(made - timedelta(days=62), (made - timedelta(days=62), 50_000))
+    month = archive(made, (made - timedelta(days=1), 9_000), (made, 1_000), (made, 1_500))
+    stale, new, _ = profile_stale(profile, [before, month])
+    assert 2_500 <= new < 2_700, "from the day it was made, and nothing earlier"
+    assert stale, "forty days old, and they have talked since"
+    assert profile_stale(profile, [before])[:2] == (False, 0), "nothing new: kept however old it is"
+    os.utime(profile, ((datetime.now() - timedelta(days=12)).timestamp(),) * 2)
+    few = folder / f"interactions_{datetime.now():%Y%m%d}.md"
+    few.write_text("x" * 3_000)
+    assert profile_stale(profile, [few])[0] is False, "twelve days old with a little new talk"
+
+
 def test_the_profile_writer_does_not_shadow_its_own_import():
     """A second `from … import write_atomic` inside one branch made the name
     local to the whole function; every ordinary profile write raised from

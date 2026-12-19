@@ -1218,8 +1218,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
 
                 # New conversation since the profile, by the date in each log's
                 # name — not its mtime, which enrichment and corrections bump on
-                # old logs every night. Monthly archives are older by definition.
-                is_stale, total_new_size, age_days = profile_stale(profile_path, log_files)
+                # old logs every night.
+                is_stale, total_new_size, age_days = await asyncio.to_thread(profile_stale, profile_path, log_files)
                 if is_stale:
                     log_action(f"User profile for {user_dir.name} is stale. Regenerating...")
                     
@@ -1647,10 +1647,16 @@ PROFILE_MIN_AGE_DAYS = 7
 PROFILE_MIN_NEW_BYTES = 15 * 1024
 PROFILE_BUSY_AGE_DAYS = 3
 PROFILE_BUSY_NEW_BYTES = 100 * 1024
+#: Somebody who says little never reaches the others, and is not who they were months ago.
+PROFILE_OLD_AGE_DAYS = 30
+PROFILE_OLD_NEW_BYTES = 2 * 1024
 
 
 def profile_stale(profile_path, log_files) -> tuple:
-    """(stale, bytes of conversation since the profile, profile age in days)."""
+    """(stale, bytes of conversation since the profile, profile age in days).
+
+    By the dates in the logs, a month that has been put away included: what was said
+    between the profile and the end of that month is in its archive by then."""
     import re as _re
     import time as _time
     from datetime import datetime as _dt
@@ -1660,10 +1666,16 @@ def profile_stale(profile_path, log_files) -> tuple:
     made_day = _dt.fromtimestamp(made).strftime("%Y%m%d")
     new = 0
     for lf in log_files:
-        m = _re.match(r"interactions_(\d{8})\.md$", lf.name)
-        if m and m.group(1) >= made_day:
+        if (m := _re.match(r"interactions_(\d{8})\.md$", lf.name)) and m.group(1) >= made_day:
             new += lf.stat().st_size
+        elif (m := _re.match(r"interactions_(\d{6})_archive\.md$", lf.name)) and m.group(1) >= made_day[:6]:
+            text = lf.read_text(encoding="utf-8", errors="replace")
+            turns = list(_re.finditer(r"^\[(\d{4})-(\d\d)-(\d\d) ", text, _re.MULTILINE))
+            ends = [t.start() for t in turns[1:]] + [len(text)]
+            new += sum(len(text[t.start():end].encode("utf-8", "replace"))
+                       for t, end in zip(turns, ends) if "".join(t.groups()) >= made_day)
     age = (_time.time() - made) / 86400.0
     stale = ((age >= PROFILE_MIN_AGE_DAYS and new >= PROFILE_MIN_NEW_BYTES)
-             or (age >= PROFILE_BUSY_AGE_DAYS and new >= PROFILE_BUSY_NEW_BYTES))
+             or (age >= PROFILE_BUSY_AGE_DAYS and new >= PROFILE_BUSY_NEW_BYTES)
+             or (age >= PROFILE_OLD_AGE_DAYS and new >= PROFILE_OLD_NEW_BYTES))
     return stale, new, age
