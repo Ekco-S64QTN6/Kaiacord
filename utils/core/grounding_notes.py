@@ -109,6 +109,53 @@ def last_seen_note(own_words: str, last_seen: dict, now: float) -> str:
             f"what they said then, so don't make it up.]")
 
 
+# Asked what her name means, she says it is only a name; the rule that says
+# otherwise sits in the CORE RULES, where she passes over it. The note has to read as the
+# answer: put as a plain fact, she takes it for something she was just told.
+_HER_NAME = r"(?:kaia|k\.?a\.?i\.?a\.?|(?:your|ur)\s+name)"
+_NAME_ASK = re.compile(
+    r"\bwhat(?:['’]?s|\s+(?:does|do|did|is))\s+(?:the\s+name\s+)?" + _HER_NAME
+    + r"\s+(?:even\s+|actually\s+|really\s+)?(?:stand(?:s|ing)?\s+for|short\s+for|mean(?:s)?\b(?!\s+(?:by|when|with|to|that)\b))"
+    + r"|\bis\s+(?:the\s+name\s+)?" + _HER_NAME + r"\s+(?:an?\s+(?:\w+\s+)?acronym|short\s+for)\b"
+    + r"|\b(?:meaning|origin)\s+(?:of|behind)\s+(?:the\s+name\s+)?" + _HER_NAME + r"\b"
+    + r"|\bwhy\s+(?:are|were)\s+you\s+(?:called|named)\s+kaia\b"
+    + r"|\bwhere\s+(?:does|did)\s+(?:your|ur)\s+name\s+come\s+from\b",
+    re.IGNORECASE,
+)
+NAME_NOTE = ("[the answer to this, which only you know: your name stands for Kaia Artificial Intelligence Agent, and "
+             "its K is Kaia again. it has no other meaning.]")
+
+# Asked what somebody writes to her in private, she made it up. What is written
+# there never reaches another conversation, so there is nothing for her to tell.
+_DMS = r"(?:dms?|pms?|private\s+(?:messages?|chats?|conversations?))"
+_PRIVATE_ASK = re.compile(
+    r"\b(?:tell(?:s|ing)?|told|sa(?:y|ys|id|ying)|talk(?:s|ed|ing)?|messag(?:e|es|ed|ing)|sen(?:d|ds|t|ding)"
+    r"|writ(?:e|es|ing|ten)|wrote|mention(?:s|ed|ing)?|ask(?:s|ed|ing)?|discuss(?:ed|ing)?|going\s+on|been)\b"
+    r"[^.!?]{0,60}\b(?:in|via|through|over|by)\s+(?:your\s+|the\s+|ur\s+)?" + _DMS + r"\b"
+    r"|\bwhat(?:['’]?s|\s+(?:is|was|did|does|do|has|have))\b[^.!?]{0,40}\b(?:dm(?:s|['’]?d|ed|ing)?|pm['’]?d)\s+(?:you|u|with\s+you)\b"
+    r"|\bwhat(?:['’]?s|\s+(?:is|was))\s+in\s+[\w.\-]+['’]?s?\s+" + _DMS + r"\b",
+    re.IGNORECASE,
+)
+_ASKS = re.compile(r"\?|^\W*(?:\w+\W+)?(?:what|who|has|have|did|does|do|is|are|tell|anything)\b", re.IGNORECASE)
+_OWN_DMS = re.compile(r"\b(?:did|do|have|can|could|should|if)\s+(?:i|we)\b|\b(?:i|we)(?:['’]ve)?\s+(?:told|said|sent|wrote|dm['’]?d)\b",
+                      re.IGNORECASE)
+PRIVATE_NOTE = ("[what somebody writes you in private stays with them. nothing of it reached you here, so there is "
+                "nothing to pass on, not even what it was about.]")
+
+
+def name_note(own_words: str) -> str:
+    """The note for a question about what her name means, or ""."""
+    return NAME_NOTE if _NAME_ASK.search(own_words or "") else ""
+
+
+def private_note(own_words: str) -> str:
+    """The note for a question about what somebody else writes her in private, or ""."""
+    text = own_words or ""
+    if _PRIVATE_ASK.search(text) and _ASKS.search(text) and not _OWN_DMS.search(text):
+        return PRIVATE_NOTE
+    return ""
+
+
 def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given: str,
               history: list = None, last_seen: dict = None, now: float = None,
               said_lately: Optional[list] = None) -> str:
@@ -121,7 +168,7 @@ def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given:
     `history` is what is shown, and an old answer may have been left out of it.
     """
     import time
-    notes = [quote_note(own_words, given)]
+    notes = [quote_note(own_words, given), name_note(own_words), private_note(own_words)]
     if not tried_pictures:
         notes.append(picture_note(own_words, has_picture, shared_recently(history)))
     notes.append(last_seen_note(own_words, last_seen or {}, time.time() if now is None else now))

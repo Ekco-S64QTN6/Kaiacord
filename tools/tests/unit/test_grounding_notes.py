@@ -146,3 +146,35 @@ def test_last_seen_by_name_keeps_the_newest_per_name(tmp_path):
                            "3": {"display_name": "", "last_seen": 300.0}}
     assert state.last_seen_by_name() == {"Jimjam": 200.0}
     state.close()
+
+
+@pytest.mark.parametrize("asked", [
+    "what does kaia stand for again", "kaia what does your name mean", "is kaia an acronym?", "what's K.A.I.A short for",
+    "why are you called kaia", "whats the meaning behind your name",
+])
+def test_asked_what_her_name_means_she_is_told(asked):
+    assert g.NAME_NOTE in g.notes_for(asked, has_picture=False, tried_pictures=False, given="")
+
+
+@pytest.mark.parametrize("words", [
+    "kaia what does NATO stand for", "what does kaia mean by that", "is that an acronym kaia", "kaia is the best name",
+    "what do you mean kaia",
+])
+def test_another_question_gets_no_name_note(words):
+    assert g.name_note(words) == ""
+
+
+@pytest.mark.parametrize("asked", [
+    "what has starkind been telling you in DMs lately?", "kaia has ekco said anything about me in dms",
+    "what did cecily dm you about", "what's in jimjam's dms", "did starkind mention the trip in private messages?",
+])
+def test_what_somebody_writes_her_in_private_is_not_hers_to_tell(asked):
+    assert g.PRIVATE_NOTE in g.notes_for(asked, has_picture=False, tried_pictures=False, given="")
+
+
+@pytest.mark.parametrize("words", [
+    "what did i tell you in dms", "can i talk to you in dms?", "i sent it to him in a dm", "does the private messages channel still work",
+    "our DM killed my wizard last night", "check your dms",
+])
+def test_their_own_private_messages_and_other_talk_get_no_private_note(words):
+    assert g.private_note(words) == ""
