@@ -57,27 +57,47 @@ def _folders() -> list:
     return out
 
 
+def file_turns(path: Path) -> list:
+    """[(ts, speaker, text)] in one public log, as written."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    turns = []
+    for line in lines:
+        m = _TURN.match(line.strip())
+        if not m:
+            continue
+        try:
+            ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
+        except ValueError:
+            continue
+        turns.append((ts, m.group(2).strip(), m.group(3).strip()))
+    return turns
+
+
+def last_turns(user_id: str, n: int) -> list:
+    """The last `n` public lines between her and this person, however long ago."""
+    folder = next((f for uid, _, f in _folders() if uid == str(user_id)), None)
+    if folder is None:
+        return []
+    # A month's archive ("interactions_202610_archive") comes after its days.
+    logs = sorted(((re.sub(r"\D", "", f.name).ljust(8, "9"), f) for f in folder.glob("interactions_*.md")), reverse=True)
+    turns: list = []
+    for _, f in logs:
+        turns += file_turns(f)
+        if len(turns) >= n:
+            break
+    return sorted(turns, key=lambda t: t[0])[-n:]
+
+
 def day_turns(folder: Path, now: float, hours: float = 24.0) -> list:
     """[(ts, speaker, text)] from `folder`'s day logs over the last `hours`."""
     since = now - hours * 3600
     days = {datetime.fromtimestamp(now - d * 86400).strftime("%Y%m%d") for d in range(int(hours // 24) + 2)}
     turns = []
     for day in sorted(days):
-        f = folder / f"interactions_{day}.md"
-        try:
-            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            m = _TURN.match(line.strip())
-            if not m:
-                continue
-            try:
-                ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
-            except ValueError:
-                continue
-            if ts >= since:
-                turns.append((ts, m.group(2).strip(), m.group(3).strip()))
+        turns += [t for t in file_turns(folder / f"interactions_{day}.md") if t[0] >= since]
     turns.sort(key=lambda t: t[0])
     return turns
 

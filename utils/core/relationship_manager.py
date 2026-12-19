@@ -180,8 +180,9 @@ async def save_event_async(user_id: str, event: RelationshipEvent):
 
 
 def get_top_events(user_id: str, n: int = 3) -> List[RelationshipEvent]:
-    """Return the top-n events by composite score (recency * emotional_weight)."""
-    events = load_events(user_id)
+    """Return the top-n events by composite score (recency * emotional_weight).
+    A dream's insight is a guess about someone, not something that happened."""
+    events = [e for e in load_events(user_id) if e.event_type != "insight"]
     if not events:
         return []
 
