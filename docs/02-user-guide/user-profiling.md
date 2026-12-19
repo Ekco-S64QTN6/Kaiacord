@@ -27,8 +27,9 @@ relationship.
 ## Profiles
 
 `tools/maintenance/generate_user_profiles.py` reads each person's interaction logs and writes
-`knowledge_base/user_logs/<Name>_<id>/user_profile.md`: their recurring topics, how they write,
-when and how often they talk, and a summary written by the model. It is the only writer of that
+`knowledge_base/user_logs/<Name>_<id>/user_profile.md`: what they come back to, how they talk, what
+they think, how she feels about them and a short summary, written by the model from their latest
+twelve days of talk with her, or more days when those are short. It is the only writer of that
 file. There is no `knowledge_base/user_profiles/` folder.
 
 **When profiles are refreshed.** The nightly dream cycle regenerates a profile that is at least

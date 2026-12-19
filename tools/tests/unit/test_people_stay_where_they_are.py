@@ -105,7 +105,7 @@ def test_someone_who_changed_their_name_is_one_person_everywhere(tmp_path, monke
     monkeypatch.setitem(sys.modules, "ollama", types.SimpleNamespace(AsyncClient=Client))
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
     assert asyncio.run(profiles.generate_profile(Path(log.parent)))
-    assert "USER: GuardNGnowm\n" in asked[0] and "GnowmaticFlux" not in asked[0]
+    assert "you and GuardNGnowm have said" in asked[0] and "GnowmaticFlux" not in asked[0]
     assert "# INTERNAL MEMORY: GuardNGnowm\n" in (log.parent / "user_profile.md").read_text(encoding="utf-8")
 
 

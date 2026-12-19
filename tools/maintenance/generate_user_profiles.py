@@ -29,55 +29,72 @@ try:
 except Exception:
     MODEL = "gemma3:12b"
 
-PROMPT_TEMPLATE = """You are Kaia's memory synthesis engine. Analyze these interaction logs and write my internal, first-person memories of this user.
+PROMPT_TEMPLATE = """You are Kaia. Below is what you and {username} have said to each other lately, oldest first. Write down, for yourself, what you remember of them.
 
-USER: {username}
 LOGS:
 {log_content}
 
-Write my memories under these headings (use ## for each):
+Write it under these headings (use ## for each):
 ## Interests & Topics
-(What interests me about this user or what topics do we discuss?)
+(What they come back to on more than one day, with the particulars.)
 ## Communication Style
-(How do they communicate with me? Tone, quirks, or patterns I've noticed.)
+(How they talk to you: tone, quirks, habits.)
 ## Notable Opinions or Beliefs
-(What does this user believe or advocate for based on our discussions?)
+(What they have told you they think.)
 ## Relationship with Me
-(How do I feel about this user? As warm, or as mixed, as what we've actually said to each other shows — no more guarded than the logs give me reason to be.)
+(How you feel about them. As warm, or as mixed, as what you've actually said to each other shows — no more guarded than it gives you reason to be.)
 ## QUICK REFERENCE
-(A 2-3 sentence internal summary I can use at a glance to remember who they are)
+(Two or three sentences to remember who they are at a glance.)
 
-Write entirely from my perspective (first-person singular: "I", "me", "my"). Refer to the user as "{username}". {pronouns}
-GROUNDING RULES:
-- Do NOT attribute my own persona traits, background, or possessions (such as my vintage-modded robotic cat Pixel, my 20-gallon planted tank, or my workspace) to the user. Pixel is MY robotic cat, not the user's.
-- Real users have their own pets (e.g., Ekco has a real tuxedo cat named Lucky; Starkind has real cats named Nala and Marley).
+First person throughout ("I", "me", "my"), and call them {username}. {pronouns}
+What is whose: Pixel the robotic cat, the 20-gallon planted tank and the workspace are yours, not {username}'s. Lucky is Ekco's cat; Nala and Marley are Starkind's.
 
-Output ONLY the profile markdown. No preamble, no commentary."""
+Only the notes, as markdown. Nothing before or after them."""
+
+
+#: A profile is written from at least this many of their latest days of talk, the last of
+#: each, and from as many more as it takes to come to this much.
+PROFILE_DAYS = 12
+PROFILE_CHARS = 24_000
+_STAMP = re.compile(r"^\[(\d{4}-\d\d-\d\d) [\d:]{8}\] ", re.M)
+
+
+def latest_days(user_dir: Path) -> list:
+    """Their latest days of talk with her, oldest first, one text a day. The newest
+    file alone is one day of somebody who talks a lot, and who they are to her was
+    written from the start of it."""
+    found: dict = {}
+    # interactions_20261215.md, and a month put away as interactions_202611_archive.md
+    for path in sorted(user_dir.glob("interactions_*.md"), reverse=True,
+                       key=lambda p: re.sub(r"\D", "", p.stem).ljust(8, "9")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        marks = list(_STAMP.finditer(text))
+        for m, after in zip(marks, [*marks[1:], None]):
+            found.setdefault(m.group(1), []).append(text[m.start():after.start() if after else None].rstrip())
+        if len(found) >= PROFILE_DAYS and sum(len(t) for talk in found.values() for t in talk) >= PROFILE_CHARS:
+            break
+    kept: list = []
+    for d in sorted(found, reverse=True):
+        if len(kept) >= PROFILE_DAYS and sum(map(len, kept)) >= PROFILE_CHARS:
+            break
+        kept.append("\n".join(found[d]))
+    return kept[::-1]
 
 
 async def generate_profile(user_dir: Path, dry_run: bool = False) -> bool:
     import ollama as _ollama
     username = user_dir.name
 
-    # Gather interaction logs (newest first, cap at ~8000 chars)
-    log_files = sorted(user_dir.glob("interactions_*.md"), reverse=True)
-    combined = []
-    total = 0
-    for lf in log_files:
-        try:
-            text = lf.read_text(encoding="utf-8", errors="replace")
-            combined.append(text)
-            total += len(text)
-            if total >= 8000:
-                break
-        except Exception:
-            continue
-
-    if not combined:
+    days = latest_days(user_dir)
+    if not days:
         print(f"  SKIP {username} — no interaction logs found")
         return False
 
-    log_content = "\n\n".join(combined)[:8000]
+    from utils.core.kaia_dream import fair_shares
+    log_content = "\n\n".join(fair_shares(days, PROFILE_CHARS))
     from utils.core import pronouns
     called = name_now(user_dir)
     prompt = PROMPT_TEMPLATE.format(username=called, log_content=log_content,

@@ -94,3 +94,52 @@ def test_the_enrich_tool_refuses_to_run_under_a_test(tmp_path):
                           "--apply", "--dir", str(corpus)], capture_output=True, text=True, env=env, timeout=60)
     assert run.returncode == 2 and "refused" in run.stdout
     assert doc.read_text(encoding="utf-8").startswith("# A page")
+
+
+def test_a_profile_is_written_from_many_days_of_somebody(tmp_path, monkeypatch):
+    """It was written from the first 8,000 characters of their newest log: one day of
+    somebody who talks a lot, and the start of it."""
+    import asyncio
+    import sys
+    from types import SimpleNamespace
+    from tools.maintenance import generate_user_profiles as g
+    from utils.infrastructure.gpu import gpu_manager
+    folder = tmp_path / "Starkind_5"
+    folder.mkdir()
+
+    def day(date, lines):
+        return "".join(f"[{date} 10:{n:02d}:00] Starkind: {date} line {n}, {'and so on ' * 30}\n"
+                       f"[{date} 10:{n:02d}:30] Kaia: noted.\nand noted again.\n" for n in range(lines))
+
+    (folder / "interactions_202611_archive.md").write_text(
+        "# November\n\n" + "".join(day(f"2026-11-{d:02d}", 2) for d in range(1, 31)), encoding="utf-8")
+    (folder / "interactions_20261201.md").write_text(day("2026-12-01", 1), encoding="utf-8")
+    (folder / "interactions_20261202.md").write_text(day("2026-12-02", 58), encoding="utf-8")
+    asked = []
+
+    class Client:
+        async def chat(self, **kw):
+            asked.append(kw["messages"][0]["content"])
+            return {"message": {"content": "## A\n## B\n## C\n" + "they like an old rig. " * 20}}
+
+    async def guard(model_name, coro, **_):
+        return await coro()
+
+    monkeypatch.setitem(sys.modules, "ollama", SimpleNamespace(AsyncClient=Client))
+    monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
+    assert asyncio.run(g.generate_profile(folder))
+    logs = asked[0].split("LOGS:\n", 1)[1].split("\n\nWrite it under", 1)[0]
+    days = [f"2026-11-{d:02d}" for d in range(21, 31)] + ["2026-12-01", "2026-12-02"]
+    found = [logs.find(f"[{d} ") for d in days]
+    assert -1 not in found and found == sorted(found), "the latest twelve days, in order"
+    assert "[2026-11-20 " not in logs
+    assert "2026-12-02 line 57," in logs, "the end of the longest day, not the start of it"
+    assert "and noted again." in logs and len(logs) <= g.PROFILE_CHARS + 100
+    quiet = tmp_path / "Lune_7"
+    quiet.mkdir()
+    (quiet / "interactions_202611_archive.md").write_text(
+        "".join(day(f"2026-11-{d:02d}", 1) for d in range(1, 31)), encoding="utf-8")
+    assert len(g.latest_days(quiet)) == 30, "twelve short days say little: more of them are read"
+    empty = tmp_path / "Nobody_6"
+    empty.mkdir()
+    assert asyncio.run(g.generate_profile(empty)) is False
