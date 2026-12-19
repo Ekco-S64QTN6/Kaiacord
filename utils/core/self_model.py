@@ -123,7 +123,7 @@ Read them. Then write your internal self-model — your first-person account of 
 === YOUR RECENT DREAM REFLECTIONS ===
 {dreams[:DREAM_CHARS] if dreams else '[no recent dreams found]'}
 
-=== YOUR RECENT PERSPECTIVE SHIFTS (IDENTITY STREAM) ===
+=== FROM YOUR JOURNAL ===
 {stream if stream else '[no identity stream found]'}
 
 === THE TASK ===

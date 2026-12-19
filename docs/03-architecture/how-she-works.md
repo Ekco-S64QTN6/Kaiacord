@@ -97,7 +97,8 @@ flowchart TD
   to herself that she reads the next night. Her day records what really ran. Nothing anyone has said
   to her is shown to her while she is at it (`kaia_lab`, `tools/lab/README.md`).
 - **Dreams.** Between 03:00 and 05:00 she reads over the day, writes reflections, extracts
-  beliefs and updates a rolling identity journal. About half the night is on recent conversations;
+  beliefs and writes in her journal: one thing she did, the kind she has gone longest without writing
+  about, and what she makes of it. A night with nothing of that sort on her record has no entry. About half the night is on recent conversations;
   the rest is drawn in turn from older ones, books, documents and the last fortnight's news, so the
   largest folder doesn't decide what is on her mind. One is on what she did herself since she last
   looked back: her sets and who listened, her art, what she heard on the radio

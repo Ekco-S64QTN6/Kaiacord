@@ -77,7 +77,7 @@ def test_the_identity_stream_comes_after_the_persona():
     src = PROC.read_text(encoding="utf-8")
     block = src[src.index("identity_stream = self._identity_cache.get"):]
     block = block[:block.index("log_debug(f\"Identity stream injected")]
-    assert block.index("{ctx.system_prompt}") < block.index("RECENT PERSPECTIVE SHIFTS")
+    assert block.index("{ctx.system_prompt}") < block.index("FROM YOUR JOURNAL")
 
 
 def test_the_dossier_does_not_call_a_repair_message_s_words_topics(monkeypatch):

@@ -104,6 +104,11 @@ def identity_record_block(now: float | None = None) -> str:
     return ("WHAT YOU DID IN THE LAST TWO DAYS (all of it; nothing else happened):\n"
             + "\n".join(f"- {line}" for line in shown) + "\n\n")
 
+#: Drafts of a journal entry before one that opens "it's funny how…" is kept: every
+#: reply reads the journal, so a way in she falls back on is one she learns.
+JOURNAL_DRAFTS = 3
+
+
 class DreamEngine:
     # Growth log path — append-only JSONL ledger for tracking character evolution
     # Optional path override for focused tests; otherwise resolved dynamically.
@@ -785,65 +790,46 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
 
         log_info(f"Nightly dreaming complete. Added {new_dreams_count} new thoughts.")
 
-    async def _update_identity_stream(self, persona_content: str):
-        """Item 5: Generate a first-person identity evolution entry.
-        
-        Appends to memory/identity_stream.md — a living journal that
-        captures how Kaia's perspective is shifting over time.
-        """
-        try:
-            recent = (await self._load_continuity())[-1000:]
-            if not recent:
-                return
+    def _journal_subjects(self, n: int = 30) -> list:
+        """What her last `n` journal entries were about (`Experience.key`), oldest first."""
+        path, keys = self._growth_log_path(), []
+        if path.exists():
+            for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if '"identity_shift"' in line and '"about"' in line:
+                    try:
+                        keys.append(str(json.loads(line)["about"]))
+                    except (ValueError, KeyError, TypeError):
+                        continue
+        return keys[-n:]
 
-            # Gather recent growth events to ground the identity shift in real changes
-            growth_context = ""
-            try:
-                growth_log_path = self._growth_log_path()
-                if growth_log_path.exists():
-                    text = await asyncio.to_thread(growth_log_path.read_text, encoding='utf-8')
-                    # The last few *changes*: most lines are observation seeds
-                    # and relationship insights, so the last five lines usually
-                    # held none of these and the prompt had nothing concrete.
-                    lines = [l for l in text.strip().splitlines()
-                             if '"belief_formed"' in l or '"belief_revised"' in l
-                             or '"relationship_milestone"' in l]
-                    recent_events = []
-                    for line in lines[-5:]:
-                        try:
-                            evt = json.loads(line)
-                            evt_type = evt.get('type', '')
-                            if evt_type == 'belief_formed':
-                                recent_events.append(f"formed belief: {evt.get('topic', '?')} — {evt.get('position', '')[:80]}")
-                            elif evt_type == 'belief_revised':
-                                recent_events.append(f"revised belief on {evt.get('topic', '?')}: was \"{evt.get('old_position', '')[:60]}\" → now \"{evt.get('new_position', '')[:60]}\"")
-                            elif evt_type == 'relationship_milestone':
-                                recent_events.append(f"milestone with {evt.get('user', '?')}: {evt.get('note', '')[:80]}")
-                        except json.JSONDecodeError:
-                            continue
-                    if recent_events:
-                        growth_context = "\n\nRECENT CONCRETE CHANGES:\n" + "\n".join(f"- {e}" for e in recent_events)
-            except Exception:
-                pass  # Growth context is supplementary, never block on it
+    async def _update_identity_stream(self, persona_content: str):
+        """Write tonight's entry in her journal (memory/identity_stream.md): one
+        thing she did, and what she makes of it. A night with nothing on record
+        has no entry, because every reply reads the journal as her own history."""
+        try:
+            from utils.core import kaia_day, pronouns
+            told = await asyncio.to_thread(self._journal_subjects)
+            subject = await asyncio.to_thread(kaia_day.for_the_journal, told)
+            if subject is None:
+                log_info("Journal: nothing new on her record, no entry tonight.")
+                return
+            wrote = await asyncio.to_thread(kaia_day.left_with, subject)
+            people = {p for p in (*subject.people, (subject.detail or {}).get("requested_by")) if p}
 
             prompt = (
                 f"{persona_content}\n\n"
-                f"RECENT REFLECTIONS:\n{recent}\n\n"
+                f"{identity_record_block()}"
+                f"TONIGHT'S ENTRY IS ABOUT THIS: {kaia_day.when(subject.ts)}, {kaia_day.in_full(subject)}.\n"
             )
-            if growth_context:
-                prompt += f"{growth_context}\n\n"
-            # The journal is read into every reply as her own history, so what
-            # it says she did must be something she did: it is given her record
-            # of the last two days, and asked for a shift in view, not a deed.
-            prompt += identity_record_block()
+            if wrote:
+                prompt += f"WHAT YOU WROTE ABOUT IT THEN: {wrote}\n"
+            if people:
+                prompt += (f"PEOPLE: {pronouns.line(people)} They were with you over Discord, so you did not "
+                           "see them or what they were doing.\n")
             prompt += (
-                f"Write 2-3 sentences in first person about how your perspective or approach may be subtly "
-                f"shifting. Focus on change, not events: anything you say you did is in the record above. "
-                f"Be specific. Lowercase only. "
-                f"No headers, no labels, no roleplay asterisks. "
-                f"CRITICAL: Do NOT start sentences with 'it's'. Vary your sentence openings. "
-                f"CRITICAL PERSONA BOUNDARY: Your shifts must not violate your core constraints. Do not say you are "
-                f"becoming apologetic, soft, compliant, using bot-speak, or losing skepticism."
+                "\nWrite tonight's entry in your own journal, which nobody else reads: two or three "
+                "sentences in the first person, all lowercase, on that one thing and what you make of "
+                "it now. Only what is written above happened. Just the entry, with no heading or date."
             )
 
             from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
@@ -860,14 +846,18 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     keep_alive=-1
                 )
 
-            response = await gpu_memory_manager.run_with_gpu_guard(
-                model_name=self.chat_model,
-                priority=GPUTaskPriority.CHAT,
-                coro=lambda: asyncio.wait_for(_run_identity_chat(), timeout=120.0),
-                task_id=f"identity_{uuid.uuid4().hex[:8]}"
-            )
-
-            identity_text = _sanitize_repetitive_starts(_sanitize_style_artifacts(response['message']['content'].strip()))
+            from utils.social.social_response_generator import frames
+            for _ in range(JOURNAL_DRAFTS):
+                response = await gpu_memory_manager.run_with_gpu_guard(
+                    model_name=self.chat_model,
+                    priority=GPUTaskPriority.CHAT,
+                    coro=lambda: asyncio.wait_for(_run_identity_chat(), timeout=120.0),
+                    task_id=f"identity_{uuid.uuid4().hex[:8]}"
+                )
+                identity_text = _sanitize_repetitive_starts(_sanitize_style_artifacts(response['message']['content'].strip()))
+                identity_text = pronouns.settle(identity_text, people)
+                if not frames(identity_text):
+                    break                       # the last draft stands, framed or not
             if identity_text:
                 identity_path = Path("memory") / "identity_stream.md"
                 identity_path.parent.mkdir(parents=True, exist_ok=True)
@@ -897,7 +887,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                 # Log identity shift to growth arc
                 await self._log_growth_event_async({
                     "type": "identity_shift",
-                    "content": _whole_sentences(identity_text, 300)
+                    "content": _whole_sentences(identity_text, 300),
+                    "about": subject.key
                 })
         except Exception as e:
             log_warning(f"Identity stream update failed: {e}")

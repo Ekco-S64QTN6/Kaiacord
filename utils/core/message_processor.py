@@ -1720,8 +1720,8 @@ class MessageProcessor:
             if identity_stream and not _is_check_in(ctx):
                 ctx.system_prompt = (
                     f"{ctx.system_prompt}\n\n"
-                    f"[RECENT PERSPECTIVE SHIFTS: background context only. "
-                    f"DO NOT reference these shifts, your calibration, or your parameters in your response.]\n"
+                    f"[FROM YOUR JOURNAL: the last few nights, in your own words. Background: "
+                    f"it is nobody's question unless they ask about your days.]\n"
                     f"{recent_entries(identity_stream, 800)}"
                 )
                 log_debug(f"Identity stream injected from cache")

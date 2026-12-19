@@ -732,8 +732,8 @@ class ProactiveEngine:
             elif evt_type == 'identity_shift':
                 content = whole_sentences(evt.get('content', ''), 300)
                 context = (
-                    f"You've noticed something shifting in how you see things: "
-                    f"\"{content}\". Share the shift, not the meta-awareness."
+                    f"You wrote this in your journal: \"{content}\". "
+                    f"Say what is still on your mind about it."
                 )
             else:
                 return None

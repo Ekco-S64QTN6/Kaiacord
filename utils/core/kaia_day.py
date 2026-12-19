@@ -307,6 +307,22 @@ def in_full(e: Experience, records: int = 12) -> str:
     return line
 
 
+#: Recorded as having happened and no more, so an entry about one would be made up.
+_BARE = frozenset({"dream", "vote", "look"})
+
+
+def for_the_journal(told: Iterable[str] = (), hours: float = 48.0, now: Optional[float] = None) -> Optional[Experience]:
+    """The one thing tonight's journal entry is about: of what she did and has not
+    written about (`told`, the keys of past entries, oldest first), the kind she
+    has gone longest without, then the weightiest, then the newest. None when
+    there is nothing that says enough to write from."""
+    told = list(told)
+    last = {key.split(":", 1)[0]: n for n, key in enumerate(told)}
+    fresh = [e for e in recent(hours, now)
+             if e.kind not in ABOUT_OTHERS | _BARE and e.key not in told]
+    return min(fresh, key=lambda e: (last.get(e.kind, -1), -WEIGHT.get(e.kind, 0), -e.ts), default=None)
+
+
 def left_with(e: Experience, limit: int = 420, kb: str = "knowledge_base") -> str:
     """What she wrote about the dream or the reading `e` records, or "": the
     reflection is saved as the record is made, so its file carries the same time."""
