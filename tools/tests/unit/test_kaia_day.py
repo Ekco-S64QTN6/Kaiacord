@@ -1,5 +1,6 @@
 """Her day: what she really did, recorded where it happens and read back."""
 import json
+import time
 from datetime import datetime
 
 import pytest
@@ -386,3 +387,60 @@ def test_a_dream_on_old_conversations_names_the_person_not_the_folder():
     logs = "knowledge_base/user_logs/"
     assert kaia_day.source_title(logs + "Tenno_Henka_123456789012345678/interactions_20261212.md")[1] == ("Tenno Henka",)
     assert kaia_day.source_title(logs + "Ekco_123456789012345678/interactions_20261212.md")[1] == ("Ekco",)
+
+
+def _creation(made, ts, **detail):
+    title = detail.pop("title", "a records set")
+    return json.dumps({"type": "creation", "kind": made, "title": title, "ts": ts,
+                       "summary": detail.pop("summary", ""), "detail": detail}) + "\n"
+
+
+def test_she_looks_back_on_what_she_played_and_made(day):
+    now = at("2026-12-18 03:30")
+    day.write_text(
+        _creation("music", now - 7200, kind="records", minutes=19.5, listeners=["Ekco"],
+                  records=["Air — La Femme", "French 79 — Hometown"])
+        + _creation("art", now - 3600, title="cipher", requested_by="Ekco",
+                    summary='[i made a piece called "cipher". rings pulling inwards.]'))
+    text, people = kaia_day.looking_back(0.0, now)
+    assert people == ("Ekco",)
+    assert "you played a set: La Femme by Air, Hometown by French 79. Ekco listened." in text
+    assert 'you made a piece called "cipher" for Ekco. what you said of it: rings pulling inwards.' in text
+    assert text.index("La Femme") < text.index("cipher")                    # in the order it happened
+
+
+def test_she_looks_back_only_as_far_as_the_last_time(day):
+    now = at("2026-12-18 03:30")
+    day.write_text(_creation("music", now - 40 * 3600, records=["Air — La Femme", "French 79 — Hometown"]))
+    assert kaia_day.looking_back(0.0, now)
+    assert kaia_day.looking_back(now - 24 * 3600, now) is None
+    assert kaia_day.looking_back(0.0, now + 60 * 3600) is None              # past the window
+
+
+def test_dreams_books_and_a_look_around_are_nothing_to_look_back_on(day):
+    now = at("2026-12-18 03:30")
+    for kind, line in (("dream", "dreamed on old conversations"), ("book", "read on in Snow Crash"),
+                       ("look", "looked around the room through the webcam")):
+        kaia_day.record(kind, line, now=now - 600)
+    assert kaia_day.looking_back(0.0, now) is None
+
+
+def test_a_long_set_is_not_read_out_whole(day):
+    now = at("2026-12-18 03:30")
+    day.write_text(_creation("music", now - 600, records=[f"Artist {i} — Track {i}" for i in range(40)]))
+    text, _ = kaia_day.looking_back(0.0, now)
+    assert "Track 11 by Artist 11, and 28 more" in text and "Track 12" not in text
+
+
+def test_what_she_wrote_about_a_reading_is_found_by_its_time(tmp_path):
+    ts = time.mktime(time.strptime("20261219_034311", "%Y%m%d_%H%M%S"))
+    folder = tmp_path / "kaia_dreams" / "books"
+    folder.mkdir(parents=True)
+    (folder / "dream_20261219_034310_Book.md").write_text(
+        "---\ntitle: x\n---\n## Source Fragment\nthe text she read.\n\n## Kaia's Reflection\n"
+        "The cuttlefish stayed with me. " + "He trades sculptures for orphids. " * 30, encoding="utf-8")
+    book = kaia_day.Experience(ts, "book", "read on in Postsingular")
+    left = kaia_day.left_with(book, kb=str(tmp_path))
+    assert left.startswith("The cuttlefish stayed with me.") and left.endswith("orphids.") and len(left) <= 420
+    assert kaia_day.left_with(kaia_day.Experience(ts + 60, "book", "read on"), kb=str(tmp_path)) == ""
+    assert kaia_day.left_with(kaia_day.Experience(ts, "set", "played records"), kb=str(tmp_path)) == ""

@@ -93,7 +93,10 @@ flowchart TD
 - **Dreams.** Between 03:00 and 05:00 she reads over the day, writes reflections, extracts
   beliefs and updates a rolling identity journal. About half the night is on recent conversations;
   the rest is drawn in turn from older ones, books, documents and the last fortnight's news, so the
-  largest folder doesn't decide what is on her mind. Two of the night's reflections are on the next
+  largest folder doesn't decide what is on her mind. One is on what she did herself since she last
+  looked back: her sets and who listened, her art, what she heard on the radio
+  (`kaia_day.looking_back`). No dream is shown the one before it, or a whole night takes on one
+  mood. Two of the night's reflections are on the next
   passages of the one book she is reading, in order, about 5,000 words a night, so a novel takes two
   to three weeks; asked about it, she is told how far in she is and what last night's part left her
   with. The journal is read into every reply as her

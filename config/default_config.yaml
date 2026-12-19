@@ -723,6 +723,12 @@ dream_mode:
   # memory/reading.json; a finished book is followed by one she hasn't read.
   read_a_book: true
 
+  # One dream a night is on what she did herself since the last time: her sets
+  # and who listened, her art, what she heard on the radio, from her own record
+  # (memory/growth_log.jsonl). It takes the place of one other source; a stretch
+  # with no set, piece or recording gives no such dream.
+  own_days: true
+
   # Each night one more source goes to the thing she has wondered about on the
   # most days (an open thread): the passage in her library that answers it,
   # found by keyword search, never a conversation or her own writing. Her day

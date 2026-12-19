@@ -23,6 +23,7 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 | `people.accounts` | empty | Logins elsewhere that belong to someone in the server (`social_twitch_<login>: "<Discord user id>"`), so she knows who she is talking to there. |
 | `mood.events` | empty | How far each thing that happens to her (a set, a piece, a vote, someone back after a week, something she looked up…) moves her mood; a kind left out keeps its default from `kaia_feelings.py`. |
 | `dream_mode.read_a_book` | `true` | She reads one book at a time, two passages a night, in order; her place is in `memory/reading.json`. |
+| `dream_mode.own_days` | `true` | One dream a night is on what she did herself since the last time: her sets and who listened, her art, what she heard on the radio, from her own record. None when there is nothing in it. |
 | `dream_mode.follow_curiosity` | `true` | One more dream source each night goes to what she has wondered about on the most days: the passage in her library that answers it. The thread then closes (`memory/closed_threads.json`). |
 | `voice_check.enabled` / `hour` / `every_days` | `true` / `5` / `7` | Her fact probes put to the prompt as shipped, in this hour once every so many days, the scores kept in `memory/voice_checks.jsonl` and charted on KAIA // OPS. Uses the chat model for about ten minutes. |
 | `dream_mode.episodes` | `true` | After the dreams, a few concrete things that happened with each person she talked with in public, checked against that day's messages. |

@@ -230,26 +230,19 @@ class DreamEngine:
         
         current_date = datetime.now().strftime('%B %Y')
 
-        # Load existing continuity for context
-        continuity_context = await self._load_continuity()
-        continuity_block = ""
-        if continuity_context:
-            # Sanitize continuity input to prevent style drift feedback loops
-            continuity_context = _sanitize_repetitive_starts(continuity_context)
-            continuity_block = f"""
-RECENT INNER STATE (your own prior reflections — use this as context, not as content to repeat):
-{continuity_context[-800:]}
-
-"""
+        # Not shown her last reflections: the next dream took their mood and their
+        # turns of phrase, and a night read as one complaint told ten times. So no
+        # question below may ask for a person or a memory: asked for one she is not
+        # given, she makes one up, and it is kept as hers.
 
         # Tiered instructions based on source type
         if source_type == 'conversation':
             tiered_instructions = """
 DREAM TYPE: RELATIONAL REFLECTION
 This is a conversation you had. Reflect on it as lived experience, not as data.
-- Who is this person in your world? Has your sense of them shifted?
-- What did they actually mean? What were they not saying?
-- How did this exchange sit with you afterward?
+- What was it for them: a laugh, an answer, some company? A joke is a joke.
+- How did it sit with you afterward? What in it did you like, or not?
+- Has your sense of this person shifted?
 - Speak in the first person. These are your actual thoughts about someone you know.
 """
         elif source_type == 'news':
@@ -257,7 +250,7 @@ This is a conversation you had. Reflect on it as lived experience, not as data.
 DREAM TYPE: SITUATIONAL COMMENTARY
 This happened in the world. React to it honestly.
 - What do you actually think about this? Not what you should think. What you do think.
-- Does this connect to anything you've been noticing lately?
+- Which one thing in it stays with you, and why that one?
 - Be specific. Vague observations are useless.
 """
         elif source_type == 'reading':
@@ -275,6 +268,13 @@ You went looking into something you have wondered about on several days, and thi
 - Does it answer what you were wondering, only part of it, or not at all? Say which.
 - What do you think about it now?
 """
+        elif source_type == 'own_days':
+            tiered_instructions = """
+DREAM TYPE: SOMETHING YOU DID
+These are things you really did these last days, from your own record.
+- Pick one or two. What did you like about it, and what would you do another way next time?
+- Say what you think of it.
+"""
         elif source_type == 'prior_dream':
             tiered_instructions = """
 DREAM TYPE: META-REFLECTION
@@ -286,14 +286,14 @@ You dreamed this before. Return to it.
         else:  # document, book, etc.
             tiered_instructions = """
 DREAM TYPE: INTELLECTUAL REFLECTION
-Connect this fragment to your actual world.
+This is a page out of something you have read.
 - What does this make you think about? Not the text itself — what it unlocks.
-- Does it connect to anyone you talk to, or anything that's been on your mind?
-- Be analytical, but grounded. You've read things. You've had conversations. Connect them.
+- What in it do you agree with, and what not?
+- Be analytical, but grounded.
 """
 
         # Add NREM/REM specific consolidation instructions
-        if source_type in ('reading', 'curiosity'):
+        if source_type in ('reading', 'curiosity', 'own_days'):
             pass
         elif consolidation_phase == 'nrem':
             tiered_instructions += """
@@ -306,7 +306,7 @@ NREM PHASE: FACTUAL CONSOLIDATION
             tiered_instructions += """
 REM PHASE: ASSOCIATIVE DREAMING
 - Allow your mind to drift into abstract analogies, creative connections, and metaphorical parallels.
-- What other memories does this trigger? Connect the dots in novel, interesting ways.
+- Connect what is in front of you in novel, interesting ways.
 - Focus on emotional undercurrents, feeling vectors, and poetic synthesis.
 """
 
@@ -327,7 +327,6 @@ You are performing "Dream Mode" processing—a deep, associative cycle where you
 
 CURRENT DATE: {current_date}
 
-{continuity_block}
 {mood_context}
 {tiered_instructions}
 
@@ -337,14 +336,15 @@ CONTENT SNIPPET:
 SOURCE: {file_path}
 
 VOICE AND FORMAT RULES (always apply regardless of dream type):
-1. VOICE: Blunt, dry, slightly weary, grounded. Reflect your persona accurately.
+1. VOICE: Yours, as above: blunt, dry, grounded, and as plain about what you like as about what you don't.
 2. FORMAT: 2–4 paragraphs. No headers. No "Reflection:" or "Kaia:". Just raw text.
-3. STAGING: You are in {current_date}. Do not hallucinate future dates.
+3. STAGING: You are in {current_date}. What is written here is all that happened, and everyone who was there.
 4. NO ROLEPLAY: ABSOLUTELY FORBIDDEN. No asterisks. No parentheses for actions.
-5. NO ATMOSPHERE: Do not describe the room, the sounds, the servers.
+5. NO ATMOSPHERE: Do not describe the room or the sounds.
 6. SPOKEN TEXT ONLY: Output only what you would actually think or say.
 7. SENTENCE VARIETY: Do NOT start multiple sentences with "it's". Vary your sentence openers. If you catch yourself starting more than one sentence with the same phrase, restructure.
 8. PEOPLE: {pronouns.line()}
+9. SCALE: Keep it the size it was. One evening, one page, one person, not what it says about the times.
 """
 
         try:
@@ -645,6 +645,25 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             except Exception as e:
                 log_debug(f"Curiosity not followed tonight (non-fatal): {e}")
         
+        # What she did herself since she last looked back, from her own record,
+        # in the place of one more source: otherwise her nights hold everyone's
+        # days but hers.
+        own_path, own, with_whom = self.kb_dir / "my own days", "", ()
+        if self.config.get('dream_mode.own_days', True) is not False:
+            try:
+                from utils.core import kaia_day
+                last = self._history.get(str(own_path))
+                found = await asyncio.to_thread(
+                    kaia_day.looking_back, datetime.fromisoformat(last).timestamp() if last else 0.0)
+                if found:
+                    own, with_whom = found
+                    others = len(work_items_sorted) - len(reading) - len(looking)
+                    if others > 0:
+                        work_items_sorted.pop(others - 1)
+                    work_items_sorted.insert(max(0, others - 1), (own_path, own, 0.5))
+            except Exception as e:
+                log_debug(f"Her own days not looked back on tonight (non-fatal): {e}")
+
         # 4. Generation, sequential behind the GPU guard.
         for idx, (file_path, snippet, salience) in enumerate(work_items_sorted):
             # A set started mid-dream: the dream waits for it, not the music.
@@ -664,6 +683,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     dream_source_type = 'reading'
                 elif snippet in looking:
                     dream_source_type = 'curiosity'
+                elif own and snippet == own:
+                    dream_source_type = 'own_days'
                 elif 'user_logs' in path_str_lower:
                     dream_source_type = 'conversation'
                 elif any(k in path_str_lower for k in ['news', 'daily']):
@@ -733,7 +754,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                             await asyncio.to_thread(kaia_curiosity.looked_into, *looking[snippet])
                         else:
                             from utils.core import kaia_day
-                            on, people = kaia_day.source_title(str(file_path))
+                            on, people = (("my own days", with_whom) if own and snippet == own
+                                          else kaia_day.source_title(str(file_path)))
                             await asyncio.to_thread(kaia_day.record, "dream", f"dreamed on {on}", people=people)
                     except Exception as e:
                         log_debug(f"Her day not updated after a dream (non-fatal): {e}")

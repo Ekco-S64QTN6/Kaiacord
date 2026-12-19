@@ -199,3 +199,61 @@ def test_the_owner_can_turn_it_off(wondering, her_day, tmp_path, monkeypatch):
     seen, _ = _night(tmp_path, monkeypatch, {"dream_mode.follow_curiosity": False})
     assert [s[1] for s in seen] == ["document"] * 3
     assert closed == [] and [k for k, _ in recorded] == ["dream"] * 3
+
+
+def test_one_dream_a_night_is_on_what_she_did_herself(her_day, tmp_path, monkeypatch):
+    recorded, _closed = her_day
+    asked = []
+
+    def looking_back(since, now=None):
+        asked.append(since)
+        return "last night, you played a set: Trust by Megadeth. Ekco listened.", ("Ekco",)
+
+    monkeypatch.setattr(kaia_day, "looking_back", looking_back)
+    seen, engine = _night(tmp_path, monkeypatch, {"dream_mode.follow_curiosity": False})
+    assert len(seen) == 3 and [s[1] for s in seen].count("own_days") == 1             # one place of the three
+    assert ("dream", "dreamed on my own days") in recorded and asked == [0.0]
+    assert engine._history[str(engine.kb_dir / "my own days")]                        # where the next one starts
+
+
+def test_her_own_days_can_be_turned_off_and_an_empty_record_takes_no_place(her_day, tmp_path, monkeypatch):
+    monkeypatch.setattr(kaia_day, "looking_back", lambda since, now=None: ("you played a set.", ()))
+    off = {"dream_mode.follow_curiosity": False, "dream_mode.own_days": False}
+    assert [s[1] for s in _night(tmp_path, monkeypatch, off)[0]] == ["document"] * 3
+    monkeypatch.setattr(kaia_day, "looking_back", lambda since, now=None: None)
+    (tmp_path / "kb" / "documents" / "AI - Something Else.md").unlink()
+    (tmp_path / "kb" / "documents").rmdir()
+    assert [s[1] for s in _night(tmp_path, monkeypatch, {"dream_mode.follow_curiosity": False})[0]] == ["document"] * 3
+
+
+def test_a_dream_is_not_shown_the_last_ones_mood(tmp_path, monkeypatch):
+    """Each took the one before's turns of phrase, and a night read as one complaint."""
+    from utils.core import kaia_dream
+    from utils.infrastructure.gpu import gpu_manager
+    sent = []
+
+    class Client:
+        async def chat(self, messages, **_kw):
+            sent.append(messages[0]["content"])
+            return {"message": {"content": "a good set. the megadeth one landed."}}
+
+    async def straight(model_name, coro, **_kw):
+        return await coro()
+
+    engine = object.__new__(kaia_dream.DreamEngine)
+    engine.chat_model, engine.ollama_client = "gemma3:12b", Client()
+    engine.continuity_file = tmp_path / "continuity.md"
+    engine.continuity_file.write_text("everything is eroding, as ever.", encoding="utf-8")
+    monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", straight)
+    out = asyncio.run(engine.generate_dream_reflection("my own days", "you played a set.", "PERSONA", "own_days"))
+    assert out == "a good set. the megadeth one landed."
+    assert "you played a set." in sent[0] and "really did" in sent[0]
+    assert "eroding" not in sent[0]
+    # Nor asked for what she is not shown: she made up a colleague to answer with.
+    kinds = ("conversation", "news", "reading", "curiosity", "own_days", "prior_dream", "document")
+    for kind in kinds:
+        for phase in ("nrem", "rem"):
+            asyncio.run(engine.generate_dream_reflection("a page", "a page.", "PERSONA", kind, phase))
+    assert len(sent) == 1 + 2 * len(kinds)
+    for wanted in ("other memories", "anyone you talk to", "been on your mind", "noticing lately", "the servers"):
+        assert not [s for s in sent if wanted in s], wanted

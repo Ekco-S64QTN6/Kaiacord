@@ -186,7 +186,9 @@ def _from_creation(row: dict) -> Optional[Experience]:
         return Experience(ts, "set", line, people, detail)
     if row.get("kind") == "art":
         title = _plain(row.get("title") or "")
-        return Experience(ts, "art", f'made a piece called "{title}"' if title else "made a piece")
+        _called, sep, about = _plain(row.get("summary") or "").partition('". ')
+        return Experience(ts, "art", f'made a piece called "{title}"' if title else "made a piece",
+                          detail={"about": about if sep else "", "requested_by": detail.get("requested_by") or ""})
     return None
 
 
@@ -255,6 +257,67 @@ def highlights(hours: float = 24.0, n: int = 4, now: Optional[float] = None,
             newest[e.kind] = e
     ranked = sorted(newest.values(), key=lambda e: (WEIGHT.get(e.kind, 0), e.ts), reverse=True)
     return ranked[:n]
+
+
+#: What she looks back on at night, and how many of each: what she made, heard
+#: and saw. A book's percentage and another dream are dreamed on as themselves.
+LOOK_BACK = {"set": 3, "art": 3, "radio": 2, "scanner": 1, "vote": 1, "look": 1}
+LOOK_BACK_HOURS = 72.0
+#: One of these has to be among them: a look through the webcam is not a day.
+_WORTH_LOOKING_BACK_ON = frozenset({"set", "art", "radio"})
+
+
+def looking_back(since: float = 0.0, now: Optional[float] = None) -> Optional[tuple]:
+    """(what she did since `since`, as a passage to dream on, and the people in
+    it), from her own record; None when she made and heard nothing."""
+    now = time.time() if now is None else now
+    hours = min(LOOK_BACK_HOURS, (now - since) / 3600)
+    left, kept = dict(LOOK_BACK), []
+    for e in recent(hours, now) if hours > 0 else []:
+        if left.get(e.kind, 0) > 0:
+            left[e.kind] -= 1
+            kept.append(e)
+    if not any(e.kind in _WORTH_LOOKING_BACK_ON for e in kept):
+        return None
+    people = tuple(dict.fromkeys(p for e in reversed(kept) for p in _who(e)))
+    return "\n".join(f"{when(e.ts, now)}, {in_full(e)}." for e in reversed(kept)), people
+
+
+def _who(e: Experience) -> list:
+    return [p for p in (*e.people, (e.detail or {}).get("requested_by")) if p]
+
+
+def in_full(e: Experience, records: int = 12) -> str:
+    """`e` with what was kept beside it, for her to think or dream about: the
+    records of a set and who listened, who a piece was for and what she said of it."""
+    detail, line, who = e.detail or {}, f"you {e.line}", _who(e)
+    if e.kind == "set":
+        names = [_record_name(r) for r in detail.get("records") or ()]
+        if len(names) > 1:
+            more = f", and {len(names) - records} more" if len(names) > records else ""
+            line = f"you played a set: {', '.join(names[:records])}{more}"
+        line += f". {' and '.join(who)} listened" if who else ""
+    elif e.kind == "art":
+        line += f" for {who[0]}" if who else ""
+        line += f". what you said of it: {detail['about']}" if detail.get("about") else ""
+    return line
+
+
+def left_with(e: Experience, limit: int = 420, kb: str = "knowledge_base") -> str:
+    """What she wrote about the dream or the reading `e` records, or "": the
+    reflection is saved as the record is made, so its file carries the same time."""
+    if e.kind not in ("dream", "book", "curiosity"):
+        return ""
+    from pathlib import Path
+
+    from utils.core.self_model import reflection_of
+    for offset in (0, -1, 1, -2, 2):
+        stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(e.ts + offset))
+        for f in Path(kb, "kaia_dreams").glob(f"*/dream_{stamp}_*.md"):
+            flat = " ".join(reflection_of(f.read_text(encoding="utf-8", errors="ignore")).split())
+            ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", flat[:limit])]
+            return flat[:ends[-1]] if ends else ""
+    return ""
 
 
 def when(ts: float, now: Optional[float] = None) -> str:
