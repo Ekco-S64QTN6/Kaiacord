@@ -113,3 +113,16 @@ class TestDocumentGroundingTrigger:
         if q and not re.search(r'\.(?:md|txt|pdf|docx|json|yaml)$|[_\-]', q):
             q = None
         assert q is None, f"would inject a bogus grounding rule for {q!r}"
+
+
+def test_a_view_of_a_thing_is_not_praise_for_the_person():
+    from utils.core.response_filter import BotSpeakFilter as B
+    for hers in ("that's a clever trick, i'll grant them that.",
+                 "the idea of malware bringing its own programming language is unsettlingly clever.",
+                 "what a great record, i could play it twice.", "that's a brilliant bassline."):
+        assert B.harden(hers) == hers
+    for praise in ("that's a great point", "what a fantastic question", "that's an astute observation",
+                   "that's a profound and complex question", "that's a clever way to put it", "that's a profound statement",
+                   "the observation about updates is particularly insightful"):
+        left = B.harden(f"{praise}. the modem still worked after the flood.")
+        assert left == "the modem still worked after the flood.", (praise, left)

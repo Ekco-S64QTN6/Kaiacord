@@ -714,12 +714,17 @@ class BotSpeakFilter:
              r"interpretation|framing|perspective|idea|move|remark|reading|summary|suggestion|"
              r"distinction|catch|choice|approach|preference|correction)s?")
 
+    _VERY = r"(?:really\s+|very\s+|quite\s+|truly\s+)?"
+    _GRAND = (r"(?:astute|perceptive|insightful|clever|pertinent|evocative|thoughtful|profound|excellent|great|fantastic"
+              r"|wonderful|brilliant|incisive|sharp|keen|impressive)")
+    _REMARK = (r"(?:(?:observation|point|question|insight|thought|take|distinction|analysis|framing|perspective|assessment"
+               r"|idea|suggestion|catch|statement)s?|way\s+(?:of|to)\s+(?:put|look|see|think|describ|fram|say|phras)\w*)\b")
     SYCOPHANCY_PATTERNS = [
         # The noun is taken with the adjective. Stopping at "astute" left
         # "that's an astute observation, a projection..." as "observation, a
-        # projection...".
-        r"(?:that(?:'|\u2019)?s|what)\s+(?:a\s+|an\s+)?(?:really\s+|very\s+|quite\s+|truly\s+)?(?:astute|perceptive|insightful|clever|pertinent|evocative|thoughtful|profound|excellent|great|fantastic|wonderful|brilliant|incisive|sharp|keen|impressive)\b"
-        r"(?:\s+(?:observation|point|question|insight|thought|take|distinction|analysis|framing|perspective|assessment|idea|suggestion|catch)s?\b)?",
+        # projection...". After an article the noun has to be something said:
+        # "that's a clever trick" is her view of the trick.
+        rf"(?:that(?:'|\u2019)?s|what)\s+(?:(?:a|an)\s+{_VERY}{_GRAND}(?:\s+and\s+\w+)?\s+{_REMARK}|{_VERY}{_GRAND}\b(?:\s+{_REMARK})?)",
         r"(?:you(?:'|\u2019)?re|you\s+are)\s+(?:really\s+|very\s+|quite\s+)?(?:astute|perceptive|insightful|clever|thoughtful|sharp|keen|right\s+to\s+(?:point|notice|ask|wonder))",
         # Praise attached to the user's *analysis* rather than to the user —
         # "your interpretation is astute", "your framing is compelling" — which
@@ -736,7 +741,8 @@ class BotSpeakFilter:
         # "it's a clever interpretation", "it's perceptive." Limited to the
         # words the persona names (plus "commendable"); "profound" and
         # "remarkable" describe implications and events far more often.
-        rf"\b(?:the|that|this|your)\s+{_SAID}\b[^.!?]{{0,80}}?\b(?:is|was|are|were)\s+(?:\w+ly\s+)?{_BANNED_PRAISE}\b",
+        # "the idea of malware with its own language" is nobody's idea.
+        rf"\b(?:the|that|this|your)\s+(?!idea\s+of\b){_SAID}\b[^.!?]{{0,80}}?\b(?:is|was|are|were)\s+(?:\w+ly\s+)?{_BANNED_PRAISE}\b",
         rf"\b(?:it(?:'|\u2019)?s|that(?:'|\u2019)?s)\s+(?:a|an)\s+(?:\w+ly\s+)?{_BANNED_PRAISE}\s+{_SAID}\b",
         # Only as a sentence of its own: after a comma it is the verdict on a
         # subject the excision would strand ("the observation about x, that's
