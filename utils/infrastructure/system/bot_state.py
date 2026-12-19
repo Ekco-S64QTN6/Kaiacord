@@ -99,7 +99,6 @@ class BotState:
         #     "interaction_count": int,
         #     "familiarity": float 0-1 (EMA of interaction frequency),
         #     "emotional_valence": float 0-1 (EMA, 0=negative, 1=positive),
-        #     "topic_counts": dict {str: int},
         #     "last_open_loop": str (description of last unresolved thread)
         # }
         self.relationships: Dict[str, dict] = {}
@@ -592,7 +591,6 @@ class BotState:
                 'interaction_count': 0,
                 'familiarity': 0.1,
                 'emotional_valence': 0.5,
-                'topic_counts': {},
                 'last_open_loop': '',
                 'display_name': '',
             }
@@ -691,13 +689,10 @@ class BotState:
         months = int((time.time() - rel.get('first_seen', time.time())) / 2592000)
         valence = rel.get('emotional_valence', 0.5)
         mood_word = 'positive' if valence > 0.6 else ('warm' if valence > 0.45 else 'neutral')
-        tc = rel.get('topic_counts') or {}
-        top_topics = [t for t, _ in sorted(tc.items(), key=lambda kv: -kv[1])[:3]]
-        interests = f", interests: {', '.join(top_topics)}" if top_topics else ""
 
         return (
             f"[{user_name}: known {months}mo, {rel['interaction_count']} exchanges, "
-            f"recent mood {mood_word}{interests}]"
+            f"recent mood {mood_word}]"
         )
 
     def get_relationship_stage(self, user_id: str) -> str:
@@ -789,10 +784,9 @@ class BotState:
                 f"Reset immediate context expectations.]"
             )
         elif delta_hours > 12:
-            return (
-                f"[New session with {user_name}. Standard re-engagement. "
-                f"Check open loops if relevant.]"
-            )
+            # Not "away": they may have been posting all along without talking to her.
+            ago = f"{int(delta_hours)} hours" if delta_hours < 48 else f"{int(delta_hours / 24)} days"
+            return f"[you last talked with {user_name} about {ago} ago.]"
         return ""  # Seamless continuation
 
     def get_user_dossier(self, user_id: str, user_name: str) -> str:
@@ -825,12 +819,9 @@ class BotState:
         # Mark as primed for this last_seen timestamp
         self._dossier_primed_users[uid] = last_seen
 
-        # Topics are what a person talked about, counted. A relationship
-        # event's `topics` are the words of the one message that raised it,
-        # kept to recognise a repeated repair ("i meant pry not pray sorry" gave
-        # "begin, meant, sorry"), so they are not used here.
-        tc = rel.get('topic_counts') or {}
-        top_topics = [t for t, _ in sorted(tc.items(), key=lambda kv: -kv[1])[:3]]
+        # A relationship event's `topics` are the words of the one message that
+        # raised it, kept to recognise a repeated repair ("i meant pry not pray
+        # sorry" gave "begin, meant, sorry"), so they are not used here.
 
         # Gather last open loop
         open_loop = rel.get('last_open_loop', '').strip()
@@ -854,8 +845,6 @@ class BotState:
             pass
 
         parts = [f"[returning dossier for {user_name} (absent {int(delta_hours)}h):"]
-        if top_topics:
-            parts.append(f"recent topics: {', '.join(top_topics)};")
         if open_loop:
             parts.append(f"last open loop: \"{open_loop}\";")
         if top_anchors:

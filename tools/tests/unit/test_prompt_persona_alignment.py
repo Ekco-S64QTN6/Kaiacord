@@ -97,6 +97,15 @@ def test_the_dossier_does_not_call_a_repair_message_s_words_topics(monkeypatch):
     assert "interests: varied" not in bs.get_relationship_summary("1", "starkind")
 
 
+def test_a_return_is_told_as_it_is_and_points_at_nothing():
+    """"Check open loops if relevant" was said at every return and nearly nobody had
+    one, so it sent her looking for something that was not there."""
+    from utils.infrastructure.system import bot_state as bsm
+    bs = bsm.BotState.__new__(bsm.BotState)
+    bs.relationships = {"1": {"last_seen": time.time() - 20.5 * 3600, "interaction_count": 600}}
+    assert bs.get_time_delta_hint("1", "starkind") == "[you last talked with starkind about 20 hours ago.]"
+
+
 def test_somebody_coming_back_is_not_met_with_the_same_two_memories(monkeypatch):
     """The two heaviest were shown every time, and a weight hardly moves: the same two,
     three months old, at each return."""

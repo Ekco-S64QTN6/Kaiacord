@@ -35,7 +35,7 @@ def test_a_person_who_posts_without_speaking_to_her_is_not_away(state, monkeypat
     state.mark_posted(7)
     assert _absence(state, monkeypatch) is None
     hint = state.get_time_delta_hint("7", "Tenno Henka")
-    assert "away" not in hint and "New session" in hint
+    assert "away" not in hint and "last talked with Tenno Henka about 8 days ago" in hint
     assert time.time() - state.last_seen_by_name()["Tenno Henka"] < 60
 
 
