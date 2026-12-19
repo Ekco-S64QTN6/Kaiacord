@@ -462,6 +462,36 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             self._update_continuity_sync, new_reflection, source_label
         )
 
+    #: News is dreamed on while it is news. Her archive is hundreds of briefs, and
+    #: one from the summer says nothing about what is on her mind.
+    NEWS_DREAM_DAYS = 14
+
+    def _recent_news(self, path: Path) -> bool:
+        stamp = re.search(r"(20\d{2})-?(\d{2})-?(\d{2})", path.name)
+        try:
+            day = (datetime(int(stamp[1]), int(stamp[2]), int(stamp[3])) if stamp
+                   else datetime.fromtimestamp(path.stat().st_mtime))
+        except (ValueError, OSError):
+            return False
+        return datetime.now() - day <= timedelta(days=self.NEWS_DREAM_DAYS)
+
+    def _draw_others(self, older_logs: List[Path], categorized: Dict[str, List[Path]], slots: int) -> List[tuple]:
+        """The night's other sources as (path, salience), one kind at a time: drawn
+        from one pile, the biggest folder takes nearly every slot."""
+        piles = [[(f, 0.6) for f in older_logs]]
+        for kind in ("books", "documents"):
+            piles.append([(f, 0.5) for f in categorized.get(kind, [])])
+        piles.append([(f, 0.5) for f in categorized.get("news", []) if self._recent_news(f)])
+        for pile in piles:
+            random.shuffle(pile)
+        random.shuffle(piles)
+        drawn: List[tuple] = []
+        while len(drawn) < slots and any(piles):
+            for pile in piles:
+                if pile and len(drawn) < slots:
+                    drawn.append(pile.pop())
+        return drawn
+
     async def nightly_dream_processing(self, persona_content: str):
         """Perform the nightly dream generation cycle"""
         log_info("Starting nightly dream processing...")
@@ -519,21 +549,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         if selected_recent:
             log_info(f"Dream triage: {len(selected_recent)} recent user logs selected based on emotional salience (out of {len(recent_logs)} available)")
         
-        # B. General Content Quota (Populate rest from books, news, docs, older logs)
-        other_files = []
-        for f in older_logs:
-            other_files.append((f, 0.6))  # medium-low salience for older logs
-            
-        for cat in ['books', 'news', 'documents']:
-            for f in categorized_files.get(cat, []):
-                other_files.append((f, 0.5))  # standard general salience
-            
-        remaining_slots = dreams_per_scan - len(sample_files_with_salience)
-        
-        if remaining_slots > 0 and other_files:
-            # Shuffle older files to ensure variety
-            random.shuffle(other_files)
-            sample_files_with_salience.extend(other_files[:remaining_slots])
+        # B. The rest from older logs, books, documents and the week's news, in turn.
+        sample_files_with_salience.extend(self._draw_others(
+            older_logs, categorized_files, dreams_per_scan - len(sample_files_with_salience)))
 
         # Shuffle again to mix types in processing order
         random.shuffle(sample_files_with_salience)
@@ -906,7 +924,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
 
             # Process identity shift (feeds into identity_stream)
             identity_shift = insights.get('identity_shift')
-            if identity_shift and isinstance(identity_shift, str):
+            if isinstance(identity_shift, str) and self.REPORTED_INSIGHT.match(identity_shift):
+                log_info(f"💤 Dream insight not kept: reads as a report ({identity_shift[:60]!r})")
+            elif identity_shift and isinstance(identity_shift, str):
                 await self._update_continuity(
                     new_reflection=identity_shift,
                     source_label=f"Dream Insight ({source_path})"

@@ -86,7 +86,9 @@ flowchart TD
   that passage, her day records what she looked up, and the thread closes until she wonders about it
   again.
 - **Dreams.** Between 03:00 and 05:00 she reads over the day, writes reflections, extracts
-  beliefs and updates a rolling identity journal. Two of the night's reflections are on the next
+  beliefs and updates a rolling identity journal. About half the night is on recent conversations;
+  the rest is drawn in turn from older ones, books, documents and the last fortnight's news, so the
+  largest folder doesn't decide what is on her mind. Two of the night's reflections are on the next
   passages of the one book she is reading, in order, about 5,000 words a night, so a novel takes two
   to three weeks; asked about it, she is told how far in she is and what last night's part left her
   with. The journal is read into every reply as her

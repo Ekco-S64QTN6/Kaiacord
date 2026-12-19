@@ -127,14 +127,14 @@ def test_a_dream_is_dated_by_its_name_not_by_when_it_was_last_rewritten(tmp_path
 
 
 def _night(tmp_path, monkeypatch, settings=None):
-    """One night's dreams over three news sources; returns (sources dreamed, engine)."""
+    """One night's dreams over three documents; returns (sources dreamed, engine)."""
     from utils.audio import voice_busy
     from utils.core import kaia_dream, kaia_reading
     seen = []
     monkeypatch.setattr(kaia_reading, "tonight", lambda *a, **k: [])
-    other = tmp_path / "kb" / "news" / "news_brief_20261201.md"
+    other = tmp_path / "kb" / "documents" / "AI - Something Else.md"
     other.parent.mkdir(parents=True)
-    other.write_text("news", encoding="utf-8")
+    other.write_text("a document", encoding="utf-8")
     values = {"dream_mode.dreams_per_scan": 3, **(settings or {})}
 
     engine = object.__new__(kaia_dream.DreamEngine)
@@ -146,10 +146,10 @@ def _night(tmp_path, monkeypatch, settings=None):
     engine._save_history = lambda: None
 
     async def scan(min_days):
-        return {"news": [other] * 3}
+        return {"documents": [other] * 3}
 
     async def snippet(path):
-        return "a news snippet"
+        return "a document snippet"
 
     async def reflect(display, snip, persona, source_type="document", consolidation_phase="rem"):
         seen.append((display, source_type, snip))
@@ -197,5 +197,5 @@ def test_the_nights_dreams_give_one_place_to_what_she_wonders_about(wondering, h
 def test_the_owner_can_turn_it_off(wondering, her_day, tmp_path, monkeypatch):
     recorded, closed = her_day
     seen, _ = _night(tmp_path, monkeypatch, {"dream_mode.follow_curiosity": False})
-    assert [s[1] for s in seen] == ["news"] * 3
+    assert [s[1] for s in seen] == ["document"] * 3
     assert closed == [] and [k for k, _ in recorded] == ["dream"] * 3

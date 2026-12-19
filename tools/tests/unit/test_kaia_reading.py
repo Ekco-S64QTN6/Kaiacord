@@ -131,9 +131,9 @@ def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
     from utils.audio import voice_busy
     books, recorded, state = shelf
     _book(books, "Neuromancer by William Gibson", 80)
-    other = tmp_path / "kb" / "news" / "news_brief_20261201.md"
+    other = tmp_path / "kb" / "documents" / "AI - Something Else.md"
     other.parent.mkdir(parents=True)
-    other.write_text("news", encoding="utf-8")
+    other.write_text("a document", encoding="utf-8")
 
     engine = object.__new__(kaia_dream.DreamEngine)
     engine.kb_dir = tmp_path / "kb"
@@ -144,10 +144,10 @@ def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
     seen = []
 
     async def scan(min_days):
-        return {"news": [other] * 3}
+        return {"documents": [other] * 3}
 
     async def snippet(path):
-        return "a news snippet"
+        return "a document snippet"
 
     async def reflect(display, snip, persona, source_type="document", consolidation_phase="rem"):
         seen.append((display, source_type))
