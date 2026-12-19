@@ -157,3 +157,32 @@ def test_someone_is_called_what_their_messages_call_them(tmp_path, monkeypatch, 
     told = {"theme": "the cabin roof", "text": f"{called} told me they finished the cabin roof.",
             "quote": "i finally finished the cabin roof today", "names": [called]}
     assert ep.check(told, turns, set())
+
+
+def test_a_long_day_is_read_in_parts_and_its_start_is_not_lost(tmp_path, monkeypatch):
+    from datetime import datetime
+    now = datetime(2026, 12, 3, 23, 0).timestamp()
+    day = tmp_path / "Starkind_123456789012345678"
+    day.mkdir()
+    lines = [("Starkind" if n % 2 == 0 else "Kaia", f"line number {n} of the talk") for n in range(158)]
+    lines[0] = ("Starkind", "i finally finished the cabin roof today")
+    (day / "interactions_20261203.md").write_text("".join(
+        f"[{datetime.fromtimestamp(now - 9000 + n * 50):%Y-%m-%d %H:%M:%S}] {who}: {text}\n"
+        for n, (who, text) in enumerate(lines)), encoding="utf-8")
+    monkeypatch.setattr(ep, "LOGS", tmp_path)
+    asked, kept = [], []
+
+    async def ask(_ctx, prompt):
+        asked.append(prompt)
+        if len(asked) == 2:
+            raise ValueError("one part fails by itself")
+        return [{"theme": "the cabin roof", "text": "Starkind told me they finished the cabin roof.",
+                 "quote": "i finally finished the cabin roof today", "names": ["Starkind"]}] if "cabin roof" in prompt else []
+    monkeypatch.setattr(ep, "_ask", ask)
+    monkeypatch.setattr(ep, "keep", lambda uid, name, episode, at: kept.append((name, at)) or "id")
+    assert asyncio.run(ep.nightly(None, now=now)) == 1
+    assert kept == [("Starkind", now - 9000)]
+    assert len(asked) == 3 and all(sum(f"line number {n} of" in p for p in asked) == 1 for n in range(1, 158))
+    assert ep.parts([]) == [] and ep.parts(list(range(60))) == [list(range(60))]
+    assert [len(p) for p in ep.parts(list(range(61)))] == [31, 30]
+    assert ep.parts(list(range(500)))[0][0] == 260                  # the latest four runs

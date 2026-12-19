@@ -35,6 +35,7 @@ MAX_PEOPLE = 6
 PER_PERSON = 3
 MIN_THEIR_TURNS = 3
 MAX_PROMPT_LINES = 60
+MAX_PARTS = 4
 _FOLDER = re.compile(r"^(?P<name>.+)_(?P<id>\d{15,20})$")
 _TURN = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ([^:\n]{1,64}): (.+)$")
 _NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
@@ -115,13 +116,22 @@ def as_written(text: str, turns: list) -> str:
     return _SHOUTED.sub(put, text)
 
 
+def parts(turns: list) -> list:
+    """A day's turns in even runs of at most MAX_PROMPT_LINES, oldest first, each
+    asked about by itself: a long talk shown only its end lost everything before
+    it. A day past MAX_PARTS runs keeps its latest ones."""
+    turns = turns[-MAX_PROMPT_LINES * MAX_PARTS:]
+    size = -(-len(turns) // max(1, -(-len(turns) // MAX_PROMPT_LINES))) or 1
+    return [turns[i:i + size] for i in range(0, len(turns), size)]
+
+
 def prompt_for(name: str, turns: list) -> str:
     try:
         from utils.core import pronouns
         people_line = pronouns.line({name})
     except Exception:
         people_line = f"Refer to {name} by name, or as they/them."
-    shown = "\n".join(f"{who}: {text[:400]}" for _, who, text in turns[-MAX_PROMPT_LINES:])
+    shown = "\n".join(f"{who}: {text[:400]}" for _, who, text in turns)
     return (
         f"These are today's messages between you (Kaia) and {name}, in order.\n\n"
         f"{shown}\n\n"
@@ -219,21 +229,22 @@ async def nightly(ctx, now: Optional[float] = None) -> int:
         return 0
     kept_total = 0
     for uid, name, turns in people:
-        try:
-            proposed = await _ask(ctx, prompt_for(name, turns))
-        except Exception as e:
-            log_warning(f"Episodes for {name} failed: {type(e).__name__}: {e}")
-            continue
-        kept = 0
-        for raw in proposed[:PER_PERSON]:
-            ep = check(raw, turns, known)
-            if ep is None:
+        kept = offered = 0
+        for part in parts(turns):
+            try:
+                proposed = (await _ask(ctx, prompt_for(name, part)))[:PER_PERSON]
+            except Exception as e:
+                log_warning(f"Episodes for {name} failed: {type(e).__name__}: {e}")
                 continue
-            last = max((ts for ts, who, t in turns if _flat(ep["quote"]) in _flat(f"{who}: {t}")),
-                       default=turns[-1][0])
-            if await asyncio.to_thread(keep, uid, name, ep, last):
-                kept += 1
+            offered += len(proposed)
+            for raw in proposed:
+                ep = check(raw, turns, known)
+                if ep is None:
+                    continue
+                last = max((ts for ts, who, t in turns if _flat(ep["quote"]) in _flat(f"{who}: {t}")),
+                           default=part[-1][0])
+                if await asyncio.to_thread(keep, uid, name, ep, last):
+                    kept += 1
         kept_total += kept
-        offered = len(proposed[:PER_PERSON])
         log_info(f"📌 Episodes for {name}: {kept} kept, {offered - kept} dropped by the fact check")
     return kept_total
