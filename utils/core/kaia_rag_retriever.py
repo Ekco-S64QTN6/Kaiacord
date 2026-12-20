@@ -243,15 +243,19 @@ class HybridRetriever:
         self.bm25 = bm25_retriever
         self.multiplier = multiplier
 
-    async def retrieve(self, query: str, top_k: int = 5, alpha: float = 0.5, query_bundle=None):
-        """Hybrid retrieval using RRF and efficient top-k selection."""
-        bundle = query_bundle if query_bundle else query
+    async def retrieve(self, query: str, top_k: int = 5, alpha: float = 0.5, embedded=None):
+        """Hybrid retrieval using RRF and efficient top-k selection. `embedded`,
+        awaited, gives the query with its embedding; without it the index makes one."""
+        async def by_meaning():
+            nearest = self.vector_index.as_retriever(similarity_top_k=top_k*2)
+            return await nearest.aretrieve(await embedded if embedded is not None else query)
 
-        # 1. Vector retrieval
-        vector_nodes = await self.vector_index.as_retriever(similarity_top_k=top_k*2).aretrieve(bundle)
-
-        # 2. BM25 retrieval (offloaded to thread)
-        bm25_results = await asyncio.to_thread(self.bm25.retrieve, query, top_k=top_k*2)
+        # 1 and 2. Vector and BM25 retrieval, the second in a thread while the
+        # first waits for the query's embedding.
+        vector_nodes, bm25_results = await asyncio.gather(
+            by_meaning(),
+            asyncio.to_thread(self.bm25.retrieve, query, top_k=top_k*2),
+        )
 
         # 3. Reciprocal Rank Fusion
         combined_scores = {}

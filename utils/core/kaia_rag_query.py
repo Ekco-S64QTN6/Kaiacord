@@ -293,6 +293,8 @@ _FILENAME_NOISE = _QUERY_STOPS | _FNAME_STOPS | {
 class RAGQueryMixin:
     """Mixin class providing retrieval and query methods for KaiaRAG."""
 
+    embed_model: Any    # set by KaiaRAG
+
     #: One llama_index index per type; built by KaiaRAG.
     indices: Dict[str, Any]
 
@@ -813,17 +815,35 @@ class RAGQueryMixin:
             await self.bm25_for(itype)
         log_success("BM25 built for every index.")
 
-    async def _execute_hybrid_retrieval(self, itype: str, query: str, retrieve_count: int, _retry_count: int = 0):
-        """Perform hybrid (Vector + BM25) retrieval for a specific index type."""
+    def _embed_once(self):
+        """`await bundle(text)`: the text with its embedding, for every index one
+        search reads. Ollama embeds one text at a time, so each index asking for
+        the same one made the reply wait for it again: a second on a long page."""
+        from llama_index.core.schema import QueryBundle
+        under_way: dict = {}
+
+        async def bundle(text: str):
+            if text not in under_way:
+                under_way[text] = asyncio.ensure_future(self.embed_model.aget_query_embedding(text))
+            return QueryBundle(text, embedding=await under_way[text])
+        return bundle
+
+    async def _execute_hybrid_retrieval(self, itype: str, query: str, retrieve_count: int, _retry_count: int = 0,
+                                        bundle=None):
+        """Perform hybrid (Vector + BM25) retrieval for a specific index type.
+        `bundle` is the search's `_embed_once`; without it the index embeds the query."""
+        async def embedded():
+            return await bundle(query) if bundle else query
+
         try:
             bm25_retriever = await self.bm25_for(itype)
             if bm25_retriever:
                 from utils.infrastructure.system.yaml_config import config
                 hybrid = HybridRetriever(self.indices[itype], bm25_retriever, multiplier=config.rag_base_score_multiplier)
-                return await hybrid.retrieve(query, top_k=retrieve_count)
+                return await hybrid.retrieve(query, top_k=retrieve_count, embedded=embedded())
             else:
                 retriever = self.indices[itype].as_retriever(similarity_top_k=retrieve_count)
-                vector_results = await retriever.aretrieve(query)
+                vector_results = await retriever.aretrieve(await embedded())
                 return [
                     NodeWithScore(
                         node=copy_node_with_retrieval_method(res.node, "vector"),
@@ -879,19 +899,21 @@ class RAGQueryMixin:
                             from utils.infrastructure.monitoring.async_task_registry import task_registry
                             task_registry.register(f"rag_repair_persist_{itype}", repair_task)
                         
-                        return await self._execute_hybrid_retrieval(itype, query, retrieve_count, _retry_count + 1)
+                        return await self._execute_hybrid_retrieval(itype, query, retrieve_count, _retry_count + 1, bundle)
                     except Exception as repair_err:
                         log_error(f"Failed to repair {itype} index: {repair_err}")
             
             log_error(f"Retrieval failed for {itype}: {type(e).__name__}: {e}")
             return []
 
-    async def _person_candidates(self, itype: str, query: str, ids: Set[str], count: int = OWN_LOG_POOL) -> list:
+    async def _person_candidates(self, itype: str, query: str, ids: Set[str], count: int = OWN_LOG_POOL,
+                                 bundle=None) -> list:
         """One person's chunks nearest the question. The ordinary pool is the nearest
         of everyone's, and one person's lines rarely reach it."""
         from llama_index.core.vector_stores.types import FilterOperator, MetadataFilter, MetadataFilters
         own = MetadataFilters(filters=[MetadataFilter(key="user_id", value=sorted(ids), operator=FilterOperator.IN)])
-        found = await self.indices[itype].as_retriever(similarity_top_k=count, filters=own).aretrieve(query)
+        found = await self.indices[itype].as_retriever(similarity_top_k=count, filters=own).aretrieve(
+            await bundle(query) if bundle else query)
         return [NodeWithScore(node=copy_node_with_retrieval_method(r.node, "vector"), score=r.score) for r in found]
 
     async def _refresh_known_user_folders(self) -> None:
@@ -1498,13 +1520,14 @@ class RAGQueryMixin:
             counts = {itype: (max(retrieve_count, NEWS_CANDIDATE_POOL)
                               if include_news and itype == 'knowledge' else retrieve_count)
                       for itype in target_itypes}
+            bundle = self._embed_once()
             tasks = [self._execute_hybrid_retrieval(itype, topic_query if itype == 'knowledge' else enriched_query,
-                                                    counts[itype])
+                                                    counts[itype], bundle=bundle)
                      for itype in target_itypes if itype in self.indices]
             if routing["own_life"] and 'logs' in self.indices:
-                tasks.append(self._person_candidates('logs', query, relevant_ids))
+                tasks.append(self._person_candidates('logs', query, relevant_ids, bundle=bundle))
             if routing["about_person"]:
-                tasks += [self._person_candidates(itype, query, others)
+                tasks += [self._person_candidates(itype, query, others, bundle=bundle)
                           for itype in ('logs', 'user_profiles') if itype in self.indices]
             all_results_raw = await asyncio.gather(*tasks, return_exceptions=True)
             all_node_results = []

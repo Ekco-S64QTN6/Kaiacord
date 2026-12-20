@@ -63,6 +63,7 @@ flowchart TD
   sharing two words with a title is not a request for it.
 - **Hybrid search** (`HybridRetriever`): vector similarity and BM25 per index, merged by
   Reciprocal Rank Fusion (k = 60).
+- **A text is embedded once per search** (`_embed_once`) and shared by every index the search reads.
 - **The keyword half looks only at documents that hold the word** (`SparseBM25`), with the same
   scores as `rank_bm25`: a linked page is a query of thousands of words.
 - **Scoring**: per-type boosts, recency decay (a half-life per type: chat logs 90 days, news 30,

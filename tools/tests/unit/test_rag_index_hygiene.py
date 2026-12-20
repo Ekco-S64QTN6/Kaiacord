@@ -1256,3 +1256,71 @@ def test_the_keyword_index_keeps_no_second_copy_of_the_corpus():
     found = SimpleBM25Retriever([TextNode(text=x) for x in texts])
     assert found.retrieve("dead sky")[0][0].text == texts[0]
     assert isinstance(found.bm25, SparseBM25) and not found.bm25.doc_freqs and not hasattr(found, "_tokenized_docs")
+
+
+class _CountingEmbedding(MockEmbedding):
+    """Counts what reaches the embedder."""
+    asked: list = []
+
+    async def _aget_query_embedding(self, query):
+        self.asked.append(query)
+        await asyncio.sleep(0)
+        return [0.5] * self.embed_dim
+
+
+def test_one_search_embeds_a_text_once_for_every_index(indexer, monkeypatch):
+    """Two indexes and one person's lines, all searched with the same words: one
+    embedding, and the same results as when each index makes its own."""
+    ix, kb = indexer
+    model = _CountingEmbedding(embed_dim=8, asked=[])
+    monkeypatch.setattr(Settings, "_embed_model", model)
+
+    class Search(RAGQueryMixin):
+        def __init__(self):
+            self.indices, self.bm25_cache, self._data_lock = ix.indices, {}, threading.RLock()
+            self.embed_model = model
+
+    for itype in ("knowledge", "logs"):
+        ix.indices[itype] = VectorStoreIndex([], embed_model=model)
+        for n in range(4):
+            node = TextNode(text=f"tidal locking, note {n} of {itype}", metadata={"user_id": "7"})
+            ix.indices[itype].insert_nodes([node])
+    text = "what is tidal locking"
+
+    async def search(bundle):
+        rag = Search()
+        found = await asyncio.gather(
+            rag._execute_hybrid_retrieval("knowledge", text, 3, bundle=bundle),
+            rag._execute_hybrid_retrieval("logs", text, 3, bundle=bundle),
+            rag._person_candidates("logs", text, {"7"}, 3, bundle=bundle))
+        return [[(n.node.node_id, round(n.score, 6)) for n in part] for part in found]
+
+    apart = asyncio.run(search(None))
+    assert model.asked == [text] * 3 and all(apart)
+    model.asked.clear()
+    assert asyncio.run(search(Search()._embed_once())) == apart
+    assert model.asked == [text], "each index asked for its own again"
+
+
+def test_an_embedder_that_fails_fails_each_index_and_raises_nothing(indexer):
+    ix, kb = indexer
+
+    class Broken:
+        async def aget_query_embedding(self, text):
+            raise ConnectionError("ollama is away")
+
+    class Search(RAGQueryMixin):
+        def __init__(self):
+            self.indices, self.bm25_cache, self._data_lock = ix.indices, {}, threading.RLock()
+            self.embed_model = Broken()
+
+    for itype in ("knowledge", "logs"):
+        _add(ix, itype, kb / f"{itype}.md")
+
+    async def search():
+        rag = Search()
+        bundle = rag._embed_once()
+        return await asyncio.gather(*(rag._execute_hybrid_retrieval(i, "tidal locking", 3, bundle=bundle)
+                                      for i in ("knowledge", "logs")))
+
+    assert asyncio.run(search()) == [[], []]
