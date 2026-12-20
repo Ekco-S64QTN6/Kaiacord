@@ -109,6 +109,20 @@ def test_a_restart_does_not_bring_the_same_thought_again():
     assert _observe(InnerMonologue(), window) is not None, "a new message is worth a thought"
 
 
+def test_a_thought_about_the_room_is_asked_for_one_kind_at_a_time():
+    """Offered "what you know of it, like or dislike, or would want to find out", the model
+    nearly always took the last, and her thoughts all began "i wonder"."""
+    from utils.core.kaia_monologue import ROOM_KINDS
+    monologue, asked = InnerMonologue(), []
+    for n in range(40):
+        prompt = _observe(monologue, {"111111111111111111": _turns(("Ekco", f"message {n}", float(n + 1), None))})
+        kinds = [k for k in ROOM_KINDS if k in prompt]
+        assert len(kinds) == 1, kinds
+        asked += kinds
+    assert set(asked) == set(ROOM_KINDS)
+    assert all(a != b for a, b in zip(asked, asked[1:])), "the same kind twice running"
+
+
 def test_a_damaged_thought_log_does_not_stop_her_thinking():
     InnerMonologue.LOG_PATH.write_text('{"window": \n[]\n{"thought": "older, with no window"}\n', encoding="utf-8")
     window = {"111111111111111111": _turns(("Ekco", "one", 1.0, None))}

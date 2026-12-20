@@ -32,6 +32,17 @@ from utils.infrastructure.logging.kaia_logger import log_debug, log_info
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 
+#: What a thought about the room can be; a prompt asks for one of them. Offered together,
+#: the model took the last nearly every time, and most thoughts were "i wonder…". One thing
+#: she would do with it was tried too: it gave her a backyard.
+ROOM_KINDS = (
+    "what you like or can't stand about it, and the reason",
+    "what you hold to be true of it, said outright, that somebody could argue with; of the thing, "
+    "never of a person here",
+    "what you would most want to find out about it",
+)
+
+
 @dataclass
 class Thought:
     """A single inner monologue entry."""
@@ -55,6 +66,7 @@ class InnerMonologue:
     def __init__(self):
         self._buffer: deque[Thought] = deque(maxlen=5)
         self._last_generated: float = 0.0
+        self._last_kind: str = ""
         # sha256 of the window last thought about; see generate_thought.
         self._last_window_fingerprint: str = ""
 
@@ -167,11 +179,11 @@ class InnerMonologue:
             pronouns_line = pronouns.line({t.split(":", 1)[0] for t in window if ":" in t})
         except Exception:
             pronouns_line = "Anyone you mention: they/them unless you know otherwise — or just use their name."
+        kind = self._room_kind()
         prompt = (
             "You are Kaia, reading along in your Discord server. Pick the one thing in it that "
-            "interests you most and think ONE brief thought about that thing: what you know of "
-            "it, like or dislike about it, or would want to find out. This is your private inner "
-            "monologue, not a message to send.\n\n"
+            f"interests you most and think ONE brief thought about that thing: {kind}. This is "
+            "your private inner monologue, not a message to send.\n\n"
             f"Recent activity:\n{context_block}\n\n"
             + (f"{unsettled}\n\n" if unsettled else "") +
             "Rules:\n"
@@ -194,6 +206,7 @@ class InnerMonologue:
             # Marked as thought about only once there is a thought. Set before
             # the call, a timeout meant the same conversation was never tried again.
             self._last_window_fingerprint = fingerprint
+            self._last_kind = kind
         # Delivery is the task's job, not this module's: the text is returned
         # and the monologue task airs it in #kaia-opolis.
         return kept
@@ -202,6 +215,11 @@ class InnerMonologue:
     def _one_in(n: int) -> bool:
         import secrets
         return secrets.randbelow(n) == 0
+
+    def _room_kind(self) -> str:
+        """The kind of thought to ask for: never the last one again."""
+        import secrets
+        return secrets.choice([k for k in ROOM_KINDS if k != self._last_kind])
 
     def _window_in_log(self) -> str:
         """The fingerprint of the conversation her last thought about the room was on, or ""."""
