@@ -5,6 +5,7 @@ The roadmap's success table marked *Desire & Initiative* as partial —
 timer elapsed rather than when Kaia wanted something. These tests pin the
 dynamics that make it needs-driven.
 """
+import json
 import time
 
 import pytest
@@ -119,6 +120,38 @@ def test_creation_discharges_only_the_creative_need(engine):
     after = engine.current()
     assert after["creative"] < before["creative"]
     assert after["intellectual"] >= before["intellectual"] - 1e-9
+
+
+def test_making_things_every_day_leaves_the_creative_need_room_to_move(engine):
+    """A dream a night and a quip every few hours is an ordinary day for her.
+    The need stays low on it, and is still somewhere above nothing."""
+    seen = []
+    for hour in range(24 * 10):
+        _age(engine, 1)
+        if hour % 24 == 3:
+            engine.observe_creation()
+        elif hour % 24 in (9, 12, 15, 18, 21):
+            engine.satisfy("creative", 0.25)
+        seen.append(engine.current()["creative"])
+    week = sorted(seen[72:])
+    assert week[len(week) // 2] > 0.15, "pinned at the floor"
+    assert week[-1] - week[0] > 0.15, "does not move"
+    assert week[-1] < 0.7, "she is making things; it should not press"
+
+
+def test_needs_now_brings_the_saved_file_up_to_the_moment(engine):
+    from utils.core.kaia_desires import needs_now
+
+    for _ in range(20):
+        engine.observe_exchange(grounded=True, length=900)
+    with open(engine.path, encoding="utf-8") as fh:
+        text = fh.read()
+    saved = json.loads(text)
+    later = needs_now(saved, now=saved["last_updated"] + 4 * 3600)
+    assert later["social"] == pytest.approx(saved["social"] + 0.5, abs=0.01)
+    assert later["rest"] == pytest.approx(saved["rest"] - 4 / 6, abs=0.01)
+    with open(engine.path, encoding="utf-8") as fh:
+        assert fh.read() == text, "reading them must not write"
 
 
 # ── Influence on behaviour ───────────────────────────────────────────

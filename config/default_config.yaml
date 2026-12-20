@@ -494,10 +494,8 @@ desires:
   # Mean need pressure required to speak first, 0.0-1.0. Lower means she
   # initiates more often.
   #
-  # Note the achievable range is narrow: `observe_exchange` discharges the
-  # intellectual need by 0.35 on any reply over 400 characters and it re-accrues
-  # over 14 hours, so on an active server the three-need mean tops out around
-  # 0.16. A threshold above that silences her entirely.
+  # Keep it low: on an active server her needs are met all day and her
+  # tiredness is taken off their mean, so a high threshold silences her.
   initiate_threshold: 0.12
 
 mood:

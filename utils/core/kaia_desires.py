@@ -14,9 +14,14 @@ This supplies that. Four needs rise while unmet and fall when satisfied:
     rest          accumulated fatigue; raised by activity, recovered by
                   silence — the one need that is met by doing nothing
 
-A need at 0.0 is fully satisfied, at 1.0 it is pressing. Pressure is the mean
-of the three outward needs minus rest, and the proactive loop uses it to
-decide whether to initiate at all and which source to favour.
+A need at 0.0 is fully satisfied, at 1.0 it is pressing. What meets a need
+meets a share of what is left of it, so frequent small events keep a need low
+without holding it at zero. Pressure is the mean of the three outward needs
+minus rest, and the proactive loop uses it to decide whether to initiate at
+all and which source to favour.
+
+The file holds the needs as of the last event. Anything that shows them reads
+`needs_now`, which brings them up to the moment.
 
 State lives in memory/desires.json. Nothing here talks to the model, touches
 the network, or blocks: it is arithmetic over timestamps.
@@ -43,7 +48,9 @@ RISE_HOURS = {
     "rest": 6.0,
 }
 
-# How much a single satisfying event discharges a need.
+# The share of a need that one satisfying event meets. Taken as a fixed amount,
+# the things she makes in a day outran what the creative need gains in one, and
+# it never left zero.
 SATISFACTION = {
     "social": 0.30,
     "intellectual": 0.35,
@@ -66,17 +73,45 @@ class DesireVector:
         return {n: round(getattr(self, n), 4) for n in NEEDS}
 
 
+def accrue(state: DesireVector, now: float) -> None:
+    """Bring `state` up to `now`: unmet needs rise, fatigue clears.
+
+    Linear in elapsed/rise_hours rather than exponential: a need that has
+    gone unmet for three times its rise window should be unambiguously
+    pressing, not asymptotically approaching it.
+    """
+    elapsed_h = max(0.0, (now - state.last_updated) / 3600.0)
+    if elapsed_h <= 0:
+        return
+    for need in ("social", "intellectual", "creative"):
+        rise = elapsed_h / RISE_HOURS[need]
+        setattr(state, need, min(1.0, getattr(state, need) + rise))
+
+    # `rest` is accumulated fatigue, not an appetite: it is raised by being
+    # active (see satisfy()) and *recovers* while nothing is happening.
+    # Accruing it with elapsed time like the others meant twelve hours of
+    # silence left her simultaneously starved of contact and too tired to
+    # seek it, which suppressed initiative exactly when it should have
+    # risen.
+    state.rest = max(0.0, state.rest - elapsed_h / RISE_HOURS["rest"])
+    state.last_updated = now
+
+
+def needs_now(saved: dict, now: float | None = None) -> dict:
+    """The needs at this moment, from what `desires.json` holds. Writes nothing."""
+    state = DesireVector(**{k: float(saved[k]) for k in saved if k in DesireVector.__annotations__})
+    accrue(state, time.time() if now is None else now)
+    return state.as_dict()
+
+
 class DesireEngine:
     """Tracks what Kaia is currently short of."""
 
     #: Below this, she has nothing pressing enough to interrupt anyone with.
     #
     # The gate shapes *when* and *what kind of* contact she seeks; it is not
-    # meant to prevent contact, and the achievable range is narrow enough that a
-    # high threshold does exactly that. `observe_exchange` discharges
-    # `intellectual` by 0.35 on any reply over 400 characters and it re-accrues
-    # over 14 hours, so on an active server it sits pinned at 0.0 and drags the
-    # three-need mean with it — a measured ceiling around 0.16.
+    # meant to prevent contact, and a high threshold does exactly that: on an
+    # active server the needs are met all day, and rest is taken off their mean.
     #
     # The rest of the engine earns its keep either way: `source_multiplier`
     # picks which source she reaches for, and `get_prompt_injection` colours the
@@ -122,37 +157,17 @@ class DesireEngine:
 
     # ── Dynamics ────────────────────────────────────────────────────
     def _accrue(self, now: float | None = None) -> None:
-        """Let unmet needs rise with elapsed time.
-
-        Linear in elapsed/rise_hours rather than exponential: a need that has
-        gone unmet for three times its rise window should be unambiguously
-        pressing, not asymptotically approaching it.
-        """
-        now = now if now is not None else time.time()
-        elapsed_h = max(0.0, (now - self.state.last_updated) / 3600.0)
-        if elapsed_h <= 0:
-            return
-        for need in ("social", "intellectual", "creative"):
-            rise = elapsed_h / RISE_HOURS[need]
-            setattr(self.state, need, min(1.0, getattr(self.state, need) + rise))
-
-        # `rest` is accumulated fatigue, not an appetite: it is raised by being
-        # active (see satisfy()) and *recovers* while nothing is happening.
-        # Accruing it with elapsed time like the others meant twelve hours of
-        # silence left her simultaneously starved of contact and too tired to
-        # seek it, which suppressed initiative exactly when it should have
-        # risen.
-        recovery = elapsed_h / RISE_HOURS["rest"]
-        self.state.rest = max(0.0, self.state.rest - recovery)
-        self.state.last_updated = now
+        """Let unmet needs rise with elapsed time."""
+        accrue(self.state, time.time() if now is None else now)
 
     def satisfy(self, need: str, amount: float | None = None) -> None:
-        """Discharge a need after an event that met it."""
+        """Discharge a need after an event that met it, by a share of what is left."""
         if need not in NEEDS:
             return
         self._accrue()
         amount = SATISFACTION[need] if amount is None else amount
-        setattr(self.state, need, max(0.0, getattr(self.state, need) - amount))
+        left = getattr(self.state, need)
+        setattr(self.state, need, max(0.0, left - left * amount))
         # Being social costs rest; resting costs nothing else.
         if need in ("social", "creative"):
             self.state.rest = min(1.0, self.state.rest + amount * 0.4)
