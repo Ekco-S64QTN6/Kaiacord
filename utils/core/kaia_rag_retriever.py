@@ -15,9 +15,12 @@ import re
 import asyncio
 import heapq
 import threading
+from array import array
+from collections import Counter
 from functools import wraps
 from typing import List
 
+import numpy as np
 from rank_bm25 import BM25Okapi
 from llama_index.core.schema import NodeWithScore
 
@@ -76,6 +79,53 @@ def sanitize_log_content(text: str, users_words: bool = False) -> str:
     return clean.strip()
 
 
+class SparseBM25(BM25Okapi):
+    """`BM25Okapi`, scored from the documents that hold each word.
+
+    The library looks every word of the query up in every document, repeats
+    included: a linked page took seconds. The scores are the same to the last
+    bit: a document without the word only ever had 0 added. `doc_freqs` stays
+    empty; the lists below hold the same counts."""
+
+    def _initialize(self, corpus):
+        held: dict = {}                     # word -> (documents holding it, how often each does)
+        for n, document in enumerate(corpus):
+            self.doc_len.append(len(document))
+            for word, count in Counter(document).items():
+                if word not in held:
+                    held[word] = (array("i"), array("i"))
+                held[word][0].append(n)
+                held[word][1].append(count)
+        self.corpus_size = len(self.doc_len)
+        self.avgdl = sum(self.doc_len) / self.corpus_size
+        self._slot = {word: n for n, word in enumerate(held)}
+        self._starts = np.cumsum([0] + [len(docs) for docs, _ in held.values()])
+        docs_of, counts_of = array("i"), array("i")
+        for docs, counts in held.values():
+            docs_of.extend(docs)
+            counts_of.extend(counts)
+        self._docs, self._counts = np.array(docs_of, dtype=np.int32), np.array(counts_of, dtype=np.int32)
+        return {word: len(docs) for word, (docs, _) in held.items()}
+
+    def get_scores(self, query):
+        score = np.zeros(self.corpus_size)
+        length = self.k1 * (1 - self.b + self.b * np.array(self.doc_len) / self.avgdl)
+        gains: dict = {}
+        for word in query:                  # in order and with repeats, as the library adds them
+            if word not in gains:
+                slot = self._slot.get(word)
+                if slot is None:
+                    gains[word] = None
+                else:
+                    span = slice(self._starts[slot], self._starts[slot + 1])
+                    docs, count = self._docs[span], self._counts[span].astype(np.int64)
+                    gains[word] = docs, self.idf[word] * (count * (self.k1 + 1) / (count + length[docs]))
+            if gains[word] is not None:
+                docs, gain = gains[word]
+                score[docs] += gain
+        return score
+
+
 class SimpleBM25Retriever:
     """BM25 retriever with async initialization and lazy tokenization."""
     
@@ -90,7 +140,6 @@ class SimpleBM25Retriever:
     def __init__(self, nodes: List[NodeWithScore]):
         self.nodes = nodes
         self.bm25 = None
-        self._tokenized_docs = None
         self._lock = threading.Lock()
 
     async def initialize_async(self):
@@ -100,10 +149,9 @@ class SimpleBM25Retriever:
         def _build_bm25():
             # Process in thread to avoid blocking event loop
             tokenized = [self._tokenize_node(node) for node in self.nodes]
-            bm25 = BM25Okapi(tokenized) if tokenized else None
-            return tokenized, bm25
+            return SparseBM25(tokenized) if tokenized else None
 
-        self._tokenized_docs, self.bm25 = await asyncio.to_thread(_build_bm25)
+        self.bm25 = await asyncio.to_thread(_build_bm25)
         # We KEEP self.nodes because we need to return them in retrieve()
         # but we no longer need to perform the heavy tokenization in the main thread.
         log_debug(f"BM25 initialized in background with {len(self.nodes)} nodes.")
@@ -128,8 +176,7 @@ class SimpleBM25Retriever:
             with self._lock:
                 if self.bm25 is None:
                     tokenized = [self._tokenize_node(node) for node in self.nodes]
-                    self._tokenized_docs = tokenized
-                    self.bm25 = BM25Okapi(tokenized) if tokenized else None
+                    self.bm25 = SparseBM25(tokenized) if tokenized else None
 
         if not self.bm25 or self.nodes is None:
             return []

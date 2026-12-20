@@ -63,6 +63,8 @@ flowchart TD
   sharing two words with a title is not a request for it.
 - **Hybrid search** (`HybridRetriever`): vector similarity and BM25 per index, merged by
   Reciprocal Rank Fusion (k = 60).
+- **The keyword half looks only at documents that hold the word** (`SparseBM25`), with the same
+  scores as `rank_bm25`: a linked page is a query of thousands of words.
 - **Scoring**: per-type boosts, recency decay (a half-life per type: chat logs 90 days, news 30,
   dreams 180; knowledge does not age; `performance.rag_recency_half_life_days` and
   `rag_recency_half_life_by_type` override them), and penalties for audit-flagged nodes.

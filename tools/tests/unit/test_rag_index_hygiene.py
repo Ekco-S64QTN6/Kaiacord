@@ -1230,3 +1230,29 @@ def test_stale_manifest_snapshot_serializes_with_a_concurrent_writer():
     assert errors == []
     assert snapshot_result == [{"stale-before"}]
     assert query.indexed_files["/kb/second.md"]["stale_nodes"] == ["stale-after"]
+
+
+def test_keyword_scores_are_the_librarys_to_the_last_bit():
+    """A linked page is a query of thousands of words; only how they are looked up may differ."""
+    import random
+    import numpy as np
+    from rank_bm25 import BM25Okapi
+    from utils.core.kaia_rag_retriever import SparseBM25
+    rng = random.Random(4)
+    words = [f"w{n}" for n in range(120)]
+    common_first = [1 / (n + 1) for n in range(120)]        # "w0" is in most documents: the negative-weight floor
+    docs = [rng.choices(words, common_first, k=rng.randint(1, 60)) for _ in range(300)] + [[]]
+    library, ours = BM25Okapi(docs), SparseBM25(docs)
+    assert library.idf == ours.idf and library.avgdl == ours.avgdl
+    for size in (0, 1, 5, 900):
+        query = rng.choices(words + ["nowhere"], k=size)    # repeats, and a word no document holds
+        assert np.array_equal(library.get_scores(query), ours.get_scores(query))
+
+
+def test_the_keyword_index_keeps_no_second_copy_of_the_corpus():
+    from llama_index.core.schema import TextNode
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever, SparseBM25
+    texts = ["neuromancer opens under a dead sky", "gardens in the north", "rain on the harbour wall"]
+    found = SimpleBM25Retriever([TextNode(text=x) for x in texts])
+    assert found.retrieve("dead sky")[0][0].text == texts[0]
+    assert isinstance(found.bm25, SparseBM25) and not found.bm25.doc_freqs and not hasattr(found, "_tokenized_docs")
