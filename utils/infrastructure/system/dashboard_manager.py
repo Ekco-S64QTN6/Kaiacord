@@ -212,6 +212,20 @@ def _run_bot_in_thread(shared_stats, stats_tracker, stats_poller, stop_event,
         
         if not loop.is_closed(): loop.close()
 
+def _runs_the_bot(cmdline) -> bool:
+    """Whether this Python process runs Kaiacord.py as its script. A tool that was
+    handed the file to read (a linter, a test run) is not another instance."""
+    args = iter((cmdline or [])[1:])
+    for arg in args:
+        if arg in ("-m", "-c"):
+            return False
+        if arg in ("-X", "-W"):
+            next(args, None)
+        elif not arg.startswith("-"):
+            return arg.rpartition("/")[2] == "Kaiacord.py"
+    return False
+
+
 class DashboardManager:
     """Manages the lifecycle of the bot's terminal dashboard and run modes."""
     
@@ -249,9 +263,8 @@ class DashboardManager:
                 cmdline = proc.info['cmdline']
                 exe = proc.info['exe']
                 is_python = exe and 'python' in exe.lower()
-                is_kaiacord = cmdline and any('Kaiacord.py' in arg for arg in cmdline)
                 
-                if is_python and is_kaiacord and pid != current_pid:
+                if is_python and _runs_the_bot(cmdline) and pid != current_pid:
                     # Usually a live instance, not an orphan: one token runs one
                     # bot, so the newest wins. Give it time to shut down cleanly;
                     # that takes ~15 s, most of it persisting the RAG indices, and

@@ -184,6 +184,27 @@ def test_startup_waits_for_the_instance_it_replaces_before_touching_the_gpu(monk
     assert order == ["gone", "gpu"]
 
 
+@pytest.mark.parametrize("cmdline, stopped", [
+    (["python3", "Kaiacord.py"], True),
+    (["/x/venv/bin/python3", "-u", "-X", "dev", "/x/Kaiacord.py", "--simple"], True),
+    (["python3", "-m", "pytest", "tools/tests", "Kaiacord.py"], False),
+    (["python3", "tools/check.py", "Kaiacord.py"], False),
+    (["python3", "-c", "print(1)", "Kaiacord.py"], False),
+    (["python3"], False),
+])
+def test_startup_stops_another_bot_and_not_a_tool_reading_its_file(monkeypatch, cmdline, stopped):
+    class Leaving(_Unkillable):
+        def wait(self, timeout=None):
+            self.calls.append("gone")
+
+    proc = _other_instance(Leaving())
+    proc.info["cmdline"] = cmdline
+    monkeypatch.setattr(dm.psutil, "process_iter", lambda attrs=None: [proc])
+    monkeypatch.setattr(clear_gpu_memory, "clear_gpu_memory", lambda **k: None)
+    _manager().cleanup_on_startup()
+    assert bool(proc.calls) is stopped
+
+
 def test_the_forced_exit_writes_out_the_log_first(monkeypatch):
     import os
     from utils.infrastructure.logging import unified_logging

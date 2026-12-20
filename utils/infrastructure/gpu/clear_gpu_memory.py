@@ -140,13 +140,18 @@ def stop_and_reap(proc, grace: float, kill_wait: float = 5.0) -> bool:
         return False
 
 
-def _is_ollama_runner(proc_name: str, cmd_str: str) -> bool:
+def _is_ollama_runner(cmdline) -> bool:
     """An Ollama model runner: `ollama runner …` in older releases, and
     `/usr/lib/ollama/llama-server --model …/blobs/sha256-…` since. The daemon
-    itself (`ollama serve`) is not one."""
-    if "ollama" not in proc_name and "ollama" not in cmd_str:
+    itself (`ollama serve`) is not one. Read from the program that runs, never
+    from the words after it: what matches is stopped, and an editor, a log
+    search or a test run can hold "ollama" and "runner" in its arguments."""
+    if not cmdline:
         return False
-    return "runner" in cmd_str or "llama-server" in proc_name or "llama-server" in cmd_str
+    folder, _, program = str(cmdline[0]).rpartition("/")
+    if program == "ollama":
+        return len(cmdline) > 1 and cmdline[1] == "runner"
+    return program == "llama-server" and "ollama" in folder.split("/")
 
 
 def _runners_to_stop(processes, preserved_digests, current_pid):
@@ -156,10 +161,10 @@ def _runners_to_stop(processes, preserved_digests, current_pid):
     import psutil
     for proc in processes:
         try:
-            cmd_str = ' '.join(proc.info.get('cmdline') or []).lower()
-            proc_name = (proc.info.get('name') or '').lower()
-            if not _is_ollama_runner(proc_name, cmd_str) or proc.info['pid'] == current_pid:
+            cmdline = proc.info.get('cmdline') or []
+            if not _is_ollama_runner(cmdline) or proc.info['pid'] == current_pid:
                 continue
+            cmd_str = ' '.join(cmdline).lower()
             if any(digest and digest.lower() in cmd_str for digest in preserved_digests):
                 continue
             yield proc
@@ -220,7 +225,7 @@ def kill_orphaned_runners(preserve_model: str = None, preserve_ctx: int = None, 
 
     # 2. Hard Kill lingering rogue runners
     still_running = []
-    for proc in _runners_to_stop(psutil.process_iter(['pid', 'name', 'cmdline']),
+    for proc in _runners_to_stop(psutil.process_iter(['pid', 'cmdline']),
                                  preserved_digests, os.getpid()):
         try:
             if not stop_and_reap(proc, grace=2.0):
