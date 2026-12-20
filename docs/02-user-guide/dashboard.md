@@ -89,7 +89,8 @@ venv/bin/python3 tools/maintenance/kaia_admin.py --no-window  # serve only
 relationships, monologue, generation and voice (with her weekly fact-probe scores), the corpus and
 index, her unprompted posts and which of them people answer, social and the agent boards,
 radio, records, art, Aethelgard and the machine. Every card names its source and has a table of
-the rows behind it. The only thing it runs is the read-only diagnostics on its CHECKS tab, when
+the rows behind it. The bars for her needs (social, intellect, creative, rest) are full when she is
+content and run down as she goes without. The only thing it runs is the read-only diagnostics on its CHECKS tab, when
 clicked. It logs to `logs/kaia_admin.log`, never to the bot's log.
 
 **Changing it.** `utils/admin/logscan.py` parses the log; `utils/admin/sources.py` reads state, each

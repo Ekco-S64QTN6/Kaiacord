@@ -235,6 +235,37 @@ def test_the_cache_rereads_only_when_a_source_changes(tmp_path):
     assert c.get("a", lambda: [f], read)["v"] == "22" and len(calls) == 2
 
 
+def test_her_needs_are_shown_as_they_stand_now_and_the_right_way_up(tree):
+    """The file was last written four hours ago, right after a long talk."""
+    path = S.MEM / "desires.json"
+    written = time.time() - 4 * 3600
+    path.write_text(json.dumps({"social": 0.0, "intellectual": 0.0, "creative": 0.2, "rest": 0.9,
+                                "last_updated": written}))
+    before = path.read_text()
+    out = S.desires()
+    assert out["now"]["social"] == pytest.approx(0.5, abs=0.01)
+    assert out["now"]["last_updated"] == written
+    assert out["met"]["social"] == pytest.approx(0.5, abs=0.01)
+    assert out["met"]["creative"] > out["met"]["social"], "full is content"
+    assert out["met"]["rest"] == pytest.approx(1 - (0.9 - 4 / 6), abs=0.01)
+    assert path.read_text() == before
+
+
+def test_no_needs_yet_is_no_gauge_and_not_a_fault(tree):
+    assert S.desires() == {"now": {}, "met": {}}
+
+
+def test_her_mood_is_shown_as_it_stands_now(tree):
+    written = time.time() - 6 * 3600
+    (S.MEM / "mood_state.json").write_text(json.dumps(
+        {"valence": 0.9, "arousal": 1.0, "social_energy": 0.2, "last_updated": written,
+         "interaction_count_today": 3, "last_reset_date": "2026-01-01"}))
+    now = S.mood()["now"]
+    assert now["valence"] == pytest.approx(0.5, abs=0.02) and now["arousal"] == pytest.approx(0.7, abs=0.02)
+    assert now["social_energy"] > 0.2
+    assert now["last_updated"] == written, "still the time of her last conversation"
+
+
 # ── the server ───────────────────────────────────────────────────────
 
 @pytest.fixture

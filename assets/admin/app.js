@@ -220,11 +220,11 @@ tab("ov", "OVERVIEW", (root, x) => {
   x.cMood.set([{ name: "valence", color: P[0], data: ms.map(r => [r[0], r[1]]), gap: 6 * 3600 }, { name: "arousal", color: P[1], data: ms.map(r => [r[0], r[2]]), gap: 6 * 3600 }, { name: "energy", color: P[2], data: ms.map(r => [r[0], r[3]]), gap: 6 * 3600 }], { range: [t72, now] });
   x.mood.legend([{ name: "valence", color: P[0] }, { name: "arousal", color: P[1] }, { name: "energy", color: P[2] }]);
   x.mood.source(mood, `${Fmt.n(ms.length)} of ${Fmt.n(mood.n)} rows`);
-  const mn = mood.now || {}, dn = desires.now || {};
-  x.cNow.set([["valence", mn.valence], ["arousal", mn.arousal], ["social energy", mn.social_energy], ["need: social", dn.social], ["need: intellect", dn.intellectual], ["need: creative", dn.creative], ["need: rest", dn.rest]]
+  const mn = mood.now || {}, dn = desires.now || {}, met = desires.met || {};
+  x.cNow.set([["valence", mn.valence], ["arousal", mn.arousal], ["social energy", mn.social_energy], ["social", met.social], ["intellect", met.intellectual], ["creative", met.creative], ["rest", met.rest]]
     .filter(r => r[1] != null).map((r, i) => ({ label: r[0], value: r[1], color: i < 3 ? P[0] : P[3] })));
   x.now.sub(`mood ${Fmt.ago(mn.last_updated)} · needs ${Fmt.ago(dn.last_updated)} · ${Fmt.n(mn.interaction_count_today)} interactions today`);
-  x.now.foot.innerHTML = "source: <code>memory/mood_state.json</code> · <code>memory/desires.json</code>";
+  x.now.foot.innerHTML = "full is content, empty is running low · source: <code>memory/mood_state.json</code> · <code>memory/desires.json</code>";
   // machine
   const ring = D.ring = await get("/api/ring");
   x.cMach.set([{ name: "CPU", color: P[0], data: ring.rows.map(r => [r[0], r[1]]) }, { name: "GPU util", color: P[2], data: ring.rows.map(r => [r[0], r[5]]) },

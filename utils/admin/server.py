@@ -73,7 +73,7 @@ READERS = {
     "config": (S.config_summary, lambda: [ROOT / "config" / "default_config.yaml", ROOT / "config" / "kaia.yaml"]),
 }
 #: Readers with no file to watch are re-read after this many seconds.
-TTL = {"journal": 120.0, "corpus": 300.0}
+TTL = {"journal": 120.0, "corpus": 300.0, "mood": 30.0, "desires": 30.0}   # the last two move with the clock
 
 
 class State:
@@ -208,7 +208,7 @@ class State:
                 "source": [S.rel(self.logs.live_path)]}
 
     def live(self) -> dict:
-        mood = S._json(S.MEM / "mood_state.json", {}) or {}
+        mood = S.mood_now()
         return {"now": time.time(), "bot": self.bot, "ollama": self.ollama, "system": self.system,
                 "mood": {k: mood.get(k) for k in ("valence", "arousal", "social_energy", "last_updated")},
                 "seq": self.logs.scan.seq, "last_log": self.logs.scan.last_ts,

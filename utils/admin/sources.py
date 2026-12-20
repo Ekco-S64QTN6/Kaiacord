@@ -103,15 +103,34 @@ class Cache:
 
 # ── Kaia's state ─────────────────────────────────────────────────────
 
+# Both files are written when something happens to her and drift in between, so
+# a raw value is as old as her last conversation.
+
+def mood_now() -> dict:
+    saved = _json(MEM / "mood_state.json", {}) or {}
+    try:
+        from utils.core.kaia_mood import EmotionalArc
+        return EmotionalArc.as_of_now(saved) if saved else {}
+    except Exception:
+        return saved
+
+
 def mood() -> dict:
     rows = _jsonl(MEM / "mood_history.jsonl")
-    state = _json(MEM / "mood_state.json", {})
     return {"series": [[r["ts"], r.get("v"), r.get("a"), r.get("e")] for r in rows if "ts" in r],
-            "now": state, "n": len(rows)}
+            "now": mood_now(), "n": len(rows)}
 
 
 def desires() -> dict:
-    return {"now": _json(MEM / "desires.json", {})}
+    """`now` is each need (1.0 pressing); `met` is the same the other way up,
+    for a gauge that reads full when she is content."""
+    saved = _json(MEM / "desires.json", {}) or {}
+    if not saved:
+        return {"now": {}, "met": {}}
+    from utils.core.kaia_desires import needs_now
+    needs = needs_now(saved)
+    return {"now": {**needs, "last_updated": saved.get("last_updated")},
+            "met": {k: round(1.0 - v, 4) for k, v in needs.items()}}
 
 
 def beliefs() -> dict:

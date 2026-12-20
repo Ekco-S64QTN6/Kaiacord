@@ -84,6 +84,15 @@ class EmotionalArc:
         except Exception as e:
             log_warning(f"Failed to load mood state: {e}")
 
+    @classmethod
+    def as_of_now(cls, saved: dict) -> dict:
+        """What `mood_state.json` holds, brought up to this moment. Writes
+        nothing, and `last_updated` stays the time of the last interaction."""
+        arc = cls.__new__(cls)
+        arc._mood = MoodVector(**{k: saved[k] for k in saved if k in MoodVector.__annotations__})
+        arc._apply_decay()
+        return {**asdict(arc._mood), "last_updated": saved.get("last_updated", 0.0)}
+
     def _save(self):
         """Atomically save mood state to disk."""
         try:
