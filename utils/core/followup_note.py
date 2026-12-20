@@ -12,6 +12,11 @@ Pure Python, no model call. The note is written only when the message is a few
 words that hand the last question to the speaker ("do me next", "what about
 me?", "and me?", "my turn") and that speaker's own previous message was a
 question; anything longer says what it means on its own.
+
+The other short follow-up is "you lost me". She took it for a remark and agreed
+with it, or wandered off. Told that they did not follow, she mostly asked which
+part; given her own last line with it, she explains. That note is written only
+when being lost is all the message says and her line is the one before it.
 """
 from __future__ import annotations
 
@@ -31,6 +36,42 @@ _HANDOVER = re.compile(
 )
 _LEADING_NAME = re.compile(r"^\s*(?:hey\s+)?@?kaia\b[\s,:]*|[\s,]*\bkaia\s*$", re.IGNORECASE)
 _SENTENCE = re.compile(r"[^.!?\n]*\?")
+
+
+MAX_OWN_LINE = 300
+_VERY = r"(?:(?:so|very|really|just|still|a\s+(?:bit|little)|kind\s+of|kinda|pretty|honestly|totally|quite)\s+)*"
+_IT = r"(?:that|this|it|you|(?:the|your|that)\s+(?:last\s+)?(?:answer|reply|message|one|part|bit)|what\s+(?:you|u)\s+(?:said|mean|meant|just\s+said))"
+_LOST = re.compile(
+    r"^(?!uh+\W*huh)(?:(?:sorry|wait|ok(?:ay)?|um+|uh+|hm+|lol|but|and|no|well|honestly|yeah)[\s,.]+)*"
+    r"(?:huh|what|wh?[au]t|wdym|come\s+again"
+    rf"|(?:i['’]?m|i\s+am)\s+{_VERY}(?:confused|lost)"
+    rf"|i\s+{_VERY}(?:do(?:n['’]?t|\s+not)|did(?:n['’]?t|\s+not))\s+{_VERY}(?:understand|follow|get)(?:\s+{_IT})?"
+    rf"|{_IT}(?:['’]?s|\s+(?:is|was|are))\s+(?:all\s+)?{_VERY}confusing(?:\s+me)?"
+    rf"|{_IT}\s+(?:ma(?:kes?|de)\s+(?:no|zero)\s+sense|do(?:es)?n['’]?t\s+make\s+(?:any\s+)?sense)"
+    r"|(?:you|u)(?:['’]?ve)?\s+(?:just\s+)?lost\s+me"
+    r"|what\s+(?:do|did|are)\s+(?:you|u)\s+(?:mean|saying|talking\s+about|trying\s+to\s+say)(?:\s+by\s+(?:that|this|it))?"
+    rf"|(?:(?:can|could|would)\s+(?:you|u)\s+(?:please\s+)?)?(?:explain|clarify|rephrase)(?:\s+(?:yourself|{_IT}))"
+    r")(?:[\s,]+(?:lol|sorry|at\s+all|though|tbh|to\s+me|please|a\s+bit|now|here|there))*$",
+    re.IGNORECASE,
+)
+
+
+def lost_note(own_words: str, speaker: str, history) -> str:
+    """The note for a message that only says they did not follow her last line, or ""."""
+    text = _LEADING_NAME.sub("", own_words or "").strip().strip(".!?… ").strip()
+    if not text or not _LOST.match(" ".join(text.split())):
+        return ""
+    before = next((t for t in reversed(list(history or [])) if t.get("role") != "system"), None)
+    if before is None or before.get("role") != "assistant":
+        return ""                                  # somebody else's line came between
+    line = " ".join(str(before.get("content", "")).split())
+    line = line.replace('"', "'").replace("[", "(").replace("]", ")")
+    if len(line) > MAX_OWN_LINE:
+        line = line[:MAX_OWN_LINE].rsplit(" ", 1)[0]
+    if not line:
+        return ""
+    return (f'[{speaker} did not follow what you said last ("{line}"). they want you to say it again plainly: '
+            f'what you meant, in other words.]')
 
 
 def hands_over(own_words: str) -> bool:
@@ -61,7 +102,12 @@ def last_question(history, speaker: str) -> str:
 
 def note(own_words: str, speaker: str, history) -> str:
     """The note for this turn, or an empty string."""
-    if not speaker or not hands_over(own_words):
+    if not speaker:
+        return ""
+    lost = lost_note(own_words, speaker, history)
+    if lost:
+        return lost
+    if not hands_over(own_words):
         return ""
     question = last_question(history, speaker)
     if not question:

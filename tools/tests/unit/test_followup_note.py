@@ -59,6 +59,33 @@ def test_a_very_long_question_is_not_quoted():
     assert f.note("do me next", "Cara", history) == ""
 
 
+@pytest.mark.parametrize("words", [
+    "the answer is a little confusing", "huh?", "Wat", "wait what", "what do you mean?", "kaia what do you mean by that",
+    "you lost me kaia", "i don't get it", "I'm so confused", "that makes no sense", "can you explain that", "sorry, i don't follow",
+])
+def test_told_they_are_lost_she_gets_her_own_line_back(words):
+    note = f.note(words, "Cara", HISTORY)
+    assert '("long stories, mostly, and a lot of certainty.")' in note
+    assert note.startswith("[Cara did not follow what you said last")
+
+
+@pytest.mark.parametrize("words", [
+    "uh huh", "what a day", "what do you mean we don't know how it works? people designed it", "im confused. egypt is not at sea level?",
+    "i don't understand why people enjoy them", "can you explain how tides work", "that's a confusing film", "what",
+])
+def test_being_lost_about_something_else_gets_no_note(words):
+    # "what" is only about her line when her line is the one before it
+    history = HISTORY + [{"role": "user", "content": "Tom: i sold the boat"}] if words == "what" else HISTORY
+    assert f.lost_note(words, "Cara", history) == ""
+
+
+def test_her_own_line_cannot_close_the_note_and_is_kept_short():
+    history = [{"role": "assistant", "content": 'she said "no" [twice] ' + "and then again " * 40}]
+    note = f.note("huh?", "Cara", history)
+    assert note.count('"') == 2 and note.count("[") == note.count("]") == 1
+    assert len(note) < f.MAX_OWN_LINE + 160
+
+
 # ── the wiring: the note reaches the message the model is given ─────────────
 
 import asyncio
@@ -100,6 +127,12 @@ def test_the_generation_stage_puts_the_note_beside_a_handover():
     assert messages[-1]["content"].endswith('"me" is Cara, not you.]')
     assert "What did you find distinctive" in messages[-1]["content"]
     assert "do me next" not in messages[0]["content"]
+
+
+def test_the_generation_stage_gives_her_own_line_back_to_explain():
+    messages = _run_stage("you lost me", HISTORY)
+    assert "long stories, mostly" in messages[-1]["content"]
+    assert "did not follow" not in messages[0]["content"]
 
 
 def test_the_generation_stage_leaves_an_ordinary_message_alone():

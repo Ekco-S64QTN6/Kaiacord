@@ -1990,7 +1990,8 @@ class MessageProcessor:
             pass
 
         # 2.7 "do me next": a clipped follow-up that turns the last question on
-        # the speaker is read as being about her (utils/core/followup_note.py).
+        # the speaker is read as being about her; "you lost me" is read as a
+        # remark to agree with (utils/core/followup_note.py).
         try:
             if messages and messages[-1].get("role") == "user":
                 from utils.core import followup_note
@@ -1998,7 +1999,7 @@ class MessageProcessor:
                                              messages[:-1])
                 if _follow:
                     messages[-1]["content"] += f"\n\n{_follow}"
-                    log_info("[followup_note] a short follow-up was tied to the speaker's last question")
+                    log_info("[followup_note] a short follow-up was tied to what was said just before it")
         except Exception:
             pass
 
