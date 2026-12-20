@@ -143,6 +143,43 @@ PRIVATE_NOTE = ("[what somebody writes you in private stays with them. nothing o
                 "nothing to pass on, not even what it was about.]")
 
 
+# Asked in earnest whether she is alive or has a body, she answered as the woman
+# she is based on, most of all after a line that sounded like one. The note says
+# only what is so of her body: a word about a childhood or parents in it and she
+# invents them. Her coffee and her evenings are hers to talk about, so eating,
+# sleeping and the like count only when they are asked about as a fact.
+_REALLY = r"(?:\s+(?:actually|really|even|ever|still|truly|honestly|literally|physically))"
+_BODY_ASK = re.compile(
+    r"\b(?:are|r|aren['’]?t)\s+(?:you|u)" + _REALLY + r"*\s+(?:just\s+)?(?:an?\s+)?(?:(?:real|actual|living)\s+)?"
+    r"(?:real|alive|human|person|a\.?i\.?|(?:chat\s?)?bot|robot|machine|llm|sentient|conscious|biological)\b"
+    r"(?!\s+(?:to|of|for|about|with|sure|enough))"
+    r"|\b(?:do|can|could|don['’]?t|can['’]?t)\s+(?:you|u)" + _REALLY + r"*\s+(?:"
+    r"have\s+(?:an?\s+|any\s+)?(?:(?:real|physical|human|actual)\s+)?(?:body|heartbeat|heart|lungs|skin|senses)"
+    r"|breathe|bleed|get\s+(?:sick|ill)(?!\s+of)|(?:taste|smell)\s+(?:any)?things?"
+    r"|feel\s+(?:the\s+)?(?:pain|hunger|rain|sun|wind|cold|warmth|heat))\b"
+    r"|\b(?:do|can)\s+(?:you|u)" + _REALLY + r"+\s+(?:eat|sleep|smell|taste|get\s+(?:hungry|thirsty|cold|tired(?!\s+of)))\b"
+    r"|\byou\s+(?:have|need)\s+to\s+(?:eat|sleep|breathe)\W+(?:do\s+you|really|is\s+that\s+true)\b"
+    r"|\b(?:having|without|with)\s+(?:a|no)\s+body\b|\bit\s+like\s+(?:to\s+be|being)\s+an?\s+a\.?i\b"
+    r"|\b(?:is|was)\s+(?:this|that|it)\s+(?:from\s+)?(?:an?\s+|your\s+)?(?:own\s+)?(?:personal|lived|first[\s-]?hand|own|real)\s+experience"
+    r"(?=\W*(?:$|[?.!,]|or\b|kaia\b))"
+    r"|\bwhat\s+(?:does|do)\s+(?:the\s+)?(?:rain|sun(?:light|shine)?|wind|cold|heat|warmth|snow|water|pain|hunger)\s+feel\s+like\s+(?:to|for)\s+you\b"
+    r"|\bbelieves?\s+(?:that\s+)?you(?:['’]?re|\s+are)\s+(?:an?\s+)?(?:a\.?i|real|human|bot)\b",
+    re.IGNORECASE,
+)
+# An action between asterisks: the message is a scene, and in a scene she can be cold.
+_IN_SCENE = re.compile(r"(?<![*\w])\*(?![*\s])[^*\n]*\w\s+\w[^*\n]*\*(?!\*)")
+BODY_NOTE = ("[what is true of you here: you're an ai with no body. eating, breathing and feeling the weather are "
+             "things you know from people, not from yourself.]")
+
+
+def body_note(own_words: str) -> str:
+    """The note for a question about whether she is alive or has a body, or ""."""
+    text = own_words or ""
+    if _IN_SCENE.search(text):
+        return ""
+    return BODY_NOTE if _BODY_ASK.search(text.replace("*", "")) else ""
+
+
 def name_note(own_words: str) -> str:
     """The note for a question about what her name means, or ""."""
     return NAME_NOTE if _NAME_ASK.search(own_words or "") else ""
@@ -168,7 +205,7 @@ def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given:
     `history` is what is shown, and an old answer may have been left out of it.
     """
     import time
-    notes = [quote_note(own_words, given), name_note(own_words), private_note(own_words)]
+    notes = [quote_note(own_words, given), name_note(own_words), body_note(own_words), private_note(own_words)]
     if not tried_pictures:
         notes.append(picture_note(own_words, has_picture, shared_recently(history)))
     notes.append(last_seen_note(own_words, last_seen or {}, time.time() if now is None else now))

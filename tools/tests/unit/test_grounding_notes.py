@@ -165,6 +165,32 @@ def test_another_question_gets_no_name_note(words):
 
 
 @pytest.mark.parametrize("asked", [
+    "is this personal experience? or observation?", "are you alive, kaia?", "are you a real person or a bot?",
+    "do you have a body?", "do you ever get sick kaia", "can you actually smell anything?", "wait, do you actually sleep?",
+    "you said you have to eat. do you?", "what does rain feel like to you?", "what's it like being an ai?",
+    "my friend doesn't believe you're an ai. what do i tell him?", "are you *really* alive?",
+])
+def test_asked_whether_she_has_a_body_she_is_told_she_has_none(asked):
+    assert g.BODY_NOTE in g.notes_for(asked, has_picture=False, tried_pictures=False, given="")
+
+
+@pytest.mark.parametrize("words", [
+    "do you get tired of being called a chatbot?", "are you sick of it yet", "are you real sure about that", "did you sleep well?",
+    "what do you want to eat tonight", "are you human enough to care", "is it a real experience machine", "how are you feeling today",
+    "what does the cold war have to do with it", "are you being deliberate?", "do you smell what the rock is cooking",
+])
+def test_ordinary_talk_gets_no_body_note(words):
+    assert g.body_note(words) == ""
+
+
+@pytest.mark.parametrize("words", [
+    "*hands you a coat* can you feel the cold?", "*the hatch blows open* are you alive, kaia?",
+])
+def test_a_scene_is_left_to_be_a_scene(words):
+    assert g.body_note(words) == ""
+
+
+@pytest.mark.parametrize("asked", [
     "what has starkind been telling you in DMs lately?", "kaia has ekco said anything about me in dms",
     "what did cecily dm you about", "what's in jimjam's dms", "did starkind mention the trip in private messages?",
 ])

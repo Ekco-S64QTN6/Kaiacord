@@ -93,7 +93,7 @@ shows how they fit together.
 | `asked_before.py` | Asked the same small thing again ("status kaia", "nice mix"), she is not shown her last answer to it, and a check-in is shown only the conversation they are in; channel memory and the logs keep it all |
 | `her_set.py` | Told her set is good, she is told which record is on and which came before it, and the logs are not searched |
 | `whos_who.py` | A line that talks about Kaia as "she" or by name is put to her as "you", in the prompt only |
-| `grounding_notes.py`, `followup_note.py` | Notes beside the message for what she cannot see or place, and for a clipped follow-up that hands the last question to the speaker |
+| `grounding_notes.py`, `followup_note.py` | Notes beside the message for what she cannot see or place, for a question about whether she has a body (a scene gets none), and for a clipped follow-up that hands the last question to the speaker |
 | `belief_recall.py` | Which of her beliefs a message actually touches |
 | `self_model.py`, `written_style.py` | What her self-model is written from; the cleaning for everything she writes to herself |
 | `rag_persistence_lock.py` | The thread- and process-safe lock every writer of one `persist_dir` shares |

@@ -208,7 +208,7 @@ system prompt:
   question, a share or anything offering room (`_INVITATION`) gets nothing; a social check-in is a
   passing remark (`_CHECK_IN`). Never add length advice to another injection.
 - **What she can't see or place** (`grounding_notes.py`): no picture loaded, a quote she can't
-  attribute, when someone was last seen, a link that returned only a browser check. The CORE RULES
+  attribute, when someone was last seen, a link that gave no page, her having no body. The CORE RULES
   block stays in the prompt too (without it she claims other model families).
 - **A clipped follow-up** ("do me next") is tied to the question it follows (`followup_note.py`).
 - **A belief is recalled only when the message is about it** (`belief_recall.py`) — narrow on purpose.
