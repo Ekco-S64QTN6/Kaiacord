@@ -16,8 +16,10 @@ Two models on the card at most, one at a time; intent is matched by regex, with 
 is gemma3:12b with her persona LoRA merged in, the same size and context budget. Only one of the
 two fits in 12 GB: other work (a quip, an opener, a night's dreams) evicts the replies model, and
 once that work has been quiet for 30 s `prompt_prefix.after_model_use` loads it back with the
-persona (about 5 s), so the background job pays the swap and the next reply does not. The warm-up
-request needs a user turn: `kaia-lora`'s template writes the system text inside the first user
+persona (about 5 s), so the background job pays the swap and the next reply does not. A tool the bot
+runs in its own process (the news, enrichment, dream consolidation) is out of the guard's sight, so
+when one ends `prompt_prefix.after_a_tool` asks Ollama what is loaded and does the same; with neither
+model there the card was freed on purpose, and stays free. The warm-up request needs a user turn: `kaia-lora`'s template writes the system text inside the first user
 message, so a system message alone reaches the model as one token, caches nothing and clears what
 was cached. Every reply then reads its whole prompt (8.5 s for 9,300 tokens against 4.9 s). The
 warm-up checks the token count that came back and warns when it was not the persona. The

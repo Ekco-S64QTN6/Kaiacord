@@ -161,3 +161,64 @@ def test_the_swap_back_waits_its_turn_for_the_gpu(monkeypatch):
         await pp._return_task
     asyncio.run(scenario())
     assert inside == [False]
+
+
+def _loaded(*names):
+    """An Ollama client that has these models in memory."""
+    from types import SimpleNamespace
+    return SimpleNamespace(ps=AsyncMock(return_value=SimpleNamespace(models=[SimpleNamespace(model=n) for n in names])))
+
+
+def test_a_tool_that_took_the_card_hands_it_back(monkeypatch):
+    """The news digest runs in a process of its own, where the guard can't see it: it left
+    the chat model in memory, and whoever spoke next waited for a load."""
+    from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
+    _replies_on(monkeypatch)
+    monkeypatch.setattr(ModelContextMonitor, "_current_model", "kaia-lora")          # what the guard still believes
+    monkeypatch.setattr(pp, "_client", _loaded("gemma3:12b", "nomic-embed-text-cpu:latest"))
+    warm = AsyncMock(return_value=True)
+    monkeypatch.setattr(pp, "warm", warm)
+
+    async def scenario():
+        return await (await pp.after_a_tool())
+    assert asyncio.run(scenario()) is True
+    assert warm.await_args.args[1] == "kaia-lora"
+
+
+def test_a_tool_that_left_the_card_alone_or_an_owner_who_freed_it_loads_nothing(monkeypatch):
+    warm = AsyncMock(return_value=True)
+    monkeypatch.setattr(pp, "warm", warm)
+    _replies_on(monkeypatch)
+    for client in (_loaded("kaia-lora:latest"), _loaded("nomic-embed-text-cpu:latest"), _loaded(), None, object()):
+        monkeypatch.setattr(pp, "_client", client)
+        assert asyncio.run(pp.after_a_tool()) is None, client
+    _replies_on(monkeypatch, replies="")
+    monkeypatch.setattr(pp, "_client", _loaded("gemma3:12b"))
+    assert asyncio.run(pp.after_a_tool()) is None, "one model writes everything"
+    warm.assert_not_awaited()
+
+
+def test_each_tool_the_bot_runs_is_followed_by_the_check(monkeypatch, tmp_path):
+    import sys
+    from utils.core import ingress
+    from utils.core.background_tasks import CoreTaskManager
+    after = AsyncMock(return_value=None)
+    monkeypatch.setattr(pp, "after_a_tool", after)
+
+    async def news():
+        child = await asyncio.create_subprocess_exec(sys.executable, "-c", "print('filed')", start_new_session=True,
+                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        return await CoreTaskManager.__new__(CoreTaskManager)._communicate_or_kill(child, "news", timeout=30)
+    out, _ = asyncio.run(news())
+    assert out.strip() == b"filed" and after.await_count == 1
+
+    class Child:
+        pid, returncode = 1, 0
+
+        def communicate(self, timeout=None):
+            return "filed", ""
+
+    async def start(cmd):
+        return Child()
+    monkeypatch.setattr(ingress, "_start_child_owned", start)
+    assert asyncio.run(ingress.run()).stdout == "filed" and after.await_count == 2

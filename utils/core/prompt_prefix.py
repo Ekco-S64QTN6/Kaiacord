@@ -133,6 +133,28 @@ def after_model_use(model_name: str, now=None):
     return _return_task
 
 
+async def after_a_tool():
+    """After a tool the bot ran in a process of its own (the news, enrichment, dream
+    consolidation): it uses the card where the GPU guard can't see it, and left the
+    replies model unloaded until something else happened to bring it back. Asks Ollama
+    what is loaded. With neither model there the owner has freed the card, and it is
+    left free. Returns the task that will load the replies model, if any; never raises."""
+    if _client is None:
+        return None
+    try:
+        from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
+        from utils.infrastructure.system.yaml_config import config
+        loaded = {str(_field(m, "model")).removesuffix(":latest") for m in _field(await _client.ps(), "models") or ()}
+        replies, chat = (str(m).removesuffix(":latest") for m in (config.replies_model, config.chat_model))
+        if replies in loaded or chat not in loaded:
+            return None
+        await ModelContextMonitor.set_model(config.chat_model)      # what is there, not what the guard last saw
+        return after_model_use(config.chat_model)
+    except Exception as e:
+        log_debug(f"[prompt_prefix] could not ask what is loaded: {type(e).__name__}: {e}")
+        return None
+
+
 async def _return_when_quiet(model: str) -> bool:
     while (wait := _other_used_at + RETURN_AFTER_S - time.time()) > 0:
         await asyncio.sleep(wait)

@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from utils.commands.embed_style import box, notice
+from utils.core import prompt_prefix
 from utils.infrastructure.logging.kaia_logger import log_action, log_error, log_info
 
 FENCE = "`" * 3
@@ -112,11 +113,13 @@ async def handle_enrich_command(ctx, msg, send_kaia_response):
             await _terminate_and_reap(process)
             if isinstance(e, asyncio.CancelledError):
                 raise
+            await prompt_prefix.after_a_tool()
             await status.edit(embed=notice(
                 f"Stopped after {int(TIMEOUT // 60)} minutes. Run large batches from a terminal.",
                 error=True))
             return
 
+        await prompt_prefix.after_a_tool()
         summary = _summary(stdout).replace(FENCE, "ˋˋˋ")[-3800:]
         if process.returncode != 0:
             log_error(f"!enrich exited {process.returncode}: {stderr.decode(errors='replace')[-500:]}")

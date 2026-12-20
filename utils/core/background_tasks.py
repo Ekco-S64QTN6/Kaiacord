@@ -1549,7 +1549,7 @@ class CoreTaskManager:
             try:
                 # Shield the single communication task so timeout/cancellation
                 # does not destroy a partially completed stdout/stderr read.
-                return await asyncio.wait_for(
+                output = await asyncio.wait_for(
                     asyncio.shield(communication_task), timeout=timeout
                 )
             except asyncio.TimeoutError:
@@ -1563,7 +1563,10 @@ class CoreTaskManager:
                     )
                 )
                 self._retain_subprocess_task(cleanup_task, label)
-                return await asyncio.shield(cleanup_task)
+                output = await asyncio.shield(cleanup_task)
+            from utils.core import prompt_prefix
+            await prompt_prefix.after_a_tool()
+            return output
         except asyncio.CancelledError:
             # A task cancellation must not orphan its subprocess. Keep a strong
             # reference to cleanup and shield it from the cancellation that

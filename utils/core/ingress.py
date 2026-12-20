@@ -82,6 +82,8 @@ async def run(staged: Optional[Path] = None) -> subprocess.CompletedProcess:
             except BaseException:
                 pass
             raise
+        from utils.core import prompt_prefix
+        await prompt_prefix.after_a_tool()
         return subprocess.CompletedProcess(cmd, proc.returncode if proc.returncode is not None else -1, out, err)
 
 
