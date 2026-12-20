@@ -81,8 +81,10 @@ flowchart TD
   someone ("who is starkind") also reaches that person's logs and profile, found by any name they go
   by: their `user_logs/` folder's, the display names heading their newest logs, and the first word
   of a longer name when it is nobody else's (`names_people_go_by`). Their own lines are read first
-  (`about_person`). A profile only ever reaches a
-  turn about the asker or about someone the turn names. A post of her own (her feed, the overnight
+  (`about_person`), as the asker's are on a question about their own life (`own_life`). That person's
+  history is searched by meaning and by keyword and the two ranks are combined
+  (`_person_candidates`); the best four passages are read in that order, however old. A profile only
+  ever reaches a turn about the asker or about someone the turn names. A post of her own (her feed, the overnight
   log, the Sunday letter) has no asker and reads nobody's logs or profile
   (`message_processor.without_peoples_words`).
 - **Someone speaking of themselves by name** ("starkind thinks…") is not asking about the documents

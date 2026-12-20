@@ -141,6 +141,7 @@ class SimpleBM25Retriever:
         self.nodes = nodes
         self.bm25 = None
         self._lock = threading.Lock()
+        self._of: dict = {}          # person's id -> the positions of their nodes
 
     async def initialize_async(self):
         """Tokenize nodes and build BM25 in a background thread."""
@@ -170,8 +171,18 @@ class SimpleBM25Retriever:
         combined = f"{fn} {title} {text}" if (fn or title) else text
         return self._tokenize(combined)
 
-    def retrieve(self, query: str, top_k: int = 10):
-        """Retrieve top_k nodes using BM25, building synchronously if not yet initialized."""
+    def _positions_of(self, ids) -> List[int]:
+        """Where the nodes of the people with these ids are."""
+        if not self._of:
+            of: dict = {}
+            for n, node in enumerate(self.nodes):
+                of.setdefault(str((getattr(node, "metadata", None) or {}).get("user_id") or ""), []).append(n)
+            self._of = of
+        return [n for uid in ids for n in self._of.get(str(uid), ())]
+
+    def retrieve(self, query: str, top_k: int = 10, ids=None):
+        """Retrieve top_k nodes using BM25, building synchronously if not yet initialized.
+        With `ids`, only from the nodes of the people who have them."""
         if self.bm25 is None:
             with self._lock:
                 if self.bm25 is None:
@@ -185,7 +196,8 @@ class SimpleBM25Retriever:
         scores = self.bm25.get_scores(tokenized_query)
         
         # Use nlargest for better efficiency than sorting the whole array O(N log k)
-        top_indices = heapq.nlargest(top_k, range(len(scores)), key=lambda i: scores[i])
+        among = range(len(scores)) if ids is None else self._positions_of(ids)
+        top_indices = heapq.nlargest(top_k, among, key=lambda i: scores[i])
 
         results = []
         for idx in top_indices:

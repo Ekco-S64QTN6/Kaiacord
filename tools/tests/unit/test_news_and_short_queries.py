@@ -1,5 +1,6 @@
 """Retrieval routing for news turns and short questions."""
 import threading
+import time
 from datetime import datetime
 
 import pytest
@@ -289,6 +290,18 @@ def test_someone_named_in_a_question_brings_their_own_lines():
     assert list(_scored(mine + [theirs], dict(routing, about_person=True), {"1"}))[0] == path
 
 
+def test_a_persons_own_lines_are_read_in_the_order_they_were_found():
+    """By score the newest came first, and a fact someone told her once is old."""
+    logs = [_node(f"/kb/user_logs/Asker_1/interactions_2026{m:02d}_archive.md", f"month {m}",
+                  source_type="user_logs", user_id="1") for m in range(1, 8)]
+    for n, hit in enumerate(logs):
+        hit.node.metadata["timestamp"], hit.score = time.time() - 86400 * 40 * (7 - n), 0.9
+    best = [logs[0], logs[2]]
+    routing = dict(_ROUTING, own_life=True, own_rank={h.node.node_id: n for n, h in enumerate(best)})
+    got = list(_scored(logs, routing, {"1"}, strict=False))
+    assert got[:2] == [h.node.metadata["file_path"] for h in best] and len(got) == 4
+
+
 def test_a_possessive_is_not_a_title_word():
     """"Kaia's" tokenises to "kaia" and "s"; the "s" matched every title with a
     possessive, so a reflection mentioning "internal" pulled in "Kaia's Internal
@@ -317,10 +330,12 @@ def test_a_question_about_the_askers_own_life_reads_only_their_logs():
     of somebody else's cat."""
     from utils.core.kaia_rag_query import asks_about_self
     for own in ("what's my dog called?", "what do i drive these days?", "do you remember my sister's name?",
-                "kaia who am i to you?", "what did i say about tool yesterday?"):
+                "kaia who am i to you?", "what did i say about tool yesterday?", "what does my sister do for work?",
+                "what bike did my dad used to drive?", "where was the bar i used to work at?", "how old is my cat?"):
         assert asks_about_self(own), own
     for not_own in ("what should i put on my profile?", "how do i fix my dns", "when my dog died they asked me",
-                    "what do you think of starkind?", "i don't remember where i saw it"):
+                    "what do you think of starkind?", "i don't remember where i saw it", "how many cores does the pi have?",
+                    "i used to work there", "my sister does what she likes"):
         assert not asks_about_self(not_own), not_own
     nodes = [_node("/kb/user_logs/Cecily_1/interactions_20261021.md", "my greyhound is biscuit",
                    source_type="user_logs", user_id="1"),

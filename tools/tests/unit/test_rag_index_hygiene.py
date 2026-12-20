@@ -1302,6 +1302,30 @@ def test_one_search_embeds_a_text_once_for_every_index(indexer, monkeypatch):
     assert model.asked == [text], "each index asked for its own again"
 
 
+def test_one_persons_history_is_searched_by_its_words_too(indexer):
+    """A passage is a page of mixed chat: the line that answers is far from the question by
+    meaning, and in everyone's pool it is one of thousands."""
+    ix, _kb = indexer
+    model = _CountingEmbedding(embed_dim=8, asked=[])
+
+    class Search(RAGQueryMixin):
+        _names_now: dict = {}
+        _known_user_names = {"Someone_7": {"someone"}}
+
+        def __init__(self):
+            self.indices, self.bm25_cache, self._data_lock = ix.indices, {}, threading.RLock()
+            self.embed_model = model
+
+    ix.indices["logs"] = VectorStoreIndex([], embed_model=model)
+    filler = [TextNode(text=f"someone: the weather again, note {n}", metadata={"user_id": "7"}) for n in range(12)]
+    theirs = TextNode(text="someone: jerk chicken is probably my favorite food", metadata={"user_id": "7"})
+    other = TextNode(text="another: my favorite food is my favorite food", metadata={"user_id": "77"})
+    ix.indices["logs"].insert_nodes([*filler, theirs, other])
+    found = asyncio.run(Search()._person_candidates("logs", "what's someone's favorite food?", {"7"}, 4))
+    assert len(found) == 4 and other.node_id not in {r.node.node_id for r in found}
+    assert theirs.node_id in {r.node.node_id for r in found[:2]}, "first by its words is enough"
+
+
 def test_an_embedder_that_fails_fails_each_index_and_raises_nothing(indexer):
     ix, kb = indexer
 

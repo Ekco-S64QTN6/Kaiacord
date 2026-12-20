@@ -118,16 +118,26 @@ def recency_half_lives(config) -> dict:
 #: A request that names a file outright ("… Linux Update October 2026.md").
 _NAMED_FILE = re.compile(r"[\w'][\w ,'&()\-]*\.(?:md|txt|pdf|epub|html?)\b")
 #: A question about the asker's own life. Anyone's logs answered these: asked
-#: "what's my dog called?" she said the name of somebody else's cat.
+#: "what's my dog called?" she said the name of somebody else's cat, and "what does
+#: my sister do?" was handed another person's sister.
 _OWN_LIFE = re.compile(
     r"\b(?:what|who|where|when|which|whose)(?:['’]?s|\s+(?:is|are|was|were))\s+(?:the\s+\w+\s+of\s+)?my\b"
     r"|\b(?:what|who|where|when|which)\b[^.?!\n]{0,30}?\b(?:do|did|am|was|have|had)\s+i\b"
     r"|\b(?:do|did|don['’]?t|didn['’]?t|can|could)\s+you\s+(?:even\s+|still\s+)?(?:remember|know|recall)\s+"
     r"(?:my\b|me\b|(?:what|where|who|when|which)\s+(?:i|my)\b|anything\s+about\s+me\b)"
-    r"|\bwho\s+am\s+i\b|\bwhat\s+do\s+you\s+(?:know|remember)\s+about\s+me\b", re.I)
+    r"|\bwho\s+am\s+i\b|\bwhat\s+do\s+you\s+(?:know|remember)\s+about\s+me\b"
+    r"|\b(?:what|who|where|when|which|whose)\b[^.?!\n]{0,30}?\b(?:do|did|does|is|are|was|were|has|had)\s+my\b"
+    r"|\b(?:what|who|where|when|which)\b[^.?!\n]{0,60}?\bi\s+(?:used\s+to|told\s+you|mentioned)\b"
+    r"|\bhow\s+(?:old|many|long|far)\b[^.?!\n]{0,30}?\b(?:(?:do|did|have|am)\s+i|(?:is|are|was|were|has|have|did|does)\s+my)\b",
+    re.I)
 OWN_LIFE_MAX_WORDS = 25
 OWN_LOG_POOL = 8
 OWN_LINES_KEPT = 4
+#: One person's passages are found by meaning and by words, and ranked by 1 / (this +
+#: rank) in each, added up. Low, so that being first in one of the two is enough: a
+#: passage is a page of mixed chat, and the one line that answers is often near
+#: nothing by meaning.
+OWN_RANK_K = 5
 
 
 def asks_about_self(own_words: str) -> bool:
@@ -908,13 +918,25 @@ class RAGQueryMixin:
 
     async def _person_candidates(self, itype: str, query: str, ids: Set[str], count: int = OWN_LOG_POOL,
                                  bundle=None) -> list:
-        """One person's chunks nearest the question. The ordinary pool is the nearest
-        of everyone's, and one person's lines rarely reach it."""
+        """One person's chunks for the question, best first, by meaning and by its words.
+        The ordinary pool is the best of everyone's, and one person's rarely reach it."""
         from llama_index.core.vector_stores.types import FilterOperator, MetadataFilter, MetadataFilters
         own = MetadataFilters(filters=[MetadataFilter(key="user_id", value=sorted(ids), operator=FilterOperator.IN)])
-        found = await self.indices[itype].as_retriever(similarity_top_k=count, filters=own).aretrieve(
+        by_words = await self.bm25_for(itype)
+        near = await self.indices[itype].as_retriever(similarity_top_k=count, filters=own).aretrieve(
             await bundle(query) if bundle else query)
-        return [NodeWithScore(node=copy_node_with_retrieval_method(r.node, "vector"), score=r.score) for r in found]
+        asked = self._without_names(query, self._own_names(ids))
+        worded = await asyncio.to_thread(by_words.retrieve, asked, count, ids) if by_words and asked else []
+        close = {r.node.node_id: r.score or 0.0 for r in near}
+        nodes = {r.node.node_id: (r.node, "vector") for r in near}
+        nodes.update({n.node_id: (n, "hybrid" if n.node_id in close else "bm25") for n, _ in worded})
+        rank: Dict[str, float] = {}
+        for order in ([r.node.node_id for r in near], [n.node_id for n, _ in worded]):
+            for place, nid in enumerate(order):
+                rank[nid] = rank.get(nid, 0.0) + 1 / (OWN_RANK_K + place)
+        least = min(close.values(), default=0.5)
+        return [NodeWithScore(node=copy_node_with_retrieval_method(*nodes[nid]), score=close.get(nid, least))
+                for nid in sorted(rank, key=lambda n: -rank[n])[:count]]
 
     async def _refresh_known_user_folders(self) -> None:
         """Refresh the log-owner directory cache used by identity-scoped retrieval."""
@@ -1248,7 +1270,8 @@ class RAGQueryMixin:
             
             # What answers a question about the asker, or about someone they name, is in
             # that person's own lines, however old or thin the match; OWN_LINES_KEPT of
-            # them, ahead of the rest.
+            # them, in the order `_person_candidates` found them, ahead of the rest. By
+            # score the newest came first, and a fact someone told her once is old.
             own_line = source_type == 'user_logs' and (
                 (routing.get("own_life") and node_user_id in relevant_ids)
                 or (routing.get("about_person") and node_user_id in (routing.get("named_ids") or ())))
@@ -1270,7 +1293,10 @@ class RAGQueryMixin:
 
         scored_nodes.sort(key=lambda x: x["score"], reverse=True)
         if routing.get("own_life") or routing.get("about_person"):
-            scored_nodes = ([n for n in scored_nodes if n["own_line"]][:OWN_LINES_KEPT]
+            found_at = routing.get("own_rank") or {}
+            own_lines = sorted((n for n in scored_nodes if n["own_line"]),
+                               key=lambda n: found_at.get(n["node_id"], len(found_at)))
+            scored_nodes = (own_lines[:OWN_LINES_KEPT]
                             + [n for n in scored_nodes if not n["own_line"]])
         for n in scored_nodes:
             n.pop("own_line", None)
@@ -1524,6 +1550,7 @@ class RAGQueryMixin:
             tasks = [self._execute_hybrid_retrieval(itype, topic_query if itype == 'knowledge' else enriched_query,
                                                     counts[itype], bundle=bundle)
                      for itype in target_itypes if itype in self.indices]
+            own_from = len(tasks)
             if routing["own_life"] and 'logs' in self.indices:
                 tasks.append(self._person_candidates('logs', query, relevant_ids, bundle=bundle))
             if routing["about_person"]:
@@ -1532,10 +1559,12 @@ class RAGQueryMixin:
             all_results_raw = await asyncio.gather(*tasks, return_exceptions=True)
             all_node_results = []
             for i, sublist in enumerate(all_results_raw):
-                if isinstance(sublist, Exception):
+                if isinstance(sublist, BaseException):
                     log_warning(f"Retrieval task {i} failed: {sublist}")
                     continue
                 all_node_results.extend(sublist)
+                if i >= own_from:
+                    routing.setdefault("own_rank", {}).update({n.node.node_id: at for at, n in enumerate(sublist)})
             if include_news and _FRESH_NEWS.search(query_lower):
                 all_node_results.extend(await asyncio.to_thread(self._latest_news_candidates, list(all_node_results), query_lower))
             # Cache raw results BEFORE filtering for !explain
