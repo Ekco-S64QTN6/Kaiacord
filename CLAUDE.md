@@ -96,8 +96,7 @@ timeout 10 venv/bin/python3 -c "exec(open('$F').read()); print(len(WEAPONS))"   
 
 `equipment_registry.py` must export `get_equipment` and `get_caravan_stock`. Item properties sit
 at 8-space indent; one at 4 spaces (`"droppable_only": True` is the usual offender) silently
-attaches to the parent. Counts drift — compute them, don't quote them (`len(MONSTERS)`,
-`len(CONSUMABLES)`, …).
+attaches to the parent. Compute counts, never quote them.
 
 ## 4. Architecture rules
 
@@ -211,6 +210,7 @@ system prompt:
   attribute, when someone was last seen, a link that gave no page, her having no body. The CORE RULES
   block stays in the prompt too (without it she claims other model families).
 - **A clipped follow-up** ("do me next", "huh?") is tied to what it follows (`followup_note.py`).
+- **Asked about somebody's life,** she gets what that person told her (`told_note.py`).
 - **A belief is recalled only when the message is about it** (`belief_recall.py`) — narrow on purpose.
 - **A note that reports no reading is not sent.**
 
@@ -230,8 +230,8 @@ system prompt:
   words-to-tokens ratio is wrong for most turns and the error falls on her memory. If replies
   truncate, read `[TOKEN_DEBUG]` and change `max_response_tokens` or the system prompt. Anything
   added to the system prompt comes out of retrieval.
-- **Temperature:** `base_temperature` (0.70) for conversation, `rag_temperature` (0.35) when the
-  *source* is reference material; `is_grounded` must key on the source, not on retrieval method.
+- **Temperature:** `base_temperature` (0.70) for conversation, `rag_temperature` (0.35) for
+  reference material or what someone told her; `is_grounded` keys on the source, not the method.
 - **`generation.repeat_penalty`** applies to what she writes (`gpu_manager.voice_sampling`), never
   to JSON extraction or exact recall (`test_voice_sampling.py`).
 - **Nothing in the persona changes from turn to turn, and nothing goes ahead of it**
@@ -308,8 +308,6 @@ Check it against the real `ollama_client` calls before editing.
 | Inner monologue | `kaia_monologue.py` | Direct call |
 | Her lab | `kaia_lab.nightly()` | Direct calls; nobody's words, ever |
 | Episodes | `kaia_episodes.nightly()` | Direct call per person; each quote, number and name must be in that day's turns |
-
-`utils/audio/` makes no model call.
 
 ## 7. Music, art and radio
 

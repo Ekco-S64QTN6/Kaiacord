@@ -94,6 +94,7 @@ shows how they fit together.
 | `her_set.py` | Told her set is good, she is told which record is on and which came before it, and the logs are not searched |
 | `whos_who.py` | A line that talks about Kaia as "she" or by name is put to her as "you", in the prompt only |
 | `grounding_notes.py`, `followup_note.py` | Notes beside the message for what she cannot see or place, for a question about whether she has a body (a scene gets none), and for a clipped follow-up: one that hands the last question to the speaker, or says they did not follow her last line |
+| `told_note.py` | Asked about the speaker's own life, or somebody else's, the lines that person said nearest it are put beside the question, turned round to speak to them ("your uncle"); with none, she is told to say she does not remember |
 | `belief_recall.py` | Which of her beliefs a message actually touches |
 | `self_model.py`, `written_style.py` | What her self-model is written from; the cleaning for everything she writes to herself |
 | `rag_persistence_lock.py` | The thread- and process-safe lock every writer of one `persist_dir` shares |

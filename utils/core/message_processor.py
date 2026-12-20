@@ -2003,6 +2003,21 @@ class MessageProcessor:
         except Exception:
             pass
 
+        # 2.75 Asked about the speaker's own life, or somebody else's, she has what they
+        # told her beside the question, or is told there is nothing (utils/core/told_note.py).
+        try:
+            if messages and messages[-1].get("role") == "user":
+                from utils.core import told_note
+                _told = getattr(ctx.raw_nodes, "told", None) or {}
+                _told_note = told_note.note(_told)
+                if _told_note:
+                    messages[-1]["content"] += f"\n\n{_told_note}"
+                    ctx.from_told = True
+                    log_info(f"[told_note] a question about somebody's life: "
+                             f"{len(_told['lines'])} of their own lines put beside it")
+        except Exception:
+            pass
+
         # 2.8 Told her set is good, she is told what is on (utils/core/her_set.py).
         try:
             if messages and messages[-1].get("role") == "user":
@@ -2552,8 +2567,12 @@ class MessageProcessor:
         gpu_manager = OllamaGPUManager(model)
         options = gpu_manager.get_gpu_options(for_chat=True, num_ctx=self.config.max_context_tokens)
         from utils.infrastructure.gpu.gpu_manager import voice_sampling
-        options.update(voice_sampling())
-        
+        # Told what someone said, she says it back: the penalty falls on the very words
+        # quoted to her, and "cherenkov" came out "chernkov".
+        recalls_told = getattr(ctx, "from_told", False) is True
+        if not recalls_told:
+            options.update(voice_sampling())
+
         max_attempts = self.config.generation_max_retry_attempts
 
         # Is this document-grounded work (rag_temperature) or ordinary
@@ -2586,9 +2605,11 @@ class MessageProcessor:
         # The desire engine reads it after the reply: a grounded exchange feeds
         # her intellectual need. Only a local here, it never reached it.
         ctx.is_grounded = is_grounded
-        base_temp = self.config.generation_rag_temperature if is_grounded else self.config.generation_base_temperature
+        # What someone told her is a record too: warmer, she embroidered it.
+        recalls = is_grounded or recalls_told
+        base_temp = self.config.generation_rag_temperature if recalls else self.config.generation_base_temperature
         # Arousal nudges conversation, never grounded work (flagged).
-        if not is_grounded and self.config.get('features.mood_shapes_generation', False) is True:
+        if not recalls and self.config.get('features.mood_shapes_generation', False) is True:
             try:
                 from utils.core.kaia_mood import emotional_arc, mood_temperature_delta
                 base_temp = round(base_temp + mood_temperature_delta(emotional_arc.arousal), 3)

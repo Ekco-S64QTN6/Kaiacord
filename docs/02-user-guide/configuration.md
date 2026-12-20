@@ -11,8 +11,8 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 | `features.constitution_injection` | `true` | Injects her constitution, about 2,400 tokens a turn that would otherwise go to retrieval. |
 | `features.self_model_injection` | `false` | Injects her self-model, about 900 tokens a turn. |
 | `generation.max_response_tokens` | `1024` | Reserved for the reply every turn. |
-| `generation.base_temperature` / `rag_temperature` | `0.70` / `0.35` | Conversation, and answers grounded in documents. |
-| `generation.repeat_penalty` | `1.1` | Applied to what she writes (not to JSON extraction); holds back stock phrases and fragment runs. |
+| `generation.base_temperature` / `rag_temperature` | `0.70` / `0.35` | Conversation, and answers from documents or from what someone told her about themselves. |
+| `generation.repeat_penalty` | `1.1` | Applied to what she writes (not to JSON extraction, nor to saying back what someone told her); holds back stock phrases and fragment runs. |
 | `unprompted.sources.<name>` | all on | Which kinds of unprompted post may appear. A kind switched off still runs; nobody sees it. |
 | `unprompted.max_per_day` / `min_interval_minutes` | `8` / `90` | Daily posts across every source / each source's own gap. |
 | `unprompted.shared_gap_minutes` | `10` | Spacing between any two posts; a post held by it queues. |

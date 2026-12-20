@@ -51,6 +51,8 @@ class RetrievalResults(list):
         super().__init__(values)
         self.retrieval_confidence = float(confidence)
         self.retrieval_node_count = int(len(self) if node_count is None else node_count)
+        #: On a question about somebody's life: whose, and their own lines near it (`told_note`).
+        self.told: Optional[Dict[str, Any]] = None
 # The newest briefs offered to a news turn regardless of similarity.
 LATEST_NEWS_FILES = 3
 # A news turn asking for what is current, not for a period it names.
@@ -938,6 +940,21 @@ class RAGQueryMixin:
         return [NodeWithScore(node=copy_node_with_retrieval_method(*nodes[nid]), score=close.get(nid, least))
                 for nid in sorted(rank, key=lambda n: -rank[n])[:count]]
 
+    def _told(self, words: Optional[SimpleBM25Retriever], asked: str, ids: Set[str], found: list,
+              themselves: bool) -> Optional[Dict[str, Any]]:
+        """Whose life `asked` is about ("" for the asker's own) and what they have said
+        nearest it, out of the passages found in their history. None when it is after no
+        particular fact. `words` is the logs' keyword index: how rare each word is."""
+        from utils.core import told_note
+        from utils.core.rag_utils import get_node_text
+        names = "" if themselves else " and ".join(sorted(filter(None, (self._names_now.get(i) for i in ids))))
+        asked = self._without_names(asked, self._own_names(ids) | {"kaia"})
+        if words is None or not words.bm25 or not words.bm25.idf or not told_note.subject(asked, words._tokenize):
+            return None
+        idf, rarest = words.bm25.idf, max(words.bm25.idf.values())
+        return {"about": names, "lines": told_note.pick(
+            [get_node_text(n) for n in found], asked, words._tokenize, lambda w: max(idf.get(w, rarest), 0.0))}
+
     async def _refresh_known_user_folders(self) -> None:
         """Refresh the log-owner directory cache used by identity-scoped retrieval."""
         if time.time() - self._last_user_scan <= self._user_scan_interval:
@@ -1037,7 +1054,7 @@ class RAGQueryMixin:
     def _score_and_filter_nodes(self, all_node_results: List[Any], query_lower: str, 
                                relevant_ids: Set[str], routing: Dict[str, Any], 
                                top_k: int, include_news: bool, strict_identity: bool,
-                               manifest_stale_ids: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
+                               manifest_stale_ids: Optional[Set[str]] = None) -> RetrievalResults:
         """Rank, boost, and filter retrieved nodes based on context and strategy."""
         from utils.core.rag_utils import get_node_text, get_node_metadata, is_news_node, is_profile_node
 
@@ -1558,12 +1575,14 @@ class RAGQueryMixin:
                           for itype in ('logs', 'user_profiles') if itype in self.indices]
             all_results_raw = await asyncio.gather(*tasks, return_exceptions=True)
             all_node_results = []
+            own_found: list = []
             for i, sublist in enumerate(all_results_raw):
                 if isinstance(sublist, BaseException):
                     log_warning(f"Retrieval task {i} failed: {sublist}")
                     continue
                 all_node_results.extend(sublist)
                 if i >= own_from:
+                    own_found.extend(sublist)
                     routing.setdefault("own_rank", {}).update({n.node.node_id: at for at, n in enumerate(sublist)})
             if include_news and _FRESH_NEWS.search(query_lower):
                 all_node_results.extend(await asyncio.to_thread(self._latest_news_candidates, list(all_node_results), query_lower))
@@ -1581,6 +1600,9 @@ class RAGQueryMixin:
                 all_node_results, query_lower, relevant_ids, routing, top_k,
                 include_news, strict_identity, manifest_stale_ids=manifest_stale_ids,
             )
+            if routing["own_life"] or routing["about_person"]:
+                results.told = await asyncio.to_thread(
+                    self._told, await self.bm25_for("logs"), own_lower, relevant_ids if routing["own_life"] else others, own_found, routing["own_life"])
             if results: log_success(f"RAG retrieved {len(results)} nodes")
 
             # Cache results for !flag and !explain commands
