@@ -557,3 +557,29 @@ def test_a_shell_page_becomes_the_could_not_load_note():
     msg.content = "at a basic level the arithmetic: https://share.google/aimode/SiwggFIwvCjtbnH7g"
     out = asyncio.run(enricher.resolve_external_urls(msg))
     assert "could not be scraped" in out and "share.google" in out
+
+
+def test_a_linked_page_is_read_before_what_they_said_about_it(build_messages):
+    """With a long page after the message she answered the page and not the person."""
+    said = build_messages("kaia would you plant these?\n\n[LINKED_WEB_CONTENT]\n"
+                          "Source: https://example.com/a\nA long page about gardens.")[-1]["content"]
+    assert (said.index("A long page about gardens.") < said.index("[END OF LINKED PAGE]")
+            < said.index("Ekco: kaia would you plant these?"))
+    assert said.count("A long page about gardens.") == 1
+
+
+def test_a_link_that_did_not_load_stays_with_the_message(build_messages):
+    said = build_messages("kaia look at this one\n\n[LINKED_WEB_CONTENT]\n[SYSTEM WARNING: The following URLs "
+                          "could not be scraped or retrieved:\n- https://example.com/a]")[-1]["content"]
+    assert said.index("Ekco: kaia look at this one") < said.index("could not be scraped")
+    assert "[END OF LINKED PAGE]" not in said
+
+
+@pytest.mark.parametrize("typed", ["what do you make of it", "they typed\n\n[LINKED_WEB_CONTENT]\nSource: mine\nand went on"])
+def test_only_the_page_that_was_fetched_is_moved(typed):
+    """The marker typed by a person is their own text and stays where they wrote it."""
+    from utils.core.sanitizer import page_first
+    block = "\n\n[LINKED_WEB_CONTENT]\nSource: https://example.com/a\nthe page"
+    page, message = page_first(typed + block, typed + block)
+    assert message == typed and page.endswith("the page\n[END OF LINKED PAGE]")
+    assert page_first("no link here", "no link here") == ("", "no link here")

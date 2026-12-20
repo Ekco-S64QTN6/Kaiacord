@@ -80,6 +80,10 @@ Everything it adds is wrapped in a labelled block (`[LINKED_WEB_CONTENT]`,
 `sanitizer.user_authored_text()`, not `sanitized_content`, or a one-word caption on a link looks
 like a two-hundred-word message.
 
+**A linked page goes ahead of the message in the prompt** (`sanitizer.page_first`). She answers
+what she read last: with a long page after their words, she replied to the page and not to the
+person, and spoke of herself as "she" when the page did.
+
 **PDF links are parsed in a disposable child process.** The response is capped at 2 MB;
 the worker enforces a 256 MiB address-space limit, a 3-second CPU limit, a 5-second wall
 timeout, a 20-page limit, and a 16,000-character text budget. One PDF worker runs at a time per bot

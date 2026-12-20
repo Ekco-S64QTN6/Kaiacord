@@ -189,6 +189,23 @@ def user_authored_text(text: str) -> str:
     return body.strip()
 
 
+_LINKED_PAGE = "\n\n[LINKED_WEB_CONTENT]\nSource: "
+
+
+def page_first(content: str, enriched: str) -> tuple[str, str]:
+    """A message with a linked page under it, as (the page, the message).
+
+    The model answers what it read last. With a long page after the message she
+    replied to the page and not to the person. The page is the enricher's own
+    last block in `enriched`; its text can't hold the marker (`_neutralise_markers`).
+    A message without a loaded page comes back as ("", content)."""
+    at = (enriched or "").rfind(_LINKED_PAGE)
+    page = enriched[at:].rstrip() if at >= 0 else ""
+    if not page or content.count(page) != 1:
+        return "", content
+    return f"{page.strip()}\n[END OF LINKED PAGE]", content.replace(page, "", 1)
+
+
 # What someone types to hand her a message: her name, a mention, the link
 # itself, and a word or two of pointing. Anything else is a message of its own.
 _POINTING_WORDS = frozenset(

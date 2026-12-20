@@ -54,7 +54,7 @@ docs/03-architecture/fine-tuning.md,d420fe6c22fe50c39e2be88cd6585c27cda84569,358
 docs/03-architecture/gpu-bootstrap-recovery-review.md,6f8a08d36d75c5efc45bcf0482e5890c3f51f39f,9881,documentation,low,not_reviewed,,,
 docs/03-architecture/gpu-management.md,2e5ee2a9afa74b0d797e3a9e0b40f2160153ba42,9955,documentation,low,not_reviewed,,,
 docs/03-architecture/how-she-works.md,8deed7266164b9c191fd1614a974f1811ca26325,12668,documentation,low,not_reviewed,,,
-docs/03-architecture/intelligence-layer.md,582aeea6bddf2b9d7f09a8c22aa18123268d3c25,8662,documentation,low,not_reviewed,,,
+docs/03-architecture/intelligence-layer.md,db0936883504565a48594172c9d4820f5d446857,8911,documentation,low,not_reviewed,,,
 docs/03-architecture/overview.md,39a96477bd3ef21fc9c35dcf3371af02bb38b3fe,13062,documentation,low,not_reviewed,,,
 docs/03-architecture/radio.md,2189fdcf16a45b8827f687f84de463e58a552393,24092,documentation,low,not_reviewed,,,
 docs/03-architecture/rag-system.md,ed113ea81bc54b32a0c71d9695efa78e6f766c44,10221,documentation,low,not_reviewed,,,
@@ -222,7 +222,7 @@ tools/tests/unit/test_compact_user_logs_split.py,2ab3769d798dfdc0e09ab2cfcc8a4aa
 tools/tests/unit/test_concurrency_lock.py,3d209055845618d276307c49af65412ff2f97a05,1472,test,medium,not_reviewed,,,
 tools/tests/unit/test_contamination_scan.py,675f9fed8e894cb909207b0f0f1b985a57e31f34,4523,test,medium,not_reviewed,,,
 tools/tests/unit/test_context_enricher_files.py,2b9ef2d78109e41991c1a0bbba1dec48e1a6d335,6394,test,medium,reviewed,2b9ef2d78109e41991c1a0bbba1dec48e1a6d335,"Reviewed the complete current test file at main 08da02b. Tests invoke the real ContextEnricher and sanitizer paths for attachment content, type/size/binary rejection, lookback/reply ownership, user-text attribution, and forwarded-snapshot marker neutralization; the new forward test verifies forged scaffolding remains linked context and cannot enter persisted user-authored text. Cross-checked the relevant enrich_content, _forwarded_text, _with_embeds and attachment-reader call paths.",#366
-tools/tests/unit/test_context_enricher_links.py,16e4d6ca128e59669b8498210e48ff36cd86fce9,22042,test,medium,reviewed,16e4d6ca128e59669b8498210e48ff36cd86fce9,"Complete 560-line suite reviewed. Covers Discord linked-message read permissions including private threads, URL recognition/trailing punctuation, bounded streamed HTML, connect-time private-address rejection, chunked response reading, PDF extraction/worker resource limits and concurrency, bounded caches, and browser-check page handling.",#366
+tools/tests/unit/test_context_enricher_links.py,5a588b6370357e4a83359dd765c8ed1f41ea060b,23654,test,medium,not_reviewed,,,
 tools/tests/unit/test_conversation_arc.py,d198297402025a6c009883a1dd7d6a4fc046d78d,1446,test,medium,not_reviewed,,,
 tools/tests/unit/test_conversation_beliefs.py,e728bf418db663dcdef426cce7d67b226fec390d,5714,test,medium,not_reviewed,,,
 tools/tests/unit/test_corpus_exclusions.py,4c5722dffecb28f5a9e9218f948fb754b13a269d,4546,test,medium,not_reviewed,,,
@@ -671,7 +671,7 @@ utils/core/kaia_telemetry.py,de3d1263fe8efc5816dfd054bf68e8495dc07b7b,2805,runti
 utils/core/kaia_webcam.py,bf77cc84d17c41fc1ef0f1b1c35f0ad6dfd7600d,14835,runtime_python,high,not_reviewed,,,
 utils/core/memory_anchors.py,06570e3a66caf6a5d74f3c3791652ee4e70606e8,16404,runtime_python,high,not_reviewed,,,
 utils/core/message_context.py,4a5e93a89af2e2ca79ec165f2918c4b93b574ee4,4183,runtime_python,high,not_reviewed,,,
-utils/core/message_processor.py,99e4a282a0fc0acec488c4fe342feb3464658900,202111,runtime_python,high,not_reviewed,,,
+utils/core/message_processor.py,fe24b3b16d149338573db06e10e89a007eb92da9,202611,runtime_python,high,not_reviewed,,,
 utils/core/open_loops.py,87034aa005ecd98370fad5b4207b0837f335d177,1315,runtime_python,high,not_reviewed,,,
 utils/core/open_threads.py,fbeeef58028a34ae7f52ab8b6b8e87dbaa11714d,10754,runtime_python,high,not_reviewed,,,
 utils/core/pdf_worker.py,c2cc3a8a1e4f6000fd77e24e7a6347bff579c732,14065,runtime_python,high,reviewed,c2cc3a8a1e4f6000fd77e24e7a6347bff579c732,Reviewed the complete 409-line module at main 89a783a: shared admission semaphore; cancellation-aware queue waits; isolated child parser; input/page/text bounds; address-space and CPU limits; wall timeout; output validation; kill and reap. No confirmed defect.,
@@ -688,7 +688,7 @@ utils/core/relationship_manager.py,83f2701f7555c4cad52b717f961a0ad5f640f8af,1642
 utils/core/response_filter.py,30ea2419f934e75876d05040a0a0645633fbabd0,96947,runtime_python,high,not_reviewed,,,
 utils/core/review_flags.py,5b55866cc14e0be29ff1bc70e896b67f8c3c3a52,5429,runtime_python,high,not_reviewed,,,
 utils/core/safety_pipeline.py,b98dbe828042dcc429259f2332025590b30d9f1c,85774,runtime_python,high,not_reviewed,,,
-utils/core/sanitizer.py,e6f805a600b09e8fe0bcfdd187bab64a88fb2e57,20261,runtime_python,high,not_reviewed,,,#486
+utils/core/sanitizer.py,e50d375e9ea53f33c13ce181012946b11760effe,21020,runtime_python,high,not_reviewed,,,
 utils/core/self_claims.py,bb5a5cf63e92d35061981acd53d414c3f0478bf6,9434,runtime_python,high,not_reviewed,,,
 utils/core/self_correction.py,4f219096720e3e22c5d3357687e51c9fb416454f,13185,runtime_python,high,not_reviewed,,,
 utils/core/self_model.py,6e7a25dd14dca6df40501523e0a4a8b32c712129,6197,runtime_python,high,not_reviewed,,,

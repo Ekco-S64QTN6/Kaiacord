@@ -2515,10 +2515,20 @@ class MessageProcessor:
         except Exception as _who_err:
             log_debug(f"A line about her left as typed: {_who_err}")
 
+        # A linked page goes ahead of the message, so their words are read last.
+        linked_page = ""
+        try:
+            from utils.core.sanitizer import page_first
+            linked_page, user_msg_content = page_first(user_msg_content, ctx.sanitized_content or "")
+            if linked_page:
+                linked_page = f"\n{linked_page}\n\n"
+        except Exception as _page_err:
+            log_debug(f"A linked page left after the message: {_page_err}")
+
         if context_reminder:
-            messages.append({"role": "user", "content": f"{context_reminder}\n\n[You are speaking exclusively to {ctx.author_name}. Do NOT greet or address other users.]\n{ctx.author_name}: {user_msg_content}{held_note}"})
+            messages.append({"role": "user", "content": f"{context_reminder}\n\n[You are speaking exclusively to {ctx.author_name}. Do NOT greet or address other users.]\n{linked_page}{ctx.author_name}: {user_msg_content}{held_note}"})
         else:
-            messages.append({"role": "user", "content": f"[You are speaking exclusively to {ctx.author_name}.]\n{ctx.author_name}: {user_msg_content}{held_note}"})
+            messages.append({"role": "user", "content": f"[You are speaking exclusively to {ctx.author_name}.]\n{linked_page}{ctx.author_name}: {user_msg_content}{held_note}"})
         
         log_debug(f"Final messages list contains {len(messages)} items (System + {len(optimized_history)} history turns + User).")
         return messages
