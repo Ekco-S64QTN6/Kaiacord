@@ -350,6 +350,7 @@ def test_an_echo_is_of_her_own_mind_and_heard_once(tmp_path, monkeypatch):
     view = "a tool worth keeping can be mended."
     events = [{"type": "relationship_insight", "user": "Jimjam", "summary": "jimjam is hiding something."},
               {"type": "belief_formed", "topic": "tools", "position": view},
+              {"type": "belief_formed", "topic": "bread", "position": "a whole town run on bread? that's just me joking."},
               {"type": "identity_shift", "content": "i listen more than i used to."}]
     log.write_text("\n".join(json.dumps(dict(e, ts=time.time() - 60)) for e in events))
     (tmp_path / "memory" / "beliefs.json").write_text(json.dumps([{"topic": "tools", "position": view}]))

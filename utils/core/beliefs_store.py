@@ -70,6 +70,13 @@ _FINITE = re.compile(r"\b(?:is|are|was|were|has|have|had|does|do|did|can|could|w
                      r"doesn|don|won|feels?|seems?|makes?|means?|gets?|comes?|goes)\b", re.IGNORECASE)
 
 
+#: "I wonder if we just accelerated…", "building a society around dairy products?
+#: That's just me…": what she was asking herself, with no answer in it.
+_ASKING = re.compile(
+    r"\?|^\s*(?:(?:and|but|so|maybe|sometimes)\s+)?(?:i(?:['’]m|\s+am)?\s+(?:(?:just|still|often)\s+)?wonder(?:ing)?"
+    r"|(?:(?:it|that)\s+)?(?:makes?|made|leaves|left|got|gets)\s+(?:me|you)\s+(?:wonder|think)(?:ing)?)\b", re.IGNORECASE)
+
+
 def names_nothing(text: str) -> bool:
     """Whether this is a sentence about something only its paragraph named."""
     return bool(_CUT_LOOSE.match(text or "")) and not _IT_STANDS.match(text or "")
@@ -87,6 +94,8 @@ def not_a_position(position: str) -> str:
         return "about something it doesn't name"
     if _NO_VERB.match(text) and not _FINITE.search(text):
         return "not a whole sentence"
+    if _ASKING.search(text):
+        return "a question, not an answer to it"
     return ""
 
 

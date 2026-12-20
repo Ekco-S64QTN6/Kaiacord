@@ -71,7 +71,7 @@ shows how they fit together.
 | `kaia_presence.py` | Mood-aware Discord status driven by emotional arc |
 | `kaia_webcam.py` | Her webcam: one picture of the room, looked at through her own pipeline; the occasional glance posted in words, skipped when the room is dark or unchanged |
 | `memory_anchors.py` | Dream-extracted thematic anchors and nightly episodes (100-cap) for cross-session callbacks; recalled ones kept as they age, faded ones offered as fragments |
-| `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock); `about_a_person` keeps claims about people out of it, `not_a_position` notes about her and cut-off sentences; a new belief on a full subject (`SUBJECT_FULL`) replaces one on that subject |
+| `beliefs_store.py` | The single reader/writer of `memory/beliefs.json` (dream engine and chat share one lock); `about_a_person` keeps claims about people out of it, `not_a_position` notes about her, cut-off sentences and questions; a new belief on a full subject (`SUBJECT_FULL`) replaces one on that subject |
 | `relationship_manager.py` | Per-user relationship event store and staging (100-event cap) |
 | `curiosity_scanner.py` | Unresolved mention detection and follow-up generation |
 | `open_threads.py` | Ideas she has wondered about on several days (not about people), fed back to the monologue and to turns that touch them; one she has looked into closes until she wonders again on new days |

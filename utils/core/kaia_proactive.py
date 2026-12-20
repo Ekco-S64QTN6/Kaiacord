@@ -689,6 +689,7 @@ class ProactiveEngine:
                 f.seek(max(0, size - 4000))
                 tail = f.read()
 
+            from utils.core.beliefs_store import not_a_position
             lines = tail.strip().splitlines()
             recent_events = []
             now = time.time()
@@ -701,7 +702,8 @@ class ProactiveEngine:
                     # Within the last week, and of a kind worded below: picked
                     # at random from every type, a set or a dream returned nothing.
                     if age < 7 * 86400 and evt.get('type') in self._ECHO_TYPES:
-                        if self._echo_id(evt) in told:
+                        view = evt.get('new_position') or evt.get('position')
+                        if self._echo_id(evt) in told or (view and not_a_position(view)):
                             continue
                         recent_events.append(evt)
                 except Exception:

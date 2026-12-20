@@ -103,6 +103,9 @@ def test_a_belief_formed_in_a_full_store_is_still_there_afterwards(store):
     "those felt immediate; now they feel like echoes from a different era of fear",
     "the potential for technology to both liberate and enslave",
     "it just is",
+    "I wonder if we only sped up something that was coming anyway.",
+    "Makes you wonder how much of the present is already a copy.",
+    "running a whole town on bread? That's just me turning a joke into a system.",
 ])
 def test_only_a_view_she_could_say_out_loud_is_taken(store, position):
     """It comes back a month later as her own opinion, with nothing around it."""
@@ -121,6 +124,8 @@ def test_only_a_view_she_could_say_out_loud_is_taken(store, position):
     "the real work isn’t in building bigger models; it’s figuring out what to do with them",
     "The belief that one person can hold all the answers is a trap.",
     "i think quiet rooms help",
+    "wonder is worth more than certainty",
+    "good tools make you think before you cut",
 ])
 def test_her_own_sentences_are_taken(position):
     assert beliefs_store.not_a_position(position) == ""
