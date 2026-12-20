@@ -139,6 +139,8 @@ class InnerMonologue:
         # the moment a single message shifts the total.
         window = recent_messages[-8:]
         fingerprint = hashlib.sha256("\n".join(window).encode("utf-8")).hexdigest()
+        if not self._last_window_fingerprint:          # just started: what she last thought about is in the log
+            self._last_window_fingerprint = await asyncio.to_thread(self._window_in_log)
         room_is_new = bool(window) and fingerprint != self._last_window_fingerprint
 
         # Something from her own day she hasn't thought about yet: about one
@@ -187,7 +189,7 @@ class InnerMonologue:
         if raw:
             from utils.core import pronouns as _pronouns
             raw = _pronouns.settle(raw, {t.split(":", 1)[0] for t in window if ":" in t})
-        kept = await self._keep(raw or "", now, "channel_observation")
+        kept = await self._keep(raw or "", now, "channel_observation", window=fingerprint)
         if kept:
             # Marked as thought about only once there is a thought. Set before
             # the call, a timeout meant the same conversation was never tried again.
@@ -200,6 +202,20 @@ class InnerMonologue:
     def _one_in(n: int) -> bool:
         import secrets
         return secrets.randbelow(n) == 0
+
+    def _window_in_log(self) -> str:
+        """The fingerprint of the conversation her last thought about the room was on, or ""."""
+        try:
+            with open(self.LOG_PATH, encoding="utf-8") as f:
+                for line in reversed(f.readlines()[-400:]):
+                    if '"window"' in line:
+                        try:
+                            return str(json.loads(line).get("window") or "")
+                        except ValueError:
+                            continue
+        except OSError:
+            pass
+        return ""
 
     def _thought_about(self) -> set:
         """Keys of the experiences her recent thoughts were about."""
@@ -300,7 +316,8 @@ class InnerMonologue:
             log_debug(f"Monologue generation failed (non-fatal): {e}")
         return None
 
-    async def _keep(self, raw: str, now: float, source: str, about: str = "") -> Optional[str]:
+    async def _keep(self, raw: str, now: float, source: str, about: str = "",
+                    window: str = "") -> Optional[str]:
         """Buffer, persist and return a thought; None if it is too short to be one."""
         if not raw or len(raw) <= 10:
             return None
@@ -314,6 +331,8 @@ class InnerMonologue:
                          "epoch": now, "source": source, "thought": raw}
                 if about:
                     entry["about"] = about
+                if window:
+                    entry["window"] = window
                 with open(self.LOG_PATH, "a", encoding="utf-8") as f:
                     f.write(json.dumps(entry) + "\n")
             await asyncio.to_thread(_write_log)

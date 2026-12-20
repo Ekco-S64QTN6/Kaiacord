@@ -12,6 +12,12 @@ import pytest
 from utils.core.kaia_monologue import InnerMonologue
 
 
+@pytest.fixture(autouse=True)
+def _own_thought_log(monkeypatch, tmp_path):
+    """What she last thought about is read from her log: each test has its own."""
+    monkeypatch.setattr(InnerMonologue, "LOG_PATH", tmp_path / "monologue.jsonl")
+
+
 class _FakeOllama:
     """Records the prompt it was handed instead of generating."""
 
@@ -91,6 +97,22 @@ def test_an_unchanged_window_is_not_observed_twice():
         ("Ekco", "one", 1.0, None), ("Ekco", "two", 2.0, None))}
     assert _observe(monologue, window) is not None
     assert _observe(monologue, window) is None, "re-observed identical content"
+
+
+def test_a_restart_does_not_bring_the_same_thought_again():
+    """What she last thought about was kept in memory only, so each restart had
+    her think, and post, the same thing about the same conversation."""
+    window = {"111111111111111111": _turns(("Ekco", "one", 1.0, None), ("Ekco", "two", 2.0, None))}
+    assert _observe(InnerMonologue(), window) is not None
+    assert _observe(InnerMonologue(), window) is None, "thought about again after a restart"
+    window["111111111111111111"] += _turns(("Ekco", "three", 3.0, None))
+    assert _observe(InnerMonologue(), window) is not None, "a new message is worth a thought"
+
+
+def test_a_damaged_thought_log_does_not_stop_her_thinking():
+    InnerMonologue.LOG_PATH.write_text('{"window": \n[]\n{"thought": "older, with no window"}\n', encoding="utf-8")
+    window = {"111111111111111111": _turns(("Ekco", "one", 1.0, None))}
+    assert _observe(InnerMonologue(), window) is not None
 
 
 def test_different_content_of_the_same_length_is_observed():
