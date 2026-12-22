@@ -2,7 +2,7 @@ import pytest
 import sys
 import os
 import re
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 # Ensure project root is on sys.path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
@@ -97,9 +97,8 @@ def test_safety_pipeline_channel_recall_fabrication_guard():
     assert "i don't have clear records from those channels right now" in cleaned
 
 @patch('utils.core.message_processor.log_info')
-@patch('utils.core.message_processor.asyncio.create_task')
 @patch('utils.core.message_processor.load_persona_async')
-def test_setup_retrieval_tasks_recap_routing(mock_load_persona, mock_create_task, mock_log_info):
+def test_setup_retrieval_tasks_recap_routing(mock_load_persona, mock_log_info):
     import asyncio
     from utils.core.message_processor import MessageProcessor
     from utils.core.message_context import MessageContext
@@ -142,7 +141,25 @@ def test_setup_retrieval_tasks_recap_routing(mock_load_persona, mock_create_task
     message_ctx.fast_intent_strategy = "RECAP_QUERY"
     message_ctx.category = "general"
     
-    asyncio.run(processor._setup_retrieval_tasks(message_ctx))
+    ctx_mock.config.news_auto_trigger = False
+    processor.personalization_engine.get_user_traits = AsyncMock(return_value={})
+    processor.rag.search_recent_events.return_value = []
+    msg_mock.channel.id = 44
+    now = 1_800_000_000
+    ctx_mock.bot_state.channel_memory = {44: [
+        {"timestamp": now - 6 * 3600, "role": "user", "content": "expired"},
+        {"timestamp": now - 60, "role": "user", "content": "recent"},
+    ]}
+
+    async def retrieve():
+        tasks, *_ = await processor._setup_retrieval_tasks(message_ctx)
+        return dict(zip(tasks, await asyncio.gather(*tasks.values())))
+
+    with patch("time.time", return_value=now):
+        result = asyncio.run(retrieve())
+    processor.rag.search_recent_events.assert_called_once_with("recap the last 5 hours", hours=5, limit=10)
+    shown = [n["content"] for n in result["rag"] if n["metadata"]["retrieval_method"] == "injection"]
+    assert len(shown) == 1 and "recent" in shown[0]
     
     # Check log_info for correct routing and hour extraction
     log_calls = [call.args[0] for call in mock_log_info.call_args_list]

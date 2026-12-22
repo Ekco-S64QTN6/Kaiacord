@@ -516,3 +516,34 @@ def test_the_pace_follows_the_posting_hours_when_they_are_kept(cfg):
     assert up.pace_room(12, datetime(2026, 12, 6, 15, 0).timestamp()) == 6 + up.PACE_SLACK
     assert up.pace_room(12, datetime(2026, 12, 6, 21, 0).timestamp()) == 12
     assert up.pace_room(0) is None
+
+
+def test_two_simultaneous_sends_cannot_spend_the_last_daily_post_twice(cfg):
+    cfg.update({"unprompted.max_per_day": 1, "unprompted.min_interval_minutes": 0,
+                "unprompted.shared_gap_minutes": 0})
+    state = _state()
+    ctx = types.SimpleNamespace(bot_state=state)
+
+    class Slow(_Channel):
+        async def send(self, text):
+            await asyncio.sleep(0)
+            self.sent.append(text)
+
+    channel = Slow()
+
+    async def run():
+        return await asyncio.gather(
+            up.speak(ctx, channel, "monologue", "a thought.", cross_post=False),
+            up.speak(ctx, channel, "observation", "a conversation.", cross_post=False))
+
+    results = asyncio.run(run())
+    assert sum(r.posted for r in results) == state.unprompted_count == len(channel.sent) == 1
+    assert "daily limit" in results[1].reason
+
+
+def test_the_provided_clock_controls_the_whole_gate(cfg):
+    from datetime import datetime
+    cfg.update({"unprompted.respect_quiet_hours": True, "unprompted.quiet_hour_start": 9,
+                "unprompted.quiet_hour_end": 21})
+    assert up.gate(_state(), "quip", datetime(2026, 12, 5, 12).timestamp())[0]
+    assert not up.gate(_state(), "quip", datetime(2026, 12, 5, 22).timestamp())[0]

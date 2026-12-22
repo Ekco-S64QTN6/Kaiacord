@@ -222,3 +222,21 @@ def test_each_tool_the_bot_runs_is_followed_by_the_check(monkeypatch, tmp_path):
         return Child()
     monkeypatch.setattr(ingress, "_start_child_owned", start)
     assert asyncio.run(ingress.run()).stdout == "filed" and after.await_count == 2
+
+
+def test_a_stalled_model_probe_cannot_hold_up_a_finished_tool(monkeypatch):
+    _replies_on(monkeypatch)
+    monkeypatch.setattr(pp, "PROBE_TIMEOUT_S", 0.02, raising=False)
+    stopped = asyncio.Event()
+
+    async def hang():
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    client = _loaded()
+    client.ps = hang
+    monkeypatch.setattr(pp, "_client", client)
+    assert asyncio.run(asyncio.wait_for(pp.after_a_tool(), timeout=0.5)) is None
+    assert stopped.is_set() and pp._return_task is None

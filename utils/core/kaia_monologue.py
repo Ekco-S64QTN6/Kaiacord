@@ -359,6 +359,10 @@ class InnerMonologue:
         log_info(f"🧠 Inner monologue ({source}): {raw[:80]}...")
         return raw
 
+    def is_own_life(self, text: str) -> bool:
+        """Only a thought grounded in her own day may travel beyond Discord."""
+        return bool(self._buffer and self._buffer[-1].text == text and self._buffer[-1].source == "own_life")
+
     def get_injection(self) -> str:
         """Return formatted monologue entries for system prompt injection.
 

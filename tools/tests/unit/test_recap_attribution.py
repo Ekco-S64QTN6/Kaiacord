@@ -51,15 +51,28 @@ def test_a_recap_node_without_user_name_is_still_attributed():
     assert "EKCO" not in line, "attributed to the person merely mentioned in the text"
 
 
-def test_the_recap_path_carries_the_speaker_forward():
-    """Fixed at the source as well as in the optimizer, so provenance and any
-    other consumer of these nodes sees it too."""
-    import inspect
+@pytest.mark.parametrize("query,method", [("router", "search"), ("something unrelated", "fallback")])
+def test_the_recap_path_carries_the_speaker_forward(monkeypatch, query, method):
+    """Both routes must attribute the newest matching entry to its author."""
+    from types import SimpleNamespace
+    from llama_index.core.schema import TextNode
     from utils.core.kaia_rag_query import RAGQueryMixin
-    src = inspect.getsource(RAGQueryMixin.search_recent_events)
-    assert src.count("speaker_from_log_path") >= 4, (
-        "both the scored and fallback branches must set user_name and label")
-    assert '"user_name"' in src
+    import time
+
+    now = 1_800_000_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    docs = {}
+    for key, age in (("older", 300), ("newest", 100), ("superseded", 50)):
+        docs[key] = TextNode(id_=key, text=f"router update from {key} mentioning Ekco",
+                             metadata={"file_path": STARKIND_LOG, "timestamp": now - age})
+    rag = RAGQueryMixin()
+    rag.indices = {"logs": SimpleNamespace(storage_context=SimpleNamespace(docstore=SimpleNamespace(docs=docs)))}
+    rag.indexed_files = {STARKIND_LOG: {"stale_nodes": ["superseded"]}}
+    [entry] = rag.search_recent_events(query, hours=1, limit=1)
+    assert entry["metadata"]["retrieval_method"] == method
+    assert entry["metadata"]["user_name"] == "Starkind" and "Starkind" in entry["label"]
+    assert "newest" in entry["content"]
+    assert all("superseded" not in s for s in rag.get_recent_highlights(hours=1))
 
 
 # ── Date provenance ───────────────────────────────────────────────────

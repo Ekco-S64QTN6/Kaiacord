@@ -38,6 +38,7 @@ from utils.core.kaia_rag_retriever import (
 )
 from utils.core.context_optimizer import Intent
 from utils.core.rag_utils import log_speakers, name_now
+from utils.core.private_turn import diagnostic_detail
 
 
 # Knowledge candidates fetched for a news turn, so recency has a field to rank.
@@ -541,7 +542,7 @@ class RAGQueryMixin:
         # Fast path if explicit target_path was already resolved by caller
         if target_path and target_path in self.indexed_files:
             if not self._summary_path_allowed(target_path, strict_identity, allowed_user_ids):
-                log_warning(f"[summarize] refusing identity-scoped access to another user's log: {target_path}")
+                log_warning(f"[summarize] refusing identity-scoped access to another user's log: {diagnostic_detail(target_path)}")
                 return []
             target_file_path = target_path
             best_match_score = 100.0
@@ -644,7 +645,7 @@ class RAGQueryMixin:
                     allowed_user_ids=allowed_user_ids,
                 )
                 if on_disk:
-                    log_action(f"Summarization target identified (not indexed yet, read from disk): {on_disk}")
+                    log_action(f"Summarization target identified (not indexed yet, read from disk): {diagnostic_detail(on_disk)}")
                     return self._disk_document_nodes(on_disk, query_words)
                 named = _NAMED_FILE.search(query_cleaned) or _NAMED_FILE.search(query_lower)
                 if named:
@@ -656,7 +657,7 @@ class RAGQueryMixin:
         if not target_file_path:
             return []
 
-        log_action(f"Summarization target identified: {target_file_path}")
+        log_action(f"Summarization target identified: {diagnostic_detail(target_file_path)}")
         from utils.core.rag_utils import get_node_text, get_node_metadata
         
         # Fast direct lookup via indexed_files manifest
@@ -806,20 +807,38 @@ class RAGQueryMixin:
         Built in memory after each index change: 0.6 s for ~5,800 knowledge
         nodes, off the loop. There is no disk cache: a rebuild costs about what
         loading one would."""
-        retriever = self.bm25_cache.get(itype)
-        index = self.indices.get(itype)
-        if retriever or index is None:
-            return retriever
-        nodes = [
-            node for node in index.storage_context.docstore.docs.values()
-            if not (getattr(node, "metadata", {}) or {}).get("_rag_replacement_stale")
-        ]
-        if not nodes:
-            return None
-        retriever = SimpleBM25Retriever(nodes)
-        await retriever.initialize_async()
-        self.bm25_cache[itype] = retriever
-        return retriever
+        def snapshot():
+            # Deserializing docstore.docs is itself expensive. Take the snapshot
+            # and reserve the cache entry under the writer lock, off the loop.
+            lock = getattr(self, "_data_lock", None)
+            if lock is not None and not lock.acquire(timeout=RAGQueryMixin.STALE_SNAPSHOT_LOCK_S):
+                return None  # a long write is underway, use the vector index
+            try:
+                cached = self.bm25_cache.get(itype)
+                index = self.indices.get(itype)
+                if cached is not None or index is None:
+                    return cached
+                nodes = [
+                    node for node in index.storage_context.docstore.docs.values()
+                    if not (getattr(node, "metadata", {}) or {}).get("_rag_replacement_stale")
+                ]
+                if nodes:
+                    return self.bm25_cache.setdefault(itype, SimpleBM25Retriever(nodes))
+                return None
+            finally:
+                if lock is not None:
+                    lock.release()
+
+        for _ in range(2):
+            retriever = self.bm25_cache.get(itype) or await asyncio.to_thread(snapshot)
+            if retriever is None:
+                return None
+            await retriever.initialize_async()
+            # A concurrent replacement pops this entry. Never put the old
+            # snapshot back after the build. Retry once against the new data.
+            if self.bm25_cache.get(itype) is retriever:
+                return retriever
+        return None
 
     async def pre_warm(self):
         """Build every index's BM25 now rather than on its first query (--eager-rag-warm)."""
@@ -834,10 +853,20 @@ class RAGQueryMixin:
         from llama_index.core.schema import QueryBundle
         under_way: dict = {}
 
+        async def embed(text: str):
+            try:
+                return await self.embed_model.aget_query_embedding(text)
+            except Exception as exc:
+                # Every index shares this failure too. Keep keyword search available
+                # without logging the query or retrying it separately per index.
+                log_warning(f"Query embedding unavailable ({type(exc).__name__}), using keyword search")
+                return None
+
         async def bundle(text: str):
             if text not in under_way:
-                under_way[text] = asyncio.ensure_future(self.embed_model.aget_query_embedding(text))
-            return QueryBundle(text, embedding=await under_way[text])
+                under_way[text] = asyncio.create_task(embed(text))
+            vector = await under_way[text]
+            return QueryBundle(text, embedding=vector) if vector is not None else None
         return bundle
 
     async def _execute_hybrid_retrieval(self, itype: str, query: str, retrieve_count: int, _retry_count: int = 0,
@@ -855,7 +884,10 @@ class RAGQueryMixin:
                 return await hybrid.retrieve(query, top_k=retrieve_count, embedded=embedded())
             else:
                 retriever = self.indices[itype].as_retriever(similarity_top_k=retrieve_count)
-                vector_results = await retriever.aretrieve(await embedded())
+                request = await embedded()
+                if request is None:
+                    return []
+                vector_results = await retriever.aretrieve(request)
                 return [
                     NodeWithScore(
                         node=copy_node_with_retrieval_method(res.node, "vector"),
@@ -913,9 +945,9 @@ class RAGQueryMixin:
                         
                         return await self._execute_hybrid_retrieval(itype, query, retrieve_count, _retry_count + 1, bundle)
                     except Exception as repair_err:
-                        log_error(f"Failed to repair {itype} index: {repair_err}")
+                        log_error(f"Failed to repair {itype} index: {type(repair_err).__name__}: {diagnostic_detail(repair_err)}")
             
-            log_error(f"Retrieval failed for {itype}: {type(e).__name__}: {e}")
+            log_error(f"Retrieval failed for {itype}: {type(e).__name__}: {diagnostic_detail(e)}")
             return []
 
     async def _person_candidates(self, itype: str, query: str, ids: Set[str], count: int = OWN_LOG_POOL,
@@ -925,8 +957,9 @@ class RAGQueryMixin:
         from llama_index.core.vector_stores.types import FilterOperator, MetadataFilter, MetadataFilters
         own = MetadataFilters(filters=[MetadataFilter(key="user_id", value=sorted(ids), operator=FilterOperator.IN)])
         by_words = await self.bm25_for(itype)
-        near = await self.indices[itype].as_retriever(similarity_top_k=count, filters=own).aretrieve(
-            await bundle(query) if bundle else query)
+        request = await bundle(query) if bundle else query
+        near = [] if request is None else await self.indices[itype].as_retriever(
+            similarity_top_k=count, filters=own).aretrieve(request)
         asked = self._without_names(query, self._own_names(ids))
         worded = await asyncio.to_thread(by_words.retrieve, asked, count, ids) if by_words and asked else []
         close = {r.node.node_id: r.score or 0.0 for r in near}
@@ -941,19 +974,36 @@ class RAGQueryMixin:
                 for nid in sorted(rank, key=lambda n: -rank[n])[:count]]
 
     def _told(self, words: Optional[SimpleBM25Retriever], asked: str, ids: Set[str], found: list,
-              themselves: bool) -> Optional[Dict[str, Any]]:
+              themselves: bool, manifest_stale_ids: Optional[Set[str]] = None) -> Optional[Dict[str, Any]]:
         """Whose life `asked` is about ("" for the asker's own) and what they have said
         nearest it, out of the passages found in their history. None when it is after no
         particular fact. `words` is the logs' keyword index: how rare each word is."""
         from utils.core import told_note
-        from utils.core.rag_utils import get_node_text
-        names = "" if themselves else " and ".join(sorted(filter(None, (self._names_now.get(i) for i in ids))))
+        from utils.core.rag_utils import get_node_metadata, get_node_text, is_profile_node
+        # Each note attributes all of its lines to one speaker. For a comparison
+        # leave the individually labelled passages in context instead.
+        if len(ids) != 1:
+            return None
+        names = "" if themselves else self._names_now.get(next(iter(ids)))
+        if not themselves and not names:
+            return None
         asked = self._without_names(asked, self._own_names(ids) | {"kaia"})
         if words is None or not words.bm25 or not words.bm25.idf or not told_note.subject(asked, words._tokenize):
             return None
         idf, rarest = words.bm25.idf, max(words.bm25.idf.values())
+        # The note searches beyond the top four passages. Apply the same live
+        # node and ownership checks here as in the ranked context.
+        passages = []
+        for hit in found:
+            meta = get_node_metadata(hit)
+            if str(meta.get("user_id")) not in ids or is_profile_node(meta):
+                continue
+            if meta.get("file_path") and not self._summary_path_allowed(meta["file_path"], True, ids):
+                continue
+            if not self._is_stale_replacement_node(getattr(hit, "node", hit), manifest_stale_ids):
+                passages.append(get_node_text(hit))
         return {"about": names, "lines": told_note.pick(
-            [get_node_text(n) for n in found], asked, words._tokenize, lambda w: max(idf.get(w, rarest), 0.0))}
+            passages, asked, words._tokenize, lambda w: max(idf.get(w, rarest), 0.0))}
 
     async def _refresh_known_user_folders(self) -> None:
         """Refresh the log-owner directory cache used by identity-scoped retrieval."""
@@ -1166,10 +1216,10 @@ class RAGQueryMixin:
                         user_dir = path_normalized.split('/user_logs/')[1].split('/')[0]
                         # The folder's id exactly: "197" is inside other ids.
                         if user_dir.rpartition('_')[2] not in people:
-                            log_debug(f"RAG isolation: skipping foreign user logs path (Identity-Scoped): {file_path}")
+                            log_debug(f"RAG isolation: skipping foreign user logs path (Identity-Scoped): {diagnostic_detail(file_path)}")
                             continue
                 except Exception as e:
-                    log_debug(f"RAG isolation: path parse failed for node: {file_path} — {e}")
+                    log_debug(f"RAG isolation: path parse failed for node: {diagnostic_detail(file_path)} — {diagnostic_detail(e)}")
 
             # Path-based relevance boosting
             basename_lower = os.path.basename(file_path).lower()
@@ -1487,8 +1537,8 @@ class RAGQueryMixin:
                     allowed_user_ids=allowed_summary_ids,
                 )
                 if _best_path:
-                    log_info(f"[manifest fast path] matched '{_best_path}' with words {_best_overlap}")
-                    log_debug(f"Manifest title fast path: '{_best_path}'")
+                    log_info(f"[manifest fast path] matched '{diagnostic_detail(_best_path)}' with words {diagnostic_detail(_best_overlap)}")
+                    log_debug(f"Manifest title fast path: '{diagnostic_detail(_best_path)}'")
                     _fname_results = self._get_summarization_nodes(
                         os.path.splitext(os.path.basename(_best_path))[0].lower(),
                         target_path=_best_path,
@@ -1514,7 +1564,7 @@ class RAGQueryMixin:
                     if _match:
                         _hint = _match.group(1).strip()
                         if len(_hint) >= 6:  # Ignore short accidental matches
-                            log_debug(f"Filename-reference fast path triggered: '{_hint}'")
+                            log_debug(f"Filename-reference fast path triggered: '{diagnostic_detail(_hint)}'")
                             _fname_results = self._get_summarization_nodes(
                                 _hint, strict_identity=strict_identity,
                                 allowed_user_ids=allowed_summary_ids,
@@ -1523,7 +1573,7 @@ class RAGQueryMixin:
                                 self._last_retrieval_results = _fname_results
                                 self._last_retrieval_confidence = 1.0
                                 self._last_retrieval_node_count = len(_fname_results)
-                                log_success(f"Filename fast path resolved {len(_fname_results)} nodes for '{_hint}'")
+                                log_success(f"Filename fast path resolved {len(_fname_results)} nodes for '{diagnostic_detail(_hint)}'")
                                 _trace_whole_document(query, _fname_results, self._get_channel_key())
                                 return RetrievalResults(_fname_results, confidence=1.0,
                                                         node_count=len(_fname_results))
@@ -1578,7 +1628,7 @@ class RAGQueryMixin:
             own_found: list = []
             for i, sublist in enumerate(all_results_raw):
                 if isinstance(sublist, BaseException):
-                    log_warning(f"Retrieval task {i} failed: {sublist}")
+                    log_warning(f"Retrieval task {i} failed: {type(sublist).__name__}: {diagnostic_detail(sublist)}")
                     continue
                 all_node_results.extend(sublist)
                 if i >= own_from:
@@ -1601,8 +1651,12 @@ class RAGQueryMixin:
                 include_news, strict_identity, manifest_stale_ids=manifest_stale_ids,
             )
             if routing["own_life"] or routing["about_person"]:
-                results.told = await asyncio.to_thread(
-                    self._told, await self.bm25_for("logs"), own_lower, relevant_ids if routing["own_life"] else others, own_found, routing["own_life"])
+                try:
+                    results.told = await asyncio.to_thread(
+                        self._told, await self.bm25_for("logs"), own_lower,
+                        relevant_ids if routing["own_life"] else others, own_found, routing["own_life"], manifest_stale_ids)
+                except Exception as exc:
+                    log_warning(f"Personal recall note unavailable ({type(exc).__name__}), keeping ranked passages")
             if results: log_success(f"RAG retrieved {len(results)} nodes")
 
             # Cache results for !flag and !explain commands
@@ -1622,8 +1676,8 @@ class RAGQueryMixin:
 
             
         except Exception as e:
-            log_error(f"Error during retrieval: {type(e).__name__}: {e}")
-            log_debug(traceback.format_exc())
+            log_error(f"Error during retrieval: {type(e).__name__}: {diagnostic_detail(e)}")
+            log_debug(diagnostic_detail(traceback.format_exc()))
             return RetrievalResults()
 
     @staticmethod
@@ -1673,6 +1727,21 @@ class RAGQueryMixin:
             return os.path.getmtime(path)
         return 0.0
 
+    def _recent_log_nodes(self, hours: int) -> list:
+        """Live chunks in the requested window, newest first even for equal keyword scores."""
+        cutoff = time.time() - hours * 3600
+        stale = self._snapshot_manifest_stale_node_ids()
+        docs = self.indices["logs"].storage_context.docstore.docs
+        recent = []
+        for node in list(docs.values()):
+            if node.node_id in stale or (node.metadata or {}).get("_rag_replacement_stale"):
+                continue
+            stamp = self._node_timestamp(node)
+            if stamp > cutoff:
+                recent.append((stamp, node))
+        recent.sort(key=lambda pair: pair[0], reverse=True)
+        return [node for _, node in recent]
+
     def get_recent_highlights(self, hours: int = 24, limit: int = 5) -> List[str]:
         """
         Scan logs for interesting or unique recent events.
@@ -1684,21 +1753,7 @@ class RAGQueryMixin:
             
         from utils.core.rag_utils import get_node_text
         try:
-            cutoff = time.time() - (hours * 3600)
-            
-            # Get nodes from logs index
-            # This is a bit expensive but necessary for a true "history scan"
-            docstore = self.indices['logs'].storage_context.docstore
-            all_nodes = list(docstore.docs.values())
-            
-            recent_nodes = []
-            for node in all_nodes:
-                if (getattr(node, "metadata", {}) or {}).get("_rag_replacement_stale"):
-                    continue
-                ts = self._node_timestamp(node)
-                if ts > cutoff:
-                    recent_nodes.append(node)
-            
+            recent_nodes = self._recent_log_nodes(hours)
             if not recent_nodes:
                 return []
                 
@@ -1738,7 +1793,7 @@ class RAGQueryMixin:
             return results
             
         except Exception as e:
-            log_error(f"Failed to get highlights: {type(e).__name__}: {e}")
+            log_error(f"Failed to get highlights: {type(e).__name__}: {diagnostic_detail(e)}")
             return []
 
     def search_recent_events(self, query: str, hours: int = 24, limit: int = 5) -> List[Dict[str, Any]]:
@@ -1752,18 +1807,7 @@ class RAGQueryMixin:
             return RetrievalResults([], confidence=0.5, node_count=0)
             
         try:
-            cutoff = time.time() - (hours * 3600)
-            docstore = self.indices['logs'].storage_context.docstore
-            all_nodes = list(docstore.docs.values())
-            
-            recent_nodes = []
-            for node in all_nodes:
-                if (getattr(node, "metadata", {}) or {}).get("_rag_replacement_stale"):
-                    continue
-                ts = self._node_timestamp(node)
-                if ts > cutoff:
-                    recent_nodes.append(node)
-            
+            recent_nodes = self._recent_log_nodes(hours)
             if not recent_nodes:
                 self._last_retrieval_node_count = 0
                 return RetrievalResults([], confidence=0.5, node_count=0)
@@ -1792,18 +1836,8 @@ class RAGQueryMixin:
                     c_text = get_node_text(node).strip()
                     if len(c_text) < 10:
                         continue
-                    ts = node.metadata.get('timestamp', 0)
-                    if isinstance(ts, str):
-                        try: ts = datetime.fromisoformat(ts).timestamp()
-                        except (ValueError, TypeError): ts = 0
-                    if not ts:
-                        # Fallback for recency computation
-                        f_path = node.metadata.get('file_path', '')
-                        if f_path and os.path.exists(f_path):
-                            ts = os.path.getmtime(f_path)
-                    fallback.append((ts, *self._named_now(c_text, node.metadata)))
-                fallback.sort(key=lambda x: x[0], reverse=True)
-                
+                    fallback.append(self._named_now(c_text, node.metadata))
+
                 top_fallback = [
                     {
                         "content": text,
@@ -1824,7 +1858,7 @@ class RAGQueryMixin:
                                   + f" ({os.path.basename(meta.get('file_path') or 'unknown')})"),
                         "score": 0.3,
                     }
-                    for _, text, meta in fallback[:limit]
+                    for text, meta in fallback[:limit]
                 ]
                 self._last_retrieval_results = top_fallback
                 self._last_retrieval_confidence = 0.3
@@ -1866,7 +1900,7 @@ class RAGQueryMixin:
                                     node_count=len(scored_events))
             
         except Exception as e:
-            log_error(f"Failed to search recent events: {type(e).__name__}: {e}")
+            log_error(f"Failed to search recent events: {type(e).__name__}: {diagnostic_detail(e)}")
             return RetrievalResults([], confidence=0.5, node_count=0)
 
 

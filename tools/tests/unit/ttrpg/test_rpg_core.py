@@ -105,7 +105,8 @@ def test_duel_non_lethal_termination():
 # 4. Progression & Scaling
 # ============================================================================
 
-def test_leveling_and_hunts():
+@pytest.mark.parametrize("day, allowance", [("2026-03-17", 5), ("2026-12-21", 6)])
+def test_leveling_and_hunts(day, allowance):
     """Verify level up HP scaling and hunt caps."""
     sheet = {
         "class": "Warrior",
@@ -123,9 +124,13 @@ def test_leveling_and_hunts():
     # 2. Hunt limits
     sheet["hunts_today"] = 10
     sheet["hunts_reset_date"] = "2020-01-01" # Trigger reset
-    with patch("datetime.date") as mock_date:
-        mock_date.today.return_value.strftime.return_value = "2026-03-17"
-        assert hunts_remaining(sheet) == 5 # Should be MAX_HUNTS_PER_DAY (5)
+    # Progression imports date at reset time, the festival calendar at import time.
+    from datetime import date
+    today = date.fromisoformat(day)
+    with patch("datetime.date") as mock_date, patch("utils.ttrpg.calendar.date", mock_date):
+        mock_date.today.return_value = today
+        assert hunts_remaining(sheet, housing={}) == allowance
+        assert sheet["hunts_today"] == 0 and sheet["hunts_reset_date"] == day
 
 # ============================================================================
 # 5. Bank & Interest

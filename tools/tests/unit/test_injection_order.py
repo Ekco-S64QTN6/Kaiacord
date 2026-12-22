@@ -114,6 +114,56 @@ async def test_her_journal_is_not_beside_a_check_in(words, shown):
     assert ("old manifestos" in turn.system_prompt) is shown
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persona", ["the persona", []])
+async def test_failed_traits_leave_the_persona_and_retrieved_context_intact(monkeypatch, persona):
+    from utils.core.context_optimizer import PersonalizationEngine
+    from utils.core.message_context import MessageContext
+    from utils.core.message_processor import MessageProcessor
+
+    monkeypatch.setattr("utils.social.kaia_social_responder._persona_cache", "the persona")
+    processor = MessageProcessor(ctx=MagicMock(), context_optimizer=MagicMock(),
+                                 news_enhancer=MagicMock(), rag_enhancer=MagicMock())
+    processor._identity_cache = {"self_model": "I listen."}
+    processor._identity_cache_time = float("inf")
+    processor.personalization_engine = PersonalizationEngine()
+    turn = MessageContext(message=MagicMock(), sanitized_content="tell me about tides")
+    node = {"content": "a tide table", "metadata": {}, "score": 0.9}
+    # A failed or timed-out task hands the next stage an empty list.
+    await processor._process_retrieval_results(
+        turn, {"persona": persona, "rag": [node], "traits": []}, False, False, "tides")
+    assert turn.user_traits == {}
+    assert "the persona" in turn.system_prompt and node in turn.raw_nodes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("words,pointed_at,query,who", [
+    ("who is Kaia?", None, "Who is Kaia?", 42),
+    ("Kaia, who am I?", None, "Who is Taylor?", "7"),
+    ("Kaia, what is Kaiacord?", None, "what is kaiacord", "7"),
+    ("kaia.md", None, "kaia.md", "7"),
+    ("Who am I Kaia?", None, "Who is Taylor?", "7"),
+    ("Kaia?", "Kaiacord is on #kaia-opolis.", "kaiacord is on #kaia-opolis", "7"),
+])
+async def test_only_strip_an_address_from_search(words, pointed_at, query, who, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from utils.core.message_context import MessageContext
+    from utils.core.message_processor import MessageProcessor
+
+    monkeypatch.setattr("utils.core.message_processor.load_persona_async", AsyncMock(return_value="persona"))
+    mp = MessageProcessor.__new__(MessageProcessor)
+    mp.bot = SimpleNamespace(user=SimpleNamespace(id=42, name="Kaia"))
+    mp.config = SimpleNamespace(rag_top_k=4, news_auto_trigger=False)
+    mp.personalization_engine = SimpleNamespace(get_user_traits=AsyncMock(return_value={}))
+    mp.rag, mp.run_rag = MagicMock(), AsyncMock(return_value=[])
+    message = SimpleNamespace(author=SimpleNamespace(id=7, display_name="Taylor"))
+    tasks, *_ = await mp._setup_retrieval_tasks(MessageContext(message, words, pointed_at=pointed_at))
+    await asyncio.gather(*tasks.values())
+    assert mp.run_rag.await_args.args[1] == query
+    assert mp.run_rag.await_args.kwargs["user_id"] == who
+
+
 # ── Prompt ordering and the KV prefix cache ──────────────────────────
 
 def test_the_stable_persona_precedes_every_volatile_block():

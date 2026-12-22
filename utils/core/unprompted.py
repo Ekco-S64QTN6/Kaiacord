@@ -41,6 +41,7 @@ label, the first in its list below.
 """
 from __future__ import annotations
 
+import asyncio
 import random
 import re
 import time
@@ -428,7 +429,7 @@ def gate(bot_state, source: str, now: Optional[float] = None, *, waiting_ok: boo
     """
     if not source_enabled(source):
         return False, f"{source} is switched off (unprompted.sources.{source})"
-    if not within_hours():
+    if not within_hours(datetime.fromtimestamp(now) if now is not None else None):
         return False, "outside the posting hours"
     now = now if now is not None else time.time()
     today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
@@ -544,6 +545,7 @@ def recent_posts(bot_state) -> list:
 #: In memory — a restart drops what was waiting, which is the cost of a
 #: thought that would be stale by then anyway.
 _queue: list = []
+_delivery_lock = asyncio.Lock()
 QUEUE_TTL_S = 60 * 60
 _serving_now: set = set()
 _drainer = None
@@ -572,7 +574,6 @@ def _enqueue(item: dict) -> int:
 
 async def _drain() -> None:
     """Send waiting posts in turn, each once the gap between posts is over."""
-    import asyncio
     from utils.infrastructure.logging.kaia_logger import log_debug
     while _queue:
         head = _queue[0]
@@ -599,7 +600,6 @@ async def _drain() -> None:
 
 def _start_drainer() -> None:
     global _drainer
-    import asyncio
     if _drainer is not None and not _drainer.done():
         return
     try:
@@ -642,58 +642,57 @@ async def speak(ctx, channel, source: str, text: str = "", *,
     if not body or channel is None:
         return Spoken(False, reason="nothing to post")
 
-    if not manual:
-        ok, why = gate(bot_state, source)
-        if not ok and _waitable(why):
-            place = _enqueue({"source": source, "ctx": ctx, "channel": channel, "kwargs": dict(
-                text=text, posts=posts, kind=kind, trigger=trigger, brief=brief,
-                cross_post=cross_post, embed=embed, send_guard=send_guard, image=image)})
-            _start_drainer()
-            log_debug(f"[unprompted] {source} queued ({why}); place {place}")
-            return Spoken(False, reason=f"queued, place {place}", queued=True)
-        if not ok:
-            log_debug(f"[unprompted] {source} held: {why}")
-            return Spoken(False, reason=why)
+    # A second source can arrive while Discord is acknowledging the first.
+    # Check, send and spend together. Slow cross-posts run outside the lock.
+    async with _delivery_lock:
+        if not manual:
+            ok, why = gate(bot_state, source)
+            if not ok and _waitable(why):
+                place = _enqueue({"source": source, "ctx": ctx, "channel": channel, "kwargs": dict(
+                    text=text, posts=posts, kind=kind, trigger=trigger, brief=brief,
+                    cross_post=cross_post, embed=embed, send_guard=send_guard, image=image)})
+                _start_drainer()
+                log_debug(f"[unprompted] {source} queued ({why}); place {place}")
+                return Spoken(False, reason=f"queued, place {place}", queued=True)
+            if not ok:
+                log_debug(f"[unprompted] {source} held: {why}")
+                return Spoken(False, reason=why)
 
-    label = pick_label(kind or source, body, source=trigger, brief=brief,
-                       posts=len(posts) if posts else 1,
-                       scope=str(getattr(channel, "id", "") or source))
-    sent: list = []
+        label = pick_label(kind or source, body, source=trigger, brief=brief,
+                           posts=len(posts) if posts else 1,
+                           scope=str(getattr(channel, "id", "") or source))
+        sent: list = []
 
-    async def _send_to_channel():
-        if embed is not None and image is not None:
-            import io
-            import discord
-            sent.append(await channel.send(embed=embed, file=discord.File(
-                io.BytesIO(image[1]), filename=image[0])))
-        elif embed is not None:
-            sent.append(await channel.send(embed=embed))
-        else:
-            for message in compose(label, text, posts):
-                sent.append(await channel.send(message))
+        async def _send_to_channel():
+            if embed is not None and image is not None:
+                import io
+                import discord
+                sent.append(await channel.send(embed=embed, file=discord.File(
+                    io.BytesIO(image[1]), filename=image[0])))
+            elif embed is not None:
+                sent.append(await channel.send(embed=embed))
+            else:
+                for message in compose(label, text, posts):
+                    sent.append(await channel.send(message))
 
-    # A send guard is retained in the queue and runs only when Discord delivery
-    # is attempted. Its context manager records the broadcast only after sends
-    # complete successfully.
-    if send_guard is None:
-        await _send_to_channel()
-    else:
-        async with send_guard(body) as allowed:
-            if not allowed:
-                log_debug(f"[unprompted] {source} suppressed as a recent duplicate")
-                return Spoken(False, reason="recent duplicate opener")
+        # A send guard is retained in the queue and runs only when Discord delivery
+        # is attempted. Its context manager records the broadcast only after sends
+        # complete successfully.
+        if send_guard is None:
             await _send_to_channel()
+        else:
+            async with send_guard(body) as allowed:
+                if not allowed:
+                    log_debug(f"[unprompted] {source} suppressed as a recent duplicate")
+                    return Spoken(False, reason="recent duplicate opener")
+                await _send_to_channel()
 
-    said(bot_state, body)
-    # Spent as soon as the post is out, before the memory write and the
-    # cross-posts (each can take seconds): another source passing `gate` in that
-    # time saw an allowance not yet spent and posted too.
-    if not manual and bot_state is not None:
-        record(bot_state, source=source)
+        said(bot_state, body)
+        if not manual and bot_state is not None:
+            record(bot_state, source=source)
 
     # Whether anyone answers it is recorded when they reply (post_answers).
     try:
-        import asyncio
         from utils.core import post_answers
         await asyncio.to_thread(post_answers.posted, [getattr(m, "id", None) for m in sent],
                                 getattr(channel, "id", ""), source, post_answers.about_of(trigger, brief))
@@ -718,7 +717,6 @@ async def speak(ctx, channel, source: str, text: str = "", *,
 
     bluesky, kept = None, ""
     if cross_post and (cross_posts(source) or cross_posts_x(source)):
-        import asyncio
         kept = await asyncio.to_thread(keep_in_server, body, trigger, bot_state)
         cross_post = not kept
     if cross_post and cross_posts(source):

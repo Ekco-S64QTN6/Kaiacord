@@ -1326,7 +1326,7 @@ def test_one_persons_history_is_searched_by_its_words_too(indexer):
     assert theirs.node_id in {r.node.node_id for r in found[:2]}, "first by its words is enough"
 
 
-def test_an_embedder_that_fails_fails_each_index_and_raises_nothing(indexer):
+def test_an_embedding_outage_and_no_keyword_matches_return_empty_results(indexer):
     ix, kb = indexer
 
     class Broken:
@@ -1339,7 +1339,7 @@ def test_an_embedder_that_fails_fails_each_index_and_raises_nothing(indexer):
             self.embed_model = Broken()
 
     for itype in ("knowledge", "logs"):
-        _add(ix, itype, kb / f"{itype}.md")
+        _add(ix, itype, kb / f"{itype}.md", "an unrelated weather report")
 
     async def search():
         rag = Search()
@@ -1348,3 +1348,104 @@ def test_an_embedder_that_fails_fails_each_index_and_raises_nothing(indexer):
                                       for i in ("knowledge", "logs")))
 
     assert asyncio.run(search()) == [[], []]
+
+
+def _log_search(ix, kb):
+    rag = RAGQueryMixin()
+    rag.indices = ix.indices
+    rag.bm25_cache = ix.bm25_cache
+    rag.indexed_files = ix.indexed_files
+    rag._data_lock = ix._data_lock
+    rag.knowledge_base_dir = str(kb)
+    rag._last_user_scan = 0
+    rag._user_scan_interval = 30
+    rag._get_channel_key = lambda: "test"
+    from llama_index.core import Settings
+    rag.embed_model = Settings.embed_model
+    return rag
+
+
+def _food_logs(ix, kb):
+    path = kb / "user_logs" / "Cara_7" / "interactions_20261020.md"
+    path.parent.mkdir(parents=True)
+    food = TextNode(text="[2026-10-20 08:46:18] Cara: Jerk chicken is my favorite food.",
+                    metadata={"user_id": "7", "file_path": str(path), "source_type": "user_logs"})
+    filler = [TextNode(text=f"[2026-10-20 08:45:00] Other: the weather, note {i}",
+                       metadata={"user_id": "8", "source_type": "user_logs"}) for i in range(8)]
+    ix.indices["logs"].insert_nodes([food, *filler])
+    return food
+
+
+@pytest.mark.asyncio
+async def test_personal_and_general_search_share_one_cold_keyword_index(indexer):
+    ix, kb = indexer
+    _food_logs(ix, kb)
+    rag = _log_search(ix, kb)
+    first, second = await asyncio.gather(rag.bm25_for("logs"), rag.bm25_for("logs"))
+    assert first is second and first.bm25 is not None
+
+
+@pytest.mark.asyncio
+async def test_a_replacement_during_keyword_build_cannot_restore_the_old_cache(indexer, monkeypatch):
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever
+    ix, kb = indexer
+    food = _food_logs(ix, kb)
+    rag = _log_search(ix, kb)
+    build = SimpleBM25Retriever.initialize_async
+
+    async def replace_during_build(retriever):
+        await build(retriever)
+        if any(node.node_id == food.node_id for node in retriever.nodes):
+            ix._mark_nodes_stale("logs", [food.node_id])
+            _add(ix, "logs", kb / "new.md", "a replacement")
+
+    monkeypatch.setattr(SimpleBM25Retriever, "initialize_async", replace_during_build)
+    current = await rag.bm25_for("logs")
+    assert current is ix.bm25_cache["logs"]
+    assert all(n.node_id != food.node_id for n in current.nodes)
+    assert any(n.text == "a replacement" for n in current.nodes)
+
+
+def test_a_failed_recall_note_keeps_the_scored_results(indexer, monkeypatch):
+    ix, kb = indexer
+    food = _food_logs(ix, kb)
+    rag = _log_search(ix, kb)
+
+    def broken(*args):
+        raise ValueError("unreadable date")
+
+    monkeypatch.setattr(rag, "_told", broken)
+    result = asyncio.run(rag.retrieve("what's my favorite food?", user_id="7"))
+    assert [r["content"] for r in result] == [food.text]
+    assert result.told is None
+
+
+def test_a_replaced_log_cannot_answer_beside_the_question(indexer):
+    ix, kb = indexer
+    food = _food_logs(ix, kb)
+    rag = _log_search(ix, kb)
+    question = "what's my favorite food?"
+    before = asyncio.run(rag.retrieve(question, user_id="7"))
+    assert before.told["lines"] == [(food.text.split("Cara: ")[1], "october")]
+    ix.indexed_files[food.metadata["file_path"]] = {"stale_nodes": [food.node_id]}
+    after = asyncio.run(rag.retrieve(question, user_id="7"))
+    assert all("chicken" not in node["content"] for node in after)
+    assert after.told["lines"] == []
+
+
+def test_keyword_memory_survives_an_embedding_outage(indexer):
+    ix, kb = indexer
+    food = _food_logs(ix, kb)
+    rag = _log_search(ix, kb)
+
+    class Broken:
+        async def aget_query_embedding(self, text):
+            raise ConnectionError("offline")
+
+    rag.embed_model = Broken()
+    question = "what's my favorite food?"
+    ordinary = asyncio.run(rag._execute_hybrid_retrieval("logs", question, 3, bundle=rag._embed_once()))
+    assert any(n.node.node_id == food.node_id and n.metadata["_retrieval_method"] == "bm25" for n in ordinary)
+    got = asyncio.run(rag.retrieve(question, user_id="7"))
+    assert got.told["lines"] == [("Jerk chicken is my favorite food.", "october")]
+    assert [r["content"] for r in got] == [food.text]

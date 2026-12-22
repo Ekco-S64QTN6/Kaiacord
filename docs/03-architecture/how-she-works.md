@@ -42,13 +42,15 @@ flowchart TD
    and articles, transcripts, news briefs, her dream reflections and notes,
    and conversation history: the asker's, and that of anyone the message names. Every chunk
    reaches the prompt labelled as what it is: something said to her, something she thought,
-   or something she read. The persona is not retrieved; it goes into every prompt whole.
+   or something she read. The persona goes into every prompt whole. If the file is temporarily
+   unavailable, she uses the last successful load or, on a cold start, her short default persona.
 3. **Context** is budgeted once, by `optimize_context`: a system reserve and the reply are set
    aside, and what remains is split between retrieval and conversation history.
    A turn is also read for how much it asks of her: a passing remark carries a note
    beside the message to answer at that size, and a question, something shared or a turn that
    offers room carries none. Her beliefs reach the prompt only when the speaker's own words are
-   about them.
+   about them. Replies and proactive openers both leave out questions stored as beliefs in older
+   versions.
 4. **Generation** uses two temperatures: 0.70 for conversation and 0.35 for answers grounded in
    documents. A reply is written by the replies model (her persona fine-tune, `kaia-lora`, when
    `models.replies` names it); her own posts, dreams, extractions and summaries by the chat
@@ -112,7 +114,9 @@ flowchart TD
 ### Direct messages stay private
 
 A DM (or an invitation-only thread) is answered, but it is kept apart from everything she learns
-in public. It is logged to `memory/dm_logs/`, never to `knowledge_base/user_logs/`, which retrieval
+in public. Private recall leaves the retention weights of shared memories alone. Only public
+Discord activity resets the room's idle timer and quip count.
+A private exchange is logged to `memory/dm_logs/`, never to `knowledge_base/user_logs/`, which retrieval
 serves to every public reply. It does not update relationships, mood, beliefs or her proactive
 state, its text never reaches the diagnostic logs (the security replay file, the hallucination log,
 the consistency watchdog's prompts), and the memory phrases ("kaia remember …", "kaia who do you
@@ -126,13 +130,15 @@ idle remark when a channel has gone quiet, an observation about a conversation s
 passing thought, and a morning write-up of what her night shift saw. All of these go through one
 gate, configured in a single `unprompted:` block: one daily limit, a minimum gap per kind of post
 (so a quip never uses up a passing thought's turn), a short spacing between any two posts, and
-one set of posting hours. A post held only by that spacing waits in a queue and goes out in turn
-rather than being dropped.
+one set of posting hours. A post held only by that spacing waits in a queue. The next post
+checks the remaining allowance after Discord acknowledges the preceding one.
 
 Each post carries a short label that fits it (*Unspooling* when she revisits
 an earlier view, *Down the rabbit hole* for something she read), and you choose which kinds also
-go to her Bluesky feed. A post that names someone from the server, or starts from something said
-there, stays in the server whatever you choose. Nor does it go the other way: an opener never takes
+go to her Bluesky and X feeds. A post that names someone from the server, or starts from something said
+there, stays in the server whatever you choose. This includes observation digests and thoughts about
+the room, even when the text names nobody. A thought based on her own day can go to a public feed.
+An opener never takes
 up what a stranger said to her on Bluesky or Twitch, or somebody who hasn't been around for two weeks.
 
 A dream or a passing thought about someone can become how she opens a

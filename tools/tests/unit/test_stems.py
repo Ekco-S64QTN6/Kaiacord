@@ -307,7 +307,11 @@ def test_the_mixer_aims_both_decks_by_the_plan_and_the_hand():
     class D:
         def __init__(self, slot, path="/m/a.mp3"):
             self.slot, self.stem_target, self.record = slot, None, SimpleNamespace(path=path)
-    src = R.CrossfadeSource.__new__(R.CrossfadeSource)
+    # A half-constructed Discord AudioSource tries to close decks it never opened.
+    class Mixer:
+        _aim_stems = R.CrossfadeSource._aim_stems
+
+    src = Mixer()
     src.controls, src._splice = R.Controls(), None
     plan, cur, inc = _plan(), D(1), D(2)
     plan.voices = stems.arrange(plan, 1.0, _map(sung=[(90, 160)]), _map(sung=[(0, 60)]))

@@ -14,6 +14,7 @@ import os
 import asyncio
 import re
 import json
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import List, Dict
@@ -482,12 +483,14 @@ class PersonalizationEngine:
         self.user_profiles = OrderedDict()  # LRU via move_to_end
         self.dirty_profiles = set() # user_id
         self.max_profiles = max_profiles
+        self._profiles_lock = threading.Lock()
         
     async def get_user_traits(self, user_id):
         uid = str(user_id)
-        if uid in self.user_profiles:
-            self.user_profiles.move_to_end(uid)  # Touch for LRU
-            return self.user_profiles[uid]
+        with self._profiles_lock:
+            if uid in self.user_profiles:
+                self.user_profiles.move_to_end(uid)  # Touch for LRU
+                return self.user_profiles[uid].copy()
         return self._DEFAULT_TRAITS.copy()
 
     def adapt_prompt(self, system_prompt, traits):
@@ -538,18 +541,20 @@ class PersonalizationEngine:
             traits_changed = True
         
         if traits_changed:
-            self.user_profiles[canonical_id] = traits
-            self.user_profiles.move_to_end(canonical_id)  # LRU touch
-            self.dirty_profiles.add(canonical_id)
-            log_debug(f"Updated profile for {canonical_id}: C={traits['conciseness']:.2f}, T={traits['technicality']:.2f}")
+            with self._profiles_lock:
+                self.user_profiles[canonical_id] = traits
+                self.user_profiles.move_to_end(canonical_id)  # LRU touch
+                self.dirty_profiles.add(canonical_id)
+                log_debug(f"Updated profile for {canonical_id}: C={traits['conciseness']:.2f}, T={traits['technicality']:.2f}")
 
-            # LRU eviction: pop oldest entries when over capacity
-            while len(self.user_profiles) > self.max_profiles:
-                self.user_profiles.popitem(last=False)  # Evict least-recently-used
+                # LRU eviction: pop oldest entries when over capacity
+                while len(self.user_profiles) > self.max_profiles:
+                    self.user_profiles.popitem(last=False)  # Evict least-recently-used
 
 class PersistentStateManager:
     """Save and load system state to survive restarts."""
     def __init__(self, state_dir="./memory/state"):
+        self._writer_lock = threading.Lock()
         self.state_dir = state_dir
         self.profiles_dir = os.path.join(self.state_dir, "profiles")
         os.makedirs(self.profiles_dir, exist_ok=True)
@@ -563,22 +568,24 @@ class PersistentStateManager:
         try:
             from utils.core.atomic_write import write_atomic
 
-            # Only the profiles that changed since the last save.
-            # Rewriting every profile when nothing was dirty is what logged
-            # "Saved 10 profiles" every fifteen minutes.
-            dirty = getattr(personalization, 'dirty_profiles', set())
+            # A chat can change the same profile or another while the disk is
+            # busy. Acknowledge only the version actually written. Failed and
+            # unattempted writes remain dirty for the next maintenance pass.
             saved_count = 0
-            for user_id in list(dirty):
-                profile = personalization.user_profiles.get(user_id)
-                # Evicted from the in-memory LRU since it was touched. Indexing
-                # it raised KeyError, aborted the save and left the dirty set
-                # uncleared, so every save after that failed the same way.
-                if profile is not None:
+            with self._writer_lock:
+                with personalization._profiles_lock:
+                    dirty = personalization.dirty_profiles
+                    profiles = personalization.user_profiles
+                    dirty.intersection_update(profiles)
+                    pending = {uid: profiles[uid].copy() for uid in dirty}
+                for user_id, profile in pending.items():
                     safe_id = "".join(c for c in str(user_id) if c.isalnum() or c in ('-', '_'))
                     write_atomic(os.path.join(self.profiles_dir, f"{safe_id}.json"),
                                  json.dumps(profile))
+                    with personalization._profiles_lock:
+                        if profiles.get(user_id) == profile:
+                            dirty.discard(user_id)
                     saved_count += 1
-            dirty.clear()
 
             if saved_count:
                 log_success(f"Cold state persisted. Saved {saved_count} profile(s).")
@@ -603,8 +610,17 @@ class PersistentStateManager:
                     try:
                         with open(path, 'r') as f:
                             profile = json.load(f)
-                        personalization.user_profiles[user_id] = profile
-                        loaded_count += 1
+                        if not isinstance(profile, dict):
+                            continue
+                        defaults = personalization._DEFAULT_TRAITS
+                        if any(type(profile.get(key, default)) not in (int, float)
+                               or not 0 <= profile.get(key, default) <= 1 for key, default in defaults.items()):
+                            continue
+                        with personalization._profiles_lock:
+                            # A turn can already have updated this user during startup.
+                            if user_id not in personalization.user_profiles:
+                                personalization.user_profiles[user_id] = {**defaults, **profile}
+                                loaded_count += 1
                     except Exception: continue
             
             if loaded_count > 0:

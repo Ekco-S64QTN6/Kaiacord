@@ -16,7 +16,7 @@ DREAM = {"content": "a reflection of hers", "metadata": {"source_type": "kaia_re
                                                          "file_path": "/kb/kaia_dreams/books/dream_1.md"}}
 
 
-def _retrieved(platform):
+def _retrieved(platform, *, news=False):
     """What the retrieval stage hands on for a turn on `platform`."""
     from utils.core.message_processor import MessageProcessor
 
@@ -27,12 +27,19 @@ def _retrieved(platform):
     mp.config = SimpleNamespace(rag_retrieval_timeout=5)
 
     async def setup(ctx):
-        async def rag():
-            return RetrievalResults([LOG, BOOK, PROFILE, DREAM], confidence=0.77)
-        return {"rag": asyncio.ensure_future(rag())}, False, False, "q"
+        async def rag(nodes):
+            result = RetrievalResults(nodes, confidence=0.77)
+            result.told = {"about": "Cara", "lines": [("personal fact", "october")]}
+            return result
+        if news:
+            snapshot = {"content": "channel excerpt", "metadata": {"source_type": "snapshot"}}
+            return {k: asyncio.create_task(rag(nodes)) for k, nodes in (
+                ("rag", [BOOK]), ("rag_news", [LOG, DREAM]), ("news_extra_0", [snapshot, PROFILE])
+            )}, True, True, "news"
+        return {"rag": asyncio.create_task(rag([LOG, BOOK, PROFILE, DREAM]))}, False, False, "q"
 
     async def handed(ctx, results, *a):
-        raise Handed(results["rag"])
+        raise Handed(results if news else results["rag"])
 
     mp._setup_retrieval_tasks = setup
     mp._process_retrieval_results = handed
@@ -53,6 +60,13 @@ def test_a_post_of_her_own_retrieves_nobodys_words(platform):
 
 def test_a_conversation_still_reads_what_people_said():
     assert _retrieved("discord") == [LOG, BOOK, PROFILE, DREAM]
+
+
+def test_her_own_news_posts_exclude_all_conversation_sources_and_recall_notes():
+    results = _retrieved("broadcast", news=True)
+    assert results == {"rag": [BOOK], "rag_news": [DREAM], "news_extra_0": []}
+    assert all(nodes.told is None for nodes in results.values())
+    assert _retrieved("discord", news=True)["rag"].told["about"] == "Cara"
 
 
 def test_nothing_left_means_no_confidence():

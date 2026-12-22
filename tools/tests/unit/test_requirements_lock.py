@@ -28,4 +28,14 @@ def test_a_stale_lock_is_refused(tmp_path, monkeypatch):
     lock = tmp_path / "requirements.lock"
     lock.write_text(L.HASH_PREFIX + "0" * 64 + "\naiohttp==3.14.4\n", encoding="utf-8")
     monkeypatch.setattr(L, "LOCK", lock)
-    assert L.check() == 1
+    assert L.main([]) == 1
+    assert L.main(["--check"]) == 1
+
+
+def test_check_never_rewrites_the_lock(monkeypatch):
+    import pytest
+    monkeypatch.setattr(L, "write", lambda: pytest.fail("unexpected lock rewrite"))
+    assert L.main(["--check"]) == 0
+    with pytest.raises(SystemExit) as err:
+        L.main(["--check", "--write"])
+    assert err.value.code == 2

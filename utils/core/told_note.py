@@ -48,7 +48,9 @@ def _lines(passage: str) -> Iterable[Tuple[str, str, str]]:
     heads = list(_LINE.finditer(passage))
     for head, after in zip(heads, heads[1:] + [None]):
         words = passage[head.end():after.start() if after else len(passage)]
-        yield calendar.month_name[int(head[1])].lower(), head[2].strip(), " ".join(words.split())
+        month = int(head[1])
+        if 1 <= month <= 12:
+            yield calendar.month_name[month].lower(), head[2].strip(), " ".join(words.split())
 
 
 def _stem(word: str) -> str:

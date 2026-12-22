@@ -129,6 +129,15 @@ def about_a_person(position: str) -> bool:
     return any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text, re.IGNORECASE) for n in names)
 
 
+def can_recall(belief: dict) -> bool:
+    """Older stores contain questions as well as genuine, sometimes terse, views."""
+    if not isinstance(belief, dict) or not belief.get("topic"):
+        return False
+    text = belief.get("position")
+    return (isinstance(text, str) and bool(text.strip())
+            and not _ASKING.search(text) and not about_a_person(text))
+
+
 def retention_score(belief: dict, now: float) -> float:
     """Confidence reinforced by use and decayed by age: +0.05 per recall (capped),
     -0.01 per day untouched (capped), so an unused belief takes about a month to

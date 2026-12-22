@@ -190,3 +190,33 @@ def test_a_search_that_timed_out_is_logged_by_name(monkeypatch):
     monkeypatch.setattr(kaia_rag_query, "log_error", said.append)
     assert asyncio.run(rag._execute_hybrid_retrieval("logs", "the roof", 5)) == []
     assert said == ["Retrieval failed for logs: TimeoutError: "]
+
+
+def test_a_private_search_failure_reports_its_type_without_the_query(monkeypatch):
+    import asyncio
+    from utils.core import kaia_rag_query, private_turn
+
+    query = "private words echoed by the backend"
+    rag = kaia_rag_query.RAGQueryMixin()
+    rag.indices = {"logs": object()}
+    diagnostics = []
+    for logger in ("log_error", "log_debug", "log_warning"):
+        monkeypatch.setattr(kaia_rag_query, logger, diagnostics.append)
+
+    async def failed_index(itype):
+        raise ValueError(query)
+
+    def failed_router(*args):
+        raise RuntimeError(query)
+
+    monkeypatch.setattr(rag, "bm25_for", failed_index)
+    monkeypatch.setattr(rag, "_route_retrieval_strategy", failed_router)
+    token = private_turn.enter(True)
+    try:
+        assert asyncio.run(rag._execute_hybrid_retrieval("logs", query, 5)) == []
+        assert asyncio.run(rag.retrieve(query)) == []
+    finally:
+        private_turn.leave(token)
+    messages = "\n".join(diagnostics)
+    assert "ValueError" in messages and "RuntimeError" in messages
+    assert query not in messages and private_turn.WITHHELD in messages

@@ -218,10 +218,14 @@ def check(episode, turns: list, known: set) -> Optional[dict]:
     for m in _QUOTED.finditer(text):
         if _flat(m.group(1) or m.group(2)) not in said:
             return None
-    if any(n not in said for n in _NUMBER.findall(text)):
+    if not set(_NUMBER.findall(text)).issubset(_NUMBER.findall(said)):
         return None
-    words = set(_WORD.findall(text.lower()))
-    if any(n not in said for n in known if n in words or (" " in n and n in text.lower())):
+
+    def mentions(name: str, passage: str) -> bool:
+        return bool(re.search(rf"(?<!\w){re.escape(_flat(name))}(?!\w)", passage))
+
+    sentence = _flat(text)
+    if any(mentions(n, sentence) and not mentions(n, said) for n in known):
         return None
     # A name not in the day's messages is a guess ("he" taken to be someone):
     # every listed name, and every capitalised word but the first and "I".
@@ -229,7 +233,7 @@ def check(episode, turns: list, known: set) -> Optional[dict]:
     names: list = listed if isinstance(listed, list) else []
     capitals = [_POSSESSIVE.sub("", m.group()) for m in _CAPITAL.finditer(text.translate(_TYPED))
                 if m.start() > 0 and m.group() != "I"]
-    if any(_flat(str(n)) not in said for n in names + capitals if str(n).strip()):
+    if any(not mentions(str(n), said) for n in names + capitals if str(n).strip()):
         return None
     from utils.core.kaia_dream import DreamEngine
     if DreamEngine.DIAGNOSIS.search(text) or not says_something(text, {who for _, who, _ in turns}):
@@ -280,10 +284,10 @@ async def nightly(ctx, now: Optional[float] = None) -> int:
                 continue
             offered += len(proposed)
             for raw in proposed:
-                ep = check(raw, turns, known)
+                ep = check(raw, part, known)
                 if ep is None:
                     continue
-                last = max((ts for ts, who, t in turns if _flat(ep["quote"]) in _flat(f"{who}: {t}")),
+                last = max((ts for ts, who, t in part if _flat(ep["quote"]) in _flat(f"{who}: {t}")),
                            default=part[-1][0])
                 if await asyncio.to_thread(keep, uid, name, ep, last):
                     kept += 1

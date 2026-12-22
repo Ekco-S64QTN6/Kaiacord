@@ -30,3 +30,9 @@ def active() -> bool:
 def text(value: str) -> str:
     """`value`, or a marker in its place while a private turn is being handled."""
     return WITHHELD if (value and _private.get()) else value
+
+
+def diagnostic_detail(value: object) -> str:
+    """Keep private content and URL credentials out of diagnostics."""
+    from utils.core.sanitizer import redact_urls_in_text
+    return redact_urls_in_text(text(str(value)))

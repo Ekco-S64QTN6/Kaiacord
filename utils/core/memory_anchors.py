@@ -21,6 +21,7 @@ import threading
 import time
 from typing import Optional, List, Dict
 
+from utils.core import private_turn
 from utils.core.atomic_write import write_atomic
 from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
 
@@ -171,10 +172,11 @@ def save_anchor(
     with _lock:
         anchors = _load_anchors(strict=True)
 
-        # Deduplicate: if an anchor with the same theme+user exists, update it
+        # Keep dream reflections separate from dated episodes, even on the
+        # same theme. Only an episode can supply the facts and time of one.
         for existing in anchors:
             if (existing.get('theme', '').lower() == theme
-                    and existing.get('user_id') == user_id):
+                    and existing.get('user_id') == user_id and existing.get('kind') == kind):
                 existing['anchor_text'] = anchor_text
                 existing['weight'] = weight
                 existing['salience'] = salience
@@ -315,7 +317,7 @@ def find_matching_anchors(
 
         scored.sort(key=lambda x: x[0], reverse=True)
         results = [anchor for _, anchor in scored[:max_results]]
-        if results:
+        if results and not private_turn.active():
             # The matched dicts are elements of `anchors`, so this updates
             # what is saved. Decay has also dropped anchors whose weight ran
             # out; saving here is what prunes them.

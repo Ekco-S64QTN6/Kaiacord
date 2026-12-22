@@ -55,6 +55,11 @@ from utils.social.social_twitter_polling import (              # noqa: F401
 )
 
 
+def cached_persona() -> str:
+    """The last successful read, or the startup fallback, without waiting on disk."""
+    return _persona_cache or "You are Kaia, a blunt and grounded resident of this server."
+
+
 def load_persona() -> str:
     """Load the bot's persona from kaia_persona.md with caching"""
     global _persona_cache, _persona_last_load
@@ -83,6 +88,9 @@ def load_persona() -> str:
             if who_she_is_marker:
                 content = "## Who She Is\n" + content.split(who_she_is_marker, 1)[1].strip()
                 
+            if not content:
+                log_warning("Empty persona file. Keeping the last usable persona.")
+                return cached_persona()
             _persona_cache = content
             _persona_last_load = mtime
             log_debug(f"Persona loaded successfully from {persona_file} ({len(content)} chars)")
@@ -91,8 +99,7 @@ def load_persona() -> str:
         log_error(f"load_persona() FAILED to read file: {persona_file} — Error: {e}")
         if _persona_cache:
             log_info("Returning persona from memory cache as fallback.")
-            return _persona_cache
-        return "You are Kaia, a blunt and grounded resident of this server."
+        return cached_persona()
 
 
 async def load_persona_async() -> str:

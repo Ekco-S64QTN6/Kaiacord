@@ -121,3 +121,73 @@ def test_a_linked_page_does_not_teach_technicality():
     for _ in range(20):
         asyncio.run(eng.learn_from_interaction("42", "lol nice one" + page, "ha, thanks"))
     assert eng.user_profiles["42"]["technicality"] < 0.5
+
+
+def test_a_profile_changed_during_a_save_is_still_dirty(tmp_path, monkeypatch):
+    import json
+    from utils.core import atomic_write
+    engine = PersonalizationEngine()
+    manager = PersistentStateManager(state_dir=str(tmp_path))
+    engine.user_profiles["7"] = {"technicality": 0.5}
+    engine.dirty_profiles.add("7")
+    write = atomic_write.write_atomic
+
+    def while_writing(path, payload):
+        write(path, payload)
+        engine.user_profiles["7"]["technicality"] = 0.8
+        engine.user_profiles["8"] = {"technicality": 0.2}
+        engine.dirty_profiles.update(("7", "8"))
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(atomic_write, "write_atomic", while_writing)
+        manager.save_state(engine)
+    assert engine.dirty_profiles == {"7", "8"}
+    manager.save_state(engine)
+    assert not engine.dirty_profiles
+    for uid in ("7", "8"):
+        assert json.loads((tmp_path / "profiles" / f"{uid}.json").read_text()) == engine.user_profiles[uid]
+
+
+def test_a_regular_technical_speaker_can_move_from_plain_to_technical_language():
+    import asyncio
+    engine = PersonalizationEngine()
+
+    async def learn():
+        for _ in range(40):
+            await engine.learn_from_interaction("7", "hello", "hey")
+        for _ in range(40):
+            await engine.learn_from_interaction("7", "Can you read the code and logs?", "yes")
+        return await engine.get_user_traits("7")
+
+    traits = asyncio.run(learn())
+    assert "Technical depth is welcome" in engine.adapt_prompt("persona", traits)
+
+
+def test_a_damaged_profile_cannot_break_the_next_reply(tmp_path):
+    import asyncio
+    engine = PersonalizationEngine()
+    manager = PersistentStateManager(state_dir=str(tmp_path))
+    (tmp_path / "profiles" / "7.json").write_text('{"technicality": "very"}')
+    (tmp_path / "profiles" / "8.json").write_text('{"technicality": 0.8}')
+    assert manager.load_state(engine)
+    assert engine.adapt_prompt("persona", asyncio.run(engine.get_user_traits("7"))) == "persona"
+    assert "Technical depth" in engine.adapt_prompt("persona", asyncio.run(engine.get_user_traits("8")))
+    asyncio.run(engine.learn_from_interaction("8", "error logs", "ok"))
+
+
+def test_failed_profile_writes_are_retried(tmp_path, monkeypatch):
+    from utils.core import atomic_write
+    engine = PersonalizationEngine()
+    manager = PersistentStateManager(state_dir=str(tmp_path))
+    engine.user_profiles["7"] = {"technicality": 0.7}
+    engine.dirty_profiles.add("7")
+
+    def fail(*args):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(atomic_write, "write_atomic", fail)
+        manager.save_state(engine)
+    assert engine.dirty_profiles == {"7"}
+    manager.save_state(engine)
+    assert not engine.dirty_profiles and (tmp_path / "profiles" / "7.json").exists()

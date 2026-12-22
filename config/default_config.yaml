@@ -383,7 +383,8 @@ unprompted:
   # Which sources are also posted to her Bluesky feed (bluesky.enabled must be
   # on too). Whatever is set here, a post that names someone from the server, or
   # starts from something said there, stays on Discord, and so does a "haven't
-  # seen you in a while" check-in to a person.
+  # seen you in a while" check-in to a person. This includes every observation
+  # digest. Only monologues grounded in her own day can go to a public feed.
   bluesky:
     proactive: false
     quip: true

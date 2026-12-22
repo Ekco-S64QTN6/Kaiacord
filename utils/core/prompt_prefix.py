@@ -49,6 +49,8 @@ MIN_GAP_S = 600
 #: Quiet this long after other work before the replies model is loaded back:
 #: a batch (a night's dreams) runs as one and swaps back once.
 RETURN_AFTER_S = 30.0
+# Tool completion must not depend on Ollama responding to the residency probe.
+PROBE_TIMEOUT_S = 3.0
 
 _last_warm = 0.0
 _warming = False
@@ -144,8 +146,11 @@ async def after_a_tool():
     try:
         from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
         from utils.infrastructure.system.yaml_config import config
-        loaded = {str(_field(m, "model")).removesuffix(":latest") for m in _field(await _client.ps(), "models") or ()}
         replies, chat = (str(m).removesuffix(":latest") for m in (config.replies_model, config.chat_model))
+        if replies == chat:
+            return None
+        status = await asyncio.wait_for(_client.ps(), timeout=PROBE_TIMEOUT_S)
+        loaded = {str(_field(m, "model")).removesuffix(":latest") for m in _field(status, "models") or ()}
         if replies in loaded or chat not in loaded:
             return None
         await ModelContextMonitor.set_model(config.chat_model)      # what is there, not what the guard last saw

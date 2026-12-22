@@ -276,37 +276,29 @@ def test_monologue_skips_channel_when_discord_identity_check_raises():
 
 
 
-def test_only_the_absence_checkin_goes_out_unlabelled():
-    """An absence trigger is addressed to a named person — a check-in, not a
-    musing — so the thought label would misdescribe it.
+def test_only_the_absence_checkin_goes_out_unlabelled(monkeypatch):
+    """A target identifies whose memory an opener uses. Only absence changes the label."""
+    from unittest.mock import AsyncMock
+    from utils.core.kaia_proactive import SOURCE_WEIGHTS, ProactiveTrigger
+    from utils.social import kaia_bluesky, kaia_social_responder
 
-    The first version of this exception keyed on `target_user` being set, on the
-    assumption that only an absence check-in carries one. Three other sources
-    populate it with the person the thought is *about*: `conversation_followup`
-    (SOURCE_WEIGHTS 35, the highest of all), `personal_memory` (25) and
-    `anchor_callback` (15). So the presence test silenced the label on most
-    openers — including the 02:04 `conversation_followup` this was written for.
+    post = AsyncMock(return_value=(True, "ok"))
+    monkeypatch.setattr(kaia_bluesky, "post_to_bluesky", post)
+    monkeypatch.setattr(kaia_social_responder, "load_persona_async", AsyncMock(return_value=""))
 
-    Asserted against every declared source rather than a hand-built case,
-    because the bug was in which sources reach the branch.
-    """
-    import inspect
+    async def dispatch(manager):
+        manager.ctx.bot.get_channel.return_value = manager.ctx.bot.get_all_channels()[0]
+        manager.ctx.ollama_client = None
+        manager.proactive_engine.generate_opener = AsyncMock(return_value="been a while.")
+        return await manager._dispatch_proactive(ProactiveTrigger(source, 7, "", target_user="Cara"))
 
-    from utils.core.background_tasks import CoreTaskManager
-    from utils.core.kaia_proactive import SOURCE_WEIGHTS
-
-    src = inspect.getsource(CoreTaskManager._dispatch_proactive)
-    assert 'getattr(trigger, "trigger_type", "") == "absence"' in src, \
-        "the exception is keyed on something other than the trigger type"
-    assert '"target_user"' not in src, \
-        "target_user is set by three non-absence sources; it cannot gate the label"
-
-    # Every weighted source is a musing and must keep its label. "absence" is
-    # deliberately not in SOURCE_WEIGHTS — it is checked before the weighted
-    # draw — which is why it is named explicitly here.
-    for source in SOURCE_WEIGHTS:
-        assert source != "absence"
-
+    assert "absence" not in SOURCE_WEIGHTS
+    for source in (*SOURCE_WEIGHTS, "absence"):
+        ok, sent = _run(dispatch, {"unprompted.rotate": False, "bluesky.enabled": True,
+                                   "unprompted.bluesky.proactive": True})
+        assert ok and len(sent) == 1
+        assert sent[0].endswith("been a while.") and ("**" in sent[0]) == (source != "absence")
+    post.assert_not_awaited()
 
 
 def test_every_broadcast_gate_field_survives_a_restart():
@@ -388,7 +380,9 @@ def _manager(config_values, sent):
         def get(key, default=None):
             return config_values.get(key, default)
 
-    return manager, Channel(), Cfg
+    channel = Channel()
+    manager.ctx.bot.get_all_channels.return_value = [channel]
+    return manager, channel, Cfg
 
 
 def _run(coro_fn, config_values):
@@ -790,3 +784,34 @@ def test_unterminated_quote_is_not_accepted_as_unvalidated_text():
         'He said "the system is safe', conversation
     ) == ["the system is safe"]
     assert M._unverified_quotes('He said "', conversation) == ["[unterminated quote]"]
+
+
+def test_a_digest_with_no_names_still_stays_in_the_server(monkeypatch):
+    from unittest.mock import AsyncMock
+    from utils.social import kaia_bluesky
+    from utils.core import unprompted
+    monkeypatch.setattr(unprompted, "names_in", lambda *args: [])
+    send = AsyncMock(return_value=(True, "ok"))
+    monkeypatch.setattr(kaia_bluesky, "post_to_bluesky", send)
+    ok, sent = _run(lambda m: m._broadcast_observation_digest("The greenhouse roof fell in.", 1.0),
+                    {"bluesky.enabled": True, "unprompted.bluesky.observation": True})
+    assert ok and sent
+    send.assert_not_awaited()
+
+
+@pytest.mark.parametrize("source,expected", [("channel_observation", 0), ("own_life", 1)])
+def test_only_a_thought_from_her_own_day_can_leave_discord(monkeypatch, source, expected):
+    from unittest.mock import AsyncMock
+    from utils.social import kaia_bluesky
+    from utils.core import unprompted
+    monkeypatch.setattr(unprompted, "names_in", lambda *args: [])
+    send = AsyncMock(return_value=(True, "ok"))
+    monkeypatch.setattr(kaia_bluesky, "post_to_bluesky", send)
+
+    async def broadcast(manager):
+        manager.monologue = InnerMonologue()
+        thought = await manager.monologue._keep("The greenhouse roof fell in.", 1_800_000_000, source)
+        return await manager._broadcast_monologue(thought)
+
+    ok, sent = _run(broadcast, {"bluesky.enabled": True, "unprompted.bluesky.monologue": True})
+    assert ok and sent and send.await_count == expected

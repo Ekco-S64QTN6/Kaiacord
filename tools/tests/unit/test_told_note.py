@@ -182,3 +182,19 @@ def test_what_she_was_told_is_sampled_as_a_record(from_told, expected, monkeypat
         asyncio.run(p._call_ollama_with_retries(ctx, [{"role": "user", "content": "hi"}]))
     assert sent["temperature"] == expected and ctx.is_grounded is False
     assert ("repeat_penalty" in sent) is not from_told
+
+
+def test_a_bad_timestamp_cannot_discard_the_whole_search():
+    page = "[2026-13-01 08:46:18] Cara: my favorite food is beetroot\n" + PAGE
+    assert _pick("what's my favorite food?", page) == [("Jerk chicken is probably my favorite food.", "october")]
+
+
+def test_one_persons_words_are_never_attributed_to_two_people():
+    rag = RAGQueryMixin()
+    rag._names_now = {"7": "Cara", "8": "Dana"}
+    rag._known_user_names = {"Cara_7": {"cara"}, "Dana_8": {"dana"}}
+    nodes = [TextNode(text=PAGE, metadata={"user_id": "7"})]
+    nodes += [TextNode(text=f"quiet weather {n}", metadata={"user_id": "8"}) for n in range(8)]
+    index = SimpleBM25Retriever(nodes)
+    asyncio.run(index.initialize_async())
+    assert rag._told(index, "what are cara and dana's favorite foods?", {"7", "8"}, nodes, False) is None

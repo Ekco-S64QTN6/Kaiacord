@@ -78,6 +78,8 @@ async def test_dm_triggers_without_kaia_mention(mock_processor):
     assert called_ctx.is_dm is True
     assert called_ctx.is_mention is True
     assert called_ctx.sanitized_content == "Can you help me write a python script?"
+    mock_processor.bot_state.update_interaction.assert_not_called()
+    mock_processor.bot_state.reset_quips.assert_not_called()
 
 @pytest.mark.asyncio
 async def test_guild_message_without_kaia_is_ignored(mock_processor):
@@ -172,7 +174,8 @@ async def test_a_private_thread_is_kept_as_a_dm_is(mock_processor):
     await mock_processor.process(_thread_message(private=True))
     ctx = mock_processor._run_intelligence_pipeline.call_args[0][0]
     assert ctx.is_dm is True
-    mock_processor.bot_state.update_interaction.assert_called_once_with(None)
+    mock_processor.bot_state.update_interaction.assert_not_called()
+    mock_processor.bot_state.reset_quips.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -188,6 +191,7 @@ async def test_a_public_thread_is_an_ordinary_channel(mock_processor):
     ctx = mock_processor._run_intelligence_pipeline.call_args[0][0]
     assert ctx.is_dm is False
     mock_processor.bot_state.update_interaction.assert_called_once_with(msg.channel.id)
+    mock_processor.bot_state.reset_quips.assert_called_once_with()
 
 
 @pytest.mark.asyncio

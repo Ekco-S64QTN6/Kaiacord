@@ -143,19 +143,17 @@ class SimpleBM25Retriever:
         self._lock = threading.Lock()
         self._of: dict = {}          # person's id -> the positions of their nodes
 
-    async def initialize_async(self):
-        """Tokenize nodes and build BM25 in a background thread."""
-        from utils.core.rag_utils import get_node_text
-        
-        def _build_bm25():
-            # Process in thread to avoid blocking event loop
-            tokenized = [self._tokenize_node(node) for node in self.nodes]
-            return SparseBM25(tokenized) if tokenized else None
+    def _ensure_built(self):
+        """Concurrent personal and general searches share one build."""
+        with self._lock:
+            if self.bm25 is None:
+                tokenized = [self._tokenize_node(node) for node in self.nodes]
+                self.bm25 = SparseBM25(tokenized) if tokenized else None
+                log_debug(f"BM25 initialized with {len(self.nodes)} nodes.")
 
-        self.bm25 = await asyncio.to_thread(_build_bm25)
-        # We KEEP self.nodes because we need to return them in retrieve()
-        # but we no longer need to perform the heavy tokenization in the main thread.
-        log_debug(f"BM25 initialized in background with {len(self.nodes)} nodes.")
+    async def initialize_async(self):
+        if self.bm25 is None:
+            await asyncio.to_thread(self._ensure_built)
 
     def _tokenize(self, text: str) -> List[str]:
         tokens = re.sub(r"[^\w\s]", " ", text.lower()).split()
@@ -184,10 +182,7 @@ class SimpleBM25Retriever:
         """Retrieve top_k nodes using BM25, building synchronously if not yet initialized.
         With `ids`, only from the nodes of the people who have them."""
         if self.bm25 is None:
-            with self._lock:
-                if self.bm25 is None:
-                    tokenized = [self._tokenize_node(node) for node in self.nodes]
-                    self.bm25 = SparseBM25(tokenized) if tokenized else None
+            self._ensure_built()
 
         if not self.bm25 or self.nodes is None:
             return []
@@ -259,8 +254,11 @@ class HybridRetriever:
         """Hybrid retrieval using RRF and efficient top-k selection. `embedded`,
         awaited, gives the query with its embedding; without it the index makes one."""
         async def by_meaning():
+            request = await embedded if embedded is not None else query
+            if request is None:  # the shared embedding failed, BM25 can still answer
+                return []
             nearest = self.vector_index.as_retriever(similarity_top_k=top_k*2)
-            return await nearest.aretrieve(await embedded if embedded is not None else query)
+            return await nearest.aretrieve(request)
 
         # 1 and 2. Vector and BM25 retrieval, the second in a thread while the
         # first waits for the query's embedding.

@@ -3,6 +3,7 @@ import asyncio
 import json
 import types
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -204,3 +205,27 @@ def test_a_long_day_is_read_in_parts_and_its_start_is_not_lost(tmp_path, monkeyp
     assert ep.parts([]) == [] and ep.parts(list(range(60))) == [list(range(60))]
     assert [len(p) for p in ep.parts(list(range(61)))] == [31, 30]
     assert ep.parts(list(range(500)))[0][0] == 260                  # the latest four runs
+
+
+@pytest.mark.parametrize("claim", [
+    "Starkind told me the router was at 6 degrees.",
+    "Starkind told me the router was at 61.5 degrees.",
+    "Starkind said Arki was asleep on the router.",
+    "Starkind said the router was at 61 degrees in Rome.",
+])
+def test_an_episode_needs_the_whole_number_or_name(logs, claim):
+    turns = _turns(logs) + [(NOW, "Starkind", "I picked up a thermometer and some chrome.")]
+    assert ep.check(dict(GOOD, text=claim), turns, {"starkind"}) is None
+
+
+def test_an_episode_cannot_borrow_evidence_from_a_different_part(logs, monkeypatch):
+    monkeypatch.setattr(ep, "MAX_PROMPT_LINES", 3)
+    monkeypatch.setattr(ep, "_known_names", lambda: {"starkind"})
+
+    async def propose(_ctx, prompt):
+        # Only the other half of the day has the quote.
+        return [] if GOOD["quote"] in prompt else [GOOD]
+
+    monkeypatch.setattr(ep, "_ask", propose)
+    assert asyncio.run(ep.nightly(None, now=NOW)) == 0
+    assert not Path(ma.ANCHORS_PATH).exists()

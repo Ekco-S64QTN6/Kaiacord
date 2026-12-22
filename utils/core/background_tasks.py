@@ -968,7 +968,7 @@ class CoreTaskManager:
             self.ctx, channel, "proactive", message,
             trigger=getattr(trigger, "trigger_type", ""),
             brief=getattr(trigger, "context", ""),
-            cross_post=not is_checkin,
+            cross_post=not is_checkin and not getattr(trigger, "target_user", None),
             send_guard=lambda body: self._guard_opener_broadcast(
                 body, trigger.channel_id, source,
                 on_success=_record_proactive_success,
@@ -2467,6 +2467,7 @@ class CoreTaskManager:
             from utils.core.sanitizer import to_plain_english
             spoken = await unprompted.speak(
                 self.ctx, channel, "monologue", to_plain_english(thought),
+                cross_post=bool(getattr(self, "monologue", None) and self.monologue.is_own_life(thought)),
                 send_guard=lambda body: self._guard_opener_broadcast(
                     body, channel.id, "monologue"
                 ),
@@ -2520,7 +2521,7 @@ class CoreTaskManager:
                     log_debug(f"Could not flag digest as aired: {mark_err}")
 
             spoken = await unprompted.speak(
-                self.ctx, channel, "observation", text,
+                self.ctx, channel, "observation", text, cross_post=False,
                 send_guard=lambda body: self._guard_opener_broadcast(
                     body, channel.id, "observation",
                     on_success=_mark_digest_as_aired,

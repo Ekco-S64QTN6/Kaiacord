@@ -91,6 +91,7 @@ from utils.core.sanitizer import (
     sanitize_prompt, pointed_at, is_safe_url, public_only_connector, read_capped,
 )
 from utils.core.private_turn import text as _private_text   # a DM's reply stays out of the log
+from utils.core.private_turn import diagnostic_detail as _private_diagnostic_detail
 
 
 def _vision_attachment_fetch_log(url: str) -> str:
@@ -104,13 +105,6 @@ def _vision_attachment_failure_log(filename: str, error: Exception) -> str:
         f"Failed to fetch image {_private_diagnostic_detail(filename)} for inline vision: "
         f"{_private_diagnostic_detail(error)}"
     )
-
-
-def _private_diagnostic_detail(value: Any) -> str:
-    """Render diagnostics without private-turn content or URL credentials."""
-    from utils.core.sanitizer import redact_urls_in_text
-
-    return redact_urls_in_text(_private_text(str(value)))
 
 
 # Constants
@@ -339,9 +333,9 @@ UNADDRESSED_PLATFORMS = frozenset(("broadcast", "overnight", "letter", "glance")
 def _peoples_words(metadata: dict) -> bool:
     """A node holding what people said: a chat log, a profile, a channel's turns."""
     from utils.core.rag_utils import is_profile_node
-    path = (metadata.get("file_path") or "").replace("\\", "/")
-    return (metadata.get("source_type") in ("user_logs", "user_profile", "channel_memory")
-            or "/user_logs/" in path or is_profile_node(metadata))
+    path = "/" + (metadata.get("file_path") or "").replace("\\", "/").lstrip("/")
+    return (metadata.get("source_type") in ("user_logs", "user_profile", "channel_memory", "snapshot")
+            or "/user_logs/" in path or "/snapshots/" in path or is_profile_node(metadata))
 
 
 def without_peoples_words(nodes):
@@ -352,10 +346,11 @@ def without_peoples_words(nodes):
     """
     from utils.core.kaia_rag_query import RetrievalResults
     from utils.core.rag_utils import get_node_metadata
-    if not nodes:
+    if not nodes and not getattr(nodes, "told", None):
         return nodes
     kept = [n for n in nodes if not _peoples_words(get_node_metadata(n) or {})]
-    if len(kept) == len(nodes):
+    # A personal recall note can quote a passage outside the ranked list.
+    if len(kept) == len(nodes) and not getattr(nodes, "told", None):
         return nodes
     return RetrievalResults(kept, confidence=getattr(nodes, "retrieval_confidence", 0.0) if kept else 0.0)
 
@@ -704,8 +699,6 @@ class MessageProcessor:
             log_info(f"Turn points at a quoted or linked message "
                      f"({len(ctx.pointed_at)} chars); treating it as the subject.")
 
-        self.bot_state.reset_quips()
-
         # Only a real Discord message means "the room is active".
         #
         # `update_interaction` stamps two Discord-presence facts:
@@ -720,12 +713,9 @@ class MessageProcessor:
         # `is_social` already means "this did not come from Discord". Reusing it
         # keeps the one platform comparison this module is allowed — see
         # test_pipeline_parity.test_prompt_assembly_has_no_platform_conditionals.
-        if not ctx.is_social:
-            # A DM is a real Discord interaction, but its private channel must
-            # never become the server-wide target for proactive messages.
-            self.bot_state.update_interaction(None if is_dm else msg.channel.id)
-        else:
-            log_debug("Interaction clock not stamped: message came from an external platform.")
+        if not ctx.is_social and not is_dm:
+            self.bot_state.reset_quips()
+            self.bot_state.update_interaction(msg.channel.id)
         
         # Direct metrics: count processed messages (replaces log-scraping)
         self.stats_tracker.increment_messages(getattr(msg.author, "id", None))
@@ -907,8 +897,8 @@ class MessageProcessor:
             # Handle individual task exceptions
             filtered_results = []
             for i, r in enumerate(raw_results):
-                if isinstance(r, Exception):
-                    log_warning(f"Retrieval task {task_names[i]} failed: {r}")
+                if isinstance(r, (Exception, asyncio.CancelledError)):
+                    log_warning(f"Retrieval task {task_names[i]} failed: {type(r).__name__}: {_private_diagnostic_detail(r)}")
                     filtered_results.append([])
                 else:
                     filtered_results.append(r)
@@ -927,7 +917,7 @@ class MessageProcessor:
                         raw_results.append(t.result())
                         salvaged.append(name)
                     except Exception as _terr:
-                        log_warning(f"Retrieval task {name} raised during salvage: {_terr}")
+                        log_warning(f"Retrieval task {name} raised during salvage: {_private_diagnostic_detail(_terr)}")
                         raw_results.append([])
                 else:
                     t.cancel()
@@ -945,8 +935,10 @@ class MessageProcessor:
         
         # Re-map results back to a dict
         results = dict(zip(task_names, raw_results))
-        if getattr(ctx.message, "platform", "discord") in UNADDRESSED_PLATFORMS and "rag" in results:
-            results["rag"] = without_peoples_words(results["rag"])
+        if getattr(ctx.message, "platform", "discord") in UNADDRESSED_PLATFORMS:
+            for key in results:
+                if key in ("rag", "rag_news") or key.startswith("news_extra_"):
+                    results[key] = without_peoples_words(results[key])
 
         # 4. Process Results & Diversify
         await self._process_retrieval_results(ctx, results, ask_whats_new, is_news_query, clean_query)
@@ -959,7 +951,7 @@ class MessageProcessor:
         primary_rag_result = results.get("rag")
         ctx.retrieval_confidence, ctx.retrieval_node_count = _retrieval_metrics(primary_rag_result)
         # Update Kaia's coherence state with this retrieval's own quality.
-        if self.bot_state and "rag" in results:          # nothing looked up is not a memory that failed
+        if self.bot_state and "rag" in results and not _is_private_dm(ctx):
             self.bot_state.update_kaia_state(coherence_sample=ctx.retrieval_confidence)
         log_debug(f"Retrieval confidence: {ctx.retrieval_confidence:.2f} "
                   f"({ctx.retrieval_node_count} nodes)")
@@ -981,7 +973,7 @@ class MessageProcessor:
                 knowledge_base_dir=self.config.knowledge_base_dir,
                 last_sent_timestamps=self.bot_state.curiosity_last_sent
             ) or ""
-            if curiosity_note:
+            if curiosity_note and not _is_private_dm(ctx):
                 # Record that we sent this prompt so cooldown applies
                 import time as _time
                 self.bot_state.curiosity_last_sent[str(ctx.author_id)] = _time.time()
@@ -1057,7 +1049,7 @@ class MessageProcessor:
                             self.bot_state.save()
 
                 # 8b2. Anticipatory context priming dossier.
-                dossier = self.bot_state.get_user_dossier(ctx.author_id, ctx.author_name)
+                dossier = "" if _is_private_dm(ctx) else self.bot_state.get_user_dossier(ctx.author_id, ctx.author_name)
                 if dossier:
                     ctx.system_prompt = ctx.system_prompt + f"\n\n{dossier}"
 
@@ -1155,7 +1147,7 @@ class MessageProcessor:
                     # stale file over any belief the dream engine had formed or
                     # revised in between. Only what reached the prompt counts: a
                     # use keeps a belief from being evicted.
-                    if recalled:
+                    if recalled and not _is_private_dm(ctx):
                         from utils.core import beliefs_store
                         await asyncio.to_thread(
                             beliefs_store.bump_access, [b.get('topic', '') for b, _s, _w in recalled])
@@ -1455,7 +1447,13 @@ class MessageProcessor:
         """Prepare all parallel tasks for retrieval."""
         
         # Determine query details
-        clean_query = (ctx.pointed_at or ctx.sanitized_content).lower().replace("kaia", "").strip("?,. ")
+        clean_query = (ctx.pointed_at or ctx.sanitized_content).lower().strip("?,. ")
+        # Only the speaker's address is disposable. Keep the subject of
+        # "who is Kaia?", channel names, and the message they pointed at.
+        if not ctx.pointed_at:
+            clean_query = re.sub(r"^kaia(?:[\s,?!:]+|\.\s+|$)", "", clean_query)
+            clean_query = re.sub(r",\s*kaia$", "", clean_query).strip("?,. ")
+            clean_query = re.sub(r"^((?:who|what) (?:am i|are you)) kaia$", r"\1", clean_query)
         display_name = (getattr(ctx.message.author, 'display_name', '') or "").strip(".")
         
         target_user_id = ctx.author_id
@@ -1467,7 +1465,7 @@ class MessageProcessor:
 
         if not clean_query or clean_query in ["who am i", "what am i"]:
             clean_query = f"Who is {display_name}?"
-        elif clean_query in ["who are you", "what are you", "who is kaia"]:
+        elif clean_query in ["who are you", "what are you", "who is kaia", "what is kaia"]:
             clean_query = "Who is Kaia?"
             if self.bot and self.bot.user:
                 target_user_id = self.bot.user.id
@@ -1494,9 +1492,12 @@ class MessageProcessor:
             log_info(f"{'RECAP' if is_recap else 'Observational'} query — routing to search_recent_events (hours={hours})")
 
             # Capture channel_memory before task creation (it's a deque, snapshot it now)
-            _channel_memory_snapshot = list(
-                self.bot_state.channel_memory.get(ctx.channel_id, [])
-            ) if self.bot_state else []
+            cutoff = time.time() - hours * 3600
+            _channel_memory_snapshot = [
+                turn for turn in self.bot_state.channel_memory.get(ctx.channel_id, [])
+                if isinstance(turn.get("timestamp"), (int, float)) and turn["timestamp"] >= cutoff
+                and turn.get("role") != "system"  # summary time is not the time of the conversation
+            ] if self.bot_state else []
 
             async def _recap_with_memory_fallback():
                 """Run search_recent_events; if sparse, prepend channel_memory as synthetic nodes."""
@@ -1658,10 +1659,10 @@ class MessageProcessor:
         # 1. PERSONA LOADING (Trace life-cycle)
         raw_persona = results.get('persona', "")
         
-        # FIX: Ensure we don't end up with a list from a cancelled task/timeout
-        if isinstance(raw_persona, list):
-            log_warning("Persona result was a list (likely from gather timeout). Resetting to empty string.")
-            raw_persona = ""
+        if not isinstance(raw_persona, str) or not raw_persona.strip():
+            from utils.social.kaia_social_responder import cached_persona
+            log_warning("Persona task unavailable. Using the last usable persona or startup fallback.")
+            raw_persona = cached_persona()
             
         # The persona is passed as it is. It names [CURRENT_TIME], which the metadata
         # block supplies: put here, the time sat 1,231 tokens into every prompt and
@@ -1677,7 +1678,8 @@ class MessageProcessor:
             if isinstance(ctx.raw_nodes, list) and isinstance(results['rag_news'], list):
                 ctx.raw_nodes.extend(results['rag_news'])
             
-        ctx.user_traits = results.get('traits', {})
+        traits = results.get('traits')
+        ctx.user_traits = traits if isinstance(traits, dict) else {}
         
         # Scrub RAG context of system time signatures
         for node in ctx.raw_nodes:
@@ -1761,7 +1763,8 @@ class MessageProcessor:
                 news_items.append({'content': content, 'metadata': metadata, 'id': item_id})
             
             diversified_items = self.news_enhancer.diversify_news_results(news_items, ctx.author_id)
-            self.news_enhancer.track_mentioned_news([i['id'] for i in diversified_items], ctx.author_id)
+            if not _is_private_dm(ctx):
+                self.news_enhancer.track_mentioned_news([i['id'] for i in diversified_items], ctx.author_id)
             
             # Nodes stay as nodes. `optimize_context` reads text and metadata
             # through get_node_text/get_node_metadata; `str()` on a dict node
@@ -1985,7 +1988,7 @@ class MessageProcessor:
                     said_lately=_kept)
                 if _ground:
                     messages[-1]["content"] += f"\n\n{_ground}"
-                    log_info(f"[grounding_notes] {_ground[:60]}…")
+                    log_info(f"[grounding_notes] {_private_text(_ground[:60])}…")
         except Exception:
             pass
 
@@ -2999,6 +3002,9 @@ class MessageProcessor:
                 # ── History Summarization (Item 4) ─────────────────────────────
                 # Before appending new turns, check if deque is near capacity.
                 # If so, summarize oldest 15 turns with a lightweight LLM call.
+                _mark: dict = {"private": True} if is_private_dm else {}
+                if ctx.is_social:
+                    _mark["external"] = str(getattr(ctx.message, "platform", "") or "elsewhere")
                 mem = self.bot_state.channel_memory_snapshot(ctx.channel_id)
                 if mem and len(mem) >= 30:
                     # Cooldown: at most one summarization per 5 minutes per channel
@@ -3036,7 +3042,8 @@ class MessageProcessor:
                             # Harden the summary to prevent bot-speak from entering history
                             from utils.core.response_filter import BotSpeakFilter
                             summary = BotSpeakFilter.harden(summary)
-                            summary_turn = {"role": "system", "content": f"[summary of earlier conversation: {summary}]", "timestamp": time.time()}
+                            summary_turn = {"role": "system", "content": f"[summary of earlier conversation: {summary}]",
+                                            "timestamp": time.time(), **_mark}
                             if self.bot_state.apply_channel_history_summary(ctx.channel_id, oldest_turns, summary_turn):
                                 log_debug(f"History summarization completed for channel {ctx.channel_id}")
                             else:
@@ -3060,9 +3067,6 @@ class MessageProcessor:
                 # A DM's turns are marked private, and a conversation on another
                 # platform external, so nothing that reads across channels (the
                 # monologue, an opener) carries either into the server.
-                _mark: dict = {"private": True} if getattr(ctx, "is_dm", False) else {}
-                if ctx.is_social:
-                    _mark["external"] = str(getattr(ctx.message, "platform", "") or "elsewhere")
                 self.bot_state.append_channel_turns(ctx.channel_id, [
                     {"role": "user", "content": user_msg_with_author, "timestamp": time.time(), **_mark},
                     {"role": "assistant", "content": bot_response, "timestamp": time.time(), **_mark},
@@ -3252,7 +3256,7 @@ class MessageProcessor:
 
                         if is_significant:
                             # Queue an afterthought (10% chance)
-                            if getattr(self.bot_state, 'pending_afterthoughts', None) is not None:
+                            if not ctx.is_social and getattr(self.bot_state, 'pending_afterthoughts', None) is not None:
                                 import secrets as _sec
                                 if _sec.randbelow(100) < 10:
                                     self.bot_state.queue_afterthought({

@@ -28,7 +28,7 @@ import math
 import re
 from typing import Dict, Iterable, List, Tuple
 
-from utils.core.beliefs_store import about_a_person
+from utils.core.beliefs_store import can_recall
 
 _WORD = re.compile(r"[a-z][a-z0-9'’-]*")
 _SPLIT_TOPIC = re.compile(r"\s*(?:&|/|,|;|\band\b|\bvs\.?\b)\s*")
@@ -91,8 +91,7 @@ def _contains(haystack: List[str], needle: Tuple[str, ...]) -> bool:
 
 def relevant(own_words: str, beliefs: Iterable[dict], limit: int = 3) -> List[Tuple[dict, float, str]]:
     """The beliefs this message touches, strongest first: (belief, score, why)."""
-    beliefs = [b for b in beliefs if isinstance(b, dict) and b.get("topic") and b.get("position")
-               and not about_a_person(b["position"])]
+    beliefs = [b for b in beliefs if can_recall(b)]
     message = content_words(own_words)
     if not message or not beliefs:
         return []

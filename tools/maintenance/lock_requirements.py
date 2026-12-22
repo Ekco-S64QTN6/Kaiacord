@@ -111,7 +111,9 @@ def check() -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--write", action="store_true", help="resolve requirements.txt and write the lock")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="verify the existing lock (default)")
+    mode.add_argument("--write", action="store_true", help="resolve requirements.txt and write the lock")
     args = ap.parse_args(argv)
     return write() if args.write else check()
 

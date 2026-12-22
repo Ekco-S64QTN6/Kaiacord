@@ -302,6 +302,7 @@ def test_a_belief_and_a_quoted_line_are_brought_up_once(tmp_path, monkeypatch):
     logs.mkdir(parents=True)
     monkeypatch.setattr(kp, "DIVERSITY_LOG_PATH", str(tmp_path / "memory" / "proactive_topics.json"))
     monkeypatch.setattr(kp, "is_around", lambda *a, **k: True)
+    monkeypatch.setattr("utils.core.beliefs_store.BELIEFS_PATH", tmp_path / "memory" / "beliefs.json")
     (tmp_path / "memory" / "beliefs.json").write_text(json.dumps(
         [{"topic": f"t{i}", "position": f"old tools outlast new ones, case {i}."} for i in range(3)]))
     (logs / "interactions_20261201.md").write_text("\n".join(
@@ -353,6 +354,7 @@ def test_an_echo_is_of_her_own_mind_and_heard_once(tmp_path, monkeypatch):
               {"type": "belief_formed", "topic": "bread", "position": "a whole town run on bread? that's just me joking."},
               {"type": "identity_shift", "content": "i listen more than i used to."}]
     log.write_text("\n".join(json.dumps(dict(e, ts=time.time() - 60)) for e in events))
+    monkeypatch.setattr("utils.core.beliefs_store.BELIEFS_PATH", tmp_path / "memory" / "beliefs.json")
     (tmp_path / "memory" / "beliefs.json").write_text(json.dumps([{"topic": "tools", "position": view}]))
     engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
     heard = []
@@ -363,6 +365,39 @@ def test_an_echo_is_of_her_own_mind_and_heard_once(tmp_path, monkeypatch):
     assert len(set(heard)) == 2 and not any("jimjam" in h.lower() for h in heard)
     assert engine._get_dream_echo(SimpleNamespace()) is None
     assert engine._get_belief_musing() is None                      # the same view, already aired
+
+
+def test_old_questions_are_never_presented_as_views(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from utils.core import belief_recall, beliefs_store, kaia_proactive as kp
+
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "memory" / "beliefs.json"
+    path.parent.mkdir()
+    monkeypatch.setattr(beliefs_store, "BELIEFS_PATH", path)
+    beliefs = [{"topic": "ocean tides", "position": "i wonder how ocean tides work."}]
+    path.write_text(json.dumps(beliefs))
+    engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
+    trigger = SimpleNamespace(context="thinking about ocean tides", target_user=None)
+    assert engine._get_belief_musing() is None
+    assert belief_recall.relevant(trigger.context, beliefs) == []
+    assert "ocean tides" not in engine._gather_cognitive_injections(trigger, None)
+    beliefs.append({"topic": "ocean tides", "position": "timing matters."})
+    path.write_text(json.dumps(beliefs))
+    notes = engine._gather_cognitive_injections(trigger, None)
+    assert "timing matters" in notes and "i wonder how ocean tides work" not in notes
+
+
+def test_an_echo_survives_a_tail_beginning_inside_a_unicode_character(tmp_path, monkeypatch):
+    import time
+    from utils.core import kaia_proactive as kp
+    log = tmp_path / "growth_log.jsonl"
+    monkeypatch.setattr(kp, "telemetry_path", lambda _path: str(log))
+    monkeypatch.setattr(kp, "DIVERSITY_LOG_PATH", str(tmp_path / "proactive_topics.json"))
+    event = json.dumps({"type": "identity_shift", "content": "i listen more now.", "ts": time.time()})
+    log.write_bytes('{"text":"é'.encode() + b'x' * (3999 - len(event) - 3) + b'"}\n' + event.encode())
+    echo = kp.ProactiveEngine.__new__(kp.ProactiveEngine)._get_dream_echo()
+    assert echo and "i listen more now" in echo[0]
 
 
 def test_an_echo_quotes_her_in_whole_sentences(tmp_path, monkeypatch):
@@ -377,3 +412,28 @@ def test_an_echo_quotes_her_in_whole_sentences(tmp_path, monkeypatch):
     context, *_ = kp.ProactiveEngine.__new__(kp.ProactiveEngine)._get_dream_echo(SimpleNamespace())
     quoted = context.split('"')[1]
     assert quoted.endswith(".") and view.startswith(quoted)
+
+
+def test_a_private_recall_never_changes_which_memories_survive(store):
+    from utils.core import private_turn
+    ma.save_anchor("7", "loneliness_and_validation",
+                   "craving validation, and the loneliness of being unseen.", weight=0.9)
+    original = store.read_bytes()
+    token = private_turn.enter(True)
+    try:
+        assert ma.find_matching_anchors("loneliness and validation", "7")
+    finally:
+        private_turn.leave(token)
+    assert store.read_bytes() == original
+    assert ma.find_matching_anchors("loneliness and validation", "7")
+    assert json.loads(store.read_text())[0]["access_count"] == 1
+
+
+def test_a_dream_cannot_overwrite_a_verified_episode_on_the_same_subject(store):
+    ma.save_anchor("7", "train journey", "Cara told me about a train journey.", kind="episode", happened_at=123)
+    ma.save_anchor("7", "train journey", "I wondered where the train journey led.")
+    rows = json.loads(store.read_text())
+    [episode] = [a for a in rows if a.get("kind") == "episode"]
+    assert episode["happened_at"] == 123
+    assert episode["anchor_text"] == "Cara told me about a train journey."
+    assert any("wondered" in a["anchor_text"] and "happened_at" not in a for a in rows)

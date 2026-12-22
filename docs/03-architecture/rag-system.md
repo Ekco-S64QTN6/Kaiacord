@@ -64,6 +64,8 @@ flowchart TD
 - **Hybrid search** (`HybridRetriever`): vector similarity and BM25 per index, merged by
   Reciprocal Rank Fusion (k = 60).
 - **A text is embedded once per search** (`_embed_once`) and shared by every index the search reads.
+  When embedding fails, BM25 can still find both ordinary passages and the asker's own words.
+  Addressing her as “Kaia” leaves the subject of “Who is Kaia?”, filenames and quoted messages intact.
 - **The keyword half looks only at documents that hold the word** (`SparseBM25`), with the same
   scores as `rank_bm25`: a linked page is a query of thousands of words.
 - **Scoring**: per-type boosts, recency decay (a half-life per type: chat logs 90 days, news 30,
@@ -86,8 +88,11 @@ flowchart TD
   (`_person_candidates`); the best four passages are read in that order, however old. The lines
   nearest the question are also put beside it (`told_note`), and the reply is written at
   `rag_temperature` without the repeat penalty, which falls on the words quoted to her. A profile
-  only ever reaches a turn about the asker or about someone the turn names. A post of her own (her
-  feed, the overnight log, the Sunday letter) has no asker and reads nobody's logs or profile (`message_processor.without_peoples_words`).
+  only ever reaches a turn about the asker or about someone the turn names. A recall note draws on
+  one identified speaker and excludes replaced entries. If the note fails, the ranked passages remain.
+  A post of her own (her feed, the overnight log, the Sunday letter) has no asker. Its primary and
+  news searches leave out personal recall notes, logs, profiles and conversation snapshots
+  (`message_processor.without_peoples_words`).
 - **Someone speaking of themselves by name** ("starkind thinks…") is not asking about the documents
   that hold it: the speaker's names are left out of the search of the knowledge index.
 - **News** is left out unless the turn is about news; a turn asking for what is current is also
@@ -114,7 +119,9 @@ budget downstream.
 - **Storage**: all indices live in `memory/rag_storage/`, one directory per index, written
   atomically.
 - **BM25** lives in memory only (no pickle): it is built from the docstore on first use, in a worker
-  thread, and dropped from `bm25_cache` whenever its index changes. `--eager-rag-warm` builds them
+  thread, and dropped from `bm25_cache` whenever its index changes. Concurrent searches share the
+  build. If the index changes during that build, the search retries once with fresh data.
+  `--eager-rag-warm` builds them
   all at boot.
 
 ### 5. Checking it

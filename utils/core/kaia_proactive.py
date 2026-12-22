@@ -525,19 +525,8 @@ class ProactiveEngine:
     def _get_belief_musing(self) -> Optional[Tuple[str, str, str]]:
         """Pick a random belief she hasn't mused on lately, for idle musing."""
         try:
-            beliefs_path = Path("memory") / "beliefs.json"
-            if not beliefs_path.exists():
-                return None
-
-            with open(beliefs_path, 'r', encoding='utf-8') as f:
-                beliefs = json.load(f)
-
-            if not beliefs:
-                return None
-
-            from utils.core.beliefs_store import about_a_person
-            beliefs = [b for b in beliefs if isinstance(b, dict) and b.get('topic') and b.get('position')
-                       and not about_a_person(b['position'])]
+            from utils.core import beliefs_store
+            beliefs = [b for b in beliefs_store.load() if beliefs_store.can_recall(b)]
             told = self._broadcast_ids()
             beliefs = [b for b in beliefs if _content_id("belief", b['position']) not in told]
             if not beliefs:
@@ -685,11 +674,13 @@ class ProactiveEngine:
             if size == 0:
                 return None
 
-            with open(growth_path, 'r', encoding='utf-8') as f:
+            # The byte offset can land inside a multibyte character. Decode
+            # JSON one record at a time so a partial first line costs only it.
+            with open(growth_path, 'rb') as f:
                 f.seek(max(0, size - 4000))
                 tail = f.read()
 
-            from utils.core.beliefs_store import not_a_position
+            from utils.core.beliefs_store import about_a_person, not_a_position
             lines = tail.strip().splitlines()
             recent_events = []
             now = time.time()
@@ -702,9 +693,15 @@ class ProactiveEngine:
                     # Within the last week, and of a kind worded below: picked
                     # at random from every type, a set or a dream returned nothing.
                     if age < 7 * 86400 and evt.get('type') in self._ECHO_TYPES:
-                        view = evt.get('new_position') or evt.get('position')
-                        if self._echo_id(evt) in told or (view and not_a_position(view)):
+                        if self._echo_id(evt) in told:
                             continue
+                        if evt['type'] == 'identity_shift':
+                            if not (evt.get('content') or '').strip():
+                                continue
+                        else:
+                            view = evt.get('new_position' if evt['type'] == 'belief_revised' else 'position')
+                            if not view or not_a_position(view) or about_a_person(view):
+                                continue
                         recent_events.append(evt)
                 except Exception:
                     continue
@@ -1291,37 +1288,12 @@ class ProactiveEngine:
 
         # 4. Beliefs — topically relevant persistent opinions
         try:
-            beliefs_path = os.path.join("memory", "beliefs.json")
-            if os.path.exists(beliefs_path):
-                with open(beliefs_path, 'r', encoding='utf-8') as bf:
-                    all_beliefs = json.load(bf)
-                if all_beliefs and trigger.context:
-                    ctx_lower = trigger.context.lower()
-                    ctx_words = set(ctx_lower.split())
-                    stop_words = {
-                        'the', 'a', 'an', 'is', 'are', 'was', 'were', 'you',
-                        'i', 'to', 'of', 'in', 'for', 'on', 'with', 'and',
-                        'or', 'but', 'not', 'about', 'just', 'like', 'your',
-                    }
-                    ctx_words -= stop_words
-                    matched = []
-                    for b in all_beliefs:
-                        topic = b.get('topic', '').lower()
-                        topic_words = set(topic.split()) - stop_words
-                        if ctx_words & topic_words:
-                            matched.append(
-                                f"{b['topic']}: {b.get('position', '')[:100]}"
-                            )
-                        elif len(topic) > 4 and topic in ctx_lower:
-                            matched.append(
-                                f"{b['topic']}: {b.get('position', '')[:100]}"
-                            )
-                        if len(matched) >= 2:
-                            break
-                    if matched:
-                        injections.append(
-                            f"[your current stances: {'; '.join(matched)}]"
-                        )
+            from utils.core import belief_recall, beliefs_store
+            if trigger.context:
+                hits = belief_recall.relevant(trigger.context, beliefs_store.load(), limit=2)
+                if hits:
+                    matched = [f"{b['topic']}: {b['position'][:100]}" for b, _, _ in hits]
+                    injections.append(f"[your current stances: {'; '.join(matched)}]")
         except Exception:
             pass
 
