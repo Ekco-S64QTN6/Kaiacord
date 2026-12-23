@@ -622,7 +622,7 @@ a mix that sounded wrong:
   `stems.arrange` decides it per pair, with the plan, on the planner's thread:
   - the old voice goes at the bass swap, or at the end (or the beginning) of the line it is singing there when
     that is within `WINDOW_BARS` (2); the new one comes in after it, on a line of its own (`WAIT_BARS`, 4), at
-    full — or earlier, over the old record, when nobody sings there and the notes agree;
+    full. Never before the swap: her own music is down until then, and she would be alone over the old record;
   - melodies whose notes agree (`agreement` ≥ `AGREE`, measured, with the key shift counted) hand over across 16
     beats around the swap; two that do not are never up together: the old one goes over the last bar, the new one
     is in on the swap;

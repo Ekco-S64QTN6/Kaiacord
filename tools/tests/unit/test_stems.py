@@ -81,13 +81,14 @@ def test_the_new_voice_comes_in_on_a_line_of_its_own():
     assert v.in_on >= v.out_off
 
 
-def test_nobody_singing_under_it_and_notes_that_agree_let_the_new_voice_over_the_old_record():
+def test_the_new_voice_is_never_sung_over_the_old_record():
+    """Before the swap the old record has the drums and the bass and the new
+    one's own music is down, so its singer would be alone over somebody else's
+    record: not with nobody singing there, nor with notes that agree."""
     sung = [(8, 11)]
-    over = stems.arrange(_plan(), 1.0, _map(chroma=2), _map(sung=sung, chroma=2))
-    assert over.in_on == pytest.approx(108.0, abs=0.1)
-    clash = stems.arrange(_plan(), 1.0, _map(chroma=2), _map(sung=sung, chroma=3))
-    sings = stems.arrange(_plan(), 1.0, _map(sung=[(105, 112)], chroma=2), _map(sung=sung, chroma=2))
-    assert clash.in_on >= 116.0 and sings.in_on >= 116.0
+    for old in (_map(chroma=2), _map(chroma=3), _map(sung=[(105, 112)], chroma=2)):
+        v = stems.arrange(_plan(), 1.0, old, _map(sung=sung, chroma=2))
+        assert v.in_on >= 116.0
 
 
 def test_the_times_follow_both_records_stretch():

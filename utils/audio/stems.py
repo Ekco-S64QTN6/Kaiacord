@@ -317,8 +317,10 @@ def arrange(plan, out_ratio: float, out_map: Optional[Map], in_map: Optional[Map
                           _between(in_map.chroma, own_in(swap - bar), own_in(swap + w)), semitones)
     together = agree is not None and agree >= AGREE
 
-    # The incoming's voice waits for the outgoing's to be gone, and comes in on
-    # a line of its own.
+    # The incoming's voice waits for the swap and for the outgoing's to be gone,
+    # and comes in on a line of its own. Never earlier: until the swap its own
+    # drums, bass and melody are down, and a singer without them over another
+    # record is not a blend, whatever the two records' notes say.
     on = max(off, swap)
     across = next(((a, b) for a, b in in_lines if a < on - 0.05 and b > on + 0.05), None)
     if across:
@@ -328,12 +330,6 @@ def arrange(plan, out_ratio: float, out_map: Optional[Map], in_map: Optional[Map
             notes.append("new voice on its next line" if on >= swap else "new voice on its own line")
         else:
             notes.append("new voice on the bar")
-    # Nobody singing over the whole ride, and the notes agree: her first line
-    # there is sung over the old record, at full, from its start.
-    ride = [(a, b) for a, b in in_lines if plan.drop + 2 * bar <= a < swap - 2 * bar]
-    if ride and together and not any(a < end and b > ride[0][0] for a, b in out_lines) and out_map is not None:
-        on = ride[0][0]
-        notes.append("new voice over the old record")
     if any(a < d and c < b for a, b in out_lines for c, d in in_lines):
         notes.append("one voice at a time")
 

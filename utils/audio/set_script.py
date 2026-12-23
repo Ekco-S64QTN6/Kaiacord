@@ -294,8 +294,7 @@ def judge(plan, v, how: dict, a, b, mix_beats: int, out_map=None, in_map=None,
         # however well the beats lock: a place where they clash loses to any
         # that locks without, and a set does not hold one (`good`).
         for words, worth in (("old voice cut on the bar", -0.5), ("new voice on the bar", -0.5),
-                             ("melodies agree", 0.4), ("melodies clash", -1.5),
-                             ("new voice over the old record", 0.2)):
+                             ("melodies agree", 0.4), ("melodies clash", -1.5)):
             if words in said:
                 points += worth
                 notes.append(words)
