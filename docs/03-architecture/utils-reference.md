@@ -24,7 +24,7 @@ shows how they fit together.
 | `message_processor.py` | The on_message pipeline: intent, retrieval, behavioural injections, generation with retries and salvage |
 | `response_filter.py` | BotSpeakFilter, boilerplate filtering, and response cleaning |
 | `persona_register.py` | The registers her persona bans, by vocabulary — shared by the fine-tune's dataset gate and the agent boards |
-| `safety_pipeline.py` | Post-generation safety pipeline and dogtag replay. Steps are numbered in the source; the count in this table was wrong twice, so it is not asserted here. |
+| `safety_pipeline.py` | Post-generation safety pipeline and dogtag replay. The steps are numbered in the source. |
 | `sanitizer.py` | Input sanitising, and `user_authored_text()` — what the user typed, without quotes or fetched pages |
 | `code_blocks.py` | Keeps code she writes out of the prose filters |
 | `atomic_write.py` | `write_atomic()`, the one way to write anything under `knowledge_base/` or `memory/` |
@@ -190,7 +190,7 @@ No model and no VRAM: Strudel runs in a headed browser and is captured into voic
 | `strudel_session.py` | A voice-channel session driving the engine |
 | `strudel_source.py` | The Discord audio source fed by the capture |
 | `levels.json` | Measured per-part gains, written by `audition_tracks.py --calibrate` |
-| `library.py` | The record crate from `dj_catalog.json` and which record plays next |
+| `library.py` | The record crate from `dj_catalog.json`, which record plays next, and the finished mixes listed in `music.records_mixes` |
 | `records.py` | Records decks/mixer, measured transitions, frame renderer, manual lane ownership, crossfader curves/assignments, independent PFL headphone bus, safe cue recall, bounded beat loops, momentary slip rolls, live jog bend with source-clock/PFL synchronization, and a manual tempo-locked master echo |
 | `record_cues.py` | Persistent one-memory/eight-hot cue banks keyed by stable audio identity, with atomic serialized storage outside the DJ catalog |
 | `audio_identity.py` | A record's identity: a BLAKE2 of its whole audio payload, tags excluded; every audio cache is keyed by it |

@@ -92,8 +92,8 @@ flowchart TD
   strongest one up: if her library holds a passage that answers it, one of the night's dreams is on
   that passage, her day records what she looked up, and the thread closes until she wonders about it
   again.
-- **Her own small computer.** When she has one (a Raspberry Pi nothing depends on, `lab.enabled`),
-  she sits down at it once a night after the dreams. She decides on one small thing to make and
+- **Her own small computer** (written, off until her Raspberry Pi arrives; `lab.enabled`).
+  She sits down at it once a night after the dreams. She decides on one small thing to make and
   works on it night after night until she calls it finished. Plain code offers her a short list of
   things she can do there, she picks one at a time and sees what came back, and she ends with a note
   to herself that she reads the next night. Her day records what really ran. Nothing anyone has said

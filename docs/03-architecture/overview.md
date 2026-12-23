@@ -183,7 +183,12 @@ narrates.
 
 [Social](../02-user-guide/social-media.md) covers setup.
 
-## Records and the DJ booth (`utils/audio/`)
+## Music (`utils/audio/`)
+
+`!music on` plays a live-coded Strudel set: fourteen arranged tracks in a real browser, its sound
+captured into the voice channel. She picks the genre from her mood and the hour and takes requests, and
+no model is involved. [Strudel sets](strudel-sets.md) has the engine, the levels and the rules.
+
 
 `!music records` is a two-deck mixer and a playable booth for a local library, built on
 deterministic selection and measured transitions: a pre-measured set graph, key and tempo
@@ -193,6 +198,12 @@ for records that have been separated. A technically locked transition can still 
 the goal is a DJ whose choices make musical sense over an hour.
 [Records and the DJ booth](records-and-booth.md) is the full reference, and
 [What was tried](records-what-was-tried.md) records what did not work.
+
+## Art and her avatar
+
+`!art` picks, breeds and renders Electric Sheep on the CPU, and votes on her posts steer the flock
+([Art](art.md)). The animated Kaia in the booth and KAIA//RX is one WebGL engine shared with her other
+projects ([Her avatar](avatar.md)).
 
 ## Radio and the sky (`utils/radio/`, `utils/sky/`)
 

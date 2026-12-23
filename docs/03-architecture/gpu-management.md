@@ -102,8 +102,25 @@ On startup, `on_ready()` runs a sequenced boot:
 - **Phase 3**: RAG init and knowledge refresh — background, non-blocking. There is no
   classifier to warm.
 
-[GPU bootstrap recovery review](gpu-bootstrap-recovery-review.md) is a source-level review of the
-Phase 1 state machine, its recovery failure modes and an offline test plan.
+Phase 1 in detail: the model is asked for with `keep_alive=-1`, and `ollama.ps()` is read every 2 seconds
+for up to `timeouts.model_load_seconds` plus 120. A matching model with `size_vram > 0` ends the phase. One that
+still shows no VRAM after 60 seconds is on the CPU: it is unloaded, given 8 seconds, and asked for once more,
+for up to 120 seconds. A load that failed is tried again 30 seconds later (`gpu/prewarm_recovery.py`, cancelled
+at shutdown). A Discord reconnect does not run Phase 1 again.
+
+#### What start-up cannot tell
+
+Found by reading the code, and still open ([roadmap](../ROADMAP.md#start-up-commands-and-the-machine)):
+
+- **A failed unload is silent.** The retry goes ahead without proof that the old runner let go.
+- **A load can outlive the wait.** When the first deadline passes, a load still running is neither cancelled
+  nor awaited, so it may finish after start-up has reported the CPU.
+- **"Not in VRAM" has three meanings.** The last message is the same whether the model is absent, on the CPU, or
+  could not be asked about because `ollama.ps()` failed.
+- **A timed-out `ollama.ps()` leaves its thread behind,** since cancelling the wait does not stop the call.
+
+The fix is one end state per outcome (on the GPU, on the CPU, not loaded, unknown, unload failed, cancelled), with
+the coordinator owning every task it starts. All of it can be tested with a fake Ollama client and a fake clock.
 
 ## Monitoring
 

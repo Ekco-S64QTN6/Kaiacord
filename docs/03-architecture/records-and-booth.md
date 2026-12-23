@@ -1,12 +1,12 @@
 # Records and the DJ booth
 
-> Moved out of CLAUDE.md §7 on 6 Nov 2026 to keep that file under its size limit; nothing was
-> dropped. CLAUDE.md keeps the rules that are easy to break; this file is the full reference.
-> **Read [What was tried](records-what-was-tried.md) as well before changing how records are mixed or how
-> the booth draws**: every complaint since October, what measured as the cause, what fixed it, what was
-> tried and does not work, and why the code has the shape it has.
-> **Read it before changing `utils/audio/records.py`, `beatgrid.py`, `setlist.py`, `library.py`, `mixcheck`, `dj_dashboard.py` or `assets/dj/`.** These files are shared byte for byte with a standalone
-> repo (see CLAUDE.md §1), so a change here must keep working without the bot.
+How `!music records` chooses, plans and mixes the local library, and how the booth shows it. The live-coded
+sets are a different engine: [Strudel sets](strudel-sets.md).
+
+> **Before changing `records.py`, `beatgrid.py`, `setlist.py`, `library.py`, `mixcheck.py`, `dj_dashboard.py`
+> or `assets/dj/`, read this page and [What was tried](records-what-was-tried.md)**: every complaint, what
+> measured as its cause, what fixed it, and what does not work. These files are shared byte for byte with the
+> standalone `KaiaBooth` (CLAUDE.md §1), so a change must keep working without the bot.
 
 ## Product goal: an expert DJ, not a mechanically tidy crossfade
 
@@ -18,10 +18,9 @@ hour-long set in which a listener hears an unexpected but coherent transition, a
 breakdown, a clever vocal overlay or a perfectly landed effect and thinks, *that was bloody good
 mixing*. The goal is musical storytelling and taste — not a sequence of green lock indicators.
 This is a product requirement, not a claim that the current implementation already meets it.
-The first layers were built 25–28 November: audio-cache identity (#408), cached musical-state profiles
-(#404), set-level planning (#405), booth controls (#403), the skill catalog (#406), records-mode
-requests (#407) and dashboard test selection (#401). Those issues are closed; what is left of them,
-and of the musical goal itself (#402), is tracked in [the roadmap](../ROADMAP.md).
+The first layers are built: caches keyed by the audio itself, phrase profiles, planning of whole sets,
+blends planned and heard ahead of time, the booth's controls, a small skill catalog and listener
+requests. What is left is in [the roadmap](../ROADMAP.md#records-music-records).
 
 ### The quality hierarchy
 
@@ -114,19 +113,13 @@ invalidate immediately; a full revalidation is forced at least every five minute
 unusual filesystems. Every map, envelope/level, beat-tick, beatgrid, loudness, graph and booth
 waveform cache must validate this identity and invalidate related in-memory/disk results together.
 
-The change of identity itself invalidated every cache keyed by the old head/tail SHA-1 — all 347
-records in `graph.json` with their measured pairs, and all 346 beat-tick files. The tick files could not
-be made again then: Essentia was under neither `python3` (3.14) nor `python3.12`. It runs from
-`.venv/essentia` (a CPython 3.12 venv) since 28 Nov. `tools/maintenance/migrate_record_identity.py` carried
-them over (dry run unless `--apply`): a graph record whose old fingerprint, recomputed, is the stored
-one gets the new identity; a tick file gets it where it was written after the record last changed or
-its tempo is within 4% of the catalog's, with no alternate phase (how it was read before). Run on 28
-Nov: 347 of 347 records, 343 of 346 tick files. Any future change to the identity needs the same.
-Background analyses recheck identity before publishing their result. This is [#408](https://github.com/Ekco-S64QTN6/Kaiacord/issues/408),
-a prerequisite for [#404](https://github.com/Ekco-S64QTN6/Kaiacord/issues/404). Full hashing and
-refresh must stay off the 20 ms voice callback.
+**Changing the identity throws every one of those caches away,** the measured pairs and the beat ticks included,
+so it ships with a migration: `tools/maintenance/migrate_record_identity.py` (dry run unless `--apply`) carries
+over what can be shown to be the same audio. New ticks come from Essentia in its own environment,
+`.venv/essentia`. Background analyses check the identity again before they publish a result, and full hashing
+stays off the 20 ms voice callback.
 
-### Phrase-level musical-state profiles (#404)
+### Phrase-level musical-state profiles
 
 `utils/audio/songmap.py` extends the existing normalized STFT map; it does not build a
 second analyser. Version 3 maps contain:
@@ -157,7 +150,7 @@ claim. `profile_from_map()` is pure and suitable for quick downstream queries; t
 path-based `phrase_profile()` may fingerprint, decode and analyse a grid, so it must not
 run on the 20 ms audio-render callback.
 
-### Set-level musical planning (#405)
+### Set-level musical planning
 
 The graph remains the technical feasibility boundary: a set candidate must be
 an edge already measured to lock by `mixcheck`. `utils/audio/musical_plan.py`
@@ -221,20 +214,22 @@ reorders available measured choices; when the graph has no alternative, the
 set builder retains the least-bad measured path. The records' voices
 (`stems`) are not read by the walk (the stored plans read them, below), and
 there is no human-confirmed taste model. Bounded listener-directed next-pick
-preferences are implemented separately under [#407](https://github.com/Ekco-S64QTN6/Kaiacord/issues/407).
+preferences are separate ([below](#records-mode-listener-direction)).
 Unit tests prove deterministic policy behavior on fixtures, not audible
 improvement. Real-crate full-set listening and independent assessment remain
 mandatory ([the roadmap](../ROADMAP.md#records-music-records)).
 
 ### Playing a finished mix
 
-`!music records sets` lists local performances alongside the numbered sets. For example,
-`!music records pavilion` opens the master in `scratch/booth/pavilion/`. A folder name is a
-single word of letters. A matching pair such as `Pavilion 2501.flac` and `Pavilion 2501.cue`
-marks the finished performance in that folder. The listener selects a name from the list.
-The command never turns a message into a file path. Audio and cue sheets stay local.
+`music.records_mixes` lists finished mixes: audio files played whole. They come first in
+`!music records sets`, in the order listed, and her own sets are numbered after them, so with
+one mix listed `!music records 1` is the mix and her first set is number 2. The booth's SETS tab
+and the written listing (`records_graph.py --md`) use the same numbers. A mix also answers to
+words from its file name where no record in the crate does. A listed file that is missing keeps
+its number and says so when asked for: a number never comes to mean another set. The command never
+turns a message into a file path; the audio stays on this machine.
 
-The performance plays on one deck, through the usual mixer, buffer and voice connection.
+The mix plays on one deck, through the usual mixer, buffer and voice connection.
 The player preserves the master gain, skips beat analysis, stem separation and automatic
 fader moves, and stops at the end. It leaves the measured library, saved plans and next
 rotation slot alone. Use `!music status` and `!music off` during playback. To steer picks
@@ -304,7 +299,7 @@ it; the bot starts one when a set has blends not yet planned).
   first), and its plan's check then says "cued as planned ahead". Replayed plans are journalled `"scripted": true`, say
   "planned ahead" in their check, and she says so in the booth.
 
-### Records-mode listener direction (#407)
+### Records-mode listener direction
 
 `RecordsSession.request()` is the records-mode entry point for musical
 direction. `music_handler.py` routes a `!music` request to the active records
@@ -353,7 +348,7 @@ still asks for real-crate listening and independent assessment.
 
 
 
-### DJ skill catalog and phrase action runner (#406)
+### DJ skill catalog and phrase action runner
 
 `utils/audio/dj_skills.py` is a decision/action layer over controls the records
 mixer already renders. Its catalog declares purpose, context, preconditions,
@@ -406,7 +401,7 @@ solo structural skills include the counted four-bar phrase's source-time bounds,
 while blend and echo skills report their measured transition window. The booth
 renders these values from scheduler state rather than inferring them from labels.
 
-This is a limited first execution layer, not the full skill repertoire in #402.
+This is a first layer, not the full repertoire.
 No shared runtime capability registry exists yet (see [the roadmap](../ROADMAP.md#records-music-records)), so
 `dj_skills.py` uses a conservative current-engine allowlist and rejects any catalog
 entry that asks for a capability outside it. The manual `fx.echo` engine capability
@@ -418,7 +413,7 @@ advertise roll/beat-juggle compositions, manual jog bends, scratches, filters, s
 beyond the manual echo as selectable skills or cosmetic controls. Human audition on real records
 and independent/blind assessment remain mandatory.
 
-### Crossfader curves and deck assignment (#403, first slice)
+### Crossfader curves and deck assignment
 
 `records.Controls` retains the legacy standard law as its default. With deck 1
 assigned to A and deck 2 to B, the standard law is exactly the previous behavior:
@@ -440,7 +435,7 @@ the cut law deliberately performs a hard A/B handoff at the midpoint.
 Non-finite values and unknown curve/assignment names are rejected. Reset returns
 the curve and assignments to standard/A/B and clears the direct crossfader position.
 
-The #403 slices now provide crossfader laws/assignments, a real PFL/cue-monitor signal path, and
+The booth has crossfader laws/assignments, a real PFL/cue-monitor signal path, and
 persistent one-memory/eight-hot cue banks with frame-safe decoder replacement. PFL uses a separate
 decoder, preserves EQ/trim while bypassing channel and crossfader gains, and blends against the rendered
 master locally. Hot/memory cues are persisted by stable audio identity and are not catalog metadata.
@@ -467,7 +462,7 @@ pause ownership, and enough decoded track remaining for the bounded hold. The re
 seek or decode; predecode stays on the request thread. This is a manual performance primitive,
 not yet an autonomous DJ skill or a full beat-juggling skill library.
 
-A real, bounded manual master echo is now an additional #403 primitive. The booth exposes
+The master echo is a real, bounded manual effect. The booth exposes
 its tempo subdivision, feedback and wet level; the renderer snapshots its committed state and
 applies the PCM delay/feedback path after the program mix. The delay is fixed to the activation
 tempo while running, feedback/wet are capped and ramped, release closes the input gate and
@@ -889,12 +884,11 @@ a clash breaks the combo and the heat falls faster than it rose. **KAIA ON THE D
 session's `chatter` (`dj_voice`: why the next record — key move, measured bars — the plan and any nudge, an echo-out or a swapped pick
 and why, set progress, a hand load), plus the page's timeline lines (blend under way, bass swap, her hands, a
 stutter). Templated from real decisions; the music engine still calls no model. The panel itself is Kaia's
-codec avatar (the shared engine in `assets/kaia-avatar/`, served at `/kaia/`, see §7 KAIA//RX): the line under her
+codec avatar ([how it works](avatar.md)): the line under her
 is the codec subtitle she lip-syncs, the feed and the arousal/energy/valence bars sit behind its LOG toggle, the
 readings drive her face (`setOffsets`: valence the smile, arousal eyes and brows, energy the data flow), her
 pulse follows the on-air tempo (`setBehavior`), she looks toward the deck a blend brings in, and the FX stage's
-PERFECT BLEND and red moments reach her through `window.KaiaBooth.react`. Write-up of the change:
-`docs/reports/investigations/2026-10-10-kaia-avatar-rx-and-booth.md` (local, git-ignored). The page draws at 30 fps from
+PERFECT BLEND and red moments reach her through `window.KaiaBooth.react`. The page draws at 30 fps from
 cached canvas sizes (`ResizeObserver`): a `getBoundingClientRect` per canvas per frame after DOM writes forced a
 layout each and was over half the booth's CPU.
 
@@ -943,138 +937,60 @@ of the system Chromium Ekco uses. The monitor plays through Web Audio and falls 
 
 ## Engineering rules for the booth and the DJ
 
-These were written into CLAUDE.md with each change (25–27 Nov 2026) and moved here whole; CLAUDE.md keeps
-a summary. They are the contracts the code and tests hold.
+The contracts the code and the tests hold. How each part works is in the sections above.
 
-- **PFL/headphones use an independent local signal path.** The selected deck has its own `Deck` decoder;
-  the PFL tap applies channel EQ and trim before channel fader, crossfader and program master, and must
-  never consume the program deck's frames. `CrossfadeSource.read()` only dequeues one buffered preview
-  frame and publishes fixed 20 ms PCM to bounded per-client queues. `/phones/stream` is served by an
-  HTTP thread; the booth uses an AudioWorklet at 48 kHz. The equal-power CUE/MASTER blend and monitor
-  level are separate from program controls and must never route browser audio back to Discord.
-- **Memory/hot cues are persistent, audio-identity scoped and frame-safe.** The one memory cue and eight
-  hot cues per deck live in `memory/records/cues.json`, keyed by `audio_identity.audio_signature`, never
-  in `dj_catalog.json`. Empty click stores source time; a filled pad recalls it; Shift-click overwrites;
-  right-click clears. Warm the replacement `Deck` off the renderer, re-check the expected record and
-  transition ownership under `CrossfadeSource._lock`, swap only at the frame boundary, then close the
-  old decoder after releasing the lock. Cue-bank disk access stays on dashboard threads.
-- **Beat loops are bounded, predecoded and use a separate source-time clock.** Only 1/2/4/8-beat loops
-  are currently supported, and only on a counted, bar-known on-air deck with no active or pending
-  transition. Decode the exact loop PCM on the booth request thread (maximum 500 frames); recheck
-  transition ownership before committing it, and never seek or decode in `CrossfadeSource.read()`.
-  `Deck.played` remains monotonic for renderer/transition scheduling; `Deck.at()` alone wraps to the
-  loop's source position. Suppress end planning and tempo glide while the loop is armed/active. Exit
-  must warm both program and selected PFL decoders at the loop end, then swap them together at the next
-  loop boundary. Hot-cue seeks must not replace a deck while its loop or loop-exit handoff owns it.
-  A separate manual slip-roll control now predecodes a counted 1/2/4/8-beat segment off-renderer,
-  repeats it while the live program and selected PFL decoder clocks advance, and crossfades back
-  to the live position over four 20 ms frames. A 600-frame hard cap releases a lost pointer hold.
-  It is not a persistent loop, an autonomous DJ skill, or the full beat-juggling repertoire.
-  The on-air jog platter now supports a manual live nudge: resample decoder PCM from 0.92× to
-  1.08×, keep the source cursor and selected PFL twin in step, and ramp to unity over eight
-  rendered frames on release. The complete hold is capped at 500 frames (10 seconds), even
-  when the gesture crosses the neutral centre; the browser also releases at that limit and on
-  cancellation, blur or page hide. If a reload loses the pointer state, a platter tap acknowledges
-  the engine's completed release latch; pause, skip and KAIA MIX/reset are also explicit hand-backs.
-  Allocate its fixed PCM ring on the booth request thread, not under the render lock. Do not use
-  this as a permanent pitch setting, scratch/backspin control
-  or autonomous skill. A manual tempo-synchronised master echo is one bounded audio effect;
-  it does not imply a general effects bank or autonomous effect skill.
-- **Booth interactions are verified through real browser gestures.** The Playwright suite opens the
-  loopback DJ page in Chromium and uses actual pointer clicks, Shift-clicks and context-menu gestures
-  for cue and loop pads, plus real pointer-held SLIP and live-jog platter gestures. Do not replace
-  these with direct POSTs or DOM event dispatch: the browser test must exercise the page's real
-  event handlers and verify the resulting engine state and live source-clock behavior.
-- **Phrase profiles are evidence, not truth.** Reuse `songmap`'s cached curves and
-  `phrase_profile()` for time-local overall/bass/lead-proxy/upper/transient evidence. The
-  lead curve is not a vocal detector; upper-band energy is limited by its sample rate; spectral
-  flux is not a drum classifier. Treat section labels as candidates with heuristic strength,
-  keep raw time coordinates, and never claim phrase alignment when `bar_known` is false.
-  Path-based profile construction belongs on a background worker, never the audio callback.
-  See [#404](https://github.com/Ekco-S64QTN6/Kaiacord/issues/404).
-- **Keep musical preference separate from measured feasibility.** Set construction may rank only
-  edges already measured as locking by `mixcheck`; `musical_plan.assess_transition()` adds a
-  soft, explainable preference from cached phrase windows and `arc_adjustment()` considers recent
-  roles. A `defer_if_alternative` decision reorders choices, it does not invalidate the technical
-  lock or hard-delete the edge; when no better measured path exists the builder retains a fallback.
-  Unaligned windows may supply time-local proxy features, but never counted section roles. Missing
-  profiles are neutral. Keep `graph.json` decision traces split into technical facts, musical
-  observations and set-arc context. Build profiles only in the background `records_graph.py`
-  process, never in the renderer callback. `SET_METHOD` changes must not bump graph `METHOD`.
-  See [#405](https://github.com/Ekco-S64QTN6/Kaiacord/issues/405).
-- **Keep records listener requests isolated from Strudel and from booth track picks.**
-  `music_handler.py` must route a `request` to `RecordsSession.request()` when records is
-  active and must not resolve/call the Strudel session in that branch; when records is not
-  active, preserve the existing Strudel request behavior. Keep explicit booth track paths in
-  `RecordsSession.requests` and musical intent in the separate `records_intent` slot. The
-  bounded records vocabulary is more/less bass, darker/brighter, build/drop and calmer/harder;
-  vocal/acapella and percussion/drum requests are unsupported and must be declined honestly (a deck's VOCAL and
-  MELODY are the booth's buttons).
-  Requests are latest-wins, one-shot and expire after 15 minutes. A pick worker already in
-  flight when a request arrives must finish with its prior choice; the new intent may only
-  steer a later autonomous pick. It can reorder the baseline only with meaningful positive
-  profile evidence; weak/contrary/missing evidence preserves the existing set order. This
-  changes a future selection, not the currently playing deck's EQ, tempo or effects. Mark the
-  request selected only after the incoming deck is prepared and a plan is published; never
-  claim the sound changed. Profile work stays on the picker worker, never the 20 ms callback.
-  See [#407](https://github.com/Ekco-S64QTN6/Kaiacord/issues/407).
+**Taste and evidence**
 
-- **Musical outcome outranks mechanical perfection.** A beat/key/phrase lock or a high compatibility
-  score is a technical prerequisite, never proof of a good DJ transition. A locked pair can still
-  be boring, crowded or emotionally wrong. Judge the musical moment — vocals/hooks, bass, percussion,
-  arrangement, density, energy, tension/release and what the listener needs — and the arc of the
-  whole hour. Kaia must be able to wait, reject a technically valid blend, choose a surprising but
-  coherent partner, cut, contrast, or let a breakdown breathe. Longer blends, more layers, higher
-  energy and more effects are not automatically better.
-- **Keep the records crossfader transfer law explicit and backward-compatible.** `standard` must
-  reproduce the old A/B overlap law exactly. `constant_power` is a cosine/sine equal-power pair;
-  `cut` switches A to B at the defined midpoint. Each deck may be assigned A, B or THRU, with
-  THRU bypassing only the crossfader. Curve and assignment changes ramp from currently applied
-  gains over eight 20 ms frames advanced once under the source render lock; direct fader movement
-  remains immediate. Reject non-finite values and unknown names. Reset must restore standard/A/B.
-  The booth selectors must reflect the server snapshot and their actual values must affect the
-  rendered channel gain. Keep the records-audio path filter watching `assets/dj/index.html` and
-  test the transfer functions and HTTP/UI control routes. PFL, cue banks, beat loops, manual
-  slip rolls, live jog bend, the persistent pitch fader and the master echo have real paths. Do not
-  claim an autonomous pitch ride, scratches, further FX, physical headphone/device acceptance or complete
-  booth parity without those separate paths/evidence.
+- **The musical outcome outranks mechanical perfection.** A lock on beat, key and phrase is a precondition,
+  never proof of a good transition. Unit tests and `mixcheck` prove behaviour, not taste: nothing may be
+  called better until people have listened to whole sets from the real crate.
+- **Preference stays apart from feasibility.** Set building ranks only edges `mixcheck` has measured as
+  locking. `defer_if_alternative` reorders choices; it never deletes an edge or overrules a lock. Missing
+  profiles are neutral. A change to `SET_METHOD` must not bump the graph's `METHOD`.
+- **Phrase profiles are evidence, not truth.** The lead curve is not a vocal detector, the upper band is
+  limited by its sample rate, and spectral flux is not a drum classifier. Never claim phrase alignment when
+  `bar_known` is false, and never give an unaligned window a counted role.
+- **An audio cache is tied to the audio,** never to a path or a modification time. A retag keeps it, a
+  replaced file loses it, and a background decode checks the identity again before it publishes.
 
-- **Treat DJ skills as real musical operations, not labels or UI promises.** Every skill needs a
-  purpose, preconditions, timing/phrase rules, bounded parameters, explanation, owned lanes,
-  composition rules and safe cancellation/release. The first `dj_skills.py` catalog may select only
-  current real capabilities: counted build/drop solo EQ moves, explicit no-op breakdown/groove
-  choices, the legacy phrase-EQ fallback, the existing blend headroom/upper-band/air moves and
-  the existing bounded echo-out. Do not infer counted roles from unaligned windows. Profile actions
-  use source-time coordinates; compensate for deck stretch rather than comparing against playback
-  seconds directly. Compile on the profile/planner workers, cap action count, and let the 20 ms
-  renderer evaluate only fixed bounded ramps. Manual booth control owns the touched lane until the
-  explicit KAIA MIX hand-back; automation must ease out and never fight the user. The booth's
-  active skill state must show target parameters, action/phrase bounds and their timebase, plus
-  manual lane ownership, directly from the scheduler; labels alone are not evidence of execution.
-  The manual slip-roll, jog-bend and master-echo primitives are human-operated capabilities only;
-  none is an autonomous skill yet. Do not add them to the skill catalog until phrase-aware action
-  contracts, composition rules, manual ownership and safe release/hand-back are implemented.
-  Permanent pitch rides, scratches, filters, stutters, further FX, percussion separation and
-  other absent capabilities still require real engine primitives; never fake them or expose cosmetic controls. Until
-  a shared runtime capability registry exists, the catalog must validate against its conservative
-  current-engine allowlist and must state that this is a bridge, not a dynamic capability model. No implementation or unit test proves musical taste: #402
-  still requires real-crate audition and independent/blind listening assessment.
-- **Evaluate what can be heard.** Unit tests and mixcheck validate technical behavior, not taste.
-  Do not call the DJ goal complete without real-crate listening and independent/blind human
-  assessment of full-set musicality. The present compatibility graph, narrow mixcheck and limited
-  phrase-locked `kaia_hands` gestures are foundations, not expert judgment. Full target and
-  capability list: the sections above.
-  The musical-quality and real-listening bar is the part still open (see the roadmap).
-- **A record path or mtime is not audio identity.** Every audio-derived cache and decision
-  artifact (maps, envelopes/levels, loudness gain, beat ticks, beatgrid calculations, measured
-  pair edges, derived sets and booth waveforms) must be tied to a robust, versioned source-audio identity. Preserve metadata-only retag
-  reuse, but detect same-path audio replacement even when timestamps and size are preserved.
-  `audio_signature()` now streams a complete BLAKE2 digest of the audio payload (excluding
-  ID3v2/ID3v1 metadata), caches it against device/inode/size/mtime/ctime, and forces a full
-  revalidation at least every five minutes. Revalidate after any background decode before
-  publishing derived results. Keep all full-file hashing off the audio callback.
-  See [#408](https://github.com/Ekco-S64QTN6/Kaiacord/issues/408).
-- **Keep musical intelligence out of the 20 ms callback.** Use cached/background analysis and
-  planning; execute bounded, ramped, phrase-aware operations at safe boundaries. Never put
-  disk/network I/O, unbounded DSP or blocking inference/planning on the voice thread. Preserve
-  the frame/lock invariants fixed in #312 and #317.
+**The voice thread**
+
+- **Nothing in the 20 ms callback reads a disk or the network, decodes, hashes, plans or calls a model.** Work is
+  prepared on the request, picker or planner thread, and `CrossfadeSource.read()` only indexes bounded
+  buffers and evaluates bounded ramps.
+- **A deck is swapped at a frame boundary.** Warm the new decoder off the renderer, check the record and who
+  owns the transition again under `CrossfadeSource._lock`, swap, and close the old decoder after the lock.
+
+**The booth's controls**
+
+- **Headphones are a separate path.** The preview deck has its own decoder, takes EQ and trim but not the
+  channel fader, crossfader or master, and must never use up the program deck's frames. Each listener
+  has a bounded queue on `/phones/stream`. Audio from the browser never goes back to Discord.
+- **Cues live in `memory/records/cues.json`,** keyed by the audio, never in `dj_catalog.json`: one memory cue and
+  eight hot cues a deck. An empty pad stores, a filled one recalls, Shift-click overwrites, right-click clears.
+- **Loops** are 1, 2, 4 or 8 beats, at most 500 frames, on a counted deck with no transition active or pending.
+  `Deck.played` stays monotonic and only `Deck.at()` wraps. End planning and the tempo glide wait while a loop
+  owns the deck, a cue may not replace the deck under it, and leaving it swaps the program and preview
+  decoders together.
+- **The slip roll and the jog bend let go by themselves:** 600 frames and 500 frames at most, and on a lost
+  pointer, a hidden page or a reload.
+- **The `standard` crossfader is the old law exactly,** `constant_power` is an equal-power pair and `cut` switches at
+  the middle. THRU bypasses the crossfader only. Changes of curve or side ramp over eight frames, a hand on the
+  fader acts at once, values that are not finite are refused, and a reset gives back standard, A and B.
+- **The hand wins.** Touching a control takes that lane from her: her move eases out and does not come back
+  until KAIA MIX.
+- **Check a control with real gestures** in Chromium (click, Shift-click, right-click, hold), not a direct POST
+  or a made-up event, and check the engine's state after it.
+
+**Her skills and requests**
+
+- **A skill is a real operation, not a label.** It has a purpose, preconditions, timing, limits, an explanation,
+  the lanes it owns and a safe way out, and it may use only what the engine can do today: `dj_skills.py` checks
+  each entry against a fixed list until there is a shared one. The slip roll, jog bend, pitch fader and master
+  echo are the operator's; none is hers yet. Profile actions run in the record's own time, so allow for the stretch.
+- **Never claim a control the mixer lacks:** no scratches, filters, stutters, autonomous pitch rides or further
+  effects before each has a real, bounded signal path.
+- **A request while records play goes to `RecordsSession.request()`** and never to Strudel; with no records session
+  the Strudel path is unchanged. Booth picks stay in `RecordsSession.requests`, musical wishes in their own slot. A
+  request steers a later pick and never the record playing, so she must not say the sound changed. Voices and drums
+  are declined honestly (a deck's VOCAL and MELODY are the booth's buttons).

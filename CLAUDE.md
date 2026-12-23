@@ -289,6 +289,7 @@ mixer, set planning or the booth (add to the second when you learn something);
   together only when `mixcheck` measures them locking; otherwise an echo-out, never a bare cut. A
   lock is not a pairing. Audio caches are keyed by `audio_identity.audio_signature`; changing it
   ships a migration. Judge a blend by rendering it through `Deck` and `CrossfadeSource`, then by ear.
+- **The avatar engine** (`assets/kaia-avatar/`) is the same in five repositories: change all or none.
 - **The booth shows only the mixer's own state,** and every control is a real, bounded signal path.
   Check booth changes with real pointer gestures in Chromium (`tools/tests/browser/`).
 - **Art:** flam3 and the genomes are separate works (GPL; CC BY-NC, credited on every post: keep the
@@ -430,12 +431,12 @@ Every card names its source and shows the rows behind it ([how to add one](docs/
   A roadmap item an agent marked "Yes" is a recommendation: build what the owner decided or
   reported, and ask before a new user-facing feature.
 
-**The reports are part of "done".** `docs/reports/` (git-ignored) holds `master_report.md`
-(Part 1 status, Part 2 the roadmap with IDs), `audit_report.md` (*Next session*) and `history.md`
-(newest at the bottom). The session that ships a change closes its roadmap row with date and hash,
-fixes Part 1, trims *Next session* to what still waits, and adds a phase to `history.md`. An
-"open" item that turns out built is a report bug. `docs/ROADMAP.md`, the public tracker, follows
-the same decisions.
+**The reports are part of "done".** `docs/ROADMAP.md` is the only list of open work. `docs/reports/`
+(git-ignored) holds `master_report.md` (where each part stands), `audit_report.md` (*Next session*),
+`history.md` (newest at the bottom) and `reference/closed-items.md` (what was built or declined: look
+there before proposing something again). The session that ships a change takes its row off the roadmap,
+fixes the status line, trims *Next session*, and adds a phase to `history.md`. An "open" item that turns
+out built is a report bug.
 
 **The review ledger** (`docs/audits/repository-review-ledger.csv`): run
 `tools/maintenance/check_review_manifest.py` after adding, removing or changing tracked files. A
@@ -481,9 +482,10 @@ in the docs.
 | Testing, quality gate | `docs/04-development/testing.md`, `quality-gate.md`, `tools/tests/README.md` |
 | Aethelgard | `docs/ttrpg/aethelgard_system.md`; after editing it or the lore bible, run `tools/maintenance/sync_ttrpg_docs.py --apply` |
 | Records, radio, fine-tuning | §7, §16 |
+| Strudel sets, art, her avatar | `docs/03-architecture/strudel-sets.md`, `art.md`, `avatar.md` |
 | Corpus layout | `knowledge_base/README.md` |
 | Tools, scripts | `tools/README.md`, `scripts/README.md` |
-| Open work | `docs/ROADMAP.md`; locally `docs/reports/master_report.md` Part 2 |
+| Open work | `docs/ROADMAP.md` |
 
 Never link to `docs/reports/` (transcripts, telemetry) from a tracked file.
 

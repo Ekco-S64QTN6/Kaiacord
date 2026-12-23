@@ -171,17 +171,10 @@ mute, and is not judged.
   dial shows that whole picture with Kaia's needle gliding across it, and on a channel it eases into
   the TUNED span (FOLLOW KAIA; a zoom or drag hands the view to you). Zoomed inside one band it draws
   that band's own panorama. Waterfalls are WebGL2 ring textures (`Falls` in the page), which WebKitGTK
-  runs. Kaia herself is the shared codec avatar in `assets/kaia-avatar/` (served at `/kaia/`; the
-  same engine as Kaia's and Kaiagotchi's dashboards — keep the copies identical (Kaiagotchi's is
-  `kaiagotchi/ui/web/static/js/kaia/`; change the engine in both, byte for byte), put states in the
-  page via `KaiaAnimator.registerMood`). Both pages mount her as t2, Ekco's choice for every dashboard
-  (10 Nov); `?face=<name>` shows another, and `?face=random` is the shuffled rotation of
-  `KaiaCodec.PORTRAITS`, every one once before any repeats, a new shuffle never opening on the last
-  (`KaiaCodec.randomPortrait`; `test_kaia_avatar_portraits.py` runs the real file under Node) — and every
-  launch (`open_window`, i.e. each `!music records` and `!scanner dash`) bumps `launch` in the page's
+  runs. Kaia herself is the [shared avatar](avatar.md). Every launch (`open_window`, i.e. each
+  `!music records` and `!scanner dash`) bumps `launch` in the page's
   stream; an open page reloads when it changes, because the window is usually reused, not reopened. `tools/maintenance/rx_preview.py` runs the real `Watcher`
   against a simulated sky in real time and serves the page — use it to look at a change, not the bot.
-  Write-up: `docs/reports/investigations/2026-10-10-kaia-avatar-rx-and-booth.md` (local, git-ignored).
   `!scanner history` lists voice and data and folds bare carriers into one line; every catch is in
   the page's LOG tab.
   SQL OPEN (`scanner.set_squelch_open`, a shared flag the child reads) plays a tuned channel continuously,
