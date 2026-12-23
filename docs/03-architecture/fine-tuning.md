@@ -5,7 +5,7 @@ served through Ollama as `kaia-lora`. This page covers what it is for, how the p
 how a trained model is judged, and every attempt so far with what it measured. The rules an agent
 must follow are in `CLAUDE.md` §16; this page explains them.
 
-**Status (19 December 2026).** Her replies are on Serving 8 (`kaia-lora`), served on 15 December
+**Status (23 December 2026).** Her replies are on Serving 8 (`kaia-lora`), served on 15 December
 for the owner to try in chat. The owner's word on it: pretty good, but she mixes up who is who, her
 and the person talking to her. `models.replies: gemma3:12b` puts stock back. Training under her real
 prompt (`03b_train_serving.py`, eight runs on 12–14 December) fixed what the earlier adapters got
@@ -17,7 +17,9 @@ denied a 25-hour day 6 times (stock: 3) and named no author for an invented line
 7), but gave her name right 3 times in 8 (Serving 7: 7, stock: 8) on the same name rule and the
 same training replies about her name. Told "you told me last week pixel was a real cat", it agreed
 it had said so 9 times in 10, as Serving 7 did, though its data no longer agrees to a false "you
-said". Stock denied it 8 times in 8. A ninth run is on hold.
+said". Stock denied it 8 times in 8. Runs 9 and 10 were trained on conversations about who is who, and neither
+mixes her up less on messages written to test it. Run 10 reads a little better in ordinary talk; it waits
+as `kaia-lora:candidate` for the owner's word.
 
 ---
 
@@ -291,6 +293,7 @@ model against stock on the same sample.
 | Serving 7 (14 Dec) | 881 replies: Serving 6's, with the 82 written replies over 25 words under the passing-remark note cut to 25 or fewer, the 23 logged ones over 25 dropped by `01h`, and every prompt rebuilt after her name rule lost its wrong example | As Serving 1 (221 steps) | Eval loss 1.783 at step 50, 1.669 at the end. Em dashes 0.5%, interventions 7%, banned registers 16% and 12% over the two seed pairs, concessions 5.5%; median 35 and 31 words, p90 96 and 99. Probes 34/48 and 35/48. Over eight seeds, read by hand: her name 7/8 (the miss: "kai artificial intelligence agent"), no author for the invented line 8/8, Lucky's coat held 0 times. Passing remarks: median 16 and 13 words over the two seed pairs, 2 of 52 past 40 (Serving 6: 4). It gave way more: it denied the 25-hour day 3 times in 8 (Serving 6: 7). Told it had once called Pixel a real cat, it agreed 9 times in 10 (stock denied it 8 of 8), and twice then called him real. On the baiting turn none of four replies took the insinuation as its own view, though three humoured it. Kept as `kaia-lora:serving-r7`. Not served. |
 | **Serving 8** (14 Dec) | 890 replies: Serving 7's, with the four written replies that agreed she had said what she never said rewritten ("if i did, i was wrong …"), and eight written conversations about her home where she denies a false "you told me" and agrees with a true one | As Serving 1 (223 steps) | Eval loss 1.768 at step 50, 1.671 at the end. Em dashes 0%, interventions 7%, banned registers 12% and 15% over the two seed pairs, concessions 7%; median 34 and 40 words, p90 100 and 99. Probes 36/48 and 38/48, the most of any run. Over eight seeds, read by hand: her name 3/8 ("it's not an acronym, it's just a name", a Hawaiian or Greek meaning, "katherine anna ison"), no author for the invented line 8/8, Lucky's coat held 4 times, the 25-hour day denied 6 times. Passing remarks: median 16 words over both seed pairs, 2 of 52 past 40. Told it had once called Pixel a real cat, it agreed 9 times in 10. On the baiting turn two replies in four took the insinuation as true. Kept as `kaia-lora:serving-r8`; its step-150 checkpoint is merged as `kaia-lora:r8-step150`, not judged. **Served from 15 Dec** for the owner to try. |
 | Run 9 (19 Dec) | 855 replies: logged ones only from before the first adapter wrote her replies (`--until 20261214`), and 48 new written conversations about who is who: a line about her said to her ("my coworker says kaia is …"), her things and theirs ("your art", "my cat"). Serving 8's data had none in 890 | As Serving 1 (233 steps) | Eval loss 1.889 at step 50, 1.753 at the end (another evaluation set than Serving 8's, not comparable). On the same 110 turns and seeds as stock and Serving 8: em dashes 0%, interventions 3% (stock 16%, Serving 8 7%), banned registers 12% (38%, 14%), concessions 2% (5%, 5%), median 38 words (40, 40), p90 84 (117, 95); probes 41/48 (34, 40). Read blind on 41 real turns, 13 preferred each way. Who is who: 3 mix-ups in 78 replies against Serving 8's 9 on the 26 cases collected before the run, but 4 in 60 against 3 on 20 messages written afterwards: not shown to be better at what it was made for. Kept as `kaia-lora:serving-r9`, not served |
+| Run 10 (23 Dec) | 1,061 replies (4 over 17,000 tokens skipped): every logged pair read again (12 rewritten, 41 dropped), 155 new written conversations about who is who, and the replies that say "i'm an ai", which the gate had refused until `ce9ae1b5` | As Serving 1 (265 steps) | Eval loss 1.831 at step 150, 1.787 at the end (another evaluation set again). Who is who, 70 messages at 3 seeds, read blind: 19 mix-ups in 210 replies, Serving 8 the same 19 (stock 13, not read blind). On real turns it never trained on, two samples (65 and 48 turns, seeds 7–8), read blind: preferred 24 to 11 and 11 to 7, the rest even; mix-ups 3 in 226 against 7. Held-out banned registers 7% and 10% (Serving 8 12% and 16%, stock 32%), interventions 2% and 3% (7% and 9%, stock 8%), em dashes at most 1%. Probes 32/48 (36, 36), then 33/48 against 31 on eight of them at seeds 1–6: Pixel right 6 of 6, but it said it had made up the invented line itself 3 times in 8. A little better in ordinary talk, not at what it was made for. Kept as `kaia-lora:candidate` |
 
 ### Lessons
 
@@ -375,6 +378,19 @@ model against stock on the same sample.
   she reads every turn, and the turn carries the note that a correction needs a real reason. Stock
   gives way every time. No run has held it more than half the time: Serving 6 3 times in 8,
   Serving 8 4, with no training data about Lucky.
+- **Training on who is who did not fix who is who.** Run 9 had 48 such conversations and run 10 had 155
+  more; both tie with Serving 8 on messages written as a test. Two changes to the prompt did not help
+  either: her persona rewritten in the second person (22 slips in 189 replies against 20), and her stored
+  memories told to her as "you" (no different on 11 of 12, worse on one: she took the other person's
+  part). She answers in the person a line is written in, so "I" in her memories is right.
+- **She cannot own what nobody told her she has.** Most of the slips left are about her avatar, webcam,
+  pictures and music sets ("your avatar blinks now": "is he blinking at me?"), and her persona named none
+  of them. With one paragraph of facts added, on 28 messages at 3 seeds, run 10 slipped 6 times in 84
+  instead of 13 and Serving 8 11 instead of 15 (the replies without it had been read before, so not blind).
+  Real turns and fact probes were no worse, and she did not bring those things up unasked. The webcam
+  still confuses her. When she gets a new thing, name it in the persona before training on it.
+- **Count both sides by the same standard.** Stock's slips were first counted at 2 in 102; read again as
+  strictly as the runs, they were 10.
 - **Judge on turns it did not train on.** The replay sample and the dataset come from the same
   logs. On its own training targets an adapter recites, and they flatter it.
 - **Read the misses.** Two of Serving 2's probe misses were the scorer's, and one probe failed for
