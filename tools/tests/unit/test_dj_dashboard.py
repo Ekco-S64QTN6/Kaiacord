@@ -1066,6 +1066,7 @@ def test_the_cover_inside_a_record_is_served_and_a_record_without_one_is_not_fou
     session.crate = [library.Record(path=str(tmp_path / f"{n}.mp3"), artist="A", title=n, bpm=120, key="8A", genre="House")
                      for n in ("with", "without")]
     monkeypatch.setattr(D, "_server", None)
+    monkeypatch.setattr(D, "_cfg", lambda key, default: 0 if key == "dj_dashboard_port" else default)
     url = D.serve()
     try:
         with urllib.request.urlopen(f"{url}cover/{D.track_id(session.crate[0].path)}") as r:

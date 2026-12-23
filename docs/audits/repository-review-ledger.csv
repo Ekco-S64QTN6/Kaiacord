@@ -242,7 +242,7 @@ tools/tests/unit/test_dated_copies.py,3dfd729308e3f0f1b0a99f3460e7f8ff8ef35e04,8
 tools/tests/unit/test_dependency_audit_report.py,d1dcf3c71afdb3f0211bc2a7ed9f5d6a939a901e,5672,test,medium,reviewed,d1dcf3c71afdb3f0211bc2a7ed9f5d6a939a901e,"Reviewed the complete dependency-audit regression suite. It covers clean, vulnerable, failed, missing, malformed and report-only outcomes plus partial findings in invalid reports. Exact PR 468 CI selected this file; 25 focused tests passed.",
 tools/tests/unit/test_desire_engine.py,defb56f36e0abbfcc83aa16f07cfb1fcc801f97f,9722,test,medium,not_reviewed,,,
 tools/tests/unit/test_dj_booth_and_records.py,0716a55a25812f99fe08ffcc7a6f1c6b2e0478c4,1890,test,medium,not_reviewed,,,
-tools/tests/unit/test_dj_dashboard.py,9dc3e13da229f4b1e4c2195f996ef0f236e4851b,46982,test,medium,not_reviewed,,,
+tools/tests/unit/test_dj_dashboard.py,bf02358673f21e53a9b230be0dc426c497536a98,47084,test,medium,not_reviewed,,,
 tools/tests/unit/test_dj_fx.py,5f0700e296917b6adf09dab0c939116605eb8916,4891,test,medium,not_reviewed,,,
 tools/tests/unit/test_dj_skills.py,9096c4b109756f3cd4e1d0993357aa5e4e3686f4,16592,test,medium,not_reviewed,,,
 tools/tests/unit/test_dj_voice.py,b83275716b2fd1d087aa993877a1498faab31312,2623,test,medium,not_reviewed,,,
