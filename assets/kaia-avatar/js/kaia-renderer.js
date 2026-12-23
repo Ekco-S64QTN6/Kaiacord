@@ -15,7 +15,7 @@ const RIG_KEYS = [
   'browR_inner', 'browR_mid', 'browR_outer',
   'browL_inner', 'browL_mid', 'browL_outer',
   'mouth_R', 'mouth_L', 'lip_upper_in', 'lip_bot',
-  'chin', 'nose_tip', 'forehead', 'lip_top',
+  'chin', 'nose_tip', 'forehead', 'lip_top', 'lip_lower_in',
 ];
 
 const RAIN_GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜ0123456789Z:.=*+<>|';
@@ -52,15 +52,17 @@ class KaiaRenderer {
 
     const pts = [];
     RIG_KEYS.forEach((k) => pts.push(rig[k][0], rig[k][1]));
+    const irisL = Math.hypot(rig.irisL_edge[0] - rig.irisL[0], rig.irisL_edge[1] - rig.irisL[1]);
     const irisR = Math.hypot(rig.irisR_edge[0] - rig.irisR[0], rig.irisR_edge[1] - rig.irisR[1]);
     const sp = this.progs.scene;
     gl.useProgram(sp.p);
     gl.uniform2fv(sp.u.uRig, new Float32Array(pts));
     gl.uniform1f(sp.u.uIrisR, irisR);
+    gl.uniform1f(sp.u.uIrisL, irisL);
     gl.uniform1f(sp.u.uExposure, this._autoExposure(image, rig));
     const faceW = Math.abs(rig.cheekL[0] - rig.cheekR[0]);
     const faceH = rig.chin[1] - rig.forehead[1];
-    gl.uniform4f(sp.u.uFace, faceW, faceH, faceW / 0.4, 0);
+    gl.uniform4f(sp.u.uFace, faceW, faceH, faceW / 0.4, this.aspect);
 
     this.targets = {};
     this.resize();
@@ -293,8 +295,8 @@ class KaiaRenderer {
     gl.uniform1f(u.uZoom, s.zoom);
     gl.uniform4f(u.uBrow, s.browRaise, s.browInner, s.browAsym, 0);
     gl.uniform4f(u.uEye, s.lidR, s.lidL, s.wide, s.squint);
-    gl.uniform4f(u.uGaze, s.gazeX, s.gazeY, 0, 0);
-    gl.uniform4f(u.uMouth, s.smile, s.smileAsym, s.mouthOpen, 0);
+    gl.uniform4f(u.uGaze, s.gazeX, s.gazeY, s.spread || 0, s.contact || 0);
+    gl.uniform4f(u.uMouth, s.smile, s.smileAsym, s.mouthOpen, s.round || 0);
     gl.uniform4f(u.uHead, s.roll, s.yaw, s.pitch, s.breath);
     gl.uniform4f(u.uFx, s.glow, s.flowPhase, s.flowDir, s.tears);
     gl.uniform4f(u.uGlyph, s.glyph, s.sweepPos, s.sweepStrength, 0);

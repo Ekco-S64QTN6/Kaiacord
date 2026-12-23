@@ -8,8 +8,8 @@
  *
  * Layers summed each frame:
  *   mood preset (springs) + idle life (breath, heartbeat, blinks, saccades, sway)
- *   + speech (mouth flaps) + reactions (capture, discovery, alert)
- *   + transition FX (glyph resync sweep riding on a blink)
+ *   + speech (timed lip shapes) + reactions (capture, discovery, alert)
+ *   + link and reaction effects
  */
 
 // Spring stiffness per parameter group (rad/s). Higher = snappier.
@@ -130,6 +130,35 @@ function heartbeat(ph) {
   return Math.exp(-Math.pow(ph * 14, 2)) + 0.55 * Math.exp(-Math.pow((ph - 0.17) * 14, 2));
 }
 
+// Text-only speech. Targets are [jaw, rounding, spread, lip contact, seconds].
+// Keep consonants short, give closures and vowels time, and group common pairs.
+// The audio-driven hosts can still supply their own mouthOpen offsets.
+const LIP_SHAPES = {
+  a: [0.62, 0, 0.12, 0, 0.090], e: [0.34, 0, 0.65, 0, 0.078],
+  i: [0.26, 0, 0.73, 0, 0.070], o: [0.48, 0.72, 0, 0, 0.092],
+  u: [0.28, 0.94, 0, 0, 0.081], w: [0.17, 0.92, 0, 0, 0.056],
+  sh: [0.17, 0.48, 0, 0, 0.066], r: [0.23, 0.36, 0, 0, 0.040],
+  s: [0.11, 0, 0.41, 0, 0.050], f: [0.07, 0, 0.24, 0, 0.058],
+  m: [0, 0, 0, 1, 0.083], other: [0.17, 0, 0.08, 0, 0.037],
+  rest: [0, 0, 0, 0, 0.044], comma: [0, 0, 0, 0, 0.148], end: [0, 0, 0, 0, 0.245],
+};
+function lipTrack(line) {
+  const units = line.toLowerCase().match(/oo|ee|ow|ou|sh|ch|th|[.!?]+|[,;:]+|\s+|./gu) || [];
+  return units.map((ch) => {
+    if (/^[mbp]$/.test(ch)) return LIP_SHAPES.m;
+    if (/^(oo|u)$/.test(ch)) return LIP_SHAPES.u;
+    if (/^(ow|ou|o)$/.test(ch)) return LIP_SHAPES.o;
+    if (/^(ee|i|y)$/.test(ch)) return LIP_SHAPES.i;
+    if (ch === 'ch' || ch === 'sh') return LIP_SHAPES.sh;
+    if (/^[szx]$/.test(ch)) return LIP_SHAPES.s;
+    if (/^[fv]$/.test(ch)) return LIP_SHAPES.f;
+    if (/[.!?\n]/.test(ch)) return LIP_SHAPES.end;
+    if (/[,;:]/.test(ch)) return LIP_SHAPES.comma;
+    if (/\s/.test(ch)) return LIP_SHAPES.rest;
+    return LIP_SHAPES[ch] || LIP_SHAPES.other;
+  });
+}
+
 class KaiaAnimator {
   constructor() {
     this.springs = {};
@@ -151,7 +180,11 @@ class KaiaAnimator {
     this.mouth = { x: 0, v: 0, t: 0 };
     this.look = null;                              // lookAt(): a gaze target that overrides the mood's
     this.lookYaw = { x: 0, v: 0, t: 0 };           // ...and turns the head a little toward it
-    this.speech = { text: '', i: 0, acc: 0, cps: 30, done: true };
+    this.round = { x: 0, v: 0, t: 0 };
+    this.spread = { x: 0, v: 0, t: 0 };
+    this.contact = { x: 0, v: 0, t: 0 };
+    this.speech = { done: true, duration: 0 };
+    this.lastBlink = -Infinity;
     this.reactions = [];
     this.sweep = -1;
     this.signal = 0;
@@ -186,15 +219,12 @@ class KaiaAnimator {
     this.mood = preset;
     this.preset = { ...NEUTRAL, ...MOODS[preset] };
     this._retarget();
-    // Expression changes ride on a blink, a small head re-settle and a glyph
-    // resync sweep down the face.
-    this._scheduleBlink(0.06);
-    this.springs.pitch.v += 0.25;
+    // Avoid a burst of blinks and static when events arrive together.
+    if (this.time - this.lastBlink > 1.8 && this.blink.start < 0) this._scheduleBlink(0.055);
+    this.springs.pitch.v += 0.12;
     if (this.preset.kick) {
       for (const [k, v] of Object.entries(this.preset.kick)) if (this.springs[k]) this.springs[k].v += v;
     }
-    this.sweep = 0;
-    this.signal = Math.max(this.signal, 0.08);
   }
 
   _retarget() {
@@ -216,10 +246,10 @@ class KaiaAnimator {
     for (const [k, v] of Object.entries(knobs || {})) if (!(k in PARAMS) && typeof v === 'number') this.preset[k] = v;
   }
 
-  /** Mouth flaps for a transmitted line (no subtitle; the line goes to chatter). */
   speak(text) {
-    const t = String(text || '').slice(0, 140);
-    this.speech = { text: t, i: 0, acc: 0, cps: 30, done: !t };
+    const track = lipTrack(String(text || '').slice(0, 140));
+    const duration = track.reduce((sum, shape) => sum + shape[4], 0);
+    this.speech = { track, duration, i: 0, acc: 0, done: !track.length };
   }
 
   react(kind) {
@@ -246,6 +276,7 @@ class KaiaAnimator {
 
   setLink(ok) {
     if (ok && !this.linkOk) this.signal = 0.6;
+    if (!ok && this.linkOk) this.speak('');
     this.linkOk = ok;
   }
 
@@ -254,15 +285,17 @@ class KaiaAnimator {
   _blinkAmount() {
     const b = this.blink;
     if (b.start < 0) return 0;
-    const sp = this.preset.blinkSpeed;
-    const close = 0.07 / sp, hold = 0.035 / sp, open = 0.16 / sp;
+    const sp = clamp(this.preset.blinkSpeed, 0.25, 2);
+    const close = 0.092 / sp, hold = 0.044 / sp, open = 0.172 / sp;
     const t = this.time - b.start;
-    if (t < close) return Math.pow(t / close, 2);
+    if (t <= 0) return 0; // the gap before the second blink
+    const ease = x => x * x * (3 - 2 * x);
+    if (t < close) return ease(t / close);
     if (t < close + hold) return 1;
-    if (t < close + hold + open) return 1 - Math.pow((t - close - hold) / open, 0.6);
+    if (t < close + hold + open) return 1 - ease((t - close - hold) / open);
     if (b.double) {
       b.double = false;
-      b.start = this.time + 0.05;
+      b.start = this.time + 0.095;
       return 0;
     }
     b.start = -1;
@@ -271,17 +304,23 @@ class KaiaAnimator {
 
   _speechStep(dt) {
     const s = this.speech;
-    if (s.done) { this.mouth.t = 0; return; }
-    s.acc += dt * s.cps;
-    while (s.acc >= 1 && s.i < s.text.length) {
-      s.acc -= 1;
-      const ch = s.text[s.i++];
-      if (/[aeiouy]/i.test(ch)) this.mouth.t = rand(0.5, 0.9);
-      else if (/[a-z0-9]/i.test(ch)) this.mouth.t = rand(0.1, 0.35);
-      else this.mouth.t = 0;
-      if (ch === ' ' && Math.random() < 0.3) this.springs.pitch.v += rand(0.03, 0.08);
+    // Integrate up to each boundary. A long frame can cross several shapes.
+    while (dt > 0) {
+      const shape = s.done ? LIP_SHAPES.rest : s.track[s.i];
+      const h = s.done ? dt : Math.min(dt, shape[4] - s.acc);
+      [this.mouth.t, this.round.t, this.spread.t, this.contact.t] = shape;
+      springStep(this.mouth, shape[3] ? 58 : OMEGA.talk, h);
+      springStep(this.round, 30, h);
+      springStep(this.spread, 32, h);
+      springStep(this.contact, 54, h);
+      dt -= h;
+      if (s.done) break;
+      s.acc += h;
+      if (s.acc >= shape[4] - 1e-9) {
+        s.acc = 0;
+        s.done = ++s.i >= s.track.length;
+      }
     }
-    if (s.i >= s.text.length) { s.done = true; this.mouth.t = 0; }
   }
 
   settle() {
@@ -293,7 +332,7 @@ class KaiaAnimator {
 
   update(dtRaw) {
     if (this.still) return this._stillFrame();
-    const dt = clamp(dtRaw, 0, 0.1);
+    const dt = clamp(dtRaw, 0, 0.20);
     this.time += dt;
     const P = this.preset;
 
@@ -325,28 +364,28 @@ class KaiaAnimator {
     // saccades
     if (this.time >= this.sacc.next) {
       const glance = Math.random() < 0.18 * P.saccade;
-      const r = glance ? 0.45 : 0.12;
+      const r = (glance ? 0.37 : 0.09) * clamp(P.saccade, 0, 1);
       this.sacc.x = rand(-r, r);
       this.sacc.y = rand(-r * 0.5, r * 0.5);
       this.sacc.next = this.time + (glance ? rand(0.6, 1.4) : rand(0.5, 2.6) / Math.max(0.3, P.saccade));
     }
     const look = this.look && this.time < this.look.until ? this.look : null;
     const saccW = look ? 0.3 : 1;                  // fixations stay small while she watches something
-    this.springs.gazeX.t = (look ? look.x : P.gazeX) + this.sacc.x * saccW;
-    this.springs.gazeY.t = (look ? look.y : P.gazeY) + this.sacc.y * saccW;
+    this.springs.gazeX.t = (look ? look.x : P.gazeX + (this.offsets.gazeX || 0)) + this.sacc.x * saccW;
+    this.springs.gazeY.t = (look ? look.y : P.gazeY + (this.offsets.gazeY || 0)) + this.sacc.y * saccW;
     this.lookYaw.t = look ? look.x * 0.18 : 0;
     springStep(this.lookYaw, OMEGA.head, dt);
 
     // blinks
     if (this.blink.start < 0 && this.time >= this.blink.next) {
-      this.blink.start = this.time;
+      this.lastBlink = this.blink.start = this.time;
       this.blink.double = Math.random() < 0.14;
       this.blink.next = this.time + rand(P.blinkMin, P.blinkMax);
     }
     const blink = this._blinkAmount();
 
     this._speechStep(dt);
-    springStep(this.mouth, OMEGA.talk, dt);
+    const contact = clamp(this.contact.x, 0, 1);
 
     // codec open, signal, glyph sweep
     if (this.opening) {
@@ -374,10 +413,10 @@ class KaiaAnimator {
     const flicker = P.flicker ? (Math.random() < 0.25 ? rand(-0.6, 1.8) : 0) : 0;
     const strobe = P.strobe ? 1 - P.strobe * (Math.sin(tt * Math.PI * 2 * 3.2) > 0.2 ? 0 : 0.55) : 1;
 
-    const gy = S('gazeY');
-    const baseLid = clamp(S('lid') + Math.max(0, gy) * 0.22 - A('wide') * 0.1, 0, 0.95);
+    const gy = clamp(S('gazeY'), -1, 1);
+    const baseLid = clamp(S('lid') + gy * 0.17 - A('wide') * 0.1 + S('squint') * 0.12, 0, 1);
     const lid = baseLid + (1 - baseLid) * blink;
-    const asym = S('lidAsym');
+    const asym = S('lidAsym') * (1 - blink);
 
     return {
       time: this.time,
@@ -390,8 +429,9 @@ class KaiaAnimator {
       squint: S('squint') + A('squint'),
       smile: S('smile') + A('smile'),
       smileAsym: S('smileAsym') + A('smileAsym'),
-      mouthOpen: clamp(S('mouthOpen') + Math.max(0, this.mouth.x), 0, 1),
-      gazeX: S('gazeX'),
+      mouthOpen: clamp(S('mouthOpen') + this.mouth.x, 0, 1) * (1 - contact),
+      round: this.round.x, spread: this.spread.x, contact,
+      gazeX: clamp(S('gazeX'), -1, 1),
       gazeY: gy,
       roll: S('roll') + swayRoll,
       yaw: S('yaw') + swayYaw + this.lookYaw.x,
@@ -429,12 +469,13 @@ class KaiaAnimator {
   _stillFrame() {
     this.settle();
     const S = (k) => this.springs[k].x;
-    const lid = this.forceLid ?? clamp(S('lid') + Math.max(0, S('gazeY')) * 0.22, 0, 0.95);
+    const lid = this.forceLid ?? clamp(S('lid') + S('gazeY') * 0.17 + S('squint') * 0.12, 0, 1);
     return {
       time: 1.0, browRaise: S('browRaise'), browInner: S('browInner'), browAsym: S('browAsym'),
       lidR: clamp(lid + S('lidAsym'), 0, 1), lidL: clamp(lid - S('lidAsym'), 0, 1),
       wide: S('wide'), squint: S('squint'), smile: S('smile'), smileAsym: S('smileAsym'),
-      mouthOpen: S('mouthOpen') + (this.forceOpen || 0), gazeX: S('gazeX'), gazeY: S('gazeY'),
+      round: 0, spread: 0, contact: 0,
+      mouthOpen: clamp(S('mouthOpen') + (this.forceOpen || 0), 0, 1), gazeX: S('gazeX'), gazeY: S('gazeY'),
       roll: S('roll') + (this.forcePose ? this.forcePose[0] : 0),
       yaw: S('yaw') + (this.forcePose ? this.forcePose[1] : 0),
       pitch: S('pitch') + (this.forcePose ? this.forcePose[2] : 0),

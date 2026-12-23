@@ -29,16 +29,18 @@ uniform vec2  uRes;
 uniform float uTime;
 uniform sampler2D uKaia;
 uniform vec4  uPort;
-uniform vec2  uRig[24];
-uniform float uIrisR;
+uniform vec2  uRig[25];
+uniform float uIrisR, uIrisL;
+const vec3 LUMA = vec3(0.299,0.587,0.114);
+float sq(float x) { return x*x; }
 uniform float uZoom;
 uniform float uExposure;
-uniform vec4  uFace;   // faceW, faceH (portrait uv), FS = faceW / 0.40 (rig tuning reference), -
+uniform vec4  uFace;   // faceW, faceH (portrait uv), FS = faceW / 0.40 (rig tuning reference), aspect
 
 uniform vec4 uBrow;    // raise, inner, asym, -
 uniform vec4 uEye;     // lidR, lidL, wide, squint
-uniform vec4 uGaze;    // gx, gy, -, -
-uniform vec4 uMouth;   // smile, smileAsym, open, -
+uniform vec4 uGaze;    // gx, gy, lip spread, contact
+uniform vec4 uMouth;   // smile, smileAsym, open, rounding
 uniform vec4 uHead;    // roll, yaw, pitch, breath
 uniform vec4 uFx;      // glow, flowPhase, flowDir, tears
 uniform vec4 uGlyph;   // amount, sweepPos, sweepStrength, -
@@ -52,42 +54,58 @@ float quad3(float x, vec2 a, vec2 b, vec2 c) {
   return a.y * la + b.y * lb + c.y * lc;
 }
 
-vec2 eyeRig(vec2 q, vec2 outer, vec2 inner, vec2 top, vec2 bot, float closure,
-            float gx, float gy, inout float lash, inout float eyeMask) {
-  float FS = uFace.z;
-  float xmin = min(outer.x, inner.x), xmax = max(outer.x, inner.x);
-  if (q.x < xmin - 0.01 * FS || q.x > xmax + 0.01 * FS) return q;
-  float mx = smoothstep(xmin - 0.002 * FS, xmin + 0.008 * FS, q.x) * smoothstep(xmax + 0.002 * FS, xmax - 0.008 * FS, q.x);
-  float topY = quad3(q.x, outer, top, inner) - 0.002 * FS;
-  float botY = quad3(q.x, outer, bot, inner);
-  float lidY = mix(topY, botY, closure);
-  float band = 0.022 * FS;
-  float bandTop = topY - band;
-  if (q.y > bandTop && q.y < lidY) {
-    float sy = bandTop + (q.y - bandTop) * band / max(lidY - bandTop, 1e-4);
-    q.y = mix(q.y, sy, mx);
-  } else if (q.y >= lidY && q.y < botY) {
-    float inEye = mx * smoothstep(lidY, lidY + 0.004 * FS, q.y) * smoothstep(botY + 0.001 * FS, botY - 0.004 * FS, q.y);
-    q.x -= gx * uIrisR * 0.55 * inEye;
-    q.y -= gy * uIrisR * 0.30 * inEye;
-    eyeMask = max(eyeMask, inEye);
+// Eyelid coordinates are evaluated before displacing the iris. Sample the skin
+// around the socket to grow a lid over the eye instead of stretching the lash.
+vec2 eyeRig(vec2 q, vec2 outer, vec2 inner, vec2 top, vec2 bot, vec2 iris,
+            float radius, float closure, inout vec3 lid, inout float eyeMask) {
+  float F = uFace.z;
+  float x0 = min(outer.x,inner.x), x1 = max(outer.x,inner.x);
+  float x = (q.x - x0) / (x1 - x0);
+  if (x < -0.10 || x > 1.10 || abs(q.y - iris.y) > 0.075 * F) return q;
+  float ends = smoothstep(-0.075,0.115,min(x,1.0-x));
+  float upper = quad3(q.x,outer,top,inner) - 0.003 * F;
+  float lower = max(upper,quad3(q.x,outer,bot,inner) + 0.002 * F);
+  float gap = lower - upper;
+  float travel = closure * gap;
+  float hi = upper + 0.84 * travel, lo = lower - 0.16 * travel;
+  float aa = 0.0026 * F;
+  float visible = ends * smoothstep(0.0,aa*1.6,min(q.y-hi,lo-q.y));
+  eyeMask = max(eyeMask,visible);
+
+  if (closure > 0.001 && q.y > upper-0.024*F && q.y < lower+0.010*F) {
+    vec2 offset = vec2(0.005,0.002)*F;
+    vec2 browUV = vec2(q.x,upper-0.016*F);
+    vec2 cheekUV = vec2(q.x,lower+0.019*F);
+    float topSkin = dot(texture(uKaia,browUV-offset).rgb+texture(uKaia,browUV+offset).rgb, LUMA)*0.5;
+    float cheek = dot(texture(uKaia,cheekUV-offset).rgb+texture(uKaia,cheekUV+offset).rgb, LUMA)*0.5;
+    float light = mix(topSkin,cheek,0.54);
+    float coverage = smoothstep(-0.024*F,-0.003*F,q.y-upper)
+                   * (1.0-smoothstep(0.001*F,0.009*F,q.y-lower));
+    float blend = ends * coverage * smoothstep(0.0,0.36,closure);
+    float shade = 0.70 + 0.28 * exp(-sq((q.y-hi+0.011*F)/(0.008*F)));
+    shade *= 1.0 - 0.22 * exp(-sq((q.y-hi+0.022*F)/(0.0045*F)));
+    float lash = exp(-sq((q.y-hi)/(0.0042*F)));
+    lid = vec3(light*shade, blend * (1.0-visible), lash * ends * smoothstep(0.0,0.22,closure));
   }
-  lash += mx * smoothstep(0.08, 0.45, closure) * exp(-pow((q.y - lidY) / (0.0035 * FS), 2.0)) * 0.55;
-  return q;
+  // Translate the pupil and its highlight together. Keep the corners fixed.
+  float reach = smoothstep(0.0,0.28,min(x,1.0-x));
+  float sclera = smoothstep(-aa,aa*1.7,min(q.y-upper,lower-q.y));
+  vec2 shift = clamp(uGaze.xy,-1.0,1.0) * vec2(0.56,0.31*uFace.w) * radius;
+  return q - shift * reach * sclera * (1.0-smoothstep(0.82,1.0,closure));
 }
 
 // HUD reticle ring(s) around an iris, in source space.
-float reticle(vec2 q, vec2 c) {
-  vec2 d = (q - c);
-  float r = length(d) / uIrisR;
+float reticle(vec2 q, vec2 c, float radius) {
+  vec2 d = (q - c) / vec2(1.0, uFace.w);
+  float r = length(d) / radius;
   float s = uReticle.x;
   float w = 0.07;
-  float ring = smoothstep(w, 0.0, abs(r - 0.92 * s));
+  float ring = 1.0 - smoothstep(0.0, w, abs(r - 0.92 * s));
   // tick marks on the ring, rotating slowly
   float ang = atan(d.y, d.x) + uTime * 0.6;
   ring *= 0.55 + 0.45 * step(0.5, fract(ang * 6.0 / 6.2832));
-  float inner = uReticle.y * smoothstep(w, 0.0, abs(r - 0.52 * s));
-  float cross = uReticle.y * smoothstep(0.04, 0.0, min(abs(d.x), abs(d.y)) / uIrisR) * step(r, 0.42 * s) * step(0.2, r);
+  float inner = uReticle.y * (1.0 - smoothstep(0.0, w, abs(r - 0.52 * s)));
+  float cross = uReticle.y * (1.0 - smoothstep(0.0, 0.04, min(abs(d.x), abs(d.y)) / radius)) * step(r, 0.42 * s) * step(0.2, r);
   return (ring + inner + cross) * uReticle.z * (0.75 + 0.25 * uReticle.w);
 }
 
@@ -124,80 +142,108 @@ void main() {
 
   // feature displacement (content movement); source = q - d
   vec2 d = vec2(0.0);
-  float raise = uBrow.x, inner = uBrow.y, asym = uBrow.z;
+  float raise = clamp(uBrow.x,-1.0,1.0), inner = clamp(uBrow.y,-1.0,1.0), asym = clamp(uBrow.z,-0.5,0.5);
   d.y -= (raise - asym) * 0.024 * FS * G(q, uRig[11], vec2(0.075, 0.035) * FS);
   d.y -= (raise + asym) * 0.024 * FS * G(q, uRig[14], vec2(0.075, 0.035) * FS);
   float gR = G(q, uRig[10], vec2(0.032, 0.03) * FS);
   float gL = G(q, uRig[13], vec2(0.032, 0.03) * FS);
   d.y -= inner * 0.018 * FS * (gR + gL);
   d.x += min(inner, 0.0) * -0.009 * FS * (gR - gL);
-  float wide = uEye.z, squint = uEye.w, smile = uMouth.x;
+  float wide = clamp(uEye.z,-1.0,1.0), squint = clamp(uEye.w,0.0,1.0), smile = clamp(uMouth.x,-1.0,1.0);
   d.y -= wide * 0.008 * FS * (G(q, uRig[2] - vec2(0.0, 0.01) * FS, vec2(0.045, 0.02) * FS) + G(q, uRig[6] - vec2(0.0, 0.01) * FS, vec2(0.045, 0.02) * FS));
   float under = G(q, uRig[3] + vec2(0.0, 0.014) * FS, vec2(0.05, 0.02) * FS) + G(q, uRig[7] + vec2(0.0, 0.014) * FS, vec2(0.05, 0.02) * FS);
   d.y -= squint * 0.009 * FS * under;
   float cheeks = G(q, uRig[3] + vec2(-0.01, 0.06) * FS, vec2(0.06, 0.045) * FS) + G(q, uRig[7] + vec2(0.01, 0.06) * FS, vec2(0.06, 0.045) * FS);
   d.y -= max(smile, 0.0) * 0.009 * FS * cheeks;
-  float smR = smile - uMouth.y, smL = smile + uMouth.y;
-  d += vec2(-max(smR, 0.0) * 0.008, -smR * 0.019) * FS * G(q, uRig[16], vec2(0.04, 0.03) * FS);
-  d += vec2( max(smL, 0.0) * 0.008, -smL * 0.019) * FS * G(q, uRig[17], vec2(0.04, 0.03) * FS);
+  // Lips follow the actual inner edges of the portrait. Round and spread
+  // alter the opening independently of the expression at the corners.
+  vec2 mR = uRig[16], mL = uRig[17], mid = uRig[18], below = uRig[24];
+  float roundness = clamp(uMouth.w,0.0,1.0), spread = clamp(uGaze.z,0.0,1.0);
+  float open = clamp(uMouth.z,0.0,1.0);
+  float smR = clamp(smile-uMouth.y,-1.0,1.0), smL = clamp(smile+uMouth.y,-1.0,1.0);
+  vec2 corner = vec2(0.052,0.044)*FS;
+  // Relax the corners while forming a rounded vowel.
+  smR *= 1.0 - 0.40*roundness;
+  smL *= 1.0 - 0.40*roundness;
+  float widthBias = spread*0.008 - roundness*0.013;
+  d += vec2(-max(smR,0.0)*0.009-widthBias,-smR*0.021) * FS * G(q,mR,corner);
+  d += vec2( max(smL,0.0)*0.009+widthBias,-smL*0.021) * FS * G(q,mL,corner);
   q -= d;
 
-  // mouth opening
-  float mouthInterior = 0.0, teeth = 0.0;
-  float open = uMouth.z;
-  if (open > 0.001) {
-    vec2 mR = uRig[16], mL = uRig[17], mid = uRig[18];
-    float lipY = quad3(q.x, mR, mid, mL);
-    float cx = (mR.x + mL.x) * 0.5;
-    float hw = (mL.x - mR.x) * 0.5 * 0.82;
-    float prof = sqrt(max(0.0, 1.0 - pow((q.x - cx) / hw, 2.0)));
-    if (q.y > lipY - 0.001 * FS) {
-      float depth = smoothstep(lipY, chin.y, q.y);
-      float s = open * 0.032 * FS * mix(prof, 1.0, depth) * exp(-pow((q.x - cx) / (0.4 * faceW), 2.0))
-              * (1.0 - smoothstep(chin.y + 0.01 * FS, chin.y + 0.06 * FS, q.y));
-      float sy = q.y - s;
-      if (sy < lipY) {
-        float t = (q.y - lipY) / max(s, 1e-4);
-        mouthInterior = smoothstep(0.0, 0.25, prof) * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.85, t);
-        teeth = smoothstep(0.02, 0.1, t) * smoothstep(0.32, 0.18, t) * smoothstep(0.35, 0.7, prof);
-        sy = lipY;
-      }
-      q.y = sy;
+  float mouthInterior = 0.0, cavity = 0.0;
+  float cx = 0.5*(mR.x+mL.x), hw = 0.5*(mL.x-mR.x);
+  if ((open > 0.001 || uGaze.w > 0.001) && abs(q.x-cx) < 2.6*hw && q.y > uRig[23].y-0.06*FS && q.y < chin.y+0.065*FS) {
+    float x = (q.x-cx)/hw;
+    float shape = max(0.0,1.0-sq(x/(0.94-0.21*roundness+0.04*spread)));
+    float arch = shape * (1.55-0.55*shape);
+    float seam = quad3(q.x,mR,mid,mL);
+    float gap = max(0.0,quad3(q.x,mR,below,mL)-seam);
+    float parted = smoothstep(0.006,0.013,(below.y-mid.y)/FS);
+    float part = open * clamp((uRig[19].y-uRig[23].y)*0.88,0.042*FS,0.059*FS);
+    // Close the photographed gap on M/B/P as well as the animated one.
+    float seal = clamp(uGaze.w*1.18,0.0,1.0) * gap * smoothstep(0.0,0.45,arch);
+    float lift = part * arch * (0.18+0.09*spread) - 0.34*seal;
+    float drop = part * arch - lift - seal;
+    float top = seam - lift, bottom = seam + gap + drop;
+    float y = q.y;
+    float aa = 0.0024*FS;
+    if (y < top) {
+      q.y += lift * (1.0-smoothstep(0.0,0.044*FS,top-y));
+    } else if (y > bottom) {
+      float depth = smoothstep(0.0,0.090*FS,y-bottom);
+      float jaw = part * 0.18 * exp(-sq(x/1.55)) * (1.0-smoothstep(1.6,2.5,abs(x)));
+      q.y -= mix(drop,jaw,depth) * (1.0-smoothstep(chin.y-0.012*FS,chin.y+0.047*FS,y));
+    } else {
+      float h = max(0.0001,bottom-top);
+      float t = (y-top)/h;
+      q.y = seam + gap*t;
+      mouthInterior = smoothstep(0.0,aa,min(y-top,bottom-y)) * smoothstep(0.0,0.16,arch)
+                    * smoothstep(0.0,0.11,open);
+      // Soft shadow beneath the upper lip, a narrow enamel edge, tongue below.
+      float edge = min(0.009*FS,h*0.45) * (1.0-0.44*x*x);
+      float enamel = smoothstep(0.0,aa,y-top) * (1.0-smoothstep(edge-aa,edge+aa,y-top))
+                   * (1.0-smoothstep(0.34,0.79,abs(x))) * (1.0-0.62*roundness);
+      float tongue = exp(-sq((t-0.83)/0.20) - sq(x/0.53));
+      // Some portraits already show teeth. Keep their actual texture at
+      // the upper lip and let the lower lip slide clear of it.
+      float toothLuma = dot(texture(uKaia,vec2(q.x,seam+min(y-top,gap))).rgb,LUMA)*uExposure;
+      float nativeMask = parted * (1.0-smoothstep(gap*0.66,gap+aa,y-top));
+      cavity = 0.027 + 0.105*tongue + (0.33+0.17*spread)*enamel;
+      cavity = mix(cavity,toothLuma,nativeMask);
     }
   }
 
-  // eyes
-  float lash = 0.0, eyeMask = 0.0;
-  q = eyeRig(q, uRig[0], uRig[1], uRig[2], uRig[3], uEye.x, uGaze.x, uGaze.y, lash, eyeMask);
-  q = eyeRig(q, uRig[4], uRig[5], uRig[6], uRig[7], uEye.y, uGaze.x, uGaze.y, lash, eyeMask);
+  vec3 lid = vec3(0.0);
+  float eyeMask = 0.0;
+  q = eyeRig(q,uRig[0],uRig[1],uRig[2],uRig[3],uRig[8],uIrisR,uEye.x,lid,eyeMask);
+  q = eyeRig(q,uRig[4],uRig[5],uRig[6],uRig[7],uRig[9],uIrisL,uEye.y,lid,eyeMask);
 
   vec4 src = texture(uKaia, clamp(q, 0.0, 1.0));
   float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
-  float a = src.a * inside * smoothstep(1.0, 0.82, p.y);
+  float a = src.a * inside * (1.0 - smoothstep(0.82, 1.0, p.y));
 
-  float L = dot(src.rgb, vec3(0.299, 0.587, 0.114)) * uExposure;
+  float L = mix(dot(src.rgb, LUMA), lid.x, lid.y) * uExposure;
   L = clamp((pow(L, 0.85) - 0.1) * 1.38, 0.0, 1.25);
-  L *= 1.0 - lash;
-  L = mix(L, 0.035, mouthInterior);
-  L = mix(L, 0.55, teeth * mouthInterior * 0.8);
+  L *= 1.0 - 0.86*lid.z;
+  L = mix(L,cavity,mouthInterior);
 
   // emerald data streams: pulses travel along the strands (flowDir +1 = upward)
   float key = smoothstep(0.06, 0.28, src.g - max(src.r, src.b)) * smoothstep(0.3, 0.75, src.g);
-  key *= 1.0 - smoothstep(0.0, 0.3, eyeMask) * 0.85;
+  key *= (1.0 - smoothstep(0.0, 0.3, eyeMask) * 0.85) * (1.0-lid.y) * (1.0-mouthInterior);
   float col = floor(q.x * 150.0);
   float ph = hash11(col * 1.7);
   float pulse = pow(max(0.0, sin(q.y * 26.0 + uFx.z * uFx.y * (0.7 + ph) + ph * 6.283)), 14.0);
   float emission = key * (0.1 + pulse * 0.9) * uFx.x;
 
   // reticle HUD in the irises (only where the eye is open)
-  emission += (reticle(q, uRig[8]) + reticle(q, uRig[9])) * eyeMask;
+  emission += (reticle(q, uRig[8], uIrisR) + reticle(q, uRig[9], uIrisL)) * eyeMask;
 
   // data "tears": packets trailing down from the lower lids
   if (uFx.w > 0.001) {
     for (int i = 0; i < 2; i++) {
       vec2 lid = i == 0 ? uRig[3] : uRig[7];
       float x = lid.x + (i == 0 ? 0.008 : -0.008) * FS;
-      float band = exp(-pow((p.x - x) / (0.0035 * FS), 2.0));
+      float band = exp(-sq((p.x - x) / (0.0035 * FS)));
       float yy = (p.y - lid.y - 0.012 * FS) / FS;
       float trail = step(0.0, yy) * step(yy, 0.2);
       float drop = pow(fract(-yy * 7.0 + uTime * 0.55 + float(i) * 0.37), 10.0);
@@ -209,8 +255,11 @@ void main() {
   float core = G(p, fc + vec2(0.0, 0.06 * faceH), vec2(0.475 * faceW, 0.56 * faceH));
   float m = (1.0 - core) * uGlyph.x;
   m = max(m, key * 0.7 * uGlyph.x);
-  m = max(m, exp(-pow((p.y - uGlyph.y) / 0.05, 2.0)) * uGlyph.z);
-  m = clamp(m, 0.0, 1.0);
+  m = max(m, exp(-sq((p.y - uGlyph.y) / 0.05)) * uGlyph.z);
+  // Leave the expressions legible through rain and the boot sweep.
+  vec2 eyes = (uRig[8]+uRig[9])*0.5;
+  float features = max(G(q,eyes,vec2(0.175,0.056)*FS),G(q,mid,vec2(0.104,0.068)*FS));
+  m = clamp(m,0.0,1.0) * (1.0-0.92*smoothstep(0.20,0.60,features));
 
   outColor = vec4(clamp(L * a / 1.5, 0.0, 1.0), clamp(emission * a / 2.0, 0.0, 1.0), m * a, a);
 }
@@ -420,7 +469,7 @@ void main() {
   vec2 vg = uv - 0.5;
   post *= 1.0 - dot(vg, vg) * 1.25;
   col *= post;
-  col += uTint * (0.045 * exp(-pow((uv.y - fract(uTime * 0.11)) * 9.0, 2.0)) + (grain - 0.5) * uLevel.w);
+  col += uTint * (0.045 * exp(-pow(abs(uv.y - fract(uTime * 0.11)) * 9.0, 2.0)) + (grain - 0.5) * uLevel.w);
   col = mix(col, uTint * grain * 0.9, clamp(uPost.y, 0.0, 1.0) * 0.7);
   float hi = max(dot(col, vec3(0.33)) - 0.6, 0.0);
   col += vec3(0.85, 1.0, 0.9) * hi * 0.8 + uTint * 0.01;
