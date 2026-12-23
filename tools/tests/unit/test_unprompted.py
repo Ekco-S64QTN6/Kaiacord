@@ -508,6 +508,22 @@ def test_the_days_posts_are_spread_over_the_day(cfg):
     assert up.gate(state, "quip", evening)[0]
 
 
+@pytest.mark.parametrize("source", ["letter", "overnight"])
+def test_a_post_with_an_hour_of_its_own_is_not_held_by_the_pace(cfg, source):
+    """The Sunday letter has three hours in the week: held as "ahead of the day's
+    pace" through all of them, two weeks running, it was never posted. The daily
+    limit still holds it."""
+    from datetime import datetime
+    cfg.update({"unprompted.max_per_day": 32, "unprompted.min_interval_minutes": 0,
+                "unprompted.shared_gap_minutes": 0})
+    sunday = datetime(2026, 12, 20, 11, 5).timestamp()
+    state = _state(unprompted_date="2026-12-20", unprompted_count=up.pace_room(32, sunday))
+    assert "pace" in up.gate(state, "quip", sunday)[1]
+    assert up.gate(state, source, sunday) == (True, "")
+    state.unprompted_count = 32
+    assert "daily limit" in up.gate(state, source, sunday)[1]
+
+
 def test_the_pace_follows_the_posting_hours_when_they_are_kept(cfg):
     from datetime import datetime
     cfg.update({"unprompted.respect_quiet_hours": True, "unprompted.quiet_hour_start": 9,

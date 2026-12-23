@@ -575,7 +575,7 @@ def config_summary() -> dict:
     merged = deep(merged, out["kaia.yaml"])
     pick = lambda path: _dig(merged, path)
     flags = {k: pick(k) for k in ("bluesky.enabled", "x_twitter.enabled", "agent_boards.enabled",
-                                   "unprompted.enabled", "unprompted.max_per_day", "dream_mode.enabled",
+                                   "unprompted.enabled", "unprompted.max_per_day", "features.dream_mode_enabled",
                                    "features.self_model_injection", "features.constitution_injection",
                                    "performance.max_context_tokens", "radio.enabled", "music.records_kaia_hands")}
     srcs = (pick("unprompted.sources") or {})

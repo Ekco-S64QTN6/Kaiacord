@@ -7,7 +7,7 @@ from unittest.mock import Mock, AsyncMock, patch
 # Add project root to path
 sys.path.append(str(Path(__file__).parent.parent.parent))
 
-from utils.social.kaia_bluesky import _split_into_thread, needs_thread_expansion
+from utils.social.kaia_bluesky import _split_into_thread
 
 def test_split_into_thread_basic():
     text = "This is a short post."
@@ -40,16 +40,3 @@ def test_split_into_thread_no_sentence_boundary():
     for c in chunks[:-1]:
         assert c.endswith("…")
         assert len(c) <= 100
-
-def test_needs_thread_expansion():
-    # Long post that splits into [~300, ~50]
-    long_text = "A" * 290 + ". " + "B" * 50
-    needs, remainder = needs_thread_expansion(long_text, min_second_chunk=100)
-    assert needs is True
-    assert remainder == "B" * 50
-
-    # Long post that splits into [~300, ~150]
-    long_text_2 = "A" * 290 + ". " + "B" * 150
-    needs, remainder = needs_thread_expansion(long_text_2, min_second_chunk=100)
-    assert needs is False
-

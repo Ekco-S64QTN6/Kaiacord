@@ -147,7 +147,7 @@ def test_a_camera_frame_reaches_the_model_on_the_message_with_its_note():
                                 channel=types.SimpleNamespace(), platform="look",
                                 camera_frames=[_jpeg(120, size=(1280, 720))])
     ctx = types.SimpleNamespace(message=msg, own_words="what's here?", channel_id=1, category="GENERAL",
-                                system_prompt="", context_nodes=[], intent=None,
+                                system_prompt="", context_nodes=[], raw_nodes=[], intent=None,
                                 sanitized_content="what's here?", author_id=1, author_name="Ekco")
     with pytest.raises(_Stop):
         asyncio.run(p._generate_response_stage(ctx))

@@ -8,6 +8,7 @@ from utils.core import private_turn
 
 _hallucination_log_lock = threading.Lock()
 from utils.infrastructure.logging.kaia_logger import log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 
 class HallucinationDetector:
     """Detect and prevent hallucination feedback loops"""
@@ -82,8 +83,8 @@ class HallucinationDetector:
                 f"⚠️ Hallucination Detector: pattern '{pattern_matched}' detected. "
                 f"Action taken: {action_taken}."
             )
-        except Exception:
-            pass  # Never let logging break the main flow
+        except Exception as _lost:
+            swallowed(_lost)  # Never let logging break the main flow
 
     @classmethod
     def clean_response(cls, response: str, query: str = "") -> Optional[str]:

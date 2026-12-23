@@ -14,6 +14,7 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 
 from utils.infrastructure.logging.kaia_logger import log_info, log_debug, log_warning, log_error
+from utils.infrastructure.logging.swallowed import swallowed
 
 # ── Variation Functions ────────────────────────────────────────────────────────
 # All vectorized: take (x, y) arrays, return (x, y) arrays.
@@ -548,7 +549,8 @@ class FractalFlameRenderer:
             from utils.core.kaia_mood import emotional_arc
             valence = float(emotional_arc.valence)
             arousal = float(emotional_arc.arousal)
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return base
 
         if arousal > 0.7:

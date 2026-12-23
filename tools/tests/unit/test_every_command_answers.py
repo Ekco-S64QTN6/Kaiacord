@@ -90,6 +90,7 @@ def _context(owner):
     ctx.bot_state.kaia_coherence = 0.85
     ctx.bot_state.last_manual_quip_time = 0.0
     ctx.bot_state.save = MagicMock()
+    ctx.dream_engine._maybe_regenerate_self_model = AsyncMock()
     return ctx
 
 

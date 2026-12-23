@@ -5,11 +5,11 @@ Inner Monologue System
 A rolling buffer of private one-sentence thoughts: observations of channel
 activity and, about one in three (or whenever the room has nothing new), a
 thought about something from her own day (`kaia_day`) she hasn't thought about
-yet. The buffer remains available to the dedicated unprompted
-system (utils/core/unprompted.py), which can post thoughts to #kaia-opolis
-when `unprompted.sources.monologue` is on. It is deliberately not injected
-into direct replies: the observations span server channels and may have no
-bearing on the person or subject currently speaking to her.
+yet. Each one is returned to its task, which can post it to #kaia-opolis when
+`unprompted.sources.monologue` is on (utils/core/unprompted.py). None is put
+into a prompt: the observations span server channels and may have no bearing on
+the person or subject she is speaking to, and shown her own lines an opener
+retells one of them.
 
 - In-memory deque(maxlen=5): resets on restart, like real thoughts
 - At most one every 15 minutes, and only when the conversation has changed
@@ -29,6 +29,7 @@ from typing import Optional
 
 from utils.core.sanitizer import excerpt, user_authored_text
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 
@@ -172,12 +173,14 @@ class InnerMonologue:
             from utils.core import open_threads
             if secrets.randbelow(4) == 0:
                 unsettled = open_threads.for_monologue()
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             unsettled = ""
         try:
             from utils.core import pronouns
             pronouns_line = pronouns.line({t.split(":", 1)[0] for t in window if ":" in t})
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             pronouns_line = "Anyone you mention: they/them unless you know otherwise — or just use their name."
         kind = self._room_kind()
         prompt = (
@@ -362,29 +365,3 @@ class InnerMonologue:
     def is_own_life(self, text: str) -> bool:
         """Only a thought grounded in her own day may travel beyond Discord."""
         return bool(self._buffer and self._buffer[-1].text == text and self._buffer[-1].source == "own_life")
-
-    def get_injection(self) -> str:
-        """Return formatted monologue entries for system prompt injection.
-
-        Returns empty string if no thoughts available.
-        Used by the dedicated unprompted path, not direct chat response generation.
-        """
-        if not self._buffer:
-            return ""
-
-        now = time.time()
-        # Only include thoughts from the last 2 hours
-        recent = [t for t in self._buffer if now - t.timestamp < 7200]
-
-        if not recent:
-            return ""
-
-        # Take the 2-3 most recent
-        selected = list(recent)[-3:]
-        lines = [f"- {t.text}" for t in selected]
-        return (
-            "[what's been on your mind lately (private — do not repeat verbatim, "
-            "but let these color your perspective):\n"
-            + "\n".join(lines)
-            + "]"
-        )

@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Iterable, Optional
 
-from utils.infrastructure.logging.kaia_logger import log_debug
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 #: How much a kind of experience is worth saying when only a few fit. Her own
@@ -88,14 +88,14 @@ def record(kind: str, line: str, *, people: Iterable[str] = (), detail: Optional
         from utils.core.growth_log import append_growth_event
         append_growth_event(event, _path())
         _cache.clear()
-    except Exception as e:
-        log_debug(f"[her day] not recorded ({kind}): {type(e).__name__}: {e}")
+    except Exception as _lost:
+        swallowed(_lost)
         return
     try:
         from utils.core import kaia_feelings
         kaia_feelings.felt(kind, detail or {})
-    except Exception as e:
-        log_debug(f"[her day] mood not moved ({kind}): {type(e).__name__}: {e}")
+    except Exception as _lost:
+        swallowed(_lost)
 
 
 def source_title(path: str) -> tuple:
@@ -203,7 +203,8 @@ def _scanner_night(now: float, hours: float) -> Optional[Experience]:
     try:
         ledger = _scanner_ledger()
         caught = ledger.catches_since(now - hours * 3600) if ledger else []
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return None
     if not caught:
         return None
@@ -417,8 +418,8 @@ def plans(now: Optional[float] = None, book: bool = True) -> list:
                     and config.get('dream_mode.read_a_book', True) is not False):
                 start = int(config.get('dream_mode.schedule_start_hour', 3))
                 out.append(f"{'later tonight' if today.hour < start else 'tonight'} you'll read on in {title}")
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
     try:
         from datetime import timedelta
         from utils.core import kaia_letter, unprompted
@@ -429,8 +430,8 @@ def plans(now: Optional[float] = None, book: bool = True) -> list:
                 day = "today" if due.date() == today.date() else "tomorrow"
                 out.append(f"{day} at {due:%-I:%M %p} you're due to write your weekly letter".replace("AM", "am")
                            .replace("PM", "pm"))
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     return out
 
 
@@ -471,8 +472,8 @@ def status_note(own_words: str, now: Optional[float] = None, told: str = "") -> 
             elif book:
                 items.append(book)
                 reading_said = True                # it says she reads a little each night
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
     ahead = [p for p in plans(now, book=not reading_said) if not already_told(p, told)]
     around = []
     try:
@@ -483,8 +484,8 @@ def status_note(own_words: str, now: Optional[float] = None, told: str = "") -> 
         coming = [line for _, line in kaia_surroundings.ahead(now)[:2]]
         if coming:
             around.append("coming up: " + "; ".join(coming) + ".")
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     if not items and not around and not ahead:
         return ""
     done = ("what you've really done lately, from your own record: " + "; ".join(items) + ".") if items else ""

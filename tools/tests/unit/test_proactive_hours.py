@@ -74,9 +74,3 @@ def test_equal_start_and_end_means_always(engine):
                                 "unprompted.quiet_hour_start": 0,
                                 "unprompted.quiet_hour_end": 0})
     assert allowed == list(range(24))
-
-
-def test_the_public_alias_agrees_with_the_private_one(engine):
-    with patch("utils.core.unprompted.datetime") as dt:
-        dt.now.return_value = datetime(2026, 9, 20, 3, 0)
-        assert engine.is_within_hours() == engine._is_within_hours()

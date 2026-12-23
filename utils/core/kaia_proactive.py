@@ -35,6 +35,7 @@ from typing import Optional, List, Tuple
 from utils.infrastructure.logging.kaia_logger import (
     log_debug, log_info, log_warning, log_success,
 )
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.core.sanitizer import excerpt, user_authored_text
 from utils.infrastructure.system.messaging import is_discord_channel_id
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
@@ -257,7 +258,8 @@ def time_of_day(now: datetime) -> str:
     try:
         from utils.core import kaia_surroundings
         outside = kaia_surroundings.weather_line(now.timestamp())
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         outside = ""
     return f"{when} ({now.strftime('%-I:%M %p').lower()}); {outside}" if outside else \
         f"{when} ({now.strftime('%-I:%M %p').lower()})"
@@ -275,10 +277,6 @@ class ProactiveEngine:
         """Inside the shared posting window (`unprompted.respect_quiet_hours`)."""
         from utils.core import unprompted
         return unprompted.within_hours()
-
-    def is_within_hours(self) -> bool:
-        """Public alias of the shared posting window."""
-        return self._is_within_hours()
 
     def was_content_broadcast(self, content_id: str) -> bool:
         """True if a proactive message carrying this content_id was already sent.
@@ -360,8 +358,8 @@ class ProactiveEngine:
                 with open(DIVERSITY_LOG_PATH, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                     return data.get('history', [])
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
         return []
 
     def _save_diversity_log(self, history: list) -> None:
@@ -1045,7 +1043,8 @@ class ProactiveEngine:
         try:
             from utils.core.kaia_desires import desire_engine
             return desire_engine.source_multiplier(source_type)
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return 1.0
 
     def _gather_candidate_sources(
@@ -1093,7 +1092,8 @@ class ProactiveEngine:
                     # replacing them, so the diversity rules still apply.
                     weight = int(round(weight * self._desire_multiplier(source_type)))
                     candidates.append((source_type, max(1, weight), context, content_id, target_user))
-            except Exception:
+            except Exception as _lost:
+                swallowed(_lost)
                 continue
 
         return candidates
@@ -1244,8 +1244,8 @@ class ProactiveEngine:
             arc_line = emotional_arc.get_prompt_injection()
             if arc_line:
                 injections.append(arc_line)
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
         # 2. What people said in the channel lately. Only theirs: shown her own
         # lines (her posts, her replies, a summary of both), an opener retold
@@ -1268,8 +1268,8 @@ class ProactiveEngine:
                             + "\n".join(lines)
                             + "\n]"
                         )
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
         # 3. Relationship Stage — familiarity with target user
         try:
@@ -1283,8 +1283,8 @@ class ProactiveEngine:
                         if stage_line:
                             injections.append(stage_line)
                         break
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
         # 4. Beliefs — topically relevant persistent opinions
         try:
@@ -1294,8 +1294,8 @@ class ProactiveEngine:
                 if hits:
                     matched = [f"{b['topic']}: {b['position'][:100]}" for b, _, _ in hits]
                     injections.append(f"[your current stances: {'; '.join(matched)}]")
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
         # 5. Identity Stream — recent self-reflection
         try:
@@ -1312,19 +1312,8 @@ class ProactiveEngine:
                     injections.append(
                         f"[recent self-reflection: {snippet.strip()}]"
                     )
-        except Exception:
-            pass
-
-        # 6. Inner Monologue — if available via ctx
-        try:
-            if bot_state:
-                monologue = getattr(bot_state, '_monologue_ref', None)
-                if monologue:
-                    mono_text = monologue.get_injection()
-                    if mono_text:
-                        injections.append(mono_text)
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
         return "\n\n".join(injections)
 
@@ -1345,14 +1334,6 @@ class ProactiveEngine:
 
         Returns the message text, or None on failure.
         """
-        # Get current mood context
-        mood_desc = ""
-        try:
-            from utils.core.kaia_mood import emotional_arc
-            mood_desc = emotional_arc.get_prompt_injection()
-        except Exception:
-            pass
-
         time_flavor = time_of_day(datetime.now())
 
         # Determine if the target user is the active conversational partner in target channel
@@ -1462,8 +1443,7 @@ class ProactiveEngine:
             f"SITUATION: You are starting an unprompted conversation. "
             f"Nobody asked you to speak — you just have something on "
             f"your mind.\n\n"
-            f"TIME: {time_flavor}\n"
-            f"{mood_desc}\n\n"
+            f"TIME: {time_flavor}\n\n"
             f"CONTEXT: {trigger.context}\n\n"
             f"VOICE: {instruction}\n\n"
             f"Rules:\n"
@@ -1533,15 +1513,15 @@ class ProactiveEngine:
                         )
                         return None
                     raw = filtered
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
 
                 # 2. BotSpeak hardening (persona consistency)
                 try:
                     from utils.core.response_filter import BotSpeakFilter
                     raw = BotSpeakFilter.harden(raw)
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
 
                 # 3. Style collapsers (ellipsis/em-dash drift)
                 try:
@@ -1549,8 +1529,8 @@ class ProactiveEngine:
                         PostGenerationSafetyPipeline,
                     )
                     raw = PostGenerationSafetyPipeline.apply_style_collapsers(raw)
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
 
                 raw = pronouns.settle(raw, [n for n in (trigger.target_user, active_user_name) if n])
                 if trigger.trigger_type in ("absence", "private_thought") or (is_active_user and _SAYS_YOU.search(raw)):

@@ -34,6 +34,7 @@ import time
 from dataclasses import dataclass, asdict, field
 
 from utils.infrastructure.logging.kaia_logger import log_debug
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 STATE_PATH = telemetry_path(os.path.join("memory", "desires.json"))
@@ -145,7 +146,8 @@ class DesireEngine:
         raw = read_json_store(self.path, {}, kind=dict, label="desires.json")
         try:
             return DesireVector(**{k: raw[k] for k in raw if k in DesireVector.__annotations__})
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return DesireVector()
 
     def save(self) -> None:
@@ -214,8 +216,8 @@ class DesireEngine:
             from utils.infrastructure.system.yaml_config import config
             if not config.get("desires.gate_enabled", True):
                 return True
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
         return self.pressure() >= self.initiate_threshold()
 
     def initiate_threshold(self) -> float:

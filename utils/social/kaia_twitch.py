@@ -42,6 +42,9 @@ REFRESH_EARLY_S = 600
 VALIDATE_EVERY_S = 3600
 #: Waits between reconnects, longest last.
 BACKOFF_S = (2, 5, 15, 30, 60, 120)
+#: A connection that lasted this long had worked: the next drop starts the
+#: backoff over, or a week of ordinary drops ends in two-minute gaps for good.
+SETTLED_S = 120.0
 #: One API call's limit. The WebSocket has none: it is read with its own timeout.
 REQUEST_S = 30
 
@@ -155,6 +158,21 @@ class Pace:
 
 class TwitchError(RuntimeError):
     pass
+
+
+class Dropped(RuntimeError):
+    """The chat connection ended. Twitch closes one now and then; it is reopened."""
+
+
+async def next_message(ws, timeout: float) -> dict:
+    """The next message on the socket, or `Dropped` with why there is none."""
+    from aiohttp import WSMsgType
+    frame = await ws.receive(timeout=timeout)
+    if frame.type is WSMsgType.TEXT:
+        return json.loads(frame.data)
+    if frame.type is WSMsgType.ERROR:
+        raise Dropped(f"socket error: {type(ws.exception()).__name__}")
+    raise Dropped(f"closed by Twitch (code {ws.close_code})")
 
 
 async def _json(r) -> dict:
@@ -310,7 +328,7 @@ class Chat:
         reconnect to if Twitch asked for a move, else None. A moved session
         keeps its subscription, so it is not subscribed again."""
         async with ws_connect(url) as ws:
-            welcome = await ws.receive_json(timeout=15)
+            welcome = await next_message(ws, 15)
             if (welcome.get("metadata") or {}).get("message_type") != "session_welcome":
                 raise TwitchError(f"no welcome from EventSub: {str(welcome)[:120]}")
             session = welcome["payload"]["session"]
@@ -321,7 +339,7 @@ class Chat:
             while True:
                 if time.time() - self.twitch._validated > VALIDATE_EVERY_S:
                     await self.twitch.validate()
-                msg = await ws.receive_json(timeout=keepalive + 10)
+                msg = await next_message(ws, keepalive + 10)
                 kind = (msg.get("metadata") or {}).get("message_type")
                 payload = msg.get("payload") or {}
                 if kind == "notification":
@@ -362,19 +380,23 @@ async def run(reply: Reply, *, channel: str, pace: Optional[Pace] = None) -> Non
             return
         url, failures = EVENTSUB_URL, 0
         while True:
+            started = time.monotonic()
             try:
                 moved = await chat.run_once(lambda u: http.ws_connect(u, heartbeat=None), url)
                 url, failures = moved or EVENTSUB_URL, 0
             except asyncio.CancelledError:
                 raise
-            except TwitchError as e:
-                log_warning(f"[twitch] {e}")
-                if "twitch_login" in str(e):
-                    return
-                url, failures = EVENTSUB_URL, failures + 1
             except Exception as e:
-                log_warning(f"[twitch] chat connection dropped: {e}")
-                url, failures = EVENTSUB_URL, failures + 1
+                settled = time.monotonic() - started >= SETTLED_S
+                url, failures = EVENTSUB_URL, 1 if settled else failures + 1
+                if isinstance(e, TwitchError):
+                    log_warning(f"[twitch] {e}")
+                    if "twitch_login" in str(e):
+                        return
+                else:
+                    # One that had been up for a while and ended is ordinary.
+                    said = log_info if settled and isinstance(e, Dropped) else log_warning
+                    said(f"[twitch] chat connection dropped, reconnecting: {str(e) or type(e).__name__}")
             if failures:
                 await asyncio.sleep(BACKOFF_S[min(failures, len(BACKOFF_S)) - 1])
 

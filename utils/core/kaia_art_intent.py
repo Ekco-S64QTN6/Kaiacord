@@ -33,6 +33,7 @@ import numpy as np
 from utils.core.kaia_art import (
     COMPLEXITY_TRANSFORMS, PALETTES, PRIMARY_VARIATIONS, SYMMETRIES, ArtIntent,
     _build_lut)
+from utils.infrastructure.logging.swallowed import swallowed
 
 # What each shape looks like, in words she can choose from.
 SHAPE_NOTES = {
@@ -128,7 +129,8 @@ def mood() -> dict:
         return {"valence": float(emotional_arc.valence),
                 "arousal": float(emotional_arc.arousal),
                 "energy": float(emotional_arc.social_energy)}
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return {"valence": 0.0, "arousal": 0.5, "energy": 0.5}
 
 
@@ -188,7 +190,8 @@ def palette_from_image(data: bytes, n_colors: int = 6) -> Optional[np.ndarray]:
         quant = img.quantize(colors=n_colors, method=Image.Quantize.MEDIANCUT)
         pal = quant.getpalette()[: n_colors * 3]
         counts = sorted(quant.getcolors() or [], reverse=True)
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return None
     colours = []
     for _count, idx in counts:
@@ -279,8 +282,8 @@ def inspiration(channel_id=None, *, recent_thoughts=None) -> str:
         said = [x[:200] for x in said if len(x.split()) >= 3 and not x.startswith("!")]
         if said:
             options.append("what people here were just talking about: " + " / ".join(f'"{x}"' for x in said))
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
 
     thoughts = recent_thoughts
     if thoughts is None:
@@ -421,5 +424,6 @@ async def _ask(ctx, prompt: str, m: dict, image: bool, about: str = "",
             task_id=f"art_intent_{uuid.uuid4().hex[:8]}",
         )
         return parse_choice(response["message"]["content"])
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return None

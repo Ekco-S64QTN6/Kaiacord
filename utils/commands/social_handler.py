@@ -28,7 +28,9 @@ async def handle_quip_command(ctx, msg):
         from utils.social.kaia_social_responder import generate_quip
         success = await generate_quip(ctx, is_manual=True, target_channel=msg.channel, on_message_func=ctx.bot.on_message)
         if not success:
-             log_error("Manual quip generation returned False.")
+            # The reason is in the log. The turn it cost is given back.
+            ctx.bot_state.last_manual_quip_time = last_quip
+            await msg.channel.send(embed=notice("nothing came out of that one worth posting. try me again.", error=True))
     except Exception as e:
         log_error(f"Manual quip failed: {e}")
         import traceback

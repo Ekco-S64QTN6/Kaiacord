@@ -122,6 +122,30 @@ def test_a_quiet_week_writes_nothing(monkeypatch):
     assert asyncio.run(kaia_letter.post(_ctx(), object(), now=NOW)) is None
 
 
+@pytest.mark.parametrize("gate, reason, said", [
+    ((False, "outside the posting hours"), "", "held: outside the posting hours"),
+    ((True, ""), "no channel", "written but not posted: no channel"),
+])
+def test_a_letter_that_does_not_go_out_is_in_the_log(week, monkeypatch, gate, reason, said):
+    """Two Sundays' letters were lost, and only a debug line knew."""
+    from utils.core import unprompted
+    lines = []
+
+    async def written(*a):
+        return "a letter"
+
+    async def speak(*a, **k):
+        return types.SimpleNamespace(posted=False, queued=False, reason=reason)
+
+    monkeypatch.setattr(unprompted, "gate", lambda *a, **k: gate)
+    monkeypatch.setattr(unprompted, "speak", speak)
+    monkeypatch.setattr(kaia_letter, "write", written)
+    for level in ("log_info", "log_warning"):
+        monkeypatch.setattr(kaia_letter, level, lines.append)
+    assert asyncio.run(kaia_letter.post(_ctx(), object(), now=NOW)) is None
+    assert any(said in line for line in lines), lines
+
+
 @pytest.mark.parametrize("when, last, due", [
     ("2026-12-06 11:30", 0, True),
     ("2026-12-06 10:59", 0, False),

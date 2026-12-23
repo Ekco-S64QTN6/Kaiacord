@@ -22,6 +22,7 @@ from typing import List, Optional
 
 from utils.core.atomic_write import write_atomic
 from utils.infrastructure.logging.kaia_logger import log_warning, log_error
+from utils.infrastructure.logging.swallowed import swallowed
 
 
 RELATIONSHIPS_DIR = os.path.join("memory", "relationships")
@@ -69,7 +70,8 @@ def resolve_user_id(display_name: Optional[str]) -> Optional[str]:
     try:
         from utils.infrastructure.system.bot_state import bot_state
         relationships = getattr(bot_state, 'relationships', {}) or {}
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return None
 
     fallback = None
@@ -96,7 +98,8 @@ def named_user(text: str) -> Optional[tuple[str, str]]:
     try:
         from utils.infrastructure.system.bot_state import bot_state
         relationships = getattr(bot_state, 'relationships', {}) or {}
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return None
     found = {}
     for uid, rel in relationships.items():

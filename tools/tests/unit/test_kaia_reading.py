@@ -138,7 +138,7 @@ def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
     engine = object.__new__(kaia_dream.DreamEngine)
     engine.kb_dir = tmp_path / "kb"
     engine.dreams_kb_dir = tmp_path / "kb" / "kaia_dreams"
-    engine.config = types.SimpleNamespace(get=lambda k, d=None: {"dream_mode.dreams_per_scan": 3}.get(k, d))
+    engine.config = types.SimpleNamespace(get=lambda k, d=None: {"dream_mode.dreams_per_scan": 3, "dream_mode.follow_curiosity": False}.get(k, d))
     engine._history, engine._history_lock = {}, asyncio.Lock()
     engine._save_history = lambda: None
     seen = []

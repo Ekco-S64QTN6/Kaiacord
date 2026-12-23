@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from utils.core.atomic_write import write_atomic  # noqa: E402
 from utils.core.sanitizer import redact_url  # noqa: E402
+from utils.infrastructure.logging.swallowed import swallowed  # noqa: E402
 
 from tools.maintenance.ebook_to_kb_md import (  # noqa: E402
     build_frontmatter,
@@ -59,15 +60,6 @@ ALLOWED_FOLDERS = {
     "books", "documents", "news", "transcripts",
 }
 DEFAULT_FOLDER = "documents"
-
-_SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def safe_stem(name: str) -> str:
-    """Filesystem-safe stem. Guards against traversal from sidecar titles."""
-    stem = _SAFE_NAME.sub("_", Path(name).stem).strip("._-")
-    return (stem or "document")[:120]
-
 
 # Spaces are kept: the documents/ convention is "AI - Claude Opus 4.6 System
 # Card Report.md", not underscores. Path separators, traversal and the handful
@@ -153,8 +145,8 @@ def derive_topic_and_title(body: str, fallback_title: str, client=None,
         kws = [str(k).strip() for k in (data.get("keywords") or []) if str(k).strip()]
         if topic and title and 2 <= len(title.split()) <= 14:
             return topic, title, summary, kws[:10]
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     return "Reference", fallback_title, "", []
 
 
@@ -268,7 +260,8 @@ def load_sidecar(md_path: Path) -> dict:
     try:
         data = json.loads(side.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return {}
 
 

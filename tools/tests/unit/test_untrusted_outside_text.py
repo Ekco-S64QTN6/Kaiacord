@@ -59,7 +59,7 @@ def test_a_correction_with_an_apostrophe_cannot_break_the_summary():
     from tools.maintenance.transcript_names import apply_corrections
     md = "---\ntitle: t\nsummary: 'about the sandworm group'\n---\n\nthe sandworm group speaks.\n"
     out, _ = apply_corrections(md, {"sandworm group": "O'Brien"})
-    yaml.safe_load(out.split("---", 2)[1])        # still parses
+    assert yaml.safe_load(out.split("---", 2)[1])["summary"] == "about the O'Brien"
 
 
 def test_ebook_frontmatter_survives_colons_and_quotes_in_every_field():

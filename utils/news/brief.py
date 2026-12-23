@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from utils.infrastructure.logging.swallowed import swallowed
 
 NEWS_DIR = Path("knowledge_base/news")
 
@@ -50,7 +51,8 @@ def parse(text: str, date: Optional[datetime] = None) -> Brief:
     from utils.core.frontmatter import parse_frontmatter
     try:
         _, body = parse_frontmatter(text)
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         body = text.split("---\n", 2)[-1] if text.startswith("---\n") else text
 
     brief = Brief(date=date)

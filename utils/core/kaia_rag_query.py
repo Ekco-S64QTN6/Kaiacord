@@ -31,6 +31,7 @@ from llama_index.core.schema import NodeWithScore
 from utils.infrastructure.logging.kaia_logger import (
     log_success, log_info, log_warning, log_error, log_action, log_debug
 )
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.yaml_config import config
 from utils.core.kaia_rag_retriever import (
     SimpleBM25Retriever, HybridRetriever, copy_node_with_retrieval_method,
@@ -92,8 +93,8 @@ def _trace_whole_document(query: str, results, channel=None) -> None:
     try:
         from utils.infrastructure.monitoring.retrieval_trace import record
         record(query, 1.0, results, channel=channel)
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
 
 
 # Days for a source's weight to halve with age. A news brief is stale in
@@ -101,6 +102,10 @@ def _trace_whole_document(query: str, results, channel=None) -> None:
 # `performance.rag_recency_half_life_days` sets the chat-log value;
 # `performance.rag_recency_half_life_by_type` overrides any type.
 RECENCY_HALF_LIFE_DAYS = {"user_logs": 90, "news": 30, "dream": 180, "kaia_reflection": 180}
+
+
+#: A night's dream, and the documents her dreams are consolidated into.
+DREAM_TYPES = ("dream", "kaia_reflection")
 
 
 def recency_half_lives(config) -> dict:
@@ -113,8 +118,8 @@ def recency_half_lives(config) -> dict:
         by_type = config.get("performance.rag_recency_half_life_by_type", None)
         if isinstance(by_type, dict):
             lives.update({str(k): float(v) for k, v in by_type.items() if number(v)})
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     return lives
 
 
@@ -180,6 +185,43 @@ def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]
         if len(owners) == 1:
             names[next(iter(owners))].add(first)
     return names
+
+
+#: The words of asking for a recap, which say how much is wanted and not what of.
+#: Searched for, "can i get a recap of the past 72 hours" brought back whatever
+#: held "get", "past" and "hours" in place of the last three days.
+_RECAP_FILLER = frozenset("""
+i me my we us you your can could would will please get got give gimme want need like hey hi ok
+recap recaps summary summaries summarise summarize summarised summarized overview rundown digest report status
+update updates verbose detailed detail full short brief quick complete catch caught fill
+what whats what's who anything something everything any all some much many more most far back as well
+happened happening happen happens been being going went goes doing done did does do was were is are has have had
+said say talked talking talk discussed discussing discussion discussions chat chats chatter chatting conversation
+conversations message messages interaction interactions user users people everyone everybody anyone folks server
+discord channel channels here there while away gone missed miss since until between during
+past last previous prior recent recently latest lately today yesterday tonight morning afternoon evening night
+hour hours minute minutes day days week weeks weekend month months timeframe window period time
+remember recall see seen saw notice noticed observe observed watch watched tell show know
+the a an of in on at for to and or but with from by about up out over this that these those it its so just
+""".split())
+
+
+def recap_topic(query: str) -> List[str]:
+    """What a recap request asks *about*, or [] when it asks for everything.
+    Channel tags are not a topic: a log line does not say which channel it was in."""
+    words = re.findall(r"[a-z0-9_'\u2019-]+", re.sub(r"#[\w-]+", " ", query.lower()))
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever
+    return [w for w in dict.fromkeys(words)
+            if len(w) > 2 and not w.isdigit() and w not in _RECAP_FILLER
+            and w not in SimpleBM25Retriever.CONVERSATIONAL_STOPWORDS]
+
+
+def _across(items: list, limit: int) -> list:
+    """`limit` of `items` spread evenly from the first to the last: a week's
+    recap covers the week, not its last evening."""
+    if len(items) <= limit or limit < 2:
+        return items[:limit]
+    return [items[round(i * (len(items) - 1) / (limit - 1))] for i in range(limit)]
 
 
 _LEADING_ASK = re.compile(r"^(?:(?:provide|give|me|us|do|a|an|the|quick|short|brief|of|on|for)\s+)+")
@@ -303,6 +345,11 @@ _FILENAME_NOISE = _QUERY_STOPS | _FNAME_STOPS | {
     "could", "never", "every", "more", "most", "behind", "entire", "day", "days", "part", "time", "back", "re"}
 
 
+#: Words that ask and name nothing: a question made of them alone has no keywords.
+_ASKING = _FNAME_STOPS | {"i", "me", "my", "you", "your", "he", "she", "they", "him", "her", "them", "tell", "about",
+                          "know", "remember", "can", "could", "anything", "something", "more", "kaia", "am", "s", "re"}
+
+
 class RAGQueryMixin:
     """Mixin class providing retrieval and query methods for KaiaRAG."""
 
@@ -378,8 +425,9 @@ class RAGQueryMixin:
                 current = docstore.get_node(node_id, raise_error=False)
                 if current is not None and (getattr(current, "metadata", {}) or {}).get("_rag_replacement_stale"):
                     return True
-            except Exception:
+            except Exception as _lost:
                 # Fail closed if the candidate's authoritative store cannot be read.
+                swallowed(_lost)
                 return True
         return not found_in_docstore
 
@@ -687,8 +735,8 @@ class RAGQueryMixin:
                         ):
                             continue
                         file_nodes.append(node)
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
 
         # Fallback: scan indices if direct lookup produced no nodes
         if not file_nodes:
@@ -806,7 +854,9 @@ class RAGQueryMixin:
 
         Built in memory after each index change: 0.6 s for ~5,800 knowledge
         nodes, off the loop. There is no disk cache: a rebuild costs about what
-        loading one would."""
+        loading one would. Searches that need the same index at once share one
+        build: a second one waiting for the lock the first held gave up on it
+        and searched without keywords."""
         def snapshot():
             # Deserializing docstore.docs is itself expensive. Take the snapshot
             # and reserve the cache entry under the writer lock, off the loop.
@@ -829,8 +879,15 @@ class RAGQueryMixin:
                 if lock is not None:
                     lock.release()
 
+        async def taken():
+            under_way = self.__dict__.setdefault("_bm25_under_way", {})
+            task = under_way.get(itype)
+            if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+                task = under_way[itype] = asyncio.create_task(asyncio.to_thread(snapshot))
+            return await asyncio.shield(task)
+
         for _ in range(2):
-            retriever = self.bm25_cache.get(itype) or await asyncio.to_thread(snapshot)
+            retriever = self.bm25_cache.get(itype) or await taken()
             if retriever is None:
                 return None
             await retriever.initialize_async()
@@ -961,6 +1018,9 @@ class RAGQueryMixin:
         near = [] if request is None else await self.indices[itype].as_retriever(
             similarity_top_k=count, filters=own).aretrieve(request)
         asked = self._without_names(query, self._own_names(ids))
+        # "who is starkind" leaves "who is": a keyword search for that finds "who".
+        if not set(re.findall(r"\w+", asked.lower())) - _ASKING:
+            asked = ""
         worded = await asyncio.to_thread(by_words.retrieve, asked, count, ids) if by_words and asked else []
         close = {r.node.node_id: r.score or 0.0 for r in near}
         nodes = {r.node.node_id: (r.node, "vector") for r in near}
@@ -1159,8 +1219,8 @@ class RAGQueryMixin:
                     half_life = _half_lives.get(source_type, _half_lives['user_logs'])
                     decay = math.exp(-age_days * math.log(2) / half_life)
                     return max(0.2, decay)
-            except Exception:
-                pass
+            except Exception as _lost:
+                swallowed(_lost)
             return 1.0
 
 
@@ -1310,12 +1370,12 @@ class RAGQueryMixin:
                 final_score -= total_penalty
 
             if strategy == "PRECISE_RECALL":
-                if source_type in ['knowledge', 'user_profile']: final_score += 0.15
-                if source_type == 'dream': final_score -= 0.1
+                if source_type == 'user_profile': final_score += 0.15
+                if source_type in DREAM_TYPES: final_score -= 0.1
             elif strategy == "DIAGNOSTIC_DEEP_DIVE" and source_type == 'user_logs':
                 final_score += 0.4 if any(w in content.lower() for w in ['error', 'exception', 'traceback', 'fail']) else 0.1
             elif strategy == "DREAM_RECALL":
-                final_score += 0.5 if source_type == 'dream' else -0.1
+                final_score += 0.5 if source_type in DREAM_TYPES else -0.1
             elif strategy == "RELATIONAL_MIRROR":
                 if source_type == 'user_profile': final_score += 0.4
                 elif source_type == 'user_logs' and node_user_id in relevant_ids: final_score += 0.25
@@ -1669,8 +1729,8 @@ class RAGQueryMixin:
                 from utils.infrastructure.monitoring.retrieval_trace import record
                 record(query, results.retrieval_confidence, results,
                        channel=self._get_channel_key())
-            except Exception:
-                pass
+            except Exception as _lost:
+                swallowed(_lost)
 
             return results
 
@@ -1812,25 +1872,21 @@ class RAGQueryMixin:
                 self._last_retrieval_node_count = 0
                 return RetrievalResults([], confidence=0.5, node_count=0)
 
-            # Simple keyword matching for "search" among recent nodes
-            scored_events = []
-            
-            from utils.core.kaia_rag_retriever import SimpleBM25Retriever
-            stopwords = set(SimpleBM25Retriever.CONVERSATIONAL_STOPWORDS)
-            query_words = [w for w in query.lower().split() if w not in stopwords and len(w) > 2]
-            
             from utils.core.rag_utils import get_node_text, speaker_from_log_path
-            
-            if query_words:
+
+            # What is asked about, if anything, searched for by word.
+            scored_events = []
+            topic = [re.compile(rf"(?<!\w){re.escape(w)}") for w in recap_topic(query)]
+            if topic:
                 for node in recent_nodes:
                     c_text = get_node_text(node)
                     content = c_text.lower()
-                    matches = sum(1 for word in query_words if word in content)
+                    matches = sum(1 for word in topic if word.search(content))
                     if matches > 0:
                         scored_events.append((matches, *self._named_now(c_text.strip(), node.metadata)))
             
             if not scored_events:
-                # Fall back: return all recent nodes sorted by recency
+                # Everything is wanted, or nothing matched: the window itself.
                 fallback = []
                 for node in recent_nodes:
                     c_text = get_node_text(node).strip()
@@ -1858,7 +1914,7 @@ class RAGQueryMixin:
                                   + f" ({os.path.basename(meta.get('file_path') or 'unknown')})"),
                         "score": 0.3,
                     }
-                    for text, meta in fallback[:limit]
+                    for text, meta in _across(fallback, limit)
                 ]
                 self._last_retrieval_results = top_fallback
                 self._last_retrieval_confidence = 0.3

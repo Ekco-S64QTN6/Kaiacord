@@ -21,6 +21,7 @@ import discord
 from discord.ext import tasks
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.yaml_config import config
 
 
@@ -193,8 +194,8 @@ class KaiaPresenceManager:
             from utils.core.kaia_mood import emotional_arc
             arc_valence = emotional_arc.valence
             arc_energy = emotional_arc.social_energy
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
         # 4. Determine status dot color
         if coherence < 0.4:

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from utils.infrastructure.logging.kaia_logger import log_info, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 
 LOGS = Path(__file__).resolve().parents[2] / "knowledge_base" / "user_logs"
 MAX_PEOPLE = 6
@@ -170,7 +171,8 @@ def prompt_for(name: str, turns: list) -> str:
     try:
         from utils.core import pronouns
         people_line = pronouns.line({name})
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         people_line = f"Refer to {name} by name, or as they/them."
     shown = "\n".join(f"{who}: {text[:400]}" for _, who, text in turns)
     return (
@@ -198,8 +200,8 @@ def _known_names() -> set:
             n = (rel or {}).get("display_name") or (rel or {}).get("name")
             if n:
                 names.add(str(n).lower())
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     return {n for n in names if len(n) >= 3}
 
 
@@ -277,10 +279,15 @@ async def nightly(ctx, now: Optional[float] = None) -> int:
     for uid, name, turns in people:
         kept = offered = 0
         for part in parts(turns):
-            try:
-                proposed = (await _ask(ctx, prompt_for(name, part)))[:PER_PERSON]
-            except Exception as e:
-                log_warning(f"Episodes for {name} failed: {type(e).__name__}: {e}")
+            # Asked twice: a run stopped part-way ("token repeat limit reached") or
+            # broken JSON is that draw's, and the day is not looked at again.
+            for attempt in (1, 2):
+                try:
+                    proposed = (await _ask(ctx, prompt_for(name, part)))[:PER_PERSON]
+                    break
+                except Exception as e:
+                    log_warning(f"Episodes for {name} failed (attempt {attempt} of 2): {type(e).__name__}: {e}")
+            else:
                 continue
             offered += len(proposed)
             for raw in proposed:

@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug
+from utils.infrastructure.logging.swallowed import swallowed
 
 WEATHER_CACHE = "surroundings_weather"
 AHEAD_CACHE = "surroundings_ahead"
@@ -156,7 +157,8 @@ def _stations_she_has_recorded() -> set:
     try:
         from utils.radio import log as radio_log
         return {str(e.get("station")).upper() for e in radio_log.entries() if e.get("station")}
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return set()
 
 

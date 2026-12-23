@@ -21,22 +21,3 @@ def test_roll_still_rejects_extreme_dice_counts_and_sides():
     for notation in ("0d6", "21d6", "1d1", "1d101"):
         with pytest.raises(ValueError):
             dice.roll(notation)
-
-
-def test_advantage_and_disadvantage_cancel_to_one_normal_roll(monkeypatch):
-    calls = []
-
-    def roll_one(sides):
-        calls.append(sides)
-        return 6  # d20 raw result 7
-
-    monkeypatch.setattr(dice.secrets, "randbelow", roll_one)
-
-    success, total, breakdown = dice.stat_check(
-        10, dc=7, advantage=True, disadvantage=True
-    )
-
-    assert success is True
-    assert total == 7
-    assert calls == [20]
-    assert breakdown.startswith("d20 → 7")

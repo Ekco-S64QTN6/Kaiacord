@@ -115,7 +115,7 @@ def _run_stage(own_words, history, speaker="Cara"):
     msg = types.SimpleNamespace(attachments=[], embeds=[], reference=None, content=own_words,
                                 channel=types.SimpleNamespace(), platform="discord")
     ctx = types.SimpleNamespace(message=msg, own_words=own_words, channel_id=1, category="GENERAL", system_prompt="",
-                                context_nodes=[], intent=None, sanitized_content=own_words, author_id=1,
+                                context_nodes=[], raw_nodes=[], intent=None, sanitized_content=own_words, author_id=1,
                                 author_name=speaker)
     with pytest.raises(_Stop):
         asyncio.run(p._generate_response_stage(ctx))

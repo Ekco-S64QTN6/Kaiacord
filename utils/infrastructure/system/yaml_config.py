@@ -336,12 +336,6 @@ class YAMLConfig:
         return self.get_path('performance.max_context_tokens', 12000)
     
     @property
-    def classification_context_tokens(self) -> int:
-        # Retained only so an old kaia.yaml carrying this key does not break.
-        # Nothing reads it: there is no classification model any more.
-        return self.get_path('performance.classification_context_tokens', 2048)
-    
-    @property
     def embedding_context_tokens(self) -> int:
         return self.get_path('performance.embedding_context_tokens', 2048)
     
@@ -429,11 +423,6 @@ class YAMLConfig:
         return self.get_path('timeouts.llm_request_seconds', 600.0)
 
     @property
-    def shutdown_timeout(self) -> float:
-        """Overall shutdown timeout in seconds"""
-        return self.get_path('timeouts.shutdown_seconds', 120.0)
-
-    @property
     def url_fetch_timeout(self) -> float:
         """URL fetch timeout in seconds"""
         return self.get_path('timeouts.url_fetch_seconds', 15.0)
@@ -461,14 +450,6 @@ class YAMLConfig:
             'user_logs': 0.10,
             'knowledge': 0.15
         })
-
-    @property
-    def rag_boost_daily_news(self) -> int:
-        return self.get_path('performance.rag_boosts.daily_news', 172800)
-
-    @property
-    def rag_boost_dreams(self) -> int:
-        return self.get_path('performance.rag_boosts.dreams', 64800)
 
     @property
     def rag_user_scan_interval(self) -> int:

@@ -29,6 +29,8 @@ from requests import Session
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from utils.infrastructure.logging.swallowed import swallowed  # noqa: E402
+
 OEMBED = "https://www.youtube.com/oembed?url={}&format=json"
 USER_AGENT = "Mozilla/5.0 (compatible; KaiaBot/1.0; +knowledge-base-ingestion)"
 
@@ -108,8 +110,9 @@ def fetch_metadata(video_id: str, timeout: int = 20) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.load(resp)
-    except Exception:
+    except Exception as _lost:
         # A missing title is survivable; a missing transcript is not.
+        swallowed(_lost)
         return {"title": f"YouTube {video_id}", "author_name": ""}
     return {"title": data.get("title") or f"YouTube {video_id}",
             "author_name": data.get("author_name") or "",
@@ -132,7 +135,8 @@ def fetch_description(video_id: str, timeout: int = 20) -> str:
             html = resp.read(4_000_000).decode("utf-8", "replace")
         m = _DESCRIPTION.search(html)
         return json.loads(f'"{m.group(1)}"') if m else ""
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return ""
 
 

@@ -3,6 +3,8 @@ import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from utils.core import prompt_prefix as pp
 
 
@@ -185,6 +187,7 @@ def test_a_tool_that_took_the_card_hands_it_back(monkeypatch):
     assert warm.await_args.args[1] == "kaia-lora"
 
 
+@pytest.mark.swallows
 def test_a_tool_that_left_the_card_alone_or_an_owner_who_freed_it_loads_nothing(monkeypatch):
     warm = AsyncMock(return_value=True)
     monkeypatch.setattr(pp, "warm", warm)

@@ -2,6 +2,7 @@
 import asyncio
 import json
 
+import aiohttp
 import pytest
 
 from utils.social import kaia_twitch as T
@@ -210,10 +211,12 @@ class FakeWs:
     def __init__(self, frames):
         self.frames = list(frames)
 
-    async def receive_json(self, timeout=None):
+    close_code = 1006
+
+    async def receive(self, timeout=None):
         if not self.frames:
-            raise ConnectionResetError("closed")
-        return self.frames.pop(0)
+            return aiohttp.WSMessage(aiohttp.WSMsgType.CLOSED, None, None)
+        return aiohttp.WSMessage(aiohttp.WSMsgType.TEXT, json.dumps(self.frames.pop(0)), None)
 
     async def __aenter__(self):
         return self
@@ -258,6 +261,57 @@ def test_a_moved_connection_is_not_subscribed_again():
     ws = FakeWs([WELCOME, frame("session_reconnect", {"session": {"reconnect_url": "wss://again"}})])
     assert run(c.run_once(lambda u: ws, "wss://moved")) == "wss://again"
     assert not any(u.endswith("/eventsub/subscriptions") for _, u, _ in tw.http.calls)
+
+
+def test_a_closed_socket_is_a_drop_with_its_code_not_a_strange_message():
+    """An ordinary close was read as text: "Received message 257:None is not
+    WSMsgType.TEXT", 19 times in a week."""
+    c, tw, _ = chat_with([])
+    tw._validated = 9e12
+    tw.http.answers[("POST", f"{T.API_URL}/eventsub/subscriptions")] = [(202, {})]
+    ws = FakeWs([WELCOME])
+    ws.close_code = 4005
+    with pytest.raises(T.Dropped, match="code 4005"):
+        run(c.run_once(lambda u: ws))
+
+
+def test_a_drop_after_a_long_session_starts_the_backoff_over(monkeypatch):
+    """Failures were only cleared by Twitch moving the connection, so ordinary
+    drops, days apart, added up to a two-minute gap after every one."""
+    clock, waits, said = [0.0], [], {"info": [], "warning": []}
+    lasted = iter([1, 1, 1, 3600, 3600, 1])
+
+    class Chat:
+        def __init__(self, *a):
+            self.channel = "ekco"
+
+        async def run_once(self, connect, url):
+            try:
+                clock[0] += next(lasted)
+            except StopIteration:
+                raise asyncio.CancelledError
+            raise T.Dropped("closed by Twitch (code 1006)")
+
+    class Twitch:
+        def __init__(self, *a, **k): pass
+        async def validate(self): pass
+        async def user_id_of(self, name): return "42"
+
+    async def sleep(s):
+        waits.append(s)
+
+    monkeypatch.setattr(T, "client_id", lambda: "id")
+    monkeypatch.setattr(T, "load_token", lambda: dict(TOKEN))
+    monkeypatch.setattr(T, "Chat", Chat)
+    monkeypatch.setattr(T, "Twitch", Twitch)
+    monkeypatch.setattr(T, "log_info", said["info"].append)
+    monkeypatch.setattr(T, "log_warning", said["warning"].append)
+    monkeypatch.setattr(T.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(T.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        run(T.run(None, channel="ekco"))
+    assert waits == [2, 5, 15, 2, 2, 5]
+    assert len(said["info"]) == 2 and len(said["warning"]) == 4, "a drop after an hour is ordinary"
 
 
 def test_a_revoked_subscription_ends_the_connection():

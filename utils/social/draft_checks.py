@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from utils.infrastructure.logging.swallowed import swallowed
 
 # What message_processor returns when it cannot produce a response.
 GENERATION_FAILURES = (
@@ -72,11 +73,13 @@ def load_interest_terms(beliefs_path: str = "memory/beliefs.json",
 
     try:
         beliefs = json.loads(Path(beliefs_path).read_text(encoding="utf-8"))
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         beliefs = []
     try:
         anchors = json.loads(Path(anchors_path).read_text(encoding="utf-8"))
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         anchors = []
 
     for row in beliefs if isinstance(beliefs, list) else []:

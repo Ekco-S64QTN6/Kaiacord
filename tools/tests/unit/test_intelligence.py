@@ -29,15 +29,14 @@ def test_state_round_trips_user_profiles(tmp_path):
     manager = PersistentStateManager(state_dir=str(tmp_path / "state"))
 
     personalization.user_profiles["123"] = {
-        "conciseness": 0.8, "technicality": 0.2,
-        "formality": 0.5, "humor": 0.5,
+        "technicality": 0.2,
     }
     personalization.dirty_profiles.add("123")     # what learn_from_interaction does
     manager.save_state(personalization)
 
     restored = PersonalizationEngine()
     assert manager.load_state(restored) is True
-    assert restored.user_profiles["123"]["conciseness"] == 0.8
+    assert restored.user_profiles["123"]["technicality"] == 0.2
 
 
 def test_only_changed_profiles_are_rewritten(tmp_path):
@@ -47,8 +46,7 @@ def test_only_changed_profiles_are_rewritten(tmp_path):
     import os
     personalization = PersonalizationEngine()
     manager = PersistentStateManager(state_dir=str(tmp_path / "state"))
-    personalization.user_profiles["123"] = {"conciseness": 0.5, "technicality": 0.5,
-                                            "formality": 0.5, "humor": 0.5}
+    personalization.user_profiles["123"] = {"technicality": 0.5}
     personalization.dirty_profiles.update({"123", "evicted"})
     manager.save_state(personalization)
     path = os.path.join(manager.profiles_dir, "123.json")
@@ -71,7 +69,7 @@ def test_saved_state_stays_inside_the_configured_dir(tmp_path):
     state_dir = tmp_path / "state"
     manager = PersistentStateManager(state_dir=str(state_dir))
     personalization = PersonalizationEngine()
-    personalization.user_profiles["9"] = {"conciseness": 0.1}
+    personalization.user_profiles["9"] = {"technicality": 0.1}
     personalization.dirty_profiles.add("9")
     manager.save_state(personalization)
     assert state_dir.exists()

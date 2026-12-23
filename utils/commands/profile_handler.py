@@ -54,8 +54,8 @@ async def handle_profile_query(msg, sanitized_content, send_kaia_response, run_r
         response_text = f"people i know here: {', '.join(names)}."
     else:
         response_text = "i don't have logs for anyone yet."
-    await send_kaia_response(msg.channel, response_text)
-    if run_rag and rag:
+    sent = await send_kaia_response(msg.channel, response_text)
+    if sent is not False and run_rag and rag:
         await run_rag(rag.log_user_interaction, msg.author.id, msg.author.display_name,
                       sanitized_content, response_text)
     return True

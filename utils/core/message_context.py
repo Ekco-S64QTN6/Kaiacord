@@ -3,6 +3,7 @@ from typing import List, Dict, Optional, Any
 import discord
 import time
 from utils.core.kaia_intelligence import Intent
+from utils.infrastructure.logging.swallowed import swallowed
 
 @dataclass
 class MessageContext:
@@ -77,7 +78,8 @@ class MessageContext:
             from utils.core.image_links import IMAGE_SUFFIXES, vision_sources
             return any(str(getattr(a, "filename", "") or "").lower().endswith(IMAGE_SUFFIXES)
                        for a in vision_sources(msg))
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return False
 
     @property

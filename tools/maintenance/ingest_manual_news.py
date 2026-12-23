@@ -269,6 +269,8 @@ def generate_summary(full_brief, target_date, summary_path):
         )
         
         summary = response['message']['content']
+        if not summary.strip():
+            raise ValueError("the model returned nothing")
         final_summary = f"# QUICK REFERENCE: {target_date}\n\n{summary}"
         
         # Check if changed

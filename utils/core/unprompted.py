@@ -48,6 +48,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, List, Optional
+from utils.infrastructure.logging.swallowed import swallowed
 
 DISCORD_LIMIT = 2000
 
@@ -148,7 +149,8 @@ def _config():
     try:
         from utils.infrastructure.system.yaml_config import config
         return config
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return None
 
 
@@ -438,7 +440,7 @@ def gate(bot_state, source: str, now: Optional[float] = None, *, waiting_ok: boo
     cap = int(setting("max_per_day") or 0)
     if cap > 0 and count >= cap:
         return False, f"daily limit {count}/{cap}"
-    room = pace_room(cap, now)
+    room = None if source in SCHEDULED else pace_room(cap, now)
     if room is not None and count >= room:
         return False, f"ahead of the day's pace: {count} of {cap} posted, {room} by now"
     mine = _mine(bot_state, source, today)
@@ -462,6 +464,11 @@ def gate(bot_state, source: str, now: Optional[float] = None, *, waiting_ok: boo
 
 #: How many posts the day may run ahead of an even share of its limit.
 PACE_SLACK = 3
+#: Posts with an hour of their own: a letter once a week, a log once a night.
+#: The pace asks a post to wait for later in the day, and these have no later:
+#: held past their few hours they are not late, they are lost. The daily limit
+#: still counts them.
+SCHEDULED = frozenset({"overnight", "letter"})
 
 
 def _window(day: datetime) -> tuple:
@@ -515,8 +522,8 @@ def record(bot_state, now: Optional[float] = None, source: str = "") -> None:
         bot_state.unprompted_sources = sources
     try:
         bot_state.save()
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
 
 
 #: How many of her recent posts, from every source, an opening is compared against.
@@ -609,8 +616,8 @@ def _start_drainer() -> None:
     try:
         from utils.infrastructure.monitoring.async_task_registry import task_registry
         task_registry.register("unprompted_queue", _drainer)
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
 
 
 # ── Sending ─────────────────────────────────────────────────────────────────

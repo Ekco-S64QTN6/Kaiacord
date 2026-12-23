@@ -19,6 +19,7 @@ import discord
 from discord.ui import View, Select
 
 from utils.infrastructure.logging.kaia_logger import log_info, log_error, log_debug
+from utils.infrastructure.logging.swallowed import swallowed
 
 
 def _tech_bar(current: float, maximum: float, length: int = 10) -> str:
@@ -76,8 +77,8 @@ def _gather_affinity_ranks() -> List[Dict[str, Any]]:
                             raw_events = json.load(rf)
                             if isinstance(raw_events, list):
                                 event_count = len(raw_events)
-                    except Exception:
-                        pass
+                    except Exception as _lost:
+                        swallowed(_lost)
 
                 affinities.append({
                     "user_id": uid,
@@ -117,7 +118,8 @@ def _gather_affinity_ranks() -> List[Dict[str, Any]]:
                         "last_seen": 0.0,
                         "valence": 0.5
                     })
-                except Exception:
+                except Exception as _lost:
+                    swallowed(_lost)
                     continue
 
     affinities.sort(key=lambda a: (a['familiarity'], a['messages']), reverse=True)
@@ -145,8 +147,8 @@ def _gather_belief_and_anchor_stats() -> Dict[str, Any]:
                     data["beliefs_count"] = len(beliefs_list)
                     sorted_b = sorted(beliefs_list, key=lambda b: b.get('access_count', 0), reverse=True)
                     data["top_beliefs"] = sorted_b[:3]
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
     # 2. Anchors
     anchors_path = os.path.join("memory", "anchors.json")
@@ -160,8 +162,8 @@ def _gather_belief_and_anchor_stats() -> Dict[str, Any]:
                         top_a = max(anchors_list, key=lambda a: a.get('salience', 0.0), default=None)
                         if top_a:
                             data["top_anchor_theme"] = top_a.get('topic') or top_a.get('theme') or "General Memory"
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
     # 3. Proactive Topics
     proactive_path = os.path.join("memory", "proactive_topics.json")
@@ -171,8 +173,8 @@ def _gather_belief_and_anchor_stats() -> Dict[str, Any]:
                 proactive_data = json.load(f)
                 history = proactive_data.get('history', [])
                 data["proactive_topics_count"] = len(history)
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
     # 4. Growth Log Events
     growth_path = os.path.join("memory", "growth_log.jsonl")
@@ -180,8 +182,8 @@ def _gather_belief_and_anchor_stats() -> Dict[str, Any]:
         try:
             with open(growth_path, 'r', encoding='utf-8') as f:
                 data["total_growth_events"] = sum(1 for line in f if line.strip())
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
     return data
 
@@ -204,8 +206,8 @@ def _gather_system_telemetry() -> Dict[str, Any]:
             with open(stats_path, 'r', encoding='utf-8') as f:
                 s = json.load(f)
                 telemetry["total_messages"] = s.get('total_messages', 0)
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
     # 2. Bot State
     bot_state_path = os.path.join("memory", "bot_state.json")
@@ -215,8 +217,8 @@ def _gather_system_telemetry() -> Dict[str, Any]:
                 b = json.load(f)
                 telemetry["kaia_coherence"] = float(b.get('kaia_coherence', 0.87))
                 telemetry["kaia_engagement"] = float(b.get('kaia_engagement', 0.59))
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
     # 3. Mood
     mood_path = os.path.join("memory", "mood_state.json")
@@ -227,8 +229,8 @@ def _gather_system_telemetry() -> Dict[str, Any]:
                 telemetry["valence"] = float(m.get('valence', 0.1))
                 telemetry["arousal"] = float(m.get('arousal', 0.4))
                 telemetry["social_energy"] = float(m.get('social_energy', 0.8))
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
     return telemetry
 

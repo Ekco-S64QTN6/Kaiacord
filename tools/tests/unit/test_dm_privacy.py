@@ -1,5 +1,6 @@
 """A DM is written to its own log under memory/, never to the shared
 user_logs that retrieval serves to public replies."""
+import pytest
 import ast
 import inspect
 import textwrap
@@ -117,21 +118,15 @@ def test_dm_interaction_does_not_become_the_proactive_target(tmp_path):
 
 
 def test_server_wide_private_monologue_does_not_enter_direct_reply_prompts():
-    """Cross-channel thoughts are unscoped; they must not steer direct replies."""
-    from utils.core.message_processor import MessageProcessor
+    """Cross-channel thoughts are unscoped; they must not steer direct replies.
+    `monologue` in the processor is a comment, never a name it reads."""
+    import utils.core.message_processor as mp
 
-    source = textwrap.dedent(inspect.getsource(MessageProcessor._retrieve_and_generate))
-    tree = ast.parse(source)
-    assert not any(
-        isinstance(node, ast.Attribute) and node.attr == "get_injection"
-        for node in ast.walk(tree)
-    ), "direct replies must not inject the private monologue buffer"
-    assert "self.ctx.monologue" not in source
-    assert "monologue.get_injection()" not in Path("utils/core/message_processor.py").read_text(
-        encoding="utf-8"
-    )
-
-
+    tree = ast.parse(Path(mp.__file__).read_text(encoding="utf-8"))
+    read = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)} \
+        | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} \
+        | {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
+    assert not {name for name in read if "monologue" in name.lower()}
 
 
 def test_a_guard_does_not_quote_a_dm_reply_into_the_log(monkeypatch):
@@ -148,6 +143,42 @@ def test_a_guard_does_not_quote_a_dm_reply_into_the_log(monkeypatch):
     lines.clear()
     rf.BotSpeakFilter.strip_apologies("you're right, the cron job was the culprit.")
     assert lines and "cron job" in lines[0]
+
+
+@pytest.mark.parametrize("reply", [
+    "would you like me to call the divorce lawyer?",                                   # the whole line is an offer
+    "the papers came through. would you like me to call the divorce lawyer?",          # its end is
+    "well, would you like me to call the divorce lawyer?",                             # a stub is left
+    "do you honestly believe, starkind, that the divorce lawyer will ever call you back?",
+    "you're right about the divorce.",
+])
+def test_no_filter_on_a_dm_reply_writes_it_to_the_log(monkeypatch, reply):
+    """The bait filter quoted what it cut, and nobody asked it whose words they were."""
+    from utils.core import private_turn
+    from utils.core import response_filter as rf
+    lines = []
+    monkeypatch.setattr(rf, "log_warning", lines.append)
+    token = private_turn.enter(True)
+    try:
+        rf.BotSpeakFilter.harden(reply)
+    finally:
+        private_turn.leave(token)
+    assert lines and not [line for line in lines if "divorce" in line]
+
+
+def test_a_repeated_question_in_a_dm_is_not_quoted_either(monkeypatch):
+    from utils.core import private_turn
+    from utils.core import response_filter as rf
+    lines = []
+    monkeypatch.setattr(rf, "log_warning", lines.append)
+    monkeypatch.setattr(rf.BotSpeakFilter, "_CLOSING_Q", {})
+    token = private_turn.enter(True)
+    try:
+        for lead in ("that is a lot.", "a long week."):
+            rf.BotSpeakFilter.drop_repeated_closing_question(f"{lead} how is the divorce hearing going?", "dm")
+    finally:
+        private_turn.leave(token)
+    assert lines and not [line for line in lines if "divorce" in line]
 
 def test_private_inline_vision_diagnostics_withhold_attachment_url_filename_and_error():
     from utils.core import private_turn
@@ -200,3 +231,16 @@ def test_public_inline_vision_diagnostics_keep_context_but_redact_url_credential
     assert "clientSecret" not in failure_log and "error-secret" not in failure_log
     assert "format=png" in failure_log
 
+
+
+@pytest.mark.swallows
+def test_a_thread_that_cannot_say_whether_it_is_private_is_kept_private():
+    import discord
+    from utils.core.message_processor import _in_private_thread
+
+    class Unsure(discord.Thread):
+        def __init__(self): pass
+        def is_private(self): raise RuntimeError("no type yet")
+
+    assert _in_private_thread(SimpleNamespace(channel=Unsure())) is True
+    assert _in_private_thread(SimpleNamespace(channel=object())) is False

@@ -44,6 +44,7 @@ from typing import Any, Optional
 from utils.core.atomic_write import write_atomic
 from utils.infrastructure.logging.kaia_logger import (log_action, log_debug, log_error,
                                                       log_info, log_warning)
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 USER_AGENT = "Kaiacord/1.0 (Kaia, a self-hosted Discord bot; github.com/Ekco-S64QTN6/Kaiacord)"
@@ -386,7 +387,8 @@ def _too_similar(platform: str, state: State, text: str) -> bool:
         if held:
             log_info(f"[boards] {platform}: held a reply as repetitive — {why}")
         return held
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return False
 
 

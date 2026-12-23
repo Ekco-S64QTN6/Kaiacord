@@ -409,3 +409,9 @@ def test_admin_dashboard_keeps_browser_zoom_and_pauses_hidden_live_polling():
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page
     assert "user-scalable=no" not in page
     assert 'setInterval(() => { if (!document.hidden) tickLive(); }, 3000);' in script
+
+
+def test_every_switch_on_the_config_card_is_a_real_option():
+    """The dream switch was looked up under a name no file has, and showed blank."""
+    flags = S.config_summary()["flags"]
+    assert flags and [name for name, value in flags.items() if value is None] == []

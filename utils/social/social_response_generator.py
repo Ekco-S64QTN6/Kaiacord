@@ -24,6 +24,7 @@ from utils.core.written_style import whole_sentences
 from utils.infrastructure.logging.kaia_logger import (
     log_info, log_success, log_warning, log_error, log_action, log_debug
 )
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.shutdown_fixed import shutdown_manager
 from utils.social.draft_checks import looks_repetitive
 
@@ -189,9 +190,11 @@ async def get_random_dream_reflection(limit=5):
                                 "category": dream_file.parent.name,
                                 "type": "dream_reflection"
                             })
-                except Exception:
+                except Exception as _lost:
+                    swallowed(_lost)
                     continue
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return []
             
         random.shuffle(reflections)

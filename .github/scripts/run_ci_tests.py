@@ -41,6 +41,12 @@ RELATED_TESTS = {
         "tools/tests/unit/test_ci_test_selection.py",
         "tools/tests/unit/test_ci_high_fan_in_coverage.py",
     ),
+    # The rule every feature's handler relies on, checked end to end by one file.
+    "utils/infrastructure/logging/swallowed.py": ("tools/tests/unit/test_swallowed.py",),
+    "utils/infrastructure/logging/kaia_logger.py": ("tools/tests/unit/test_swallowed.py",),
+    **{name: ("tools/tests/unit/test_config_options.py",)
+       for name in ("config/default_config.yaml", "utils/infrastructure/system/yaml_config.py")},
+    "utils/infrastructure/monitoring/stats_poller.py": ("tools/tests/unit/test_stats_poller.py",),
     "utils/core/ingress.py": ("tools/tests/unit/test_ingress_now.py",),
     # Loaded by path in the test (it is a tool), so no import links the two.
     "tools/maintenance/voice_check.py": ("tools/tests/unit/test_voice_checks.py",),
@@ -87,6 +93,7 @@ RELATED_TESTS = {
     "utils/ttrpg/character_manager.py": ("tools/tests/unit/test_async_lock_metrics.py",),
     "utils/commands/sysmon_handler.py": ("tools/tests/unit/test_async_lock_metrics.py",),
     "utils/core/background_tasks.py": (
+        "tools/tests/unit/test_daily_clock.py",
         "tools/tests/unit/test_rag_refresh_callers.py",
         "tools/tests/unit/test_kaia_surroundings.py",
         "tools/tests/unit/test_kaia_letter.py",

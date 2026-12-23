@@ -5,6 +5,7 @@ import aiohttp
 from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.yaml_config import config
 from utils.core.sanitizer import (
     is_safe_url,
@@ -281,7 +282,8 @@ class ContextEnricher:
         try:
             from utils.infrastructure.system.bot_state import bot_state
             turns = list(bot_state.channel_memory.get(getattr(channel, "id", None), []))
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             turns = []
         low = content.lower()
         for idx, turn in enumerate(turns):

@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import os
 import threading
+import time
 
 import pytest
 from llama_index.core import Document, Settings, VectorStoreIndex
@@ -1383,6 +1384,45 @@ async def test_personal_and_general_search_share_one_cold_keyword_index(indexer)
     rag = _log_search(ix, kb)
     first, second = await asyncio.gather(rag.bm25_for("logs"), rag.bm25_for("logs"))
     assert first is second and first.bm25 is not None
+
+
+@pytest.mark.asyncio
+async def test_two_searches_at_once_both_get_a_keyword_index_slow_to_read(indexer, monkeypatch):
+    """The lock a reader waits a quarter of a second for is also the one the first
+    of them holds while it reads the store: the second, the search of the person's
+    own history, gave up on it and went without keywords."""
+    from utils.core import kaia_rag_query as q
+    ix, kb = indexer
+    _food_logs(ix, kb)
+    rag = _log_search(ix, kb)
+    made = []
+
+    class Slow(q.SimpleBM25Retriever):
+        def __init__(self, nodes):
+            time.sleep(q.RAGQueryMixin.STALE_SNAPSHOT_LOCK_S * 2)
+            made.append(1)
+            super().__init__(nodes)
+
+    monkeypatch.setattr(q, "SimpleBM25Retriever", Slow)
+    first, second = await asyncio.gather(rag.bm25_for("logs"), rag.bm25_for("logs"))
+    assert first is not None and first is second and len(made) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_question_of_only_asking_words_is_not_searched_by_keyword(indexer):
+    """"who is cara" without her name is "who is", and the lines holding "who"
+    came back as what she had said of herself."""
+    ix, kb = indexer
+    _food_logs(ix, kb)
+    who = TextNode(text="[2026-10-20 08:50:00] Cara: the band? who knows.",
+                   metadata={"user_id": "7", "source_type": "user_logs"})
+    ix.indices["logs"].insert_nodes([who])
+    rag = _log_search(ix, kb)
+    rag._known_user_names = {"Cara_7": {"cara"}}
+    found = await rag._person_candidates("logs", "who is cara?", {"7"})
+    assert {n.node.metadata["_retrieval_method"] for n in found} == {"vector"}
+    found = await rag._person_candidates("logs", "what is cara's favorite food?", {"7"})
+    assert "hybrid" in {n.node.metadata["_retrieval_method"] for n in found}
 
 
 @pytest.mark.asyncio

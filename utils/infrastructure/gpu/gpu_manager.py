@@ -7,6 +7,7 @@ from typing import Optional, Dict, Any
 from enum import Enum
 from contextvars import ContextVar
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info
+from utils.infrastructure.logging.swallowed import swallowed
 
 # Global GPU Concurrency Guard
 # [ARCHITECTURAL NOTE]: We deliberately use a simple asyncio.Semaphore(1) instead
@@ -86,8 +87,8 @@ async def run_with_gpu_guard(model_name: str, coro, task_id: str = None, priorit
         try:
             from utils.core import prompt_prefix
             prompt_prefix.after_model_use(model_name)
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
 class ModelContextMonitor:
     """Tracks the currently loaded model in Ollama to prevent rapid swapping."""
@@ -110,35 +111,6 @@ class ModelContextMonitor:
                 return True # Model changed
             return False # Model stayed the same
 
-    @classmethod
-    def get_current_model(cls) -> Optional[str]:
-        return cls._current_model
-
-class GPUMonitor:
-    """Monitor GPU usage for the dashboard (uses pynvml for efficiency)"""
-    
-    _nvml_initialized = False
-    _nvml_lock = threading.Lock()
-    
-    @classmethod
-    def _ensure_nvml(cls):
-        """Initialize NVML once (Thread-safe)."""
-        if not cls._nvml_initialized:
-            with cls._nvml_lock:
-                if not cls._nvml_initialized:
-                    try:
-                        import pynvml
-                        pynvml.nvmlInit()
-                        cls._nvml_initialized = True
-                    except Exception:
-                        cls._nvml_initialized = False
-        return cls._nvml_initialized
-    
-    @staticmethod
-    def is_gpu_available():
-        """Check if GPU is available via pynvml."""
-        return GPUMonitor._ensure_nvml()
-
 class OllamaGPUManager:
     """Manage Ollama GPU settings and model loading"""
     
@@ -147,7 +119,6 @@ class OllamaGPUManager:
             from utils.infrastructure.system.yaml_config import config
             model_name = config.chat_model
         self.model_name = model_name
-        self.gpu_available = GPUMonitor.is_gpu_available()
         
     @staticmethod
     async def unload_all_models(ollama_client=None):

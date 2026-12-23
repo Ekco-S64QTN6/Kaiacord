@@ -44,6 +44,7 @@ import discord
 from utils.commands.embed_style import add_field, box, clean, notice
 from utils.core.kaia_art import FractalFlameRenderer, parse_mandelbrot_url
 from utils.infrastructure.logging.kaia_logger import log_debug, log_error, log_info, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 
 ART_DIR = Path("memory/art")
 COLOR_ART = 0xA78BFA
@@ -177,8 +178,8 @@ def _comment_prompt(params, intent, viewport) -> str:
         if said:
             before = ("how you described your last pieces, so this one isn't another of them: "
                       + " / ".join(f'"{x[:160]}"' for x in said) + ". ")
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     return (f"you just made this fractal flame — the picture is attached; look at it. {why}"
             f"it has {params.get('symmetry_k', '?')}-fold symmetry, palette: {params.get('palette', 'unknown')}. "
             f"{before}"

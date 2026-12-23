@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 from typing import Optional
+from utils.infrastructure.logging.swallowed import swallowed
 
 _PICTURE = re.compile(
     r"\b(?:this|my|the|these)\s+(?:pic|picture|photo|image|screenshot|selfie|meme)s?\b"
@@ -214,16 +215,16 @@ def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given:
         told = " ".join(str(m.get("content", "")) for m in said_lately or history or []
                         if m.get("role") == "assistant")
         notes.append(kaia_day.status_note(own_words, now, told))
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     try:
         from utils.core import kaia_reading
         notes.append(kaia_reading.note(own_words))
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     try:
         from utils.core import kaia_home
         notes.append(kaia_home.home_note(own_words))
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     return "\n".join(n for n in notes if n)

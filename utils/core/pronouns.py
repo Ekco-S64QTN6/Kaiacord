@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from typing import Iterable, Optional
+from utils.infrastructure.logging.swallowed import swallowed
 
 
 def known() -> dict:
@@ -17,7 +18,8 @@ def known() -> dict:
     try:
         from utils.infrastructure.system.yaml_config import config
         raw = config.get("people.pronouns", {}) or {}
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         raw = {}
     return {str(k).strip().lower(): str(v).strip() for k, v in dict(raw).items() if str(v).strip()}
 

@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass, asdict
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 STATE_PATH = telemetry_path(os.path.join("memory", "mood_state.json"))
@@ -124,8 +125,8 @@ class EmotionalArc:
                     if len(lines) > MAX_HISTORY_ENTRIES:
                         from utils.core.atomic_write import write_atomic
                         write_atomic(HISTORY_PATH, "".join(lines[-MAX_HISTORY_ENTRIES:]))
-            except Exception:
-                pass
+            except Exception as _lost:
+                swallowed(_lost)
         except Exception as e:
             log_debug(f"Failed to log mood snapshot: {e}")
 

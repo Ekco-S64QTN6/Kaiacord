@@ -94,7 +94,7 @@ def test_safety_pipeline_channel_recall_fabrication_guard():
     )
     
     assert cleaned is not None
-    assert "i don't have clear records from those channels right now" in cleaned
+    assert cleaned == PostGenerationSafetyPipeline.NOTHING_FROM_THERE
 
 @patch('utils.core.message_processor.log_info')
 @patch('utils.core.message_processor.load_persona_async')
@@ -179,3 +179,21 @@ def test_a_channel_name_used_as_a_word_is_not_a_channel_question(build_messages)
         assert "CHANNEL GROUNDING" not in system_prompt(words), words
     for words in ("kaia what happened in #general today", "kaia do you feel left out of general chat"):
         assert "CHANNEL GROUNDING" in system_prompt(words), words
+
+
+def test_the_channel_they_are_standing_in_is_not_one_she_has_nothing_from(build_messages):
+    """Asked in #general what happened in #general she was handed its recent turns
+    and, beside them, a hard rule that she had nothing from there."""
+    asked = "kaia what happened in #general and #lobby today"
+    elsewhere = build_messages(asked, channel="art")[0]["content"]
+    assert "They asked about #general, #lobby" in elsewhere
+    here = build_messages(asked, channel="general")[0]["content"]
+    assert "They asked about #lobby," in here and "#general," not in here
+    assert "CHANNEL GROUNDING" not in build_messages("what happened in #general today", channel="general")[0]["content"]
+
+
+def test_an_emoji_marks_a_joke():
+    from utils.core.safety_pipeline import PostGenerationSafetyPipeline as P
+    alarm = "unplug it immediately."
+    assert P.guard_literalism(alarm, "my toaster has opinions now 😂")
+    assert P.guard_literalism(alarm, "my toaster is smoking") is None

@@ -15,7 +15,8 @@ except ImportError:
     docx2txt = None
 
 from utils.infrastructure.logging.kaia_logger import log_info, log_error, log_warning, log_success, log_action, log_debug
-from utils.core.atomic_write import write_atomic
+from utils.infrastructure.logging.swallowed import swallowed
+from utils.core.atomic_write import append_lock, write_atomic
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 from utils.infrastructure.gpu.gpu_manager import voice_sampling
 from utils.core import self_model
@@ -93,8 +94,8 @@ def identity_record_block(now: float | None = None) -> str:
                 if depth < len(lines) and len(shown) < IDENTITY_RECORD_LINES:
                     shown.append(lines[depth])
         more = sum(len(kind_lines) for kind_lines in per_kind.values()) - len(shown)
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     if not shown:
         return "WHAT YOU DID IN THE LAST TWO DAYS: nothing is recorded.\n\n"
     if more:
@@ -224,7 +225,8 @@ class DreamEngine:
                     score += weight * min(3, count)  # cap repeat count impact
                     
             return score
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return 1.0
 
 
@@ -322,8 +324,8 @@ REM PHASE: ASSOCIATIVE DREAMING
             mood_summary = emotional_arc.get_summary_for_dream()
             if mood_summary:
                 mood_context = f"\n{mood_summary}\n"
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
         from utils.core import pronouns
         dream_instruction = f"""
@@ -444,7 +446,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             try:
                 with open(self.history_file, 'r') as f:
                     return json.load(f)
-            except Exception: pass
+            except Exception as _lost:
+                swallowed(_lost)
         return {}
 
     def _save_history(self):
@@ -468,33 +471,33 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         return await asyncio.to_thread(self._load_continuity_sync)
 
     def _update_continuity_sync(self, new_reflection: str, source_label: str):
-        """Append a continuity entry. Call from a worker thread."""
-
-        """Append a new summary entry to the continuity file.
-        
-        Keeps approximately the last 500 words by trimming from the top when it grows too long.
-        """
+        """Append a summary entry to the continuity file, trimming the oldest from
+        the top past about 500 words. Call from a worker thread."""
         try:
-            existing = self._load_continuity_sync()
-            timestamp = datetime.now().strftime('%Y-%m-%d')
-            clean_reflection = _sanitize_style_artifacts(new_reflection)
-            new_entry = f"\n\n---\n**{timestamp} — {source_label}**\n{_whole_sentences(clean_reflection, 400)}"
-            combined = (existing + new_entry).strip()
-
-            # Trim to ~3000 chars (approx 500 words) by removing oldest entries from top
-            max_chars = 3000
-            if len(combined) > max_chars:
-                trim_point = len(combined) - max_chars
-                next_separator = combined.find('\n\n---\n', trim_point)
-                if next_separator != -1:
-                    combined = combined[next_separator:].strip()
-                else:
-                    combined = combined[-max_chars:].strip()
-
-            self.continuity_file.parent.mkdir(parents=True, exist_ok=True)
-            write_atomic(self.continuity_file, combined)
+            with append_lock(self.continuity_file):           # chat adds notes to it too
+                self._append_continuity(new_reflection, source_label)
         except Exception as e:
             log_warning(f"Could not update continuity file: {e}")
+
+    def _append_continuity(self, new_reflection: str, source_label: str):
+        existing = self._load_continuity_sync()
+        timestamp = datetime.now().strftime('%Y-%m-%d')
+        clean_reflection = _sanitize_style_artifacts(new_reflection)
+        new_entry = f"\n\n---\n**{timestamp} — {source_label}**\n{_whole_sentences(clean_reflection, 400)}"
+        combined = (existing + new_entry).strip()
+
+        # Trim to ~3000 chars (approx 500 words) by removing oldest entries from top
+        max_chars = 3000
+        if len(combined) > max_chars:
+            trim_point = len(combined) - max_chars
+            next_separator = combined.find('\n\n---\n', trim_point)
+            if next_separator != -1:
+                combined = combined[next_separator:].strip()
+            else:
+                combined = combined[-max_chars:].strip()
+
+        self.continuity_file.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(self.continuity_file, combined)
 
     async def _update_continuity(self, new_reflection: str, source_label: str):
         """Update continuity without blocking the event loop."""
@@ -1024,8 +1027,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                             "summary": rel_insight.get('summary', '')[:200]
                         })
                         log_info(f"👥 Relationship insight formed for {rel_insight['user_name']}: {rel_insight.get('summary', '')[:60]}...")
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
 
             # Process thematic anchor (episodic memory anchor for deep callbacks)
             anchor = insights.get('thematic_anchor')
@@ -1077,8 +1080,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         salience=salience,
                     )
                     log_info(f"⚓ Memory Anchor {outcome}: theme='{anchor['theme']}' ({anchor_user or 'global'})")
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
 
             log_debug(f"Dream insights extracted from {source_path}")
         except Exception as e:
@@ -1251,7 +1254,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             log_error(f"Error in user profile staleness decay checker: {e}")
 
     async def _maybe_regenerate_self_model(self, persona_content: str, force: bool = False):
-        """Auto-regenerate kaia_self_model.md if stale (>7 days old).
+        """Auto-regenerate kaia_self_model.md once a week.
         
         Runs inline at the end of nightly dream processing so all fresh
         dream material, identity stream updates, and growth events are
@@ -1262,7 +1265,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             force: If True, skip the staleness check (used by !selfmodel command).
         """
         self_model_path = Path("memory") / "kaia_self_model.md"
-        stale_threshold_days = 7
+        # Written at the end of one night's dreams and checked early in another's:
+        # at a full 7 days the seventh night is a few minutes short, every week.
+        stale_threshold_days = 6.5
 
         try:
             if not force:
@@ -1379,7 +1384,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     # Generic split if there are no post IDs (e.g. Discord logs)
                     lines = content.strip().split('\n')
                     snippets.append("\n".join(lines[-20:]))
-            except Exception: pass
+            except Exception as _lost:
+                swallowed(_lost)
         
         if not snippets:
             return
@@ -1641,7 +1647,8 @@ TODAY'S CONVERSATIONS:
                     })
                     
                     stats['categories'][subdir] = stats['categories'].get(subdir, 0) + 1
-                except Exception:
+                except Exception as _lost:
+                    swallowed(_lost)
                     continue
         
         stats['total'] = len(all_dreams)

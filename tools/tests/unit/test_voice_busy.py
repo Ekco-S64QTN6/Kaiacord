@@ -59,6 +59,27 @@ def test_the_rag_sweep_waits_and_keeps_its_trigger(records_playing, monkeypatch,
     assert trigger.exists() and not called
 
 
+def test_an_hourly_sweep_due_during_a_set_runs_after_it(monkeypatch, tmp_path):
+    """The hour's count was cleared when the sweep fell due, before the music was
+    looked at: a set playing at that tick cost the hour's sweep."""
+    from utils.core import rag_utils
+    from utils.infrastructure.system import maintenance_tasks as mt
+    playing, swept = ["records"], []
+    monkeypatch.setattr(rag_utils, "reindex_trigger_path", lambda: tmp_path / ".trigger_reindex")
+    monkeypatch.setattr(voice_busy, "playing", lambda: playing[0])
+    monkeypatch.setattr(mt, "_rag_tick_count", 11)
+    monkeypatch.setattr(mt, "_sweep_owed", False, raising=False)
+    monkeypatch.setattr(mt, "ctx", types.SimpleNamespace(rag=types.SimpleNamespace(
+        _initialized=True, refresh_knowledge_base=lambda: swept.append(1) or True, persist_needed=False)))
+    asyncio.run(mt.rag_maintenance_task.coro())
+    assert not swept
+    playing[0] = ""
+    asyncio.run(mt.rag_maintenance_task.coro())
+    assert swept == [1], "the first tick after the music"
+    asyncio.run(mt.rag_maintenance_task.coro())
+    assert swept == [1], "and once"
+
+
 def test_every_deferring_task_asks_first():
     import inspect
     from utils.core import background_tasks as bt
@@ -86,8 +107,14 @@ def test_the_nightly_sweep_pauses_for_records_but_not_a_tuned_channel(records_pl
 
 def test_no_new_shortwave_listen_starts_during_records(records_playing, monkeypatch):
     from utils.radio import watch, priyom
-    monkeypatch.setattr(priyom, "upcoming", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked")))
+    asked = []
+    monkeypatch.setattr(priyom, "upcoming", lambda *a, **k: asked.append(1) or [])
+    monkeypatch.setattr(watch, "due_jobs", lambda *a, **k: [])
     asyncio.run(watch.tick())                              # returns before reading the schedule
+    assert not asked
+    records_playing._closing = True                        # and reads it once the set is over
+    asyncio.run(watch.tick())
+    assert asked
 
 
 def test_a_profile_is_rewritten_when_it_is_old_and_there_is_enough_new_talk(tmp_path):

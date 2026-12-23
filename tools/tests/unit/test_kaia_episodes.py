@@ -193,18 +193,35 @@ def test_a_long_day_is_read_in_parts_and_its_start_is_not_lost(tmp_path, monkeyp
 
     async def ask(_ctx, prompt):
         asked.append(prompt)
-        if len(asked) == 2:
-            raise ValueError("one part fails by itself")
+        if prompt == asked[min(1, len(asked) - 1)] and len(asked) > 1:
+            raise ValueError("one part fails by itself, twice")
         return [{"theme": "the cabin roof", "text": "Starkind told me they finished the cabin roof.",
                  "quote": "i finally finished the cabin roof today", "names": ["Starkind"]}] if "cabin roof" in prompt else []
     monkeypatch.setattr(ep, "_ask", ask)
     monkeypatch.setattr(ep, "keep", lambda uid, name, episode, at: kept.append((name, at)) or "id")
     assert asyncio.run(ep.nightly(None, now=now)) == 1
     assert kept == [("Starkind", now - 9000)]
-    assert len(asked) == 3 and all(sum(f"line number {n} of" in p for p in asked) == 1 for n in range(1, 158))
+    assert len(asked) == 4 and len(set(asked)) == 3, "the part that failed is asked once more"
+    assert all(sum(f"line number {n} of" in p for p in set(asked)) == 1 for n in range(1, 158))
     assert ep.parts([]) == [] and ep.parts(list(range(60))) == [list(range(60))]
     assert [len(p) for p in ep.parts(list(range(61)))] == [31, 30]
     assert ep.parts(list(range(500)))[0][0] == 260                  # the latest four runs
+
+
+def test_a_draft_that_was_cut_off_is_asked_for_again(logs, monkeypatch):
+    """"prediction aborted, token repeat limit reached": one unlucky draw, and that
+    person's whole day was gone, because no later night looks at it."""
+    asked = []
+
+    async def ask(_ctx, prompt):
+        asked.append(prompt)
+        if len(asked) == 1:
+            raise RuntimeError("prediction aborted, token repeat limit reached")
+        return [GOOD]
+
+    monkeypatch.setattr(ep, "_ask", ask)
+    monkeypatch.setattr(ep, "_known_names", lambda: {"starkind"})
+    assert asyncio.run(ep.nightly(None, now=NOW)) == 1 and len(asked) == 2
 
 
 @pytest.mark.parametrize("claim", [

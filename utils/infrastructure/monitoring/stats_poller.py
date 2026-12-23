@@ -5,6 +5,9 @@ import os
 import json
 from collections import deque
 
+FILE_STATS_EVERY_S = 60
+
+
 class RealTimeStatsPoller:
     def __init__(self, update_interval=1.5):
         self.update_interval = update_interval
@@ -73,15 +76,6 @@ class RealTimeStatsPoller:
                     pass
             time.sleep(self.update_interval)
                 
-    def _init_nvml(self):
-        """Initialize NVML once."""
-        try:
-            import pynvml
-            pynvml.nvmlInit()
-            self.nvml_initialized = True
-        except Exception:
-            self.nvml_initialized = False
-
     def _update_all_stats(self):
         """Update all statistics"""
         new_stats = {}
@@ -97,49 +91,20 @@ class RealTimeStatsPoller:
             except Exception:
                 pass
         
-        # 2. GPU utilization (Using pynvml for efficiency)
-        if not hasattr(self, 'nvml_initialized'):
-            self._init_nvml()
+        # 2. GPU: no NVML binding is a dependency here, so the driver's own tool
+        try:
+            import subprocess
+            result = subprocess.run(
+                ['nvidia-smi', '--query-gpu=utilization.gpu,memory.used,memory.total',
+                 '--format=csv,noheader,nounits'],
+                capture_output=True, text=True, timeout=2.0)
+            util, used, total = (float(x) for x in result.stdout.splitlines()[0].split(','))
+            new_stats['gpu_util'] = util
+            new_stats['gpu_memory'] = f"{int(used)}/{int(total)} MB"
+        except Exception:                        # no card, no driver, or it is busy
+            new_stats['gpu_util'] = 0.0
+            new_stats['gpu_memory'] = "N/A"
 
-        if self.nvml_initialized:
-            try:
-                import pynvml
-                handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-                util = pynvml.nvmlDeviceGetUtilizationRates(handle)
-                mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
-                
-                new_stats['gpu_util'] = float(util.gpu)
-                new_stats['gpu_memory'] = f"{int(mem.used / 1024 / 1024)}/{int(mem.total / 1024 / 1024)} MB"
-            except Exception:
-                # Fallback or transient error
-                new_stats['gpu_util'] = 0.0
-                new_stats['gpu_memory'] = "N/A"
-        else:
-            # pynvml unavailable — fall back to nvidia-smi subprocess
-            try:
-                import subprocess
-                result = subprocess.run(
-                    ['nvidia-smi', '--query-gpu=utilization.gpu,memory.used,memory.total',
-                     '--format=csv,noheader,nounits'],
-                    capture_output=True, text=True, timeout=2.0
-                )
-                if result.returncode == 0:
-                    parts = result.stdout.strip().split(',')
-                    if len(parts) >= 3:
-                        new_stats['gpu_util'] = float(parts[0].strip())
-                        mem_used = int(parts[1].strip())
-                        mem_total = int(parts[2].strip())
-                        new_stats['gpu_memory'] = f"{mem_used}/{mem_total} MB"
-                    else:
-                        new_stats['gpu_util'] = 0.0
-                        new_stats['gpu_memory'] = "N/A"
-                else:
-                    new_stats['gpu_util'] = 0.0
-                    new_stats['gpu_memory'] = "N/A"
-            except Exception:
-                new_stats['gpu_util'] = 0.0
-                new_stats['gpu_memory'] = "N/A"
-        
         # 3. Ollama Status
         try:
             import urllib.request
@@ -155,13 +120,10 @@ class RealTimeStatsPoller:
                     running_models = data.get('models', [])
                     new_stats['ollama_status'] = "🟢 ONLINE"
                     
-                    # Target models for filtering
-                    # gemma2:2b is gone: classification is regex, so no
-                    # classifier model is loaded and it should not be listed.
-                    target_models = [
-                        config.chat_model,          # gemma3:12b
-                        config.embedding_model,     # nomic-embed-text-cpu
-                    ]
+                    # Only one of the two chat models fits on the card, and the
+                    # one that writes her replies is the one usually on it.
+                    speaking = list(dict.fromkeys((config.replies_model, config.chat_model)))
+                    target_models = [*speaking, config.embedding_model]
                     
                     model_list = []
                     seen_names = set()
@@ -194,11 +156,8 @@ class RealTimeStatsPoller:
 
                     # Determine active model status
                     # PRIORITY 1: Check api/ps for the actual configured chat model
-                    active_chat_name = None
-                    for m in running_models:
-                        if config.chat_model in m.get('name', ''):
-                            active_chat_name = config.chat_model
-                            break
+                    active_chat_name = next(
+                        (want for want in speaking for m in running_models if want in m.get('name', '')), None)
                     
                     if active_chat_name:
                         new_stats['active_model'] = active_chat_name
@@ -233,7 +192,7 @@ class RealTimeStatsPoller:
             except Exception as e:
                 try:
                     from utils.infrastructure.logging.kaia_logger import log_debug
-                    log_debug(f"Ollama check inner exception: {e}", exc_info=True)
+                    log_debug(f"Ollama check failed: {type(e).__name__}: {e}")
                 except Exception:
                     pass
                 new_stats['ollama_status'] = "🔴 OFFLINE"
@@ -242,16 +201,17 @@ class RealTimeStatsPoller:
         except Exception as e:
             try:
                 from utils.infrastructure.logging.kaia_logger import log_debug
-                log_debug(f"Ollama check outer exception: {e}", exc_info=True)
+                log_debug(f"Ollama check failed: {type(e).__name__}: {e}")
             except Exception:
                 pass
             new_stats['ollama_status'] = "🔴 OFFLINE"
             new_stats['active_model'] = "None"
             new_stats['ollama_models'] = []
 
-        # 4. Custom Kaia File Stats (Throttled to every 5s)
+        # 4. File stats: a walk of the corpus and a parse of the manifest, in the
+        # bot's own process, for numbers that change by the hour.
         current_time = time.time()
-        if current_time - getattr(self, 'last_file_stats_update', 0) > 5:
+        if current_time - getattr(self, 'last_file_stats_update', 0) > FILE_STATS_EVERY_S:
             # KB/RAG Size
             try:
                 kb_path = "knowledge_base"

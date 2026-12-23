@@ -2,7 +2,14 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from utils.core.kaia_dream import DreamEngine
+
+
+@pytest.fixture
+def engine():
+    return DreamEngine.__new__(DreamEngine)
 
 
 def test_everyone_she_talked_with_is_in_the_evening(tmp_path, monkeypatch):
@@ -72,3 +79,43 @@ def test_any_part_of_a_short_file_can_be_dreamed_on(tmp_path):
     brief = tmp_path / "brief.md"
     brief.write_text("---\ntitle: short\n---\n\nall of it.\nevery line.\n", encoding="utf-8")
     assert engine._extract_snippet(brief) == "all of it. every line."
+
+
+def test_a_note_from_chat_is_not_lost_under_a_dream_being_added(engine, tmp_path):
+    """Chat and the night both append to the file: a dream that read it before a
+    note was added wrote it back without the note."""
+    import threading
+    from utils.core.atomic_write import append_lock
+    engine.continuity_file = tmp_path / "kaia_continuity.md"
+    engine.continuity_file.write_text("what was there")
+    with append_lock(engine.continuity_file):
+        night = threading.Thread(target=engine._update_continuity_sync, args=("i read it twice.", "Neuromancer"))
+        night.start()
+        night.join(timeout=0.3)
+        assert engine.continuity_file.read_text() == "what was there", "it waits its turn"
+        with open(engine.continuity_file, "a") as f:
+            f.write("\n\na note from chat")
+    night.join(timeout=5)
+    kept = engine.continuity_file.read_text()
+    assert "a note from chat" in kept and "i read it twice." in kept
+
+
+@pytest.mark.parametrize("days, rebuilt", [(6.99, True), (6.0, False)])
+def test_the_self_model_is_rebuilt_on_the_seventh_night(engine, tmp_path, monkeypatch, days, rebuilt):
+    """Written at the end of one night's dreams, it was minutes short of seven days
+    a week later, and waited for the eighth night."""
+    import os
+    import time
+    from utils.core import self_model
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "memory" / "kaia_self_model.md"
+    path.parent.mkdir()
+    path.write_text("i listen.")
+    then = time.time() - days * 86400
+    os.utime(path, (then, then))
+    asked = []
+    engine.kb_dir = engine.dreams_kb_dir = tmp_path
+    for name in ("gather_logs", "gather_dreams", "gather_stream"):
+        monkeypatch.setattr(self_model, name, lambda *a: asked.append(1) or "")
+    asyncio.run(engine._maybe_regenerate_self_model("persona"))
+    assert bool(asked) is rebuilt

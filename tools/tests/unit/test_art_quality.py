@@ -39,6 +39,7 @@ def test_the_probe_budget_survives_a_strict_gate():
         f"back to a bad render")
 
 
+@pytest.mark.swallows
 def test_a_failed_probe_is_treated_as_unusable():
     """It used to return {occupancy: 1.0, contrast: 1.0} on exception, which
     is backwards — a probe that threw then outscored every real candidate and

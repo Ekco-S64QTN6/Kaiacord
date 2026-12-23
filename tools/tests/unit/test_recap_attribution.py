@@ -75,6 +75,57 @@ def test_the_recap_path_carries_the_speaker_forward(monkeypatch, query, method):
     assert all("superseded" not in s for s in rag.get_recent_highlights(hours=1))
 
 
+# ── What a recap is of ────────────────────────────────────────────────
+
+@pytest.mark.parametrize("asked, topic", [
+    ("can i get a recap of the past 72 hours", []),
+    ("Can I get a recap of the previous 24 hours kaia", []),
+    ("Kaia, verbose status update and 24 hour recap", []),
+    ("can you give me a recap of the past week of #general chatter kaia", []),
+    ("what happened today?", []),
+    ("recap what we said about radio this week", ["radio"]),
+    ("what did starkind say yesterday", ["starkind"]),
+])
+def test_the_words_of_asking_for_a_recap_are_not_its_topic(asked, topic):
+    from utils.core.kaia_rag_query import recap_topic
+    assert recap_topic(asked) == topic
+
+
+def _recap_rag(monkeypatch, texts):
+    """`texts` an hour apart, the last of them the newest."""
+    from types import SimpleNamespace
+    from llama_index.core.schema import TextNode
+    from utils.core.kaia_rag_query import RAGQueryMixin
+    import time
+    now = 1_800_000_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    docs = {str(i): TextNode(id_=str(i), text=t, metadata={"file_path": STARKIND_LOG,
+                                                           "timestamp": now - 60 - 3600 * (len(texts) - 1 - i)})
+            for i, t in enumerate(texts)}
+    rag = RAGQueryMixin()
+    rag.indices = {"logs": SimpleNamespace(storage_context=SimpleNamespace(docstore=SimpleNamespace(docs=docs)))}
+    rag.indexed_files = {}
+    return rag
+
+
+def test_a_recap_of_everything_is_the_window_not_the_lines_holding_get_and_past(monkeypatch):
+    """Of eight conversations in a day, the recap was handed the one with "get"
+    and "hours" in it, and she reported a quiet day."""
+    texts = [f"conversation number {i} about something" for i in range(23)] + ["get past the hours, it was late"]
+    rag = _recap_rag(monkeypatch, texts)
+    got = [r["content"] for r in rag.search_recent_events("can i get a recap of the past 24 hours", hours=24, limit=10)]
+    assert len(got) == 10 == len(set(got))
+    assert got[0] == texts[-1] and got[-1] == texts[0], "newest first, and as far back as was asked"
+    few = _recap_rag(monkeypatch, texts[:4])
+    assert len(few.search_recent_events("recap the last 24 hours", hours=24, limit=10)) == 4
+
+
+def test_a_recap_about_something_finds_it_as_a_word(monkeypatch):
+    rag = _recap_rag(monkeypatch, ["a new radio arrived", "the restart went fine", "some art was posted"])
+    [hit] = rag.search_recent_events("recap what was said about art today", hours=24, limit=10)
+    assert "art was posted" in hit["content"] and hit["metadata"]["retrieval_method"] == "search"
+
+
 # ── Date provenance ───────────────────────────────────────────────────
 
 @pytest.mark.parametrize("path,expected", [
@@ -202,3 +253,24 @@ def test_aethelgard_lore_is_labelled_as_the_servers_game():
     out = ContextOptimizer().optimize_context(
         "general", "persona", [node], [], None, "that token motoko carries, what is it?")["rag"]
     assert "RPG game played on this Discord server" in out
+
+
+@pytest.mark.parametrize("strategy, moved", [("DREAM_RECALL", 0.5), ("PRECISE_RECALL", -0.1)])
+def test_the_documents_her_dreams_became_count_as_dreams(strategy, moved):
+    """The consolidated reflections are typed `kaia_reflection`: asked what she
+    dreamed, only the raw nightly files were lifted, and these were pushed down."""
+    from llama_index.core.schema import NodeWithScore, TextNode
+    from utils.core.kaia_rag_query import RAGQueryMixin
+
+    def score(kind, strategy):
+        rag = RAGQueryMixin()
+        rag.indices, rag.indexed_files = {}, {}
+        node = NodeWithScore(node=TextNode(text="a passage", metadata={
+            "file_path": f"/kb/{kind}.md", "source_type": kind}), score=1.0)
+        routing = {"strategy": strategy, "is_casual": False, "is_dream_query": False,
+                   "is_social_identity": False, "is_entity_query": False, "is_news_query": False}
+        [found] = rag._score_and_filter_nodes([node], "a question", set(), routing, 10, False, False)
+        return found["score"]
+
+    for kind in ("dream", "kaia_reflection"):
+        assert score(kind, strategy) - score(kind, None) == pytest.approx(moved)

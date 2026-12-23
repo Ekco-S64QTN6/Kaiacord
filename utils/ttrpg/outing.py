@@ -15,6 +15,7 @@ import time
 from typing import Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_error, log_info, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 OUTING_DIR = telemetry_path(os.path.join("memory", "ttrpg", "outings"))
@@ -274,12 +275,14 @@ def _take_open_outings_sync(through_day: str) -> int:
                 continue
             try:
                 sheet = load_sheet_sync(uid) or {}
-            except Exception:
+            except Exception as _lost:
+                swallowed(_lost)
                 sheet = {}
             try:
                 from utils.ttrpg.progression import get_max_hunts
                 hunts = [int(sheet.get("hunts_today", 0)), int(get_max_hunts(sheet))]
-            except Exception:
+            except Exception as _lost:
+                swallowed(_lost)
                 hunts = None
             tale = {
                 "uid": uid,
@@ -485,8 +488,8 @@ async def close(ctx, channel, uid: str, uname: str, sheet: dict, *, reason: str)
     try:
         from utils.ttrpg.progression import get_max_hunts
         hunts = [int(sheet.get("hunts_today", 0)), int(get_max_hunts(sheet))]
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
     tale = {"uid": str(uid), "uname": uname, "reason": reason, "ended": time.time(), "hunts": hunts,
             "channel_id": getattr(channel, "id", None),
             "sheet": {k: sheet.get(k) for k in _SHEET_KEYS if k in (sheet or {})}}

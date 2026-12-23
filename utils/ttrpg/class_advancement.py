@@ -12,6 +12,7 @@ Rogue       → Shadowblade  | Trickster
 Cleric      → High Priest  | Shaman
 """
 import secrets
+from utils.infrastructure.logging.swallowed import swallowed
 
 # ── Class Proc Table ──────────────────────────────────────────────────────────
 # Every class (base and advanced) has a proc that fires on hit.
@@ -442,8 +443,8 @@ def get_title(sheet: dict) -> str:
         try:
             if check(sheet):
                 return title
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
     # "the Wealthy" — awarded to the single richest player (on-hand + bank)
     if _is_wealthiest(sheet):

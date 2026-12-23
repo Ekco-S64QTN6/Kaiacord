@@ -152,3 +152,30 @@ async def test_news_scheduler_reports_partial_when_grounded_brief_fails_but_tech
     assert errors == ["Daily news brief not written: Traceback: brief failed"]
     assert any("daily brief unavailable" in line for line in warnings)
     assert any("Daily tech news aggregator completed successfully" in line for line in successes)
+
+
+@pytest.mark.parametrize("gap", ["", "\n"])
+def test_the_frontmatter_is_read_whether_or_not_a_blank_line_follows_it(tmp_path, gap):
+    """With one, the block was cut a dash short, did not parse, and was taken for
+    part of the page: a report filed under news/ was then read as the news."""
+    from utils.news.kaia_news import NewsManager
+    (tmp_path / "a_report.md").write_text(
+        "---\ntitle: 'A report'\nkeywords:\n- radio\ndocument_type: report\n---\n" + gap
+        + "# A report\n\n## Technology\n- the committee met twice in the spring\n")
+    manager = NewsManager(str(tmp_path))
+    manager.refresh()
+    assert not manager.news_cache
+
+
+def test_a_day_with_no_feeds_is_not_a_digest_filed(tmp_path, monkeypatch):
+    """It printed that it found nothing and exited 0, which the bot logged as the
+    day's digest being current."""
+    from tools.maintenance.scrape_tech_news import TechNewsScraper
+    scraper = TechNewsScraper()
+    scraper.output_dir = tmp_path
+    monkeypatch.setattr(scraper, "fetch_hacker_news", lambda: [])
+    monkeypatch.setattr(scraper, "fetch_rss_feeds", lambda: [])
+    assert scraper.run() is False and not list(tmp_path.iterdir())
+    monkeypatch.setattr(scraper, "fetch_rss_feeds", lambda: [{"title": "A kernel release"}])
+    monkeypatch.setattr(scraper, "generate_digest_markdown", lambda items: ("# digest\n", len(items)))
+    assert scraper.run() is True and list(tmp_path.iterdir())

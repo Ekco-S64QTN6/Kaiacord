@@ -1158,24 +1158,6 @@ class BtopDashboardV2:
                     'source': 'dashboard'
                 })
                 
-    def add_alert(self, message: str, level: str = "WARNING"):
-        """Add an alert (thread-safe)"""
-        symbol = '⛔' if level == 'ERROR' else ('⚠️' if level == 'WARNING' else '🔴')
-        
-        if self.logger:
-            try:
-                self.logger.log(message, level)
-            except Exception:
-                pass
-        else:
-            with self._lock:
-                self._internal_alerts.append({
-                    'timestamp': datetime.now().strftime("%H:%M:%S"),
-                    'level': level,
-                    'message': message,
-                    'symbol': symbol
-                })
-
 # ==================== STANDALONE RUNNER ====================
 
 def run_standalone():

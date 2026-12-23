@@ -136,11 +136,13 @@ def clean_dreams(keep, show, apply: bool) -> int:
             continue
         new = head + sep + E.repair_cut_ellipsis(reflection) if sep else E.repair_cut_ellipsis(raw)
         if new != raw:
-            n += 1
             show(doc.relative_to(ROOT), [(raw, new)])
             if apply:
                 keep(doc)
-                rewrite_if_unchanged(doc, raw, new)
+                if not rewrite_if_unchanged(doc, raw, new):
+                    print(f"left alone, it changed meanwhile: {doc.relative_to(ROOT)}", file=sys.stderr)
+                    continue
+            n += 1
     return n
 
 

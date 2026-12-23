@@ -7,7 +7,8 @@
 # resolved on top of it.
 #
 # Resolution order, highest priority first:
-#   1. Environment variables (DISCORD_TOKEN, OLLAMA_HOST, …)
+#   1. Environment variables (DISCORD_TOKEN, BLACKLISTED_CHANNELS, CHAT_MODEL,
+#      EMBEDDING_MODEL)
 #   2. config/kaia.yaml
 #   3. This file
 #
@@ -37,20 +38,15 @@ models:
   # IntentParser.fast_parse (utils/core/intent_classifier.py).
 
 # ============================================================================
-# Ollama Daemon
-# ============================================================================
-ollama:
-  # Where the Ollama daemon listens. Every generation and embedding call goes
-  # here; OLLAMA_HOST in the environment overrides it.
-  host: "http://localhost:11434"
-
-# ============================================================================
 # Performance Configuration
 # ============================================================================
 performance:
   # Thread count for CPU-bound operations (Prompt prefill, Intent classification)
   # Default matches Ryzen 5 9600X (12 threads)
   num_thread: 12
+
+  # The least of the budget kept for what is retrieved, while there is room (tokens)
+  min_rag_tokens: 1024
 
   # Maximum messages to keep in memory per channel
   max_memory_messages: 35
@@ -77,8 +73,6 @@ performance:
   
   # RAG Relevance Thresholds
   rag_thresholds:
-    persona: 0.50
-    user_identity: 0.50
     knowledge: 0.45
     casual_penalty: 0.10
     
@@ -89,7 +83,6 @@ performance:
   # RAG Scoring Weights (Magic Numbers Extracted)
   rag_scoring:
     base_score_multiplier: 80.0
-    path_boost: 0.5
     type_boosts:
       persona: 0.40
       user_profile: 0.20
@@ -125,11 +118,9 @@ performance:
   # Maximum character limit to scrape from a single URL to prevent context explosion
   url_max_content_length: 8000
 
-  # RAG Time-Based Boosts (Seconds)
+  # How often the list of people she knows is read again (seconds)
   rag_boosts:
-    daily_news: 172800  # 48 hours
-    dreams: 64800       # 18 hours
-    user_scan_interval: 300 # 5 minutes
+    user_scan_interval: 300
 
 # ============================================================================
 # RAG retrieval
@@ -183,14 +174,8 @@ timeouts:
   # (seconds); a task still running after it is cancelled and shutdown goes on.
   shutdown_task_cancel_seconds: 5.0
 
-  # Model pre-warm timeout (seconds)
-  prewarm_seconds: 30.0
-
   # RAG retrieval timeout (seconds)
   rag_retrieval_seconds: 30.0
-
-  # Typing indicator duration (seconds)
-  typing_indication_seconds: 2.0
 
   # Model load timeout (seconds) - for full context allocation
   model_load_seconds: 300.0
@@ -207,10 +192,6 @@ timeouts:
   # LLM request timeout (seconds)
   llm_request_seconds: 600.0
 
-  # Overall shutdown timeout (seconds) - how long to wait for async_shutdown to complete
-  # Must be long enough for RAG persistence (~30s) plus model unloading
-  shutdown_seconds: 120.0
-
   # URL fetch timeout (seconds) - max time to wait for a webpage to download
   url_fetch_seconds: 15.0
 
@@ -223,13 +204,6 @@ paths:
   
   # Persistence directory for indices and cache
   persist: "./memory/rag_storage"
-  
-  # Bot state file
-  bot_state: "./memory/bot_state.json"
-  
-  
-  # Dream thought cache file
-  dream_cache: "./memory/dream_cache.json"
 
 # ============================================================================
 # Startup Configuration
@@ -238,14 +212,8 @@ startup:
   # Enable news updates at startup (DISABLED for faster boot)
   news_update: false
   
-  # Timeout for news update (seconds)
-  news_timeout: 10
-  
   # Enable GPU memory cleanup at startup
   gpu_cleanup: true
-  
-  # Kill orphaned instances at startup
-  kill_orphans: true
 
 # ============================================================================
 # Discord Configuration
@@ -254,11 +222,9 @@ discord:
   # Blacklisted channels (comma-separated)
   blacklisted_channels: "general,announcements,rules"
   
-  # Command prefix
-  command_prefix: "!"
-  
-  # Enable message content intent
-  message_content_intent: true
+  # The only channels she answers in besides DMs, as a list of names. Empty means
+  # every channel that is not blacklisted. !rpg works in any of them.
+  whitelisted_channels: []
 
   # Ignored users (comma-separated names or IDs)
   ignored_users: ""
@@ -275,38 +241,6 @@ discord:
 
   # Channel name where Aethelgard trip tales, rescues and world events are posted.
   rpg_channel: "aethelgard"
-
-# ============================================================================
-# Logging Configuration
-# ============================================================================
-logging:
-  # Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
-  level: "INFO"
-  
-  # Enable structured logging (JSON format)
-  structured: false
-  
-  # Enable request ID tracking
-  request_ids: true
-  
-  # Log file path (empty for console only)
-  file_path: ""
-
-# ============================================================================
-# Dashboard Configuration
-# ============================================================================
-dashboard:
-  # Dashboard type (curses, ansi, none)
-  type: "curses"
-  
-  # Update interval (seconds)
-  update_interval: 1.5
-  
-  # Enable dashboard logging
-  enable_logging: true
-  
-  # Fallback to ANSI if curses fails
-  ansi_fallback: true
 
 # ############################################################################
 # SPEAKING UNPROMPTED
@@ -362,7 +296,8 @@ unprompted:
   # A manual !quip is not unprompted and neither needs nor spends any of it.
   # The limit is spread over the day: a post waits while today's count is ahead
   # of an even share of the posting window so far (the whole day when quiet
-  # hours are off), plus three.
+  # hours are off), plus three. The letter and the overnight log have hours of
+  # their own: they count toward the limit but are not held to an even share.
   max_per_day: 8
   min_interval_minutes: 90
   shared_gap_minutes: 10
@@ -563,17 +498,8 @@ features:
   # principles the persona file does not state. The largest single block of
   # per-turn budget — turn it off if RAG recall needs the room.
   constitution_injection: true
-  # Enable news system
-  news_enabled: true
-  
   # Enable auto news injection (DISABLED)
   news_auto_trigger: false
-  
-  # Enable hallucination detection
-  hallucination_detection: true
-  
-  # Enable boilerplate filtering
-  boilerplate_filtering: true
   
   # Enable Dream Mode (nightly associative memory recall)
   dream_mode_enabled: true
@@ -672,9 +598,7 @@ twitch:
 # Social Media Polling
 # ============================================================================
 social:
-  # Handles that bypass the per-thread reply limits. Read by
-  # kaia_social_responder and social_bluesky_polling; it had no entry here, so
-  # the only way to find the key was to grep the source.
+  # Handles that bypass the per-thread reply limits.
   admin_handles: []
   # How often to check for mentions (in minutes)
   poll_interval_minutes: 3
@@ -684,6 +608,12 @@ social:
 
   # Maximum number of posts in a generated thread (e.g. Bluesky/X)
   max_thread_posts: 5
+
+  # This long after her last quip the next one is tried even in a busy channel or
+  # after performance.max_consecutive_quips of them (hours). It still has to pass
+  # everything under unprompted:.
+  max_interval_hours: 2.0
+
 # ============================================================================
 # Dream Mode Configuration
 # ============================================================================
@@ -708,10 +638,8 @@ dream_mode:
   schedule_start_hour: 3  # 3 AM
   schedule_end_hour: 5    # 5 AM
   
-  # Cache limits
-  max_dreams_cached: 1000
+  # Sources dreamed on in one night
   dreams_per_scan: 10
-  user_quota: 0.4 # Percentage of dreams dedicated to user logs
   
   # Minimum age of files to "dream" about (days)
   dream_age_min_days: 2
@@ -742,12 +670,6 @@ dream_mode:
   # must appear in the day's messages, or it is dropped. DMs are never read.
   episodes: true
   
-  # Mix ratio for trigger responses
-  mix_ratio:
-    recent: 0.25
-    dreams: 0.50
-    reflection: 0.25
-
   # Evening reflection pass — lightweight journal entry at 10-11pm
   evening_reflection_enabled: true
   evening_reflection_start_hour: 22
@@ -836,6 +758,10 @@ music:
   # does not fit or lock, and starts at 32 when the two keys fight. Where the
   # beats lock nowhere, the transition is an echo-out on the bar instead.
   records_mix_beats: 64
+  # The share of a blend's bars whose beats must be measured to lock before the
+  # two records may play together (0.5-0.95). Higher refuses more blends: at 0.7
+  # about one pair in seven that passes at 0.6 is mixed with an echo-out instead.
+  records_lock_agree: 0.6
   # Render ahead of Discord's voice callback to absorb brief CPU/GIL stalls.
   # Frames are 20 ms each; 15 frames buffer about 300 ms (clamped to 3–50).
   records_audio_buffer_frames: 15

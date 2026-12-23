@@ -94,11 +94,11 @@ def test_last_interaction_time_is_persisted():
         "last_interaction_time is not restored from the saved state"
 
 
-def test_engagement_actually_decays_over_idle_time():
+def test_engagement_actually_decays_over_idle_time(tmp_path):
     """End to end on the real object, not a mock."""
     from utils.infrastructure.system.bot_state import BotState
 
-    state = BotState.__new__(BotState)
+    state = BotState(state_file=str(tmp_path / "bot_state.json"))
     state.kaia_engagement = 0.9
     state.kaia_coherence = 0.85
     state.last_interaction_time = time.time() - 48 * 3600

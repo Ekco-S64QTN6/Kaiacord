@@ -36,7 +36,10 @@ def _rows(file):
 def test_a_post_she_makes_is_recorded_with_its_messages_and_kind(ledger):
     from utils.core import unprompted
     channel = Channel()
-    ctx = SimpleNamespace(bot_state=None)
+    kept = []
+    ctx = SimpleNamespace(bot_state=SimpleNamespace(
+        unprompted_recent=[], save=lambda: None,
+        append_channel_turns=lambda cid, turns, maxlen=None: kept.extend(turns) or True))
     spoken = asyncio.run(unprompted.speak(ctx, channel, "quip", posts=["one", "two"], manual=True,
                                           brief="reading a book called Neuromancer", cross_post=False))
     assert spoken.posted
@@ -44,6 +47,7 @@ def test_a_post_she_makes_is_recorded_with_its_messages_and_kind(ledger):
     assert row["type"] == "post" and row["source"] == "quip" and row["about"] == "book"
     assert row["ids"] == [str(1000 + i) for i in range(1, len(channel.sent) + 1)]
     assert row["channel"] == "42"
+    assert [t["content"] for t in kept] == ["one\n\ntwo"] and kept[0]["unprompted"]
 
 
 def test_a_reply_to_any_of_its_messages_answers_it_once(ledger):

@@ -205,14 +205,12 @@ async def test_a_chat_model_not_yet_loaded_is_not_announced_in_the_channel():
     """With replies on their own model, the chat model is unloaded between
     nearly every post, and "just a second, waking up my brain..." went out
     ahead of each quip, including the ones then held or skipped."""
-    from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
     channel = AsyncMock()
     channel.name = "kaia-opolis"
     bot = AsyncMock()
     bot.get_channel.return_value = channel
     with patch('utils.infrastructure.system.yaml_config.config') as cfg, \
          patch('utils.infrastructure.system.bot_state.bot_state') as state, \
-         patch.object(ModelContextMonitor, "get_current_model", return_value="kaia-lora"), \
          patch('utils.social.kaia_social_responder.get_random_dream_reflection', new_callable=AsyncMock, return_value=[]), \
          patch('utils.social.kaia_social_responder.get_random_memories', new_callable=AsyncMock, return_value=[]), \
          patch("utils.infrastructure.system.external_mention.process_external_mention",
@@ -283,3 +281,33 @@ def test_what_quips_were_about_outlasts_a_restart(tmp_path):
     older = BotState(state_file=str(path))
     older.close()
     assert list(older.quip_seeds) == [] and len(older.quip_history) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("posted", [True, None])
+async def test_a_quip_that_came_to_nothing_is_said_so(monkeypatch, posted):
+    """`!quip` answered "okay, writing a post." and then nothing, and the ten
+    minutes until the next one were spent."""
+    from types import SimpleNamespace
+    from utils.commands import social_handler
+    from utils.social import kaia_social_responder
+
+    async def quip(*a, **k):
+        return posted
+
+    said = []
+
+    async def send(embed=None, **k):
+        said.append(embed.description)
+
+    monkeypatch.setattr(kaia_social_responder, "generate_quip", quip)
+    state = SimpleNamespace(last_manual_quip_time=5.0, reset_quips=lambda: None)
+    ctx = SimpleNamespace(bot_state=state, bot=SimpleNamespace(on_message=None),
+                          config=SimpleNamespace(is_owner=lambda *a: False))
+    msg = SimpleNamespace(channel=SimpleNamespace(send=send),
+                          author=SimpleNamespace(name="p", display_name="P", id=1))
+    await social_handler.handle_quip_command(ctx, msg)
+    if posted:
+        assert len(said) == 1 and state.last_manual_quip_time > 5.0
+    else:
+        assert len(said) == 2 and "try me again" in said[1] and state.last_manual_quip_time == 5.0

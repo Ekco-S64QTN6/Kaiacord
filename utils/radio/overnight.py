@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
+from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
 from utils.radio.fetch import read_cache, write_cache
 
 STATE = "overnight_state"
@@ -247,7 +247,7 @@ async def post(ctx, channel, manual: bool = False) -> Optional[str]:
     if not manual:
         ok, why = unprompted.gate(getattr(ctx, "bot_state", None), "overnight", waiting_ok=True)
         if not ok:
-            log_debug(f"[overnight] held: {why}")
+            log_info(f"[overnight] held: {why}")
             return None
     state = read_cache(STATE) or {}
     notes = list(state.get("notes") or [])
@@ -260,6 +260,7 @@ async def post(ctx, channel, manual: bool = False) -> Optional[str]:
         write_cache(STATE, {"last_posted": time.time(), "facts": [f.text for f in facts],
                             "notes": (notes + [note] * bool(note))[-KEEP_NOTES:]})
         return text
+    log_warning(f"[overnight] written but not posted: {spoken.reason}")
     return None
 
 

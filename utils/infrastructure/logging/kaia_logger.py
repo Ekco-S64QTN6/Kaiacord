@@ -6,7 +6,22 @@ owns the file, the level filtering, compaction and the dashboard feed. Every
 module logs through these rather than holding the logger itself.
 """
 
+import sys
+
 from utils.infrastructure.logging.unified_logging import logger as global_logger
+
+
+def _with_cause(message):
+    """`message`, or the name of the exception being handled where it ends on nothing.
+
+    A timeout and a cancelled read have no text of their own, so "failed: {e}"
+    is written as "failed: " and says no more than that something did."""
+    text = str(message)
+    if text.rstrip().endswith(":"):
+        exc = sys.exc_info()[1]
+        if exc is not None and not str(exc).strip() and type(exc).__name__ not in text:
+            return f"{text.rstrip()} {type(exc).__name__}"
+    return message
 
 
 def log_success(message):
@@ -22,15 +37,15 @@ def log_action(message):
 
 
 def log_critical(message):
-    global_logger.log(message, "CRITICAL")
+    global_logger.log(_with_cause(message), "CRITICAL")
 
 
 def log_warning(message):
-    global_logger.log(message, "WARNING")
+    global_logger.log(_with_cause(message), "WARNING")
 
 
 def log_error(message):
-    global_logger.log(message, "ERROR")
+    global_logger.log(_with_cause(message), "ERROR")
 
 
 def log_info(message):
@@ -38,7 +53,7 @@ def log_info(message):
 
 
 def log_debug(message):
-    global_logger.log(message, "DEBUG")
+    global_logger.log(_with_cause(message), "DEBUG")
 
 
 def log_separator():

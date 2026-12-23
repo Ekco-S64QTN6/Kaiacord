@@ -5,6 +5,7 @@ import json
 import os
 from datetime import datetime
 from collections import defaultdict, deque
+from utils.infrastructure.logging.swallowed import swallowed
 
 class StatsTracker:
     def __init__(self):
@@ -126,8 +127,8 @@ class StatsTracker:
             try:
                 from utils.infrastructure.gpu.gpu_manager import gpu_queue_depth
                 stats_copy['queue_size'] = gpu_queue_depth()
-            except Exception:
-                pass
+            except Exception as _lost:
+                swallowed(_lost)
 
             # Calculate uptime
             stats_copy['uptime_minutes'] = (time.time() - stats_copy['uptime_start']) / 60

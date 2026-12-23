@@ -473,10 +473,7 @@ _TECH_WORDS = re.compile(
 class PersonalizationEngine:
     """Learn user preferences and adapt responses."""
     _DEFAULT_TRAITS = {
-        'conciseness': 0.5,
         'technicality': 0.5,
-        'formality': 0.5,
-        'humor': 0.5
     }
 
     def __init__(self, max_profiles=500):
@@ -490,7 +487,7 @@ class PersonalizationEngine:
         with self._profiles_lock:
             if uid in self.user_profiles:
                 self.user_profiles.move_to_end(uid)  # Touch for LRU
-                return self.user_profiles[uid].copy()
+                return {**self._DEFAULT_TRAITS, **self.user_profiles[uid]}
         return self._DEFAULT_TRAITS.copy()
 
     def adapt_prompt(self, system_prompt, traits):
@@ -502,7 +499,7 @@ class PersonalizationEngine:
             hints.append("Technical depth is welcome. Be precise.")
         # No length hint here: how long a reply should be is read from the turn in
         # one place (utils/core/turn_shape.py), and a second voice on it came back
-        # as drift. `conciseness` is still learned but nothing reads it.
+        # as drift.
         if hints:
             system_prompt += "\n\n[USER PREFERENCE: " + " ".join(hints) + "]"
         return system_prompt
@@ -518,19 +515,8 @@ class PersonalizationEngine:
         from utils.core.sanitizer import user_authored_text
         query = user_authored_text(query)
 
-        # Simple heuristics for learning
-        # Conciseness: if user gets long responses and doesn't complain, maybe they like them?
-        # Or if they ask short questions, they might want short answers.
-        query_len = len(query.split())
-        
-        # EMA update
-        # 0.5 is the "balanced" sweet spot. < 0.3 is yapping. > 0.7 is terse.
-        target_conciseness = 0.6 if query_len < 4 else 0.4
         traits_changed = False
-        if abs(traits['conciseness'] - (0.9 * traits['conciseness'] + 0.1 * target_conciseness)) > 0.01:
-            traits['conciseness'] = 0.9 * traits['conciseness'] + 0.1 * target_conciseness
-            traits_changed = True
-        
+
         # Technicality: technical words in the query. Whole words — as
         # substrings "how" hit "show" and "somehow", "logs" hit "blogs" and
         # "error" hit "terror", and the profile drifted technical on small talk.
@@ -545,7 +531,7 @@ class PersonalizationEngine:
                 self.user_profiles[canonical_id] = traits
                 self.user_profiles.move_to_end(canonical_id)  # LRU touch
                 self.dirty_profiles.add(canonical_id)
-                log_debug(f"Updated profile for {canonical_id}: C={traits['conciseness']:.2f}, T={traits['technicality']:.2f}")
+                log_debug(f"Updated profile for {canonical_id}: T={traits['technicality']:.2f}")
 
                 # LRU eviction: pop oldest entries when over capacity
                 while len(self.user_profiles) > self.max_profiles:

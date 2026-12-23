@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Optional
 
 from utils.core.atomic_write import append_atomic
-from utils.infrastructure.logging.kaia_logger import log_debug, log_info
+from utils.infrastructure.logging.kaia_logger import log_info, log_warning
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 FLAGS = telemetry_path(os.path.join("memory", "review_flags.jsonl"))
@@ -107,6 +107,7 @@ async def notify(bot, row: dict) -> bool:
         from utils.commands.embed_style import add_field, box, clean, clean_block
         channel = discord.utils.get(bot.get_all_channels(), name=CHANNEL)
         if not channel:
+            log_warning(f"[review flags] {row['id']} recorded but not posted: no #{CHANNEL}")
             return False
         e = box("🚩  Kaia flagged this for review", clean_block(row["claim"], 1000), 0xE67E22,
                 footer=f"flag {row['id']} · memory/review_flags.jsonl")
@@ -116,5 +117,5 @@ async def notify(bot, row: dict) -> bool:
         await channel.send(embed=e)
         return True
     except Exception as e:
-        log_debug(f"[review flags] not posted: {e}")
+        log_warning(f"[review flags] {row.get('id')} recorded but not posted: {e}")
         return False

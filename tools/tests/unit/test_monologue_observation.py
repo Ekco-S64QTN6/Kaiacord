@@ -369,6 +369,8 @@ def _manager(config_values, sent):
                                   unprompted_last_sent=0.0, channel_memory={},
                                   is_generating=False, boot_complete=True)
     state.save = lambda: None
+    state.append_channel_turns = lambda cid, turns, maxlen=None: \
+        state.channel_memory.setdefault(cid, []).extend(turns) or True
     manager.ctx = types.SimpleNamespace(bot=MagicMock(), bot_state=state)
     manager.proactive_engine = MagicMock()
     manager.proactive_engine.has_recent_duplicate_opener.return_value = False

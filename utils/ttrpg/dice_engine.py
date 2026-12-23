@@ -51,36 +51,3 @@ def roll(notation: str) -> Tuple[int, str]:
     
     breakdown += f" → **{total}**"
     return total, breakdown
-
-
-def stat_check(stat_value: int, dc: int, advantage: bool = False,
-               disadvantage: bool = False) -> Tuple[bool, int, str]:
-    """
-    Roll a d20 stat check against DC.
-    Returns (success, total, breakdown). If both advantage and disadvantage are
-    true, they cancel to a normal single roll (the standard 5e rule).
-    """
-    mod = STAT_MODIFIER(stat_value)
-    
-    if advantage and not disadvantage:
-        r1 = secrets.randbelow(20) + 1
-        r2 = secrets.randbelow(20) + 1
-        raw = max(r1, r2)
-        breakdown = f"d20 (adv) [{r1},{r2}] → {raw}"
-    elif disadvantage and not advantage:
-        r1 = secrets.randbelow(20) + 1
-        r2 = secrets.randbelow(20) + 1
-        raw = min(r1, r2)
-        breakdown = f"d20 (dis) [{r1},{r2}] → {raw}"
-    else:
-        raw = secrets.randbelow(20) + 1
-        breakdown = f"d20 → {raw}"
-    
-    total = raw + mod
-    mod_str = f"{'+' if mod >= 0 else ''}{mod}"
-    breakdown += f" {mod_str} = **{total}** vs DC {dc}"
-    
-    success = total >= dc
-    return success, total, breakdown
-
-

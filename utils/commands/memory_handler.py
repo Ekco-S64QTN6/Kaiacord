@@ -4,6 +4,7 @@ import json
 import asyncio
 import discord
 from utils.infrastructure.logging.kaia_logger import log_action
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.commands.embed_style import clean, notice
 
 async def handle_memory_command(msg, sanitized_content, run_rag, rag):
@@ -38,8 +39,8 @@ def _load_beliefs_sync() -> list:
                 data = json.load(f)
                 if isinstance(data, list):
                     return data
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
     return []
 
 def _load_anchors_sync() -> list:
@@ -50,8 +51,8 @@ def _load_anchors_sync() -> list:
                 data = json.load(f)
                 if isinstance(data, list):
                     return data
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
     return []
 
 async def handle_memory_cmd(ctx, msg, send_kaia_response):

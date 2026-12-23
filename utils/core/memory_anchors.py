@@ -24,6 +24,7 @@ from typing import Optional, List, Dict
 from utils.core import private_turn
 from utils.core.atomic_write import write_atomic
 from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 
 ANCHORS_PATH = os.path.join("memory", "anchors.json")
 MAX_ANCHORS = 100
@@ -251,7 +252,8 @@ def _named(text: str):
     try:
         from utils.core.relationship_manager import named_user
         return named_user(text)
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return None
 
 
@@ -372,8 +374,8 @@ def format_anchor_injection(anchor: Dict) -> str:
             try:
                 from utils.core.kaia_day import when
                 time_ref = when(created)
-            except Exception:
-                pass
+            except Exception as _lost:
+                swallowed(_lost)
         return (
             f"[something that happened {time_ref}: \"{text.rstrip('.')}\". if it connects to what "
             f"they're saying now, you can bring it up. don't force it.]"

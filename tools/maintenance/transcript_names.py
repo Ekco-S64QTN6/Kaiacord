@@ -61,6 +61,8 @@ from typing import Awaitable, Callable
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from utils.infrastructure.logging.swallowed import swallowed  # noqa: E402
+
 CHUNK_WORDS = 2500
 MAX_PHRASE_WORDS = 4
 _SAFE_CORRECTION = re.compile(r"^[\w][\w' .\-]*$", re.UNICODE)
@@ -96,7 +98,8 @@ def _english_words() -> set[str]:
     try:
         from nltk.corpus import words
         return {w.lower() for w in words.words()}
-    except Exception:
+    except Exception as _lost:          # without the list no name is ever corrected
+        swallowed(_lost)
         return set()
 
 
@@ -394,7 +397,8 @@ async def find_corrections(markdown: str, title: str, channel: str,
         try:
             reply = await chat(PROMPT.format(title=title, channel=channel or "unknown",
                                              excerpt=excerpt) + shown)
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             continue
         for heard, correct in _parse(reply):
             if valid_pair(heard, correct, excerpt, reference):
@@ -425,28 +429,20 @@ def apply_corrections(markdown: str, glossary: dict[str, str]) -> tuple[str, dic
         return line
 
     frontmatter, body = _split_frontmatter(markdown)
-    fm_lines, in_summary = [], False
-    for line in frontmatter.splitlines(keepends=True):
-        if line.startswith("summary:"):
-            in_summary = True
-            line = fix(line)
-        elif in_summary and line.startswith("  "):
-            line = fix(line)
-        else:
-            in_summary = False
-        fm_lines.append(line)
     body_lines = [fix(line) if _is_prose(line) else line
                   for line in body.splitlines(keepends=True)]
-    new_front = "".join(fm_lines)
-    if new_front != frontmatter:
-        # A corrected name can carry an apostrophe into a quoted YAML scalar (the
-        # summary), and a broken block is invisible downstream (CLAUDE.md §10):
-        # keep the original block unless the edited one still parses.
-        try:
-            import yaml
-            yaml.safe_load(new_front.split("---", 2)[1])
-        except Exception:
-            new_front = frontmatter
+    # The summary is corrected as a value, not as text: its YAML quotes touch the
+    # first and last word, and a corrected name can bring an apostrophe of its own.
+    import yaml
+    from utils.core.frontmatter import dump_frontmatter, parse_frontmatter
+    new_front = frontmatter
+    try:
+        data, rest = parse_frontmatter(frontmatter)
+        summary = data.get("summary")
+        if isinstance(summary, str) and (fixed := fix(summary)) != summary:
+            new_front = dump_frontmatter({**data, "summary": fixed}) + rest
+    except yaml.YAMLError:
+        pass                                      # a block that never parsed is left as it is
     return new_front + "".join(body_lines), counts
 
 

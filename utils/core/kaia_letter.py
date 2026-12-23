@@ -18,7 +18,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from typing import Optional
 
-from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
+from utils.infrastructure.logging.kaia_logger import log_info, log_warning
 
 STATE = "letter_state"
 PLATFORM = "letter"
@@ -172,12 +172,12 @@ async def post(ctx, channel, manual: bool = False, now: Optional[float] = None) 
     from utils.radio.fetch import read_cache, write_cache
     week = facts(now)
     if len(week) < MIN_FACTS:
-        log_debug(f"[letter] only {len(week)} thing(s) this week; no letter")
+        log_info(f"[letter] only {len(week)} thing(s) this week; no letter")
         return None
     if not manual:
         ok, why = unprompted.gate(getattr(ctx, "bot_state", None), "letter", waiting_ok=True)
         if not ok:
-            log_debug(f"[letter] held: {why}")
+            log_info(f"[letter] held: {why}")
             return None
     state = read_cache(STATE) or {}
     letters = list(state.get("letters") or [])
@@ -191,7 +191,7 @@ async def post(ctx, channel, manual: bool = False, now: Optional[float] = None) 
                             "letters": (letters + [text])[-KEEP_LETTERS:]})
         log_info(f"✉️ Sunday letter {'posted' if spoken.posted else 'queued'} ({len(week)} facts)")
         return text
-    log_debug(f"[letter] not posted: {spoken.reason}")
+    log_warning(f"[letter] written but not posted: {spoken.reason}")
     return None
 
 

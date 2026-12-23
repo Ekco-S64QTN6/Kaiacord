@@ -9,7 +9,9 @@ import re
 import hashlib
 import yaml
 from pathlib import Path
+from utils.core.frontmatter import parse_frontmatter
 from utils.infrastructure.logging.kaia_logger import log_info, log_warning, log_error, log_debug
+from utils.infrastructure.logging.swallowed import swallowed
 
 class NewsManager:
     """Unified news manager for scanning, parsing, and retrieving news (Consolidated)"""
@@ -17,6 +19,7 @@ class NewsManager:
     def __init__(self, base_path="./knowledge_base/news"):
         self.base_path = Path(base_path)
         self.news_cache = defaultdict(list)
+        self._filed = defaultdict(set)          # category -> the texts already in it
         self.last_refresh = None
         self._lock = threading.Lock()
         self.categories = {
@@ -41,6 +44,7 @@ class NewsManager:
         """Scan and parse all news files"""
         with self._lock:
             self.news_cache.clear()
+            self._filed.clear()
             
             # Scan all supported files in the news directory recursively
             for ext in ["*.md", "*.json", "*.yaml", "*.yml"]:
@@ -84,23 +88,15 @@ class NewsManager:
             log_error(f"Error reading {file_path}: {e}")
             return
 
-        # 2. FRONTMATTER AWARENESS
-        # Detect YAML frontmatter to identify document type
+        # 2. The frontmatter says what kind of document it is, and is not news itself
         frontmatter = {}
-        if content.startswith('---'):
-            end_match = re.search(r'^\s*---\s*$', content[3:], re.MULTILINE)
-            if end_match:
-                end_pos = end_match.end() + 3
-                raw_fm = content[3:end_pos-3].strip()
-                try:
-                    frontmatter = yaml.safe_load(raw_fm) or {}
-                    # If we have a frontmatter, strip it from the content for parsing
-                    content = content[end_pos:].strip()
-                except Exception:
-                    pass # Ignore malformed frontmatter
+        try:
+            frontmatter, content = parse_frontmatter(content)
+        except yaml.YAMLError as _lost:
+            swallowed(_lost)
 
         # 3. TYPE FILTERING
-        doc_type = frontmatter.get('document_type', '').lower()
+        doc_type = str(frontmatter.get('document_type') or '').lower()
         
         # Explicit skip for non-news types
         if doc_type in ['ebook', 'document', 'report', 'transcript', 'paper', 'literature']:
@@ -205,10 +201,11 @@ class NewsManager:
             else:
                 text = str(item)
             
-            # DEDUPLICATION: Check if this text already exists in this category
-            if any(existing['text'] == text for existing in self.news_cache[category]):
+            # Each story once per category
+            if text in self._filed[category]:
                 continue
-                
+            self._filed[category].add(text)
+
             self.news_cache[category].append({
                 'text': text,
                 'date': item_date or datetime.now().strftime("%Y-%m-%d"),

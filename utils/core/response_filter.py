@@ -1,6 +1,7 @@
 import re
 from typing import List, Optional
 from utils.infrastructure.logging.kaia_logger import log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.core.private_turn import text as _pt   # DM text stays out of the log
 
 
@@ -1069,7 +1070,7 @@ class BotSpeakFilter:
         # is nonsense. One she wrote that short is a reply: "?" answering a
         # game of "?" was emptied three times into the drawing-a-blank fallback.
         if len(cleaned) < 3 and (not cleaned or len(text.strip()) >= 3):
-            log_warning(f"[BAIT_GUARD] Truncated output to < 3 chars, returning empty string to trigger retry. Original: '{text}'")
+            log_warning(f"[BAIT_GUARD] Truncated output to < 3 chars, returning empty string to trigger retry. Original: '{_pt(text)}'")
             return ""
             
         # Post-harden guard: output that is only an addressee and no message —
@@ -1077,7 +1078,7 @@ class BotSpeakFilter:
         # "any word plus punctuation", which would also reject "hello." and
         # "yes." — every one-word reply, exactly when one is the right answer.
         if cls.RE_ONLY_ADDRESSEE is not None and cls.RE_ONLY_ADDRESSEE.match(cleaned):
-            log_warning(f"[BAIT_GUARD] Output is an addressee with no message body: '{cleaned}'. Returning empty string to trigger retry.")
+            log_warning(f"[BAIT_GUARD] Output is an addressee with no message body: '{_pt(cleaned)}'. Returning empty string to trigger retry.")
             return ""
             
         return cleaned
@@ -1669,7 +1670,7 @@ class BotSpeakFilter:
                 if len(kept) < 3:
                     return text
                 log_warning("[REPEAT_QUESTION_GUARD] Dropped closing question "
-                            f"already asked this conversation: {closing!r}")
+                            f"already asked this conversation: {_pt(closing)!r}")
                 seen.appendleft(fingerprint)
                 return kept
 
@@ -1718,7 +1719,7 @@ class BotSpeakFilter:
                         # Dropped full-bait/question line
                         removed = current_line
                         current_line = ''
-                        log_warning(f"[BAIT_GUARD] Dropped full-bait/question line: '{removed}'")
+                        log_warning(f"[BAIT_GUARD] Dropped full-bait/question line: '{_pt(removed)}'")
                         found_bait = True
                         break
                     elif not after_clean:
@@ -1729,11 +1730,11 @@ class BotSpeakFilter:
                         remainder = candidate.strip()
                         remainder_body = cls.RE_ADDRESSEE_OPENER.sub('', remainder).strip().rstrip('.,!? ')
                         if remainder_body.lower() in cls.DISCOURSE_STUBS or len(remainder_body) < 3:
-                            log_warning(f"[BAIT_GUARD] Dropped stub remainder '{remainder}' after stripping: '{removed}'")
+                            log_warning(f"[BAIT_GUARD] Dropped stub remainder '{_pt(remainder)}' after stripping: '{_pt(removed)}'")
                             current_line = ''
                         else:
                             current_line = candidate
-                            log_warning(f"[BAIT_GUARD] Truncated trailing robotic question: '{removed}'")
+                            log_warning(f"[BAIT_GUARD] Truncated trailing robotic question: '{_pt(removed)}'")
                         found_bait = True
                         break
                 if not found_bait or not current_line:
@@ -1797,8 +1798,8 @@ def _build_addressee_pattern() -> None:
     try:
         from utils.infrastructure.system.yaml_config import config
         extra = [str(n).lower() for n in (config.get("filters.extra_addressees", []) or [])]
-    except Exception:
-        pass
+    except Exception as _lost:
+        swallowed(_lost)
 
     names = sorted(
         set(BotSpeakFilter._CORE_ADDRESSEES)

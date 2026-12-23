@@ -5,7 +5,6 @@ import sys
 import datetime
 import textwrap
 from pathlib import Path
-from typing import Optional
 import ollama
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -148,7 +147,9 @@ class KaiaNewsUpdater:
             )
             
             summary = response['message']['content']
-            
+            if not summary.strip():
+                raise ValueError("the model returned nothing")
+
             # Save summary
             summary_file = self.knowledge_dir / f"news_summary_{date_to_use.replace('-', '')}.md"
             write_atomic(summary_file, summary)
@@ -192,35 +193,6 @@ class KaiaNewsUpdater:
         if archived > 0:
             print(f"[DEBUG] Archived {archived} old news files to {archive_dir}")
 
-    def get_latest_existing_brief(self) -> tuple[Optional[str], Optional[str]]:
-        """Find the most recent news brief in daily or archive folders"""
-        # Check daily dir first
-        briefs = list(self.knowledge_dir.glob("news_brief_*.md"))
-        
-        # Then check archive
-        archive_dir = self.knowledge_dir.parent / "archive"
-        if archive_dir.exists():
-            briefs.extend(list(archive_dir.glob("news_brief_*.md")))
-            
-        if not briefs:
-            return None, None
-            
-        # Sort by filename (contains date)
-        briefs.sort(key=lambda x: x.name, reverse=True)
-        latest_file = briefs[0]
-        
-        try:
-            with open(latest_file, 'r', encoding='utf-8') as f:
-                content = f.read()
-            # Extract date from filename news_brief_YYYYMMDD.md
-            date_str = latest_file.stem.split('_')[-1]
-            return content, date_str
-        except Exception as e:
-            print(f"⚠️ Failed to read latest brief {latest_file}: {e}")
-            return None, None
-
-
-    
     def run(self):
         """Write today's brief if there is not one yet."""
         # Check if today's news already exists (prevent duplicate regeneration)

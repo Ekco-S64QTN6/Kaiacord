@@ -18,13 +18,15 @@ _first_run = True
 # attribute, so no setting ever reached it.
 MEMORY_CRITICAL_MB = 12000
 
-# Counter for full hourly scans (every 12th tick of a 5-minute loop = 60 min)
+# Ticks of the 5-minute loop since the last full scan was due (12 = 60 min), and
+# whether one is owed: a scan that falls due while music plays waits for it.
 _rag_tick_count = 0
+_sweep_owed = False
 
 @tasks.loop(minutes=5)
 async def rag_maintenance_task():
     """Periodic RAG maintenance: check for .trigger_reindex every 5 min, full scan hourly."""
-    global _rag_tick_count
+    global _rag_tick_count, _sweep_owed
     if not ctx or not ctx.rag:
         return
         
@@ -52,7 +54,9 @@ async def rag_maintenance_task():
                 os.replace(claimed_path, trigger_path)
 
         force_sweep = os.path.exists(trigger_path)
-        is_hourly = (_rag_tick_count % 12 == 0)  # Full scan every ~60 minutes
+        if _rag_tick_count >= 12:                # Full scan every ~60 minutes
+            _rag_tick_count, _sweep_owed = 0, True
+        is_hourly = _sweep_owed
 
         # Indexing and persisting hold the GIL long enough to make the voice
         # thread late. Deferred work remains signalled for the next tick.
@@ -97,6 +101,7 @@ async def rag_maintenance_task():
             # Mark the claim consumed only after the full operation (including
             # any final persist) has completed without an error.
             refresh_completed = True
+            _sweep_owed = False
             log_success("RAG maintenance complete.")
         finally:
             if claimed and os.path.exists(claimed_path):

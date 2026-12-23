@@ -17,9 +17,27 @@ import discord
 from discord.ext import tasks
 from utils.infrastructure.logging.kaia_logger import log_action, log_success, log_error, log_info, log_warning, log_debug
 from utils.infrastructure.logging.log_sanitize import summarize_payload
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.bot_state import bot_state
 from utils.infrastructure.system.yaml_config import config
 from utils.infrastructure.system.shutdown_fixed import shutdown_manager
+
+
+def seconds_until(hour: int, minute: int = 0, now: datetime | None = None) -> float:
+    """Real seconds until the next `hour`:`minute` on the wall clock.
+
+    Through the timezone, so the day the clocks change is 23 or 25 hours long."""
+    now = now or datetime.now()
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if target <= now:
+        target += timedelta(days=1)
+    return (target.astimezone() - now.astimezone()).total_seconds()
+
+
+#: A daily task wakes this long after its hour, not on it. A timer that comes up
+#: a few milliseconds early is still in yesterday, and "already done today" then
+#: skips the whole day.
+PAST_THE_HOUR_S = 1.0
 
 
 def _request_rag_retry(reason: str) -> None:
@@ -387,8 +405,8 @@ class CoreTaskManager:
                         arc_line = emotional_arc.get_prompt_injection()
                         if arc_line:
                             system_prompt += f"\n\n{arc_line}"
-                    except Exception:
-                        pass
+                    except Exception as _lost:
+                        swallowed(_lost)
 
                     # Channel memory context — what was recently discussed
                     try:
@@ -411,15 +429,15 @@ class CoreTaskManager:
                                         + "\n".join(lines)
                                         + "\n]"
                                     )
-                    except Exception:
-                        pass
+                    except Exception as _lost:
+                        swallowed(_lost)
 
                     prompt = (
-                        f"You were speaking with {to_execute['user_name']} about: {to_execute['topic']}. "
-                        f"It's been 10 minutes since the conversation ended. Generate a brief, unprompted follow-up "
-                        f"thought or realization about it. Keep it under 2 sentences. "
-                        f"CRITICAL: Write in the first person ('i', 'my', 'me'). Never refer to yourself or Kaia in the third person ('she', 'her'). "
-                        f"Start naturally, like 'actually, thinking more about what you said...' or 'i just realized...'."
+                        f"You were speaking with {to_execute['user_name']} a little while ago, and they said: "
+                        f"\"{to_execute['topic']}\". Something more about it has come to you since. Say it to them "
+                        f"in a sentence or two, and open on the thing itself, not on the fact that you were "
+                        f"thinking about it. "
+                        f"Write in the first person ('i', 'my', 'me'), never about yourself in the third."
                     )
                     
                     async with channel.typing():
@@ -460,8 +478,8 @@ class CoreTaskManager:
                                     log_warning("Afterthought failed contamination filter. Discarding.")
                                     return
                                 raw = filtered
-                            except Exception:
-                                pass
+                            except Exception as _lost:
+                                swallowed(_lost)
 
                             # 2. BotSpeak hardening
                             from utils.core.response_filter import BotSpeakFilter
@@ -471,8 +489,8 @@ class CoreTaskManager:
                             try:
                                 from utils.core.safety_pipeline import PostGenerationSafetyPipeline
                                 raw = PostGenerationSafetyPipeline.apply_style_collapsers(raw)
-                            except Exception:
-                                pass
+                            except Exception as _lost:
+                                swallowed(_lost)
                             
                             if not raw:
                                 log_debug(f"Afterthought for {to_execute['user_name']} came back empty; nothing sent")
@@ -961,8 +979,8 @@ class CoreTaskManager:
             try:
                 from utils.core.kaia_proactive import mark_digest_broadcast
                 mark_digest_broadcast(getattr(trigger, "content_id", ""))
-            except Exception:
-                pass
+            except Exception as _lost:
+                swallowed(_lost)
 
         spoken = await unprompted.speak(
             self.ctx, channel, "proactive", message,
@@ -1066,8 +1084,8 @@ class CoreTaskManager:
                         try:
                             from utils.core.kaia_desires import desire_engine
                             desire_engine.observe_creation()           # a dream is something made
-                        except Exception:
-                            pass
+                        except Exception as _lost:
+                            swallowed(_lost)
                         try:
                             from utils.core import relationship_impressions
                             await relationship_impressions.refresh_all(self.ctx)
@@ -1199,6 +1217,10 @@ class CoreTaskManager:
                 return
 
             today = datetime.now().strftime("%Y-%m-%d")
+
+            # The next one is the next midnight, not 24 hours from this one: a
+            # clock change would leave it at 23:00 or 01:00 until a restart.
+            aethelgard_dawn_task.change_interval(seconds=seconds_until(0) + PAST_THE_HOUR_S)
 
             # Dedup guard — in case the bot restarts right at midnight
             if getattr(self.ctx.bot_state, 'last_dawn_date', "") == today:
@@ -1362,17 +1384,14 @@ class CoreTaskManager:
                     log_info("[dawn] Booted shortly after midnight. Firing immediately.")
                     return
             
-            tomorrow_midnight = (now + timedelta(days=1)).replace(
-                hour=0, minute=0, second=0, microsecond=0
-            )
-            seconds_until_midnight = (tomorrow_midnight - now).total_seconds()
+            seconds_until_midnight = seconds_until(0, now=now)
             log_info(
                 f"[dawn] First fire in "
                 f"{int(seconds_until_midnight // 3600)}h "
                 f"{int((seconds_until_midnight % 3600) // 60)}m — "
                 f"aligned to midnight."
             )
-            await asyncio.sleep(seconds_until_midnight)
+            await asyncio.sleep(seconds_until_midnight + PAST_THE_HOUR_S)
 
         @aethelgard_dawn_task.error
         async def dawn_error(error):
@@ -1387,6 +1406,7 @@ class CoreTaskManager:
         @tasks.loop(hours=24)
         async def noon_raid_task():
             if shutdown_manager.shutting_down: return
+            noon_raid_task.change_interval(seconds=seconds_until(12) + PAST_THE_HOUR_S)
             if not self.ctx or not self.ctx.bot: return
             try:
                 rpg_channel_name = self.ctx.config.get('discord.rpg_channel', 'aethelgard').lower()
@@ -1446,15 +1466,12 @@ class CoreTaskManager:
         @noon_raid_task.before_loop
         async def before_noon_raid():
             await self.ctx.bot.wait_until_ready()
-            now = datetime.now()
-            today_noon = now.replace(hour=12, minute=0, second=0, microsecond=0)
-            next_noon = today_noon if now < today_noon else today_noon + timedelta(days=1)
-            secs = (next_noon - now).total_seconds()
+            secs = seconds_until(12)
             log_info(
                 f"[noon-raid] First fire in "
                 f"{int(secs // 3600)}h {int((secs % 3600) // 60)}m — aligned to noon."
             )
-            await asyncio.sleep(secs)
+            await asyncio.sleep(secs + PAST_THE_HOUR_S)
 
         @noon_raid_task.error
         async def noon_raid_error(error):
@@ -1795,6 +1812,10 @@ class CoreTaskManager:
 
     #: Passive turns that must accumulate past the watermark before digesting.
     OBS_DIGEST_MIN_NEW_TURNS = 25
+    #: Days of logs counted, today included. With today alone the count starts
+    #: over at midnight, and a server that says less than the threshold in a day
+    #: is never digested however long it goes on.
+    OBS_DIGEST_DAYS = 2
     #: Upper bound on turns fed to the model in one digest (token guard).
     OBS_DIGEST_MAX_TURNS = 60
     #: Digests are checked this often; the threshold decides if one runs.
@@ -1832,6 +1853,20 @@ class CoreTaskManager:
                     continue
                 turns.append((m.group('ts'), f"{speaker}: {m.group('msg')}"))
         return turns
+
+    @classmethod
+    def _overheard(cls, user_logs_dir: Path, now: datetime | None = None) -> list:
+        """The overheard turns of the last `OBS_DIGEST_DAYS` days, oldest first."""
+        today = now or datetime.now()
+        turns = []
+        for back in range(cls.OBS_DIGEST_DAYS):
+            day = (today - timedelta(days=back)).strftime("%Y%m%d")
+            for log_file in user_logs_dir.glob(f"*/interactions_{day}.md"):
+                try:
+                    turns.extend(cls._parse_passive_turns(log_file.read_text(encoding="utf-8", errors="replace")))
+                except OSError as e:
+                    log_warning(f"Observation digest could not read {log_file.name}: {type(e).__name__}")
+        return sorted(turns, key=lambda t: t[0])         # one file per person: file order is not time order
 
     @staticmethod
     def _quoted_spans(text: str) -> list:
@@ -1966,7 +2001,8 @@ class CoreTaskManager:
                 if isinstance(e, dict) and e.get("watermark")
             ]
             return max(marks) if marks else ""
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return ""
 
     def _make_self_correction_task(self):
@@ -2259,47 +2295,28 @@ class CoreTaskManager:
                     "observation.max_turns_per_digest", self.OBS_DIGEST_MAX_TURNS
                 ))
 
-                # 1. Scan today's user logs for passive conversations
-                today_str = datetime.now().strftime("%Y%m%d")
+                # 1. The conversations she watched and was not part of
                 user_logs_dir = Path("knowledge_base/user_logs")
                 if not user_logs_dir.exists():
                     return
-
-                passive_turns = []
-                for user_dir in sorted(user_logs_dir.iterdir()):
-                    if not user_dir.is_dir():
-                        continue
-                    log_file = user_dir / f"interactions_{today_str}.md"
-                    if not log_file.exists():
-                        continue
-                    try:
-                        content = await asyncio.to_thread(
-                            log_file.read_text, encoding="utf-8", errors="replace"
-                        )
-                        passive_turns.extend(self._parse_passive_turns(content))
-                    except Exception as e:
-                        log_debug(f"Error parsing log file {log_file} for observation digest: {e}")
-
+                passive_turns = await asyncio.to_thread(self._overheard, user_logs_dir)
                 if not passive_turns:
                     return
 
                 # 2. Keep only what arrived after the last digest's watermark.
-                #    Chronological sort matters: turns come from several
-                #    per-user files, so file order is not time order.
-                passive_turns.sort(key=lambda t: t[0])
                 watermark = self._load_digest_watermark()
                 new_turns = [t for t in passive_turns if t[0] > watermark] if watermark else passive_turns
 
                 if len(new_turns) < min_new:
                     log_debug(
                         f"Observation digest holding: {len(new_turns)}/{min_new} "
-                        f"new observed turns since {watermark or 'start of day'}."
+                        f"new observed turns since {watermark or 'yesterday'}."
                     )
                     return
 
                 log_action(
                     f"Observation digest triggered by {len(new_turns)} new observed "
-                    f"turns ({len(passive_turns)} total today). Generating..."
+                    f"turns. Generating..."
                 )
 
                 window = new_turns[-max_turns:]
@@ -2402,12 +2419,9 @@ class CoreTaskManager:
                     "timestamp": entry_ts,
                     "date": datetime.now().strftime("%Y-%m-%d"),
                     "theme_digest": digest_text,
-                    # Turns actually summarised here, not the running daily
-                    # total — that conflation is what made 81 and 83 look
-                    # like two near-identical digests of the same material.
+                    # Turns summarised here, not a running total.
                     "new_turns": len(new_turns),
                     "summarized_turns": len(window),
-                    "total_observed_today": len(passive_turns),
                     "watermark": new_watermark,
                     "broadcast": False,
                 })
@@ -2543,8 +2557,8 @@ class CoreTaskManager:
                     if getattr(interaction, "user", None) and not interaction.user.bot:
                         from utils.ttrpg.character_manager import mark_active
                         await asyncio.to_thread(mark_active, interaction.user.id)
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
             bot.add_listener(_rpg_activity, "on_interaction")
             # 👍 / 👎 on an !art sheep is a vote that steers her flock.
             from utils.commands.art_handler import install_vote_listener

@@ -14,6 +14,7 @@ import re
 import time
 from datetime import datetime, timezone
 from typing import Optional
+from utils.infrastructure.logging.swallowed import swallowed
 
 REFRESH_TIMEOUT_S = 6.0
 
@@ -138,7 +139,8 @@ async def note_for(own_words: str) -> str:
     async def _one(name):
         try:
             return await _BUILDERS[name]()
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return None
     # Concurrently: each feed has its own timeout, and the turn waits for the slowest, not the sum.
     lines = [f"- {line}" for line in await asyncio.gather(*(_one(n) for n in wanted)) if line]

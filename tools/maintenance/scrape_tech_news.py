@@ -226,7 +226,7 @@ class TechNewsScraper:
             front,
             f"# Tech Digest: {self.today}",
             "**Document Type**: Technical Summary",
-            f"**Ingested**: {datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%SZ')}\n",
+            f"**Ingested**: {datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S')}\n",
             "## Executive Summary",
             f"{exec_summary}\n",
             "---"
@@ -235,15 +235,16 @@ class TechNewsScraper:
         full_markdown = "\n".join(header_lines) + "\n\n" + body_content
         return full_markdown, count
 
-    def run(self):
+    def run(self) -> bool:
+        """File today's digest. False, and nothing written, when no feed gave anything."""
         hn_items = self.fetch_hacker_news()
         rss_items = self.fetch_rss_feeds()
         all_items = hn_items + rss_items
         
         if not all_items:
-            print("📭 No relevant tech news items found today.")
-            return
-            
+            print("No feed gave anything today; no digest was written.", file=sys.stderr)
+            return False
+
         markdown_content, count = self.generate_digest_markdown(all_items)
         output_file = self.output_dir / f"tech_digest_{self.today.replace('-', '')}.md"
         
@@ -251,6 +252,8 @@ class TechNewsScraper:
         write_atomic(output_file, markdown_content)
             
         print(f"💾 Saved {count} technical digest entries to {output_file}")
+        return True
+
 
 _KW_STOP = set("""the a an and or of to in on for with from by at is are was be how why what who your you
 we our it its this that these those new now not no vs via about into over after more than show ask hn""".split())
@@ -265,5 +268,4 @@ def _keywords(titles: list, n: int = 8) -> list:
 
 
 if __name__ == "__main__":
-    scraper = TechNewsScraper()
-    scraper.run()
+    sys.exit(0 if TechNewsScraper().run() else 1)

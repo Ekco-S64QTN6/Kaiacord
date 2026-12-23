@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Deque, Dict, Optional
 from collections import deque
 from utils.infrastructure.logging.kaia_logger import log_error, log_info, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 
@@ -542,7 +543,8 @@ class BotState:
                 days_since = (date.today() - last).days
                 # Full freshness for 0 days, decays to 0 over 7 days
                 self.kaia_dream_freshness = max(0.0, 1.0 - (days_since / 7.0))
-            except Exception:
+            except Exception as _lost:
+                swallowed(_lost)
                 self.kaia_dream_freshness = 0.5
         else:
             self.kaia_dream_freshness = 0.0
@@ -724,7 +726,8 @@ class BotState:
             from utils.infrastructure.system.yaml_config import config
             accounts = config.get("people.accounts", {}) or {}
             member = {str(k).strip().lower(): str(v).strip() for k, v in dict(accounts).items()}.get(str(user_id).lower())
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return None
         return self.relationships.get(member) if member and member != str(user_id) else None
 
@@ -841,8 +844,8 @@ class BotState:
                 text = a.get('anchor_text', '')
                 if theme and text:
                     top_anchors.append(f"{theme}: \"{text}\"")
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
 
         parts = [f"[returning dossier for {user_name} (absent {int(delta_hours)}h):"]
         if open_loop:

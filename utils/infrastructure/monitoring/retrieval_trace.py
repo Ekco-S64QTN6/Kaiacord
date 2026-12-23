@@ -22,6 +22,7 @@ import threading
 import time
 from collections import deque
 from typing import Any, Dict, List
+from utils.infrastructure.logging.swallowed import swallowed
 
 #: Roughly an evening of conversation. Each entry holds trimmed heads, not whole
 #: documents, so the whole buffer is a few tens of kilobytes.
@@ -84,7 +85,8 @@ def record(query: str, confidence: float, nodes: List[Dict[str, Any]], channel: 
                 for node in (nodes or [])[:8]
             ],
         }
-    except Exception:
+    except Exception as _lost:
+        swallowed(_lost)
         return
     with _lock:
         _traces.appendleft(entry)

@@ -120,6 +120,48 @@ def _no_replies_swap_back(monkeypatch):
     yield
 
 
+def _note_logged_mistakes():
+    """Add to `swallowed.mistakes` every mistake a handler only wrote to the log.
+    None in the standalones, which have no such module."""
+    if not (Path(project_root) / "utils" / "infrastructure" / "logging" / "swallowed.py").exists():
+        return None
+    from utils.infrastructure.logging import swallowed
+    from utils.infrastructure.logging.unified_logging import logger
+    write = logger.log
+
+    def log(message, *args, **kwargs):
+        exc = sys.exc_info()[1]
+        if (isinstance(exc, swallowed.MISTAKES) and not isinstance(exc, ModuleNotFoundError)
+                and not str(message).startswith("[left out]")):
+            swallowed.mistakes.append((swallowed._place(exc)[0], f"{type(exc).__name__}: {str(exc)[:200]}"))
+        return write(message, *args, **kwargs)
+
+    logger.log = log
+    return swallowed
+
+
+_swallowed = _note_logged_mistakes()
+
+
+@pytest.fixture(autouse=True)
+def _nothing_wrong_was_swallowed(request):
+    """A feature wrapped so that it cannot break a reply also cannot fail its
+    test: the wrapper catches the mistake and the test sees a feature with
+    nothing to say. Fail the test that swallowed or only logged a NameError,
+    AttributeError, TypeError or ImportError (`swallowed.MISTAKES`). A test that
+    breaks something on purpose is marked `swallows`."""
+    swallowed = _swallowed
+    if swallowed is None:
+        yield
+        return
+    del swallowed.mistakes[:]
+    yield
+    if swallowed.mistakes and not request.node.get_closest_marker("swallows"):
+        said = "\n".join(sorted({f"  {where}: {what}" for where, what in swallowed.mistakes}))
+        del swallowed.mistakes[:]
+        pytest.fail(f"code under test raised and was silently left out:\n{said}", pytrace=False)
+
+
 def pytest_runtest_logstart(nodeid, location):
     if live_write_guard:
         live_write_guard.current_test = nodeid

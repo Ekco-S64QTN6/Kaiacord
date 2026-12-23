@@ -26,6 +26,7 @@ from typing import Optional
 import discord
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 
 
 # ── Reaction pools ───────────────────────────────────────────────────────────
@@ -192,7 +193,8 @@ class KaiaReactions:
         try:
             from utils.core.kaia_mood import emotional_arc
             return float(emotional_arc.valence), float(emotional_arc.social_energy)
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return 0.1, 0.8
 
     def should_react(self, message: discord.Message) -> bool:

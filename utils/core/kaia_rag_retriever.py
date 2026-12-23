@@ -27,6 +27,7 @@ from llama_index.core.schema import NodeWithScore
 from utils.infrastructure.logging.kaia_logger import (
     log_info, log_warning, log_debug
 )
+from utils.infrastructure.logging.swallowed import swallowed
 
 
 class CircuitOpenError(Exception):
@@ -446,7 +447,8 @@ def install_fast_vector_load() -> None:
         import json
         import os
         from llama_index.core.vector_stores.simple import SimpleVectorStore, SimpleVectorStoreData
-    except Exception:
+    except Exception as _lost:          # searches still answer, slowly, holding the interpreter
+        swallowed(_lost)
         return
     if getattr(SimpleVectorStore, "_kaia_fast_load", False):
         return
@@ -473,7 +475,8 @@ def install_fast_vector_query() -> None:
         import numpy as np
         from llama_index.core.vector_stores.simple import SimpleVectorStore, build_metadata_filter_fn
         from llama_index.core.vector_stores.types import VectorStoreQueryMode, VectorStoreQueryResult
-    except Exception:
+    except Exception as _lost:          # searches still answer, slowly, holding the interpreter
+        swallowed(_lost)
         return
     if getattr(SimpleVectorStore, "_kaia_fast", False):
         return

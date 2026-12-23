@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping, Union
 
 from utils.core.atomic_write import fsync_directory, mkdir_durable, write_atomic
+from utils.infrastructure.logging.swallowed import swallowed
 
 PathLike = Union[str, os.PathLike[str]]
 
@@ -66,8 +67,8 @@ def append_growth_event(
                         lines = growth_file.readlines()
                     if len(lines) > max_entries:
                         write_atomic(destination, "".join(lines[-max_entries:]))
-            except Exception:
-                pass
+            except Exception as _lost:
+                swallowed(_lost)
         finally:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 

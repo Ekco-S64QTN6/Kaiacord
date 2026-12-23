@@ -217,27 +217,6 @@ async def post_to_bluesky(text: str) -> tuple[bool, Optional[str]]:
 
 
 
-def needs_thread_expansion(text: str, min_second_chunk: int = 100) -> tuple[bool, str]:
-    """
-    Check if a text would result in an awkwardly short second post.
-    
-    Returns:
-        (needs_expansion, remainder_text) - if needs_expansion is True,
-        the remainder_text is what would be the short second post.
-    """
-    chunks = _split_into_thread(text, max_chars=300)
-    
-    if len(chunks) <= 1:
-        return False, ""
-    
-    # Check if the last chunk is too short
-    last_chunk = chunks[-1]
-    if len(last_chunk) < min_second_chunk:
-        return True, last_chunk
-    
-    return False, ""
-
-
 async def post_thread_to_bluesky(chunks: list[str]) -> tuple[bool, Optional[str]]:
     """
     Post a pre-chunked thread to Bluesky.

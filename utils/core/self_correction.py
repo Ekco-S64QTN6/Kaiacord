@@ -31,6 +31,7 @@ from typing import List, Optional
 
 from utils.core.atomic_write import write_atomic
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
 CLAIMS = telemetry_path(os.path.join("memory", "grounded_claims.jsonl"))
@@ -284,8 +285,8 @@ async def check(ctx, now: Optional[float] = None) -> int:
                     on, _ = kaia_day.source_title(entry["source"])
                     await asyncio.to_thread(kaia_day.record, "correction",
                                             f"corrected something said earlier, from {on}")
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
             except Exception as e:
                 log_warning(f"Self-correction not posted: {type(e).__name__}: {e}")
                 continue

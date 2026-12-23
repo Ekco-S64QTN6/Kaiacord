@@ -27,7 +27,8 @@ import docx2txt
 from llama_index.core import (
     VectorStoreIndex, StorageContext, load_index_from_storage, Document,
 )
-from llama_index.core.node_parser import SentenceSplitter, CodeSplitter
+from utils.infrastructure.logging.swallowed import swallowed
+from llama_index.core.node_parser import SentenceSplitter
 
 from utils.infrastructure.logging.kaia_logger import (
     log_success, log_info, log_warning, log_error, log_critical, log_action, log_debug
@@ -317,8 +318,8 @@ class RAGIndexerMixin:
                 ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
                 log_debug(f"Extracted conversation ts: {m.group(1)} → {ts}")
                 return ts
-            except Exception:
-                pass
+            except Exception as _lost:
+                swallowed(_lost)
         return fallback
 
     def _preload_nltk(self):
@@ -468,22 +469,8 @@ class RAGIndexerMixin:
         elif "news_brief" in file_path or "news_summary" in file_path:
             # News briefs: smaller chunks, split by headings
             return SentenceSplitter(chunk_size=1000, chunk_overlap=200, paragraph_separator="\n## ")
-        elif file_path.endswith(('.py', '.js', '.html', '.css', '.go', '.rs')):
-            # Code files: preserve structure
-            lang = file_path.split('.')[-1]
-            if lang == 'py': lang = 'python'
-            elif lang == 'js': lang = 'javascript'
-            try:
-                return CodeSplitter(language=lang, chunk_lines=100, chunk_overlap=10)
-            except Exception as e:
-                log_debug(f"CodeSplitter failed for {lang}, falling back to SentenceSplitter: {e}")
-                return SentenceSplitter(chunk_size=1024, chunk_overlap=200)
-        elif itype == 'knowledge':
-            # SentenceSplitter for better reliability and lower RAM usage.
-            # SemanticSplitter was causing 30GB+ RAM spikes on large documents.
-            return SentenceSplitter(chunk_size=1024, chunk_overlap=200)
-        else:
-            return SentenceSplitter(chunk_size=1024, chunk_overlap=200)
+        # Not SemanticSplitter: on a large document it takes 30 GB of RAM.
+        return SentenceSplitter(chunk_size=1024, chunk_overlap=200)
 
     def _pre_chunk_document(self, doc: Document, chunk_size: int = 4000) -> List[Document]:
         """Break a large document into sections before node parsing.
@@ -591,7 +578,8 @@ class RAGIndexerMixin:
                     u_name, u_id = user_folder.rsplit("_", 1)
                     doc.metadata['user_id'] = u_id
                     doc.metadata['user_name'] = u_name
-            except Exception: pass
+            except Exception as _lost:
+                swallowed(_lost)
         elif doc.metadata.get("source_type") == "dream":
         # Check if this dream is derived from user interaction logs
             if "interactions" in file_path or "interactions" in doc.text[:200]:
@@ -633,8 +621,8 @@ class RAGIndexerMixin:
             
             # Clamp quality between 0.1 and 1.0
             quality = round(max(0.1, min(1.0, score)), 2)
-        except Exception:
-            pass
+        except Exception as _lost:
+            swallowed(_lost)
         doc.metadata["quality_score"] = quality
 
 
@@ -689,8 +677,8 @@ class RAGIndexerMixin:
                         if not doc_title:
                             hm = re.search(r'^#\s+(.+)$', head, re.MULTILINE)
                             if hm: doc_title = hm.group(1).strip()
-                except Exception:
-                    pass
+                except Exception as _lost:
+                    swallowed(_lost)
 
             if abs_path not in self.indexed_files:
                 if os.path.exists(abs_path):

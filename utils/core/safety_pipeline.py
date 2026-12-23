@@ -92,7 +92,7 @@ class PostGenerationSafetyPipeline:
     # reporting a real physical emergency.
     SATIRE_MARKERS = re.compile(
         r"\blol\b|\blmao\b|\bhaha\b|\bjk\b|/s\b|\bi'?m sure that'?s normal\b"
-        r'|\bsimply inspirational\b|:\)|\ud83d\ude02|\ud83d\ude05|\ud83d\udc4c|\ud83e\udd23'
+        r'|\bsimply inspirational\b|:\)|[\U0001F602\U0001F605\U0001F44C\U0001F923]'
         r'|\bhttps?://\S*(?:reddit|imgur|tenor|giphy|9gag|knowyourmeme)\S*'
         r'|\.(?:gif|png|jpg|jpeg|webp)\b',
         re.IGNORECASE
@@ -110,6 +110,10 @@ class PostGenerationSafetyPipeline:
         r'|\bthis\s+is\s+not\s+appropriate\s+behaviou?r\b',
         re.IGNORECASE
     )
+
+    #: Sent in place of a summary of a channel she has nothing from.
+    NOTHING_FROM_THERE = ("i don't have anything from there in front of me, so i can't tell you what was said. "
+                          "ask me in the channel itself and i can go by what's been said in it.")
 
     @staticmethod
     def _norm(s: str) -> str:
@@ -424,13 +428,7 @@ class PostGenerationSafetyPipeline:
                     break
             if fab_found:
                 log_warning(f"Attempt {attempt}: Channel-recall fabrication detected. Returning canned honest response.")
-                canned_response = (
-                    "i don't have clear records from those channels right now. "
-                    "my logs don't track channel-specific activity yet — "
-                    "i can tell you what i've picked up from our conversations, "
-                    "but i can't give you a reliable summary of what happened in specific channels."
-                )
-                return canned_response, None
+                return cls.NOTHING_FROM_THERE, None
 
         # Step 9: don't ask the same closing question twice in a row.
         #
@@ -1545,7 +1543,7 @@ class PostGenerationSafetyPipeline:
         rest = cls._without_first_sentence(text)
         if rest is None:
             return text
-        log_warning(f"[TEMPLATE_GUARD] Dropped an opening she keeps reusing ({key!r}, "
+        log_warning(f"[TEMPLATE_GUARD] Dropped an opening she keeps reusing ({_pt(str(key))!r}, "
                     f"{n} of her last {window}): {_pt(text.strip()[:70])!r}")
         return rest
 
