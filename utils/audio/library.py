@@ -84,6 +84,10 @@ def finished_mixes() -> list[Record]:
         listed = config.get("music.records_mixes", []) or []
     except ImportError:
         return []
+    except Exception as e:                # settings that don't load: no mixes, and her own sets still list
+        from utils.infrastructure.logging.kaia_logger import log_warning
+        log_warning(f"[records] finished mixes not read from the settings: {str(e).splitlines()[0]}")
+        return []
     paths = [os.path.expanduser(str(p)) for p in ([listed] if isinstance(listed, str) else listed) if p]
     return [Record(path=p, artist="", title=Path(p).stem, bpm=None, key=None, genre="Continuous mix") for p in paths]
 

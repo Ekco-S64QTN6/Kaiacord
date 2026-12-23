@@ -507,6 +507,18 @@ def test_a_missing_mix_keeps_its_number_and_says_so(monkeypatch, tmp_path):
     assert "missing" in lines[0] and lines[1].startswith("**2.**")
 
 
+def test_settings_that_do_not_load_leave_her_sets_listed(monkeypatch):
+    """Where the settings can't be read there are no finished mixes, and the list and the booth still work."""
+    from utils.audio import library
+    from utils.infrastructure.system.yaml_config import config
+
+    def refuse(key, default=None):
+        raise ValueError("Configuration validation failed:\n  - no token")
+
+    monkeypatch.setattr(config, "get", refuse)
+    assert library.finished_mixes() == []
+
+
 def test_a_mix_answers_to_its_name_where_no_record_does(monkeypatch, tmp_path):
     started = []
 
