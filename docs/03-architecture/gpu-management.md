@@ -96,31 +96,26 @@ this repository is resumable and idempotent for that reason.
 
 ### 4. Boot sequence
 On startup, `on_ready()` runs a sequenced boot:
-- **Phase 1**: `gemma3:12b` loaded exclusively via direct `ollama.generate()` under `_gpu_startup_lock`. Timeout: `timeouts.model_load_seconds` (default 300 s). A 5s recovery delay after Ollama cleanup ensures the daemon is ready.
+- **Phase 1**: `gemma3:12b` loaded alone, under `_gpu_startup_lock`. Timeout: `timeouts.model_load_seconds` (default 300 s). A 5s recovery delay after Ollama cleanup ensures the daemon is ready.
 - **Phase 1.5**: `IntentParser` (regex, no model) is attached to the message processor.
 - **Phase 2**: Bot marked ready to serve messages.
 - **Phase 3**: RAG init and knowledge refresh — background, non-blocking. There is no
   classifier to warm.
 
-Phase 1 in detail: the model is asked for with `keep_alive=-1`, and `ollama.ps()` is read every 2 seconds
-for up to `timeouts.model_load_seconds` plus 120. A matching model with `size_vram > 0` ends the phase. One that
-still shows no VRAM after 60 seconds is on the CPU: it is unloaded, given 8 seconds, and asked for once more,
-for up to 120 seconds. A load that failed is tried again 30 seconds later (`gpu/prewarm_recovery.py`, cancelled
-at shutdown). A Discord reconnect does not run Phase 1 again.
+Phase 1 in detail (`gpu/startup_load.py`): the model is asked for with `keep_alive=-1`, and `ollama ps` is read
+every 2 seconds for up to `timeouts.model_load_seconds` plus 120. It ends in one of five ways, and the log says
+which and what to do:
 
-#### What start-up cannot tell
+| Ended | When | Then |
+|:--|:--|:--|
+| **On the GPU** | It is listed with video memory. If only part of it fits, the log says how much | She is ready |
+| **On the CPU** | Listed with none, once it has answered or after 60 seconds. It is unloaded, seen gone, given 8 seconds and asked for once more, for up to 120 | Reported when the second try ends there too: replies will be very slow |
+| **Stuck on the CPU** | It could not be shown to have unloaded | Not tried again on top of the old one: restart Ollama |
+| **Not loaded** | The request failed, or was still loading at the limit and was stopped | Asked for again 30 seconds later, behind the GPU guard (`gpu/prewarm_recovery.py`, cancelled at shutdown) |
+| **Unknown** | `ollama ps` gave no answer | Nothing is unloaded on a guess: look with `ollama ps` |
 
-Found by reading the code, and still open ([roadmap](../ROADMAP.md#start-up-commands-and-the-machine)):
-
-- **A failed unload is silent.** The retry goes ahead without proof that the old runner let go.
-- **A load can outlive the wait.** When the first deadline passes, a load still running is neither cancelled
-  nor awaited, so it may finish after start-up has reported the CPU.
-- **"Not in VRAM" has three meanings.** The last message is the same whether the model is absent, on the CPU, or
-  could not be asked about because `ollama.ps()` failed.
-- **A timed-out `ollama.ps()` leaves its thread behind,** since cancelling the wait does not stop the call.
-
-The fix is one end state per outcome (on the GPU, on the CPU, not loaded, unknown, unload failed, cancelled), with
-the coordinator owning every task it starts. All of it can be tested with a fake Ollama client and a fake clock.
+Every request it makes is registered for shutdown, and none is still running when it reports anything but the
+GPU. A Discord reconnect does not run Phase 1 again.
 
 ## Monitoring
 

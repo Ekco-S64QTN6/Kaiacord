@@ -32,8 +32,9 @@ timeouts:
   model_load_seconds: 420.0
 ```
 
-If it still fails, restart Ollama (`sudo systemctl restart ollama`), wait a few seconds, then start
-the bot.
+The next `[Phase 1]` line says how the load ended (on the GPU, on the CPU, not loaded, unknown) and why;
+[the table](../03-architecture/gpu-management.md#4-boot-sequence) says what each means. If it still fails,
+restart Ollama (`sudo systemctl restart ollama`), wait a few seconds, then start the bot.
 
 ### "Model not found" or "Failed to load model"
 

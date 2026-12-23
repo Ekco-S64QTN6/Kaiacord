@@ -111,7 +111,8 @@ def panel_view(ctx):
             continue
         style = (discord.ButtonStyle.danger if "Off" in label else
                  discord.ButtonStyle.success if row == 3 else discord.ButtonStyle.secondary)
-        button = discord.ui.Button(label=label, style=style, row=row)
+        # A fixed id, so a panel sent before a restart is answered after it (`panels`).
+        button = discord.ui.Button(label=label, style=style, row=row, custom_id=f"nightshift:{text}")
 
         async def _pressed(interaction, _key=key, _text=text):
             await interaction.response.defer()

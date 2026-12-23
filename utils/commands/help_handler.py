@@ -20,6 +20,7 @@ from utils.infrastructure.logging.kaia_logger import log_error, log_info
 COLOR = 0x5F5CAF
 ADMIN = "🔧  Admin"
 HOME = "home"
+RADIO = "🌙  Radio & sky"
 
 #: A section's one line on the landing page.
 TAGLINES = {
@@ -111,7 +112,7 @@ def section_embed(section: str, is_owner: bool) -> discord.Embed:
         return box(ADMIN, "Admin commands are for the bot's owners.", COLOR, footer=FOOTER)
     cmds = _commands(section)
     embed = box(section, TAGLINES.get(section, ""), COLOR, footer=FOOTER)
-    if section == "🌙  Radio & sky":
+    if section == RADIO:
         # Split the way !nightshift does: on the air, then overhead.
         from utils.commands.nightshift import THEME
         fam = {k: v[2] for k, v in THEME.items()}
@@ -162,13 +163,14 @@ def _is_owner(ctx, user) -> bool:
 
 def help_view(ctx, is_owner: bool, page: str = HOME) -> discord.ui.View:
     """A button per section and one home button. The page shown to whoever
-    presses is decided by *their* ownership, not the invoker's."""
+    presses is decided by *their* ownership, not the invoker's. The ids are
+    fixed, so a panel sent before a restart is answered after it (`panels`)."""
     view = discord.ui.View(timeout=None)
     pages = [HOME] + sections(is_owner)
     for i, key in enumerate(pages):
         emoji, label = ("🏠", "Home") if key == HOME else LABELS.get(key, ("", key.strip()))
         style = discord.ButtonStyle.primary if key == page else discord.ButtonStyle.secondary
-        button = discord.ui.Button(label=label, emoji=emoji, style=style, row=i // 4)
+        button = discord.ui.Button(label=label, emoji=emoji, style=style, row=i // 4, custom_id=f"help:{label.lower()}")
 
         async def _pressed(interaction, _key=key):
             try:
@@ -181,9 +183,9 @@ def help_view(ctx, is_owner: bool, page: str = HOME) -> discord.ui.View:
                 log_error(f"[help] section {_key!r} failed: {e}")
         button.callback = _pressed
         view.add_item(button)
-    if page == "🌙  Radio & sky":
+    if page == RADIO:
         panel = discord.ui.Button(label="Open the night shift panel", emoji="🌙",
-                                  style=discord.ButtonStyle.success, row=2)
+                                  style=discord.ButtonStyle.success, row=2, custom_id="help:open nightshift")
 
         async def _panel(interaction):
             from utils.commands.nightshift import panel_embed, panel_view
