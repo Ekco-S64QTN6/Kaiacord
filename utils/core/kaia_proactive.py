@@ -51,6 +51,7 @@ AROUND_DAYS = 14
 DIVERSITY_LOG_PATH = os.path.join("memory", "proactive_topics.json")
 MAX_DIVERSITY_HISTORY = 10
 MAX_SAME_SOURCE_IN_WINDOW = 3  # No source type more than 3× in last 10
+MAX_OWN_IN_WINDOW = 3          # Nor her own musings together (OWN_SOURCES)
 #: Openers kept, about two weeks of them: what `was_content_broadcast` can look back on.
 MAX_RECENT_MESSAGES = 300
 OPENER_DEDUPE_WINDOW_SECONDS = 60 * 60
@@ -108,6 +109,10 @@ SOURCE_WEIGHTS = {
     "mood_reflection": 4,        # Mood-driven idle thought (deprioritized)
     "own_experience": 12,        # Something she really did (kaia_day)
 }
+#: Her own musings. People seldom answer one, and each has only its own limit, so
+#: five kinds of them came to half of what she said. Together they get
+#: MAX_OWN_IN_WINDOW, while there is anything about somebody to say instead.
+OWN_SOURCES = frozenset({"belief_musing", "dream_echo", "mood_reflection", "knowledge", "own_experience"})
 
 
 def _content_id(kind: str, text) -> str:
@@ -1132,6 +1137,10 @@ class ProactiveEngine:
         # If still nothing, allow anything
         if not allowed:
             allowed = candidates
+
+        own_lately = sum(h.get('source') in OWN_SOURCES for h in history[-MAX_DIVERSITY_HISTORY:])
+        if own_lately >= MAX_OWN_IN_WINDOW:
+            allowed = [c for c in allowed if c[0] not in OWN_SOURCES] or allowed
 
         # Weighted random selection
         total_weight = sum(w for _, w, _, _, _ in allowed)

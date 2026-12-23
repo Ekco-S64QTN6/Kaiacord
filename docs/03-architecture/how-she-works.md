@@ -161,7 +161,8 @@ says something of her own, or picks somebody else.
 Whether anyone answers is recorded: a Discord reply to one of her posts is kept
 against what kind of post it was and how soon it came (no names), and KAIA // OPS shows the share of
 each kind that people reply to. People answer an opener about something they said far more than a musing of
-hers, so she leans that way (`SOURCE_WEIGHTS` in `kaia_proactive.py`); what she did herself keeps its place.
+hers, so she leans that way: at most three of her last ten openers are musings of her own, unless there is nothing
+about anybody to say (`OWN_SOURCES`, `SOURCE_WEIGHTS` in `kaia_proactive.py`).
 
 ### Broadcast deduplication and observation quotes
 
