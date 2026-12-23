@@ -1139,6 +1139,25 @@ def test_a_blend_planned_ahead_of_time_is_replayed_not_searched_for(monkeypatch)
         src.cleanup()
 
 
+@pytest.mark.parametrize("played", [True, False])
+def test_only_a_blend_she_plays_is_logged_as_planned(monkeypatch, played):
+    """A set's blends are rehearsed through the same mixer in the background;
+    logged alike, that work read as a set playing and was counted as one."""
+    lines = []
+    monkeypatch.setattr(R, "log_action", lambda m, *a, **k: lines.append(m))
+    monkeypatch.setattr(R, "log_debug", lambda m, *a, **k: lines.append(m))
+    src = _scripted_source(lambda deck, n: R.Plan("blend", 10.0, 10.5, 4.0, 0.5, 1.0, n, 0.0, mode="end",
+                                                  check="locked; planned ahead"))
+    src.journal = played
+    try:
+        _plan(src, "end")
+        assert wait_until(lambda: any("blend into" in m for m in lines))
+        line = next(m for m in lines if "blend into" in m)
+        assert line.startswith("[records] planned: " if played else "[script] rehearsed, not played: ")
+    finally:
+        src.cleanup()
+
+
 def test_without_a_stored_blend_or_on_a_skip_the_blend_is_searched_for(monkeypatch):
     """The test above would pass vacuously if nothing ever searched."""
     from utils.audio import setlist

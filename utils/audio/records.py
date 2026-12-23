@@ -3347,9 +3347,12 @@ class CrossfadeSource(_AudioSource):
                         self.say(dj_voice.planned(plan, nxt.record.title), "plan")
                     except Exception as e:
                         log_debug(f"[records] chatter: {e}")
-                log_action(f"[records] planned: {plan.kind} into {nxt.record.name} at {plan.drop:.2f}s "
-                           f"(stretch {plan.ratio:.4f}, {mode}{why}{shift}"
-                           f"{', planned ahead' if replayed else ''})")
+                line = (f"{plan.kind} into {nxt.record.name} at {plan.drop:.2f}s "
+                        f"(stretch {plan.ratio:.4f}, {mode}{why}{shift}{', planned ahead' if replayed else ''})")
+                if self.journal:
+                    log_action(f"[records] planned: {line}")
+                else:                           # a rehearsal (`set_script.audition`): nobody hears it
+                    log_debug(f"[script] rehearsed, not played: {line}")
             except Exception as e:
                 log_warning(f"[records] transition not planned: {e}")
             finally:
