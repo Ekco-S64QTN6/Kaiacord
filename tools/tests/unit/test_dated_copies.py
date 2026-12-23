@@ -26,7 +26,7 @@ def home(tmp_path):
     for name, text in {
         "memory/bot_state.json": "{}", "memory/beliefs.json": "[1]", "memory/anchors.json": "[]",
         "memory/desires.test.json": "x", "memory/a.lock": "", "memory/dm_logs/1.md": "private",
-        "memory/records/graph.json": "{}", "memory/records/stems/a.flac": "big", "memory/rag_storage/dream_history.json": "{}",
+        "memory/records/graph.json": "{}", "memory/records/transitions.jsonl": "{}", "memory/records/stems/a.flac": "big", "memory/rag_storage/dream_history.json": "{}",
         "memory/rag_storage/logs/index.bin": "big", "knowledge_base/kaia_persona.md": "she", "memory/state/x.json": "{}",
         "knowledge_base/user_logs/Ekco_1/2026-12.md": "hello " * 200, "finetune/dataset/crafted.jsonl": "{}",
         "finetune/output/kaia_lora_serving_r10/adapter_model.safetensors": "weights",
@@ -52,11 +52,11 @@ def test_a_copy_holds_what_cannot_be_rebuilt_and_nothing_else(home):
     held = {str(p.relative_to(got)) for p in got.rglob("*") if p.is_file()}
     assert held == {
         "memory/bot_state.json", "memory/beliefs.json", "memory/anchors.json", "memory/dm_logs/1.md", "memory/state/x.json",
-        "memory/records/graph.json", "memory/rag_storage/dream_history.json", "memory/ledger.sqlite3",
+        "memory/records/graph.json", "memory/records/transitions.jsonl", "memory/rag_storage/dream_history.json", "memory/ledger.sqlite3",
         "knowledge_base/kaia_persona.md", "knowledge_base/user_logs/Ekco_1/2026-12.md", "finetune/dataset/crafted.jsonl",
         "finetune/output/kaia_lora_serving_r10/adapter_model.safetensors", "docs/reports/history.md", "config/kaia.yaml"}
     assert sqlite3.connect(got / "memory/ledger.sqlite3").execute("SELECT what FROM heard").fetchall() == [("the buzzer",)]
-    assert "14 files" in said and look == [] and got.stat().st_mode & 0o077 == 0
+    assert "15 files" in said and look == [] and got.stat().st_mode & 0o077 == 0
 
 
 def test_an_older_version_stays_beside_the_new_one(home):

@@ -45,7 +45,7 @@ WANTED = ("memory", "knowledge_base", "finetune/dataset", "finetune/output/kaia_
 RULES = (
     "- *.test", "- *.test.*", "- *.lock", "- __pycache__/", "- *.sqlite3", "- *.sqlite3-wal", "- *.sqlite3-shm",
     "- *.gguf", "- checkpoint-*/", "- /memory/radio/work/",
-    "+ /memory/records/", "+ /memory/records/*.json", "- /memory/records/*",
+    "+ /memory/records/", "+ /memory/records/*.json", "+ /memory/records/*.jsonl", "- /memory/records/*",
     "+ /memory/rag_storage/", "+ /memory/rag_storage/*.json", "+ /memory/rag_storage/*.md", "- /memory/rag_storage/*",
 )
 #: A copy without one of these is not a copy of her.
