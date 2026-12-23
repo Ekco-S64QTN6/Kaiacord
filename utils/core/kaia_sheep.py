@@ -389,6 +389,24 @@ def render_still(genome: str, *, width: Optional[int] = None, quality: Optional[
                    "render_time_s": round(time.time() - t0, 1)}
 
 
+def _draw_frames(sequence: Path, prefix: str, count: int) -> dict:
+    """The first `count` frames of a sequence file as PNGs, with the farm's help
+    when there is one: {"drawn_by": frames per machine} then, else {}."""
+    from utils.core import kaia_farm
+    limit = float(_cfg("loop_timeout_s", 420))
+    until = time.monotonic() + limit
+
+    def here(first: int, last: int) -> None:
+        _run("flam3-animate", {"in": sequence, "prefix": prefix, "format": "png", "nthreads": _threads(),
+                               "begin": first, "end": last, "verbose": 0}, timeout=max(1.0, until - time.monotonic()))
+
+    nodes = kaia_farm.hosts()
+    if not nodes:
+        here(0, count - 1)
+        return {}
+    return {"drawn_by": kaia_farm.draw(sequence.read_text(), count, prefix, here, nodes, limit)}
+
+
 def render_loop(genome: str, out_path: Path, *, width: Optional[int] = None,
                 frames: Optional[int] = None, fps: int = 24, quality: Optional[float] = None) -> dict:
     """One full rotation of the sheep, the way the screensaver plays it, as an
@@ -408,9 +426,7 @@ def render_loop(genome: str, out_path: Path, *, width: Optional[int] = None,
             raise RuntimeError(f"flam3-genome made no sequence: {seq.stderr.strip()[-200:]}")
         seq_path = Path(tmp) / "seq.flam3"
         seq_path.write_text(re.sub(r'temporal_samples="[\d.]+"', 'temporal_samples="1"', seq.stdout))
-        _run("flam3-animate", {"in": seq_path, "prefix": f"{tmp}/f", "format": "png",
-                               "nthreads": _threads(), "begin": 0, "end": frames - 1, "verbose": 0},
-             timeout=float(_cfg("loop_timeout_s", 420)))
+        by = _draw_frames(seq_path, f"{tmp}/f", frames)
         if not (Path(tmp) / "f00000.png").exists():
             raise RuntimeError("flam3-animate produced no frames")
         enc = subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(fps),
@@ -419,7 +435,7 @@ def render_loop(genome: str, out_path: Path, *, width: Optional[int] = None,
                              capture_output=True, text=True, timeout=120, check=False)
         if enc.returncode or not out_path.exists():
             raise RuntimeError(f"ffmpeg failed: {enc.stderr.strip()[-200:]}")
-    return {"width": width, "frames": frames, "fps": fps, "quality": quality,
+    return {"width": width, "frames": frames, "fps": fps, "quality": quality, **by,
             "render_time_s": round(time.time() - t0, 1), "bytes": out_path.stat().st_size}
 
 
@@ -448,9 +464,7 @@ def render_transition(a: str, b: str, out_path: Path, *, width: Optional[int] = 
         seq_path = Path(tmp) / "seq.flam3"
         seq_path.write_text(re.sub(r'temporal_samples="[\d.]+"', 'temporal_samples="1"', seq.stdout))
         last = seq.stdout.count("<flame") - 1
-        _run("flam3-animate", {"in": seq_path, "prefix": f"{tmp}/f", "format": "png",
-                               "nthreads": _threads(), "begin": 0, "end": last, "verbose": 0},
-             timeout=float(_cfg("loop_timeout_s", 420)))
+        by = _draw_frames(seq_path, f"{tmp}/f", last + 1)
         middle = Path(tmp) / f"f{last // 2:05d}.png"
         if not middle.exists():
             raise RuntimeError("flam3-animate produced no frames")
@@ -462,7 +476,7 @@ def render_transition(a: str, b: str, out_path: Path, *, width: Optional[int] = 
                              capture_output=True, text=True, timeout=120, check=False)
         if enc.returncode or not out_path.exists():
             raise RuntimeError(f"ffmpeg failed: {enc.stderr.strip()[-200:]}")
-    return image, {"width": width, "frames": last + 1, "fps": fps, "quality": quality,
+    return image, {"width": width, "frames": last + 1, "fps": fps, "quality": quality, **by,
                    "render_time_s": round(time.time() - t0, 1), "bytes": out_path.stat().st_size}
 
 

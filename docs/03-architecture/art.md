@@ -10,6 +10,7 @@
 | `utils/core/kaia_sheep.py` | The flock, choosing a sheep, rendering stills, loops and morphs |
 | `utils/core/kaia_flock.py` | Her own sheep, breeding, mutation, the votes |
 | `utils/core/kaia_art.py` | The Mandelbrot set, and the NumPy renderer used when flam3 or the flock is missing |
+| `utils/core/kaia_farm.py` | Frames of a loop or a morph shared out to other machines (off until there are any) |
 | `utils/commands/art_handler.py` | The command, the post and its reactions |
 | `tools/maintenance/fetch_art_flock.py` | Builds flam3, downloads genomes, checks them |
 
@@ -53,4 +54,5 @@ venv/bin/python3 tools/maintenance/fetch_art_flock.py --build-flam3 --count 300 
 ```
 
 Size and quality are the `art:` block of `config/default_config.yaml`. A still takes some ten to
-twenty-five seconds on ten cores and a loop about half a minute. The GPU is not used.
+twenty-five seconds on ten cores and a loop about half a minute. The GPU is not used. Raspberry Pis can draw
+frames of a loop as well: [the sheep farm](../../tools/farm/README.md), written and waiting for the hardware.

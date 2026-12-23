@@ -33,6 +33,9 @@ RELATED_TESTS = {
     "finetune/Modelfile": ("tools/tests/unit/test_finetune_dataset.py", "tools/tests/unit/test_finetune_serving.py"),
     # They run on the Pi; the test loads one by path and runs the other.
     **{f"tools/lab/{name}": ("tools/tests/unit/test_kaia_lab.py",) for name in ("lab_run.py", "setup_node.sh")},
+    **{f"tools/farm/{name}": ("tools/tests/unit/test_kaia_farm.py",)
+       for name in ("farm_run.py", "setup_node.sh", "check.py")},
+    "tools/maintenance/dated_copies.py": ("tools/tests/unit/test_dated_copies.py",),
     # A shell script, run by the test in a scratch tree.
     "scripts/run_finetune.sh": ("tools/tests/unit/test_finetune_runner.py",),
     "tools/maintenance/replay_turns.py": ("tools/tests/unit/test_replay_turns.py",

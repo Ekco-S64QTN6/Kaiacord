@@ -15,7 +15,7 @@ level=${2:-0}
 here=$(cd "$(dirname "$0")" && pwd)
 [[ $key =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ [A-Za-z0-9@._-]+)?$ ]] || { echo "that isn't an ed25519 public key" >&2; exit 1; }
 [[ $level =~ ^[01]$ ]] || { echo "the level is 0 or 1" >&2; exit 1; }
-[ "$(hostname)" != kaia ] || { echo "this is the desktop, not a Pi" >&2; exit 1; }
+[ "$(uname -n)" != kaia ] || { echo "this is the desktop, not a Pi" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo "run this with sudo" >&2; exit 1; }
 
 command -v nft >/dev/null || apt-get install -y nftables
