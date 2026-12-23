@@ -387,7 +387,7 @@ tools/tests/unit/test_recency_half_life.py,5dfe1d8c209df5596878a969728ab042e3fbd
 tools/tests/unit/test_record_cues.py,872220d13b04281ce50bd61c26d24e0f51a3cf3c,3851,test,medium,not_reviewed,,,
 tools/tests/unit/test_record_genres.py,d2530df59aa09fd3e2d9bfa5446bfd095aaf9f5a,4257,test,medium,not_reviewed,,,
 tools/tests/unit/test_record_stems_tool.py,ebb510edeadf9d29268f0082ea26ae04b3d80275,3264,test,medium,not_reviewed,,,
-tools/tests/unit/test_records.py,ea43fa5c3c41e7ebdf91286f66e57ed34833e22c,132607,test,medium,not_reviewed,,,
+tools/tests/unit/test_records.py,cda3a818e13d54d5c7b60de00e38411ac4acb3ec,132783,test,medium,not_reviewed,,,
 tools/tests/unit/test_records_awkward_paths.py,34babb084d3182f26f4bfe0e0556f1b7abe0e62b,2309,test,medium,not_reviewed,,,
 tools/tests/unit/test_records_intent.py,154f9d5e34b598ad80b2c35c6c5fdd63a3fba294,3992,test,medium,not_reviewed,,,
 tools/tests/unit/test_records_session_listener_intent.py,f09270f5a3ebb329ff4ca68dfab90f9bcdb5723c,14496,test,medium,not_reviewed,,,
