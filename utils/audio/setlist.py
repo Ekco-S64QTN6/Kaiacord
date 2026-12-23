@@ -436,8 +436,13 @@ def needs_build(g: dict, crate: list) -> bool:
     """
     if g.get("method", 2) < METHOD or g.get("sets_method", 1) < SET_METHOD:
         return True
+    # A removal is invisible to a scan of the remaining files. Rewalk if
+    # it broke a saved path, even when every surviving file is unchanged.
+    live = {r.path for r in crate if r.bpm}
+    if any(p not in live for st in g.get("sets", []) for p in st):
+        return True
     recs = g.get("records", {})
-    return any(_changed(recs.get(r.path), r.path) for r in crate if r.bpm and os.path.exists(r.path))
+    return any(_changed(recs.get(p), p) for p in live if os.path.exists(p))
 
 
 def pending(g: dict, crate: list) -> dict:
@@ -708,11 +713,22 @@ def ensure_drive(g: dict, live: dict) -> int:
     return n
 
 
-def played_seconds(g: dict, path: list, live: dict) -> float:
+def played_seconds(g: dict, path: list, live: dict, *, scripts: Optional[dict] = None,
+                   mix_beats: int = 64, key_sync: bool = True) -> float:
     """About how long a set plays: every record's length, less what each
     transition overlaps or skips (the blend, an earlier mix-out, a later cue)."""
     total = sum(_seconds(g, p) for p in path)
-    for a, b in zip(path, path[1:]):
+    if scripts:
+        from utils.audio import set_script
+        shifts = set_script.semitone_chain(path, live, key_sync=key_sync)
+    for i, (a, b) in enumerate(zip(path, path[1:])):
+        if scripts:
+            plan = set_script.stored_for(scripts, g, a, b, mix_beats, shifts[i:i + 2])
+            if plan and plan.get("method") == set_script.METHOD:
+                # The incoming starts at its cue when the outgoing reaches
+                # start. Count the overlap once. Tempo glide is approximate.
+                total -= _seconds(g, a) - plan["start"] + plan["offset"]
+                continue
         e = g.get("edges", {}).get(a, {}).get(b, {})
         beat = 60.0 / (live[a].bpm or 120.0)
         total -= (e.get("beats", 64) + 32 * e.get("back", 0) + 4 * (e.get("cue") or 0)) * beat
@@ -795,11 +811,8 @@ def transition_rank(current, candidate, edge: Optional[dict], *, history=(),
     family_penalty = 0 if family(candidate) == target_family else 2
     artist_repeats = sum(1 for old in history if library.shares_artist(candidate, old))
 
-    ratio = edge.get("ratio")
-    try:
-        ratio = float(ratio)
-    except (TypeError, ValueError):
-        ratio = library.tempo_ratio(current.bpm, candidate.bpm)
+    measured = edge.get("ratio")
+    ratio = float(measured) if measured is not None else library.tempo_ratio(current.bpm, candidate.bpm)
     stretch_penalty = round(abs(math.log(ratio)), 4) if ratio and ratio > 0 else 1.0
 
     return (
@@ -1017,10 +1030,12 @@ def family_of(st: list, live: dict) -> str:
     return c.most_common(1)[0][0] if c else "Electronic"
 
 
-def describe(g: dict, st: list, live: dict) -> dict:
+def describe(g: dict, st: list, live: dict, *, scripts: Optional[dict] = None,
+             mix_beats: int = 64, key_sync: bool = True) -> dict:
     """What the booth and the set listing say about a set."""
     bpms = [live[p].bpm for p in st if p in live and live[p].bpm]
-    return {"family": family_of(st, live), "minutes": round(played_seconds(g, st, live) / 60),
+    seconds = played_seconds(g, st, live, scripts=scripts, mix_beats=mix_beats, key_sync=key_sync)
+    return {"family": family_of(st, live), "minutes": round(seconds / 60),
             "bpm": [min(bpms), max(bpms)] if bpms else None}
 
 
@@ -1030,8 +1045,9 @@ def partners(g: dict, path: str) -> dict:
 
 def live_sets(g: dict, crate: list) -> list:
     """The graph's sets, each cut short at the first record no longer in the
-    crate (what follows it was measured from it), those of 4 or more."""
-    live = {r.path for r in crate}
+    crate. Keep a measured prefix only if it still meets the set minimum.
+    Older graphs without durations retain the four-record fallback."""
+    live = {r.path: r for r in crate}
     out = []
     for st in g.get("sets", []):
         run = []
@@ -1039,8 +1055,11 @@ def live_sets(g: dict, crate: list) -> list:
             if p not in live:
                 break
             run.append(p)
-        if len(run) >= 4:
-            out.append(run)
+        if len(run) < 4:
+            continue
+        if len(run) < len(st) and all(_seconds(g, p) > 0 for p in run) and played_seconds(g, run, live) < SET_MIN_S:
+            continue
+        out.append(run)
     return out
 
 

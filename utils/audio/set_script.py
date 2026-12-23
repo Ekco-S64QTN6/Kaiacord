@@ -14,7 +14,7 @@ replaying the plan as the set will) and heard for level (`audition`): a hole
 in the middle of a blend, or the two records piled up on each other, loses.
 The winner is kept in `memory/records/set_scripts.json`, keyed by the pair,
 the booth's blend length (each of `LENGTHS` is planned) and both records' audio
-identity.
+identity and key shifts.
 
 The mixer replays it (`plan_for`) when that pair comes up at the end of a
 record and nothing has been touched: no cue set at the booth, the pitch fader
@@ -135,11 +135,22 @@ def save(s: dict) -> None:
         write_atomic(script_path(), json.dumps(s, ensure_ascii=False))
 
 
-def entry(scripts: dict, a: str, b: str, mix_beats: int = DEFAULT_BEATS) -> Optional[dict]:
+def _variant(length: int, shifts: list) -> str:
+    return f"{int(length)}@{int(shifts[0])},{int(shifts[1])}"
+
+
+def entry(scripts: dict, a: str, b: str, mix_beats: int = DEFAULT_BEATS,
+          shifts: Optional[list] = None) -> Optional[dict]:
     """What is stored for a → b at the booth's blend length `mix_beats`: a plan,
     a note that nothing locks, or None."""
     by_length = ((scripts or {}).get("pairs") or {}).get(a, {}).get(b) or {}
-    return by_length.get(str(int(mix_beats)))
+    # Keep the ordinary length key for existing scripts and callers that only
+    # need a representative plan. Another route into a may put it in a
+    # different key, in which case the two auditions are independent.
+    plan = by_length.get(str(int(mix_beats)))
+    if shifts is None or not plan or plan.get("semitones") in (None, list(shifts)):
+        return plan
+    return by_length.get(_variant(mix_beats, shifts))
 
 
 # ── Planning one pair ────────────────────────────────────────────────
@@ -514,10 +525,11 @@ def plan_for(stored: Optional[dict], deck, nxt):
     return plan
 
 
-def stored_for(scripts: dict, graph: dict, a: str, b: str, mix_beats: int) -> Optional[dict]:
+def stored_for(scripts: dict, graph: dict, a: str, b: str, mix_beats: int,
+               shifts: Optional[list] = None) -> Optional[dict]:
     """The blend stored for a → b at this blend length, if it was planned on
     these very files; None otherwise."""
-    stored = entry(scripts, a, b, mix_beats)
+    stored = entry(scripts, a, b, mix_beats, shifts)
     if not stored or stored.get("kind") != "blend" or int(stored.get("mix_beats") or 0) != int(mix_beats):
         return None
     sigs = (graph or {}).get("records", {})
@@ -526,12 +538,12 @@ def stored_for(scripts: dict, graph: dict, a: str, b: str, mix_beats: int) -> Op
     return stored
 
 
-def lookup(scripts: dict, graph: dict, deck, nxt, mix_beats: int):
+def lookup(scripts: dict, graph: dict, deck, nxt, mix_beats: int, shifts: Optional[list] = None):
     """The stored plan for this pair, if it was planned on these very files at
     this blend length."""
     if nxt is None or getattr(nxt, "source", "") == "hand":
         return None
-    stored = stored_for(scripts, graph, deck.record.path, nxt.record.path, mix_beats)
+    stored = stored_for(scripts, graph, deck.record.path, nxt.record.path, mix_beats, shifts)
     if stored is None:
         return None
     if getattr(nxt, "source", "") == "request" and stored.get("cue") not in (None, 0, 8):
@@ -551,11 +563,11 @@ def _plan_row(row: tuple) -> tuple:
     try:
         a, b = setlist._Side(_W["live"][a_path]), setlist._Side(_W["live"][b_path])
         if not (a.ok and b.ok):
-            return a_path, b_path, mix_beats, None
-        return a_path, b_path, mix_beats, plan_pair(a, b, mix_beats, out_semis, in_semis, render=_W["render"])
+            return row, None
+        return row, plan_pair(a, b, mix_beats, out_semis, in_semis, render=_W["render"])
     except Exception as e:
         log_debug(f"[script] {a_path} → {b_path} at {mix_beats} beats not planned: {e}")
-        return a_path, b_path, mix_beats, None
+        return row, None
 
 
 def _current(old: Optional[dict], sigs: dict, a: str, b: str, mix_beats: int, shifts: list) -> bool:
@@ -586,7 +598,12 @@ def _keep(pairs: dict, sigs: dict, a: str, b: str, length: int, shifts: list, st
         stored = {"method": METHOD, "mix_beats": int(length), "kind": "none"}
     stored.update(sig_from=(sigs.get(a) or {}).get("sig"), sig_to=(sigs.get(b) or {}).get("sig"),
                   semitones=[int(x) for x in shifts], stems=_separated(a, b))
-    pairs.setdefault(a, {}).setdefault(b, {})[str(int(length))] = stored
+    plans = pairs.setdefault(a, {}).setdefault(b, {})
+    key = str(int(length))
+    prior = plans.get(key)
+    if prior and prior.get("semitones") not in (None, stored["semitones"]):
+        key = _variant(length, shifts)
+    plans[key] = stored
     return stored
 
 
@@ -598,6 +615,13 @@ def good(stored: Optional[dict]) -> bool:
     return bool(stored and stored.get("kind") == "blend"
                 and float(stored.get("points", -99.0)) >= MIN_POINTS
                 and "melodies clash" not in notes and NOT_HEARD not in notes)
+
+
+def _rejections(plans: dict, length: int):
+    """The walk remembers rejected plans even if a different route was good."""
+    for plan in plans.values():
+        if plan.get("method") == METHOD and plan.get("mix_beats") == length and not good(plan):
+            yield plan
 
 
 class StepJudge:
@@ -628,11 +652,13 @@ class StepJudge:
         key = (a, b, int(out_semis), int(in_semis))
         if key not in self.seen:
             shifts = [int(out_semis), int(in_semis)]
-            old = entry(self.scripts, a, b, self.mix_beats)
+            old = entry(self.scripts, a, b, self.mix_beats, shifts)
+            plans = self.scripts.get("pairs", {}).get(a, {}).get(b, {})
             if _current(old, self.sigs, a, b, self.mix_beats, shifts):
                 self.seen[key] = good(old)
-            elif (old and old.get("kind") == "blend" and not good(old)
-                  and _current(old, self.sigs, a, b, self.mix_beats, old.get("semitones") or [])):
+            elif any(rejected.get("kind") == "blend"
+                     and _current(rejected, self.sigs, a, b, self.mix_beats, rejected.get("semitones") or [])
+                     for rejected in _rejections(plans, self.mix_beats)):
                 self.seen[key] = False
             else:
                 try:
@@ -680,13 +706,17 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
         if judge.heard:
             save(judge.scripts)
         scripts = build(g, sets, live, lengths, render=render, jobs=jobs, progress=progress, key_sync=key_sync)
-        weak = [(a, b) for path in sets for a, b in zip(path, path[1:])
-                if not good(entry(scripts, a, b, judged_at))]
-        # Only a set holding a weak step is walked again. Each set's records
-        # count against the next, so walking a good set again moves its steps
-        # too, and a moved step may hear worse than it judged.
-        keep = [path for path in sets if all(good(entry(scripts, a, b, judged_at))
-                                             for a, b in zip(path, path[1:]))]
+        # Only rewalk sets with a weak step at the shifts they actually play.
+        keep = []
+        weak = []
+        for path in sets:
+            shifts = semitone_chain(path, live, key_sync=key_sync)
+            failures = [(a, b) for i, (a, b) in enumerate(zip(path, path[1:]))
+                        if not good(entry(scripts, a, b, judged_at, shifts[i:i + 2]))]
+            if failures:
+                weak.extend(failures)
+            else:
+                keep.append(path)
         judged = len(judge.seen)
         refused = sum(1 for v in judge.seen.values() if not v)
         log_info(f"[script] round {n}: {len(sets)} sets, {judged} steps judged ({judge.heard} heard, "
@@ -709,8 +739,8 @@ def _rows(scripts: dict, g: dict, sets: list, live: dict, mix_beats, key_sync: b
                 wanted.add((a, b))
                 row = (a, b, shifts[i], shifts[i + 1], length)
                 # A step two sets share is planned once.
-                if row not in rows and not _current(entry(scripts, a, b, length), sigs, a, b, length,
-                                                    shifts[i:i + 2]):
+                old = entry(scripts, a, b, length, shifts[i:i + 2])
+                if row not in rows and not _current(old, sigs, a, b, length, shifts[i:i + 2]):
                     rows.append(row)
     return rows, wanted
 
@@ -734,8 +764,7 @@ def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = Tru
     # and what this method heard to be no good, so no set takes it again.
     for a in list(pairs):
         for b in list(pairs[a]):
-            judged = pairs[a][b].get(str(DEFAULT_BEATS)) or {}
-            if (a, b) not in wanted and not (judged.get("method") == METHOD and not good(judged)):
+            if (a, b) not in wanted and not any(_rejections(pairs[a][b], DEFAULT_BEATS)):
                 pairs[a].pop(b)
         if not pairs[a]:
             pairs.pop(a)
@@ -752,8 +781,10 @@ def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = Tru
         results = map(_plan_row, rows)
     planned = 0
     try:
-        for n, (a, b, length, stored) in enumerate(results, 1):
-            shifts = next(([r[2], r[3]] for r in rows if r[0] == a and r[1] == b and r[4] == length), [0, 0])
+        # Workers finish out of order. The pair and length alone cannot
+        # identify which transposition the worker actually rendered.
+        for n, ((a, b, out_semis, in_semis, length), stored) in enumerate(results, 1):
+            shifts = [out_semis, in_semis]
             if stored is not None:
                 planned += 1
             stored = _keep(pairs, sigs, a, b, length, shifts, stored)
@@ -777,14 +808,16 @@ def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = Tru
     return scripts
 
 
-def summary(scripts: dict, sets: list, mix_beats: int = DEFAULT_BEATS) -> dict:
+def summary(scripts: dict, sets: list, mix_beats: int = DEFAULT_BEATS, *,
+            live: Optional[dict] = None, key_sync: bool = True) -> dict:
     """How much of the sets is planned ahead at one blend length:
     {"pairs", "stored", "points": median}."""
     pts, stored, n = [], 0, 0
     for path in sets:
-        for a, b in zip(path, path[1:]):
+        shifts = semitone_chain(path, live, key_sync) if live else None
+        for i, (a, b) in enumerate(zip(path, path[1:])):
             n += 1
-            e = entry(scripts, a, b, mix_beats)
+            e = entry(scripts, a, b, mix_beats, shifts[i:i + 2] if shifts else None)
             if e and e.get("kind") == "blend":
                 stored += 1
                 pts.append(e.get("points", 0.0))

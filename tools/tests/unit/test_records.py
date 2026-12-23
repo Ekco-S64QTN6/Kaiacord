@@ -414,7 +414,6 @@ def hotcue_source():
     first.grid = STEADY
     src = CrossfadeSource(first, lambda _deck: None, stream_factory=factory,
                           grid_at=lambda *_args: STEADY)
-    src._fine = lambda _deck, _plan: None
     wait_for(first, 50)
     yield src
     src.cleanup()
@@ -857,6 +856,7 @@ def test_the_next_record_is_one_with_a_steady_opening_where_one_fits(monkeypatch
     crate = [rec("now", 120, "8A"), rec("loose", 120, "8A"), rec("steady", 120, "8A")]
     session = R.RecordsSession.__new__(R.RecordsSession)
     session.crate, session.played, session._rng, session.requests = crate, [crate[0].path], random.Random(1), []
+    session.source = None
     session._listener_intent_lock = threading.Lock()
     session._listener_intent = None
     session._listener_pick_generation = 0
@@ -976,7 +976,6 @@ def headphone_source():
     first.grid = STEADY
     src = CrossfadeSource(first, lambda _deck: None, stream_factory=tone(-1000, 20.0),
                           grid_at=lambda *_args: STEADY)
-    src._fine = lambda _deck, _plan: None
     wait_for(first, 50)
     yield src
     src.cleanup()

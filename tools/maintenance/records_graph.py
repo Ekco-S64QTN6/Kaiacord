@@ -70,16 +70,19 @@ def write_listing(g: dict, crate: list, path: Path, mix_beats: int = 64) -> int:
     live = {r.path: r for r in crate}
     sets = setlist.live_sets(g, crate)
     scripts = set_script.load()
+    key_sync = _key_sync()
     lines = ["# Kaia's DJ sets", "",
              f"{len(sets)} sets, every transition measured to lock. Written {time.strftime('%Y-%m-%d %H:%M')}.", ""]
     for i, st in enumerate(sets, 1):
-        d = setlist.describe(g, st, live)
+        d = setlist.describe(g, st, live, scripts=scripts, mix_beats=mix_beats, key_sync=key_sync)
+        shifts = set_script.semitone_chain(st, live, key_sync)
         bpm = f"{d['bpm'][0]:.0f}–{d['bpm'][1]:.0f} bpm" if d["bpm"] else ""
         lines += [f"## Set {i} · {d['family']} · {bpm} · about {d['minutes']} min", ""]
         for j, p in enumerate(st, 1):
             r = live[p]
             line = f"{j}. {r.name} — {r.bpm or '?':g} bpm, {r.key or '?'}" if r.bpm else f"{j}. {r.name}"
-            e = set_script.entry(scripts, st[j - 2], p, mix_beats) if j > 1 else None
+            e = (set_script.stored_for(scripts, g, st[j - 2], p, mix_beats, shifts[j - 2:j])
+                 if j > 1 else None)
             if e and e.get("kind") == "blend":
                 how = f"{e['beats']}-beat blend" + (f" at its {e['where']}" if e.get("where") else "")
                 notes = [n for n in e.get("notes") or () if not n.startswith("swap ")]
@@ -108,11 +111,12 @@ def _walk(g: dict, crate: list, args) -> None:
     measured = setlist.ensure_drive(g, live)
     if measured and progress:
         progress(f"measured the drive of {measured} records")
+    key_sync = _key_sync()
     sets, scripts = set_script.walk_sets(
-        g, live, profiles=setlist.build_profiles(live, g), key_sync=_key_sync(), lengths=lengths,
+        g, live, profiles=setlist.build_profiles(live, g), key_sync=key_sync, lengths=lengths,
         mix_beats=args.mix_beats or _mix_beats(), render=not args.no_render, jobs=args.jobs, progress=progress)
     for length in lengths:
-        s = set_script.summary(scripts, sets, length)
+        s = set_script.summary(scripts, sets, length, live=live, key_sync=key_sync)
         print(f"{length} beats: {s['stored']} of {s['pairs']} blends planned ahead (median {s['points']} points)")
 
 
@@ -127,7 +131,7 @@ def _script(g: dict, crate: list, args) -> None:
     scripts = set_script.build(g, sets, live, lengths, render=not args.no_render, jobs=args.jobs,
                                progress=progress, key_sync=key_sync)
     for length in lengths:
-        s = set_script.summary(scripts, sets, length)
+        s = set_script.summary(scripts, sets, length, live=live, key_sync=key_sync)
         print(f"{length} beats: {s['stored']} of {s['pairs']} blends planned ahead (median {s['points']} points)")
 
 

@@ -672,3 +672,19 @@ def test_what_a_step_costs_for_key_tempo_and_half_time():
     shifted = Record("/f", "F", "f", 124.0, "3A", "house")                 # a fifth away: a semitone fixes it
     cost, moved = setlist.flow_cost(a, 0, shifted, edge)
     assert moved != 0 and cost == setlist.KEY_SHIFTED
+
+
+def test_missing_middle_record_invalidates_saved_set_and_drops_short_prefix():
+    g, live = _graph()
+    path = list(live)[:10]
+    g.update(method=setlist.METHOD, sets_method=setlist.SET_METHOD, sets=[path])
+    assert not setlist.needs_build(g, list(live.values()))
+    del live[path[5]]
+    crate = list(live.values())
+    assert setlist.needs_build(g, crate)
+    assert setlist.live_sets(g, crate) == []
+    assert setlist.peek_next_set(g, crate) is None
+    # A missing file outside any saved path needn't keep triggering a walk.
+    g["sets"] = [list(live)[-10:]]
+    assert not setlist.needs_build(g, crate)
+    assert setlist.live_sets(g, crate) == g["sets"]

@@ -450,3 +450,52 @@ def test_a_version_1_file_keeps_its_plans_under_the_length_they_were_planned_at(
     graph = {"records": {"a": {"sig": "sig:a"}, "b": {"sig": "sig:b"}}}
     assert set_script.stored_for(s, graph, "a", "b", 64) is not None
     assert set_script.stored_for(s, graph, "a", "b", 256) is None      # still to be planned
+
+
+def test_shared_step_keeps_each_audition_in_its_own_key(monkeypatch, tmp_path):
+    """Two walks enter b in different keys. Both b → c plans survive a reload."""
+    g, live = _judged_world(monkeypatch, tmp_path)
+    live["b"] = Record("b", "A", "b", 124, "3A", "House")
+    sets = [["a", "b", "c"], ["b", "c"]]
+    routes = [set_script.semitone_chain(path, live)[-2:] for path in sets]
+    assert routes[0] != routes[1]
+
+    def plan(a, b, length, out_semis, in_semis, render=True):
+        return dict(_stored(mix_beats=length), points=3.5, notes=[], offset=10 + out_semis)
+    monkeypatch.setattr(set_script, "plan_pair", plan)
+    set_script.build(g, sets, live, (32, 64))
+    scripts = set_script.load()
+    assert not set_script.needs_build(scripts, g, sets, live, (32, 64))
+    for shifts in routes:
+        for length in (32, 64):
+            saved = set_script.stored_for(scripts, g, "b", "c", length, shifts)
+            assert saved["offset"] == 10 + shifts[0]
+            plan = set_script.lookup(scripts, g, _deck(path="b"), _nxt(path="c"), length, shifts)
+            assert plan.offset == saved["offset"]
+    assert set_script.stored_for(scripts, g, "b", "c", 64, [-1, -1]) is None
+    g["records"]["c"]["sig"] = "changed"
+    assert all(set_script.stored_for(scripts, g, "b", "c", 64, s) is None for s in routes)
+
+
+def test_set_minutes_follow_the_script_then_fall_back_if_a_file_changed(monkeypatch, tmp_path):
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path)
+    for info in g["records"].values():
+        info["seconds"] = 300
+    pairs = {}
+    set_script._keep(pairs, g["records"], "a", "b", 64, [0, 0], _stored(start=150, offset=90, ratio=1))
+    scripts = {"pairs": pairs}
+    assert setlist.describe(g, ["a", "b"], live, scripts=scripts)["minutes"] == 6
+    g["records"]["b"]["sig"] = "changed"
+    assert setlist.describe(g, ["a", "b"], live, scripts=scripts) == setlist.describe(g, ["a", "b"], live)
+
+
+def test_an_alternate_key_rejection_survives_pruning(monkeypatch, tmp_path):
+    g, live = _judged_world(monkeypatch, tmp_path)
+    pairs = {}
+    for semis, score in [(0, 4.0), (1, 0.4)]:
+        set_script._keep(pairs, g["records"], "a", "b", 64, [0, semis], dict(_stored(), points=score))
+    set_script.save({"version": set_script.VERSION, "pairs": pairs})
+    scripts = set_script.build(g, [], live, 64)
+    monkeypatch.setattr(set_script, "plan_pair", lambda *a, **k: pytest.fail("rejudged a rejected pair"))
+    assert not set_script.step_judge(g, live, scripts=scripts)("a", "b", 0, -1)

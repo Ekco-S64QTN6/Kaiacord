@@ -429,3 +429,30 @@ def test_the_saved_sets_are_listed_by_number(monkeypatch, tmp_path):
     assert calls == []
     text = msg.channel.send.await_args.kwargs["embed"].description
     assert "**1.**" in text and "**2.**" in text and "← next" in text
+
+
+def test_premix_plays_as_one_master_without_rotating_or_loading_the_crate(monkeypatch, tmp_path):
+    async def succeed(kwargs):
+        assert kwargs["premixed"] is True
+        assert kwargs["set_list"] is None
+    handler, msg, calls, _ = _records_command_fixture(monkeypatch, succeed, tmp_path)
+    monkeypatch.setattr(handler, "_MIXES", tmp_path)
+    folder = tmp_path / "pavilion"
+    folder.mkdir()
+    (folder / "Pavilion 2501.flac").touch()
+    (folder / "Pavilion 2501.cue").write_text('FILE "Pavilion 2501.flac" WAVE\n')
+    monkeypatch.setattr(R.library, "load", lambda _: pytest.fail("should not use the crate"))
+    asyncio.run(handler._records(None, msg, "PAVILION"))
+    assert calls == ["start"]
+    assert "Pavilion 2501" in msg.channel.send.await_args.kwargs["embed"].description
+
+
+def test_premix_never_launches_graph_or_profile_workers(monkeypatch):
+    from utils.audio import set_script
+    monkeypatch.setattr(setlist, "load", lambda: pytest.fail("should not read the graph"))
+    monkeypatch.setattr(set_script, "load", lambda: pytest.fail("should not read blend plans"))
+    rec = R.library.Record("/test/show.flac", "Kaia", "Show", None, None, "Mix")
+    session = R.RecordsSession(MagicMock(), [rec], "tester", premixed=True)
+    session._changed(rec)
+    assert session._skill_profile_queue.empty()
+    assert not session.graph and not session.scripts

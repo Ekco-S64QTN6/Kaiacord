@@ -184,6 +184,19 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
 
 ## Choosing records
 
+- **A shared blend can arrive in two keys** (22 Dec). Key sync depends on the preceding
+  record. A pair indexed only by length overwrote the other route's audition. Unordered
+  workers also attributed both results to the first matching pair and length. Each worker
+  now returns its complete input row and playback looks up the actual transpositions.
+  A rehearsal using a copy of the local scripts rendered seven pending blends through
+  the mixer. After saving and reloading, zero remained. Pruning keeps rejections heard
+  at alternate shifts so an untried key cannot erase a known failure.
+- **Check what disappeared from a saved path** (22 Dec). Looking only for changed audio
+  among surviving records missed deletions. Two prefixes still had enough tracks to
+  qualify by count but ran about 29 and 36 minutes. With known durations, apply the
+  same minimum used by the walk. Stop at the gap because the join across it has never
+  been heard. The next library check can rebuild paths from the surviving evidence.
+
 - A **lock is not a pairing.** "Dashboard" (Modest Mouse) and BICEP lock at 136 BPM. A set keeps to a kind of
   music (`library.kinds`, `clash`) and to its first record's; a remix is what connects a band to a club
   record. Until 2 Dec a set builder's family preference sorted *after* the phrase score and held 59 of 201

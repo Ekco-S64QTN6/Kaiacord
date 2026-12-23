@@ -48,7 +48,6 @@ def session(monkeypatch):
     s = R.RecordsSession(vc, [], "Ekco")
     s.source = R.CrossfadeSource(first, lambda d: queue.pop() if queue else None, stream_factory=tone(-1000, 20.0),
                                  grid_at=lambda *a: Grid(120.0, 0.0, 8.0))
-    s.source._fine = lambda deck, plan: None
     s._humans = lambda: ["Ekco"]
     s.names = ["A — one"]
     deadline = time.time() + 2

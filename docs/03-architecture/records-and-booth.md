@@ -226,6 +226,20 @@ Unit tests prove deterministic policy behavior on fixtures, not audible
 improvement. Real-crate full-set listening and independent assessment remain
 mandatory ([the roadmap](../ROADMAP.md#records-music-records)).
 
+### Playing a finished mix
+
+`!music records sets` lists local performances alongside the numbered sets. For example,
+`!music records pavilion` opens the master in `scratch/booth/pavilion/`. A folder name is a
+single word of letters. A matching pair such as `Pavilion 2501.flac` and `Pavilion 2501.cue`
+marks the finished performance in that folder. The listener selects a name from the list.
+The command never turns a message into a file path. Audio and cue sheets stay local.
+
+The performance plays on one deck, through the usual mixer, buffer and voice connection.
+The player preserves the master gain, skips beat analysis, stem separation and automatic
+fader moves, and stops at the end. It leaves the measured library, saved plans and next
+rotation slot alone. Use `!music status` and `!music off` during playback. To steer picks
+and skip between records, start a live set with `!music records`.
+
 ### Blends planned ahead of time (`set_script`)
 
 A saved set is replayed, not improvised: every blend between two of its records
@@ -262,7 +276,9 @@ it; the bot starts one when a set has blends not yet planned).
 - **Kept** in `memory/records/set_scripts.json` per pair and blend length
   (version 2; a version 1 file's plans are read in under the length they were
   planned at), with both records' audio identity, the key shifts key sync will
-  play them at and whether they were separated. A pair whose records change, are separated later,
+  play them at and whether they were separated. A shared pair keeps separate auditions
+  for each combination of shifts. The first keeps the original length key (for example
+  `64`), with other combinations alongside it (for example `64@-1,0`). A pair whose records change, are separated later,
   or move key in a rebuilt set is planned again; a pair nothing locks is noted so
   it is not tried again, and is searched live.
 - **Walked only through good blends** (`set_script.walk_sets`, `setlist.make_sets(step_ok=…,
@@ -728,6 +744,10 @@ a mix that sounded wrong:
   playing and the one the rotation starts next, and ▶ PLAY follows a set from there (`play_set`: its
   first unplayed record is the next pick; a plan not yet begun is called off and the pick in flight
   dropped by generation). `records_graph.py --md FILE` writes the listing.
+  Both listings use the matching plan's exit and cue times when available. Duration
+  remains an estimate because the tempo can glide during playback. A missing record
+  triggers a new walk. Until then only the measured prefix before the gap can play.
+  Prefixes with known durations below the planning minimum drop out of rotation.
 - **A band does not go into a club record unless somebody remixed it.** A lock says two grids line up, not
   that the records belong together: "Dashboard" (136 BPM, 9A) locked with BICEP and sat in two sets between
   dance records. `library.kinds` reads a record's genre as rock, new wave, pop, rap, phonk, dance, mellow or
@@ -748,8 +768,8 @@ a mix that sounded wrong:
   one, snapped to a 4-bar phrase). Intros hold the bassline back 8–48 bars; when it comes in later than
   the swap's bar, the incoming starts that many bars into its intro, so the swap never hands the low end
   to a kick alone. A cue set at the booth is never moved for it.
-- **How much must agree** (`music.records_lock_agree`, default 0.6, clamped 0.5–0.95; not in
-  `default_config.yaml`): the share of the bars where both records have a kick that must agree on one lag
+- **How much must agree** (`music.records_lock_agree`, default 0.6, clamped
+  0.5–0.95): the share of the bars where both records have a kick that must agree on one lag
   for a blend to verify, live and for pairs measured from then on. Ekco rated a blend locked on 11 of 16
   bars rough (25 Nov); 0.7 refuses it and 15% of the measured pairs. Try it in `kaia.yaml` and listen.
 - **Key sync** (`library.key_sync`, `music.records_key_sync`): an incoming that clashes with the key

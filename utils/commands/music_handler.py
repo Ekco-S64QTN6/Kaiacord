@@ -9,7 +9,7 @@ Handles !music — joins a voice channel and performs generative music.
     !music <genre>          switch without leaving
     !music records [query]  a set from the local record library, mixed record
                             to record (starting from the query, if given)
-    !music records sets     her saved sets, numbered
+    !music records sets     her saved sets, numbered, and named local mixes
     !music records <n>      play saved set n (the rotation stays where it is)
     !music skip             the next record, now
     !music booth            the DJ booth window: both decks and the mixer, live
@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import time
 import traceback
+from pathlib import Path
 
 import discord
 
@@ -36,6 +37,7 @@ from utils.audio.strudel_session import (active_sessions, get_session,
 from utils.commands.embed_style import add_field, box, clean, notice
 from utils.infrastructure.logging.kaia_logger import (log_action, log_error,
                                                       log_warning)
+from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.yaml_config import config
 
 COLOR_MUSIC = 0x5B4B8A
@@ -155,6 +157,8 @@ async def handle_music_command(ctx, msg, send_kaia_response):
         return await msg.channel.send(embed=notice(
             f"the booth is open on my screen — {dj_dashboard.url() or 'the server would not start'}"))
     if crate_session and len(parts) > 1 and parts[1].lower() in _SKIP:
+        if getattr(crate_session, "premixed", False):
+            return await msg.channel.send(embed=notice("this is one continuous mix. `!music off` stops it."))
         crate_session.skip()
         return await msg.channel.send(embed=notice("bringing the next one in."))
 
@@ -193,6 +197,8 @@ async def handle_music_command(ctx, msg, send_kaia_response):
 
     if verb == "request":
         if crate_session:
+            if getattr(crate_session, "premixed", False):
+                return await msg.channel.send(embed=notice("this mix is prerecorded. `!music records` starts a live set."))
             result = await crate_session.request(request, getattr(msg.author, "display_name", ""))
             await msg.channel.send(embed=notice(
                 f"🎧 {result.reply}" if result.understood else result.reply,
@@ -282,7 +288,8 @@ async def handle_music_command(ctx, msg, send_kaia_response):
             from datetime import datetime
             from utils.core.kaia_art_intent import mood
             genre, why = dj.pick_genre(mood(), datetime.now().hour, GENRES)
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             genre = config.get("music.default_genre", DEFAULT_GENRE)
     if genre not in GENRES:
         genre = DEFAULT_GENRE
@@ -327,6 +334,9 @@ def _records_status(session) -> discord.Embed:
     st = session.stats()
     now = st["now"] or "—"
     meta = " · ".join(x for x in (f"{st['bpm']:g} bpm" if st["bpm"] else "", st["key"] or "", st["genre"] or "") if x)
+    if getattr(session, "premixed", False):
+        return box("🎧  records", f"**{clean(now, 200)}** · continuous mix", COLOR_MUSIC,
+                   footer=f"up {st['uptime_min']} min · {st['listeners']} listening · !music off")
     e = box("🎧  records", f"**{clean(now, 200)}**" + (f"\n{meta}" if meta else ""), COLOR_MUSIC,
             footer=f"up {st['uptime_min']} min · {st['played']} played · !music skip · !music off")
     add_field(e, "Next", clean(st["next"], 200) if st["next"] else "choosing…", inline=False)
@@ -337,22 +347,43 @@ def _records_status(session) -> discord.Embed:
     return e
 
 
+_MIXES = Path(__file__).resolve().parents[2] / "scratch" / "booth"
+
+
+def _local_mixes() -> dict[str, Path]:
+    """One named master per folder. A matching cue sheet marks the finished
+    FLAC, so demos and individual tracks stay out of rotation. Never resolve
+    a listener's query as a file path."""
+    mixes = {}
+    for cue in sorted(_MIXES.glob("*/*.cue")):
+        name = cue.parent.name.lower()
+        master = cue.with_suffix(".flac")
+        if name.isalpha() and name not in {"list", "sets"} and master.is_file():
+            mixes[name] = master
+    return mixes
+
+
 async def _list_sets(msg) -> None:
     """`!music records sets`: her saved sets, numbered as `!music records <n>` plays them."""
-    from utils.audio import library, setlist
+    from utils.audio import library, set_script, setlist
+    mixes = await asyncio.to_thread(_local_mixes)
     graph = await asyncio.to_thread(setlist.load)
     crate = await asyncio.to_thread(library.load, config.get("music.library_catalog", "") or "")
     live = {r.path: r for r in crate}
     sets = setlist.live_sets(graph, crate)
-    if not sets:
+    if not sets and not mixes:
         return await msg.channel.send(embed=notice("no sets are built yet; `!music records` mixes as it goes."))
+    scripts = await asyncio.to_thread(set_script.load)
+    mix_beats = int(config.get("music.records_mix_beats", 64))
+    key_sync = bool(config.get("music.records_key_sync", True))
     nxt = setlist.peek_rotation(len(sets)) or 0
-    lines = []
+    lines = [f"`!music records {name}` · {clean(path.stem, 70)} · continuous mix" for name, path in mixes.items()]
     for n, st in enumerate(sets, 1):
-        d = setlist.describe(graph, st, live)
+        d = setlist.describe(graph, st, live, scripts=scripts, mix_beats=mix_beats, key_sync=key_sync)
+        partial = " · partial" if st not in graph.get("sets", []) else ""
         bpm = f" · {d['bpm'][0]:g}–{d['bpm'][1]:g} bpm" if d.get("bpm") else ""
         opener = live[st[0]].name if st[0] in live else st[0]
-        lines.append(f"**{n}.** {d['family']} · {len(st)} records · {d['minutes']} min{bpm}"
+        lines.append(f"**{n}.** {d['family']} · {len(st)} records · ~{d['minutes']} min{bpm}{partial}"
                      f"{'  ← next' if n - 1 == nxt else ''}\n   starts with {clean(opener, 70)}")
     await msg.channel.send(embed=box(
         "🎧  Her sets", "\n".join(lines), COLOR_MUSIC,
@@ -408,13 +439,20 @@ async def _records_locked(ctx, msg, query: str) -> None:
         opening = asyncio.create_task(asyncio.to_thread(dj_dashboard.open_window))
         opening.add_done_callback(lambda t: t.cancelled() or t.exception())
         await wait_for_loading(ctx, msg)
-    crate = await asyncio.to_thread(library.load, config.get("music.library_catalog", "") or "")
-    if not crate:
-        return await msg.channel.send(embed=notice(
-            "i don't have a record library — `music.library_catalog` in kaia.yaml points at it.", error=True))
-    chosen = None
     number = _set_number(query) if query else None
-    if number is not None:
+    master = (await asyncio.to_thread(_local_mixes)).get(query.strip().lower()) if query else None
+    chosen = None
+    if master:
+        first = library.Record(str(master), "Kaia", master.stem, None, None, "Continuous mix")
+        crate = [first]
+    else:
+        crate = await asyncio.to_thread(library.load, config.get("music.library_catalog", "") or "")
+        if not crate:
+            return await msg.channel.send(embed=notice(
+                "i don't have a record library — `music.library_catalog` in kaia.yaml points at it.", error=True))
+    if master:
+        why = "continuous mix"
+    elif number is not None:
         from utils.audio import setlist
         graph = await asyncio.to_thread(setlist.load)
         sets = setlist.live_sets(graph, crate)
@@ -435,7 +473,8 @@ async def _records_locked(ctx, msg, query: str) -> None:
         try:
             from utils.core.kaia_art_intent import mood
             feeling = mood()
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             feeling = {}
         # The next of the pre-measured sets, in rotation: every transition in it
         # was measured to lock. Her mood's opener where no set exists yet.
@@ -454,7 +493,7 @@ async def _records_locked(ctx, msg, query: str) -> None:
                 channel, crate, first, requested_by=msg.author.display_name, text_channel=msg.channel,
                 mix_beats=int(config.get("music.records_mix_beats", 64)),
                 alone_grace_s=float(config.get("music.alone_grace_seconds", 120)),
-                set_list=chosen if chosen and first.path == chosen[0] else None)
+                set_list=chosen if chosen and first.path == chosen[0] else None, premixed=master is not None)
     except records.AlreadyStarting:
         return await msg.channel.send(embed=notice("i'm already starting a set — give it a moment."))
     except (discord.ClientException, asyncio.TimeoutError) as exc:
@@ -463,6 +502,10 @@ async def _records_locked(ctx, msg, query: str) -> None:
     except Exception as exc:
         log_error(f"[records] start failed: {_why(exc)}\n{traceback.format_exc()}")
         return await msg.channel.send(embed=notice("the records wouldn't start; the log has why.", error=True))
+    if master:
+        return await msg.channel.send(embed=box(
+            f"🎧  Records in {channel.name}", f"**{clean(first.name, 200)}** · {why}",
+            COLOR_MUSIC, footer="!music status · !music off"))
     if not query and chosen and first.path == chosen[0]:
         # A set picked by number leaves the rotation where it was.
         # Disk I/O belongs off the command's event loop. Advance only once

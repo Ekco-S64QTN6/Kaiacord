@@ -220,11 +220,6 @@ ECHO_FADE_BEATS = 0.125
 #: skip should land in seconds, the end of a record has minutes.
 SEARCH_S = {"skip": 3.0, "end": 10.0}
 ALTERNATIVE_S = {"skip": 6.0, "end": 30.0}
-#: The kick cross-correlation may move the incoming record by at most this
-#: much. The counted grids land within a few ms (click tracks; a 2 ms comb at
-#: a real mix point agreed to 1 ms); larger corrections came from sparse
-#: intros and basslines the correlation latched onto.
-MAX_FINE_S = 0.020
 #: A blend leaves the incoming record at least this long to play on its own.
 IN_LEFT_S = 30.0
 #: The shortest blend: a blend planned without room for its length is halved
@@ -375,7 +370,8 @@ class Deck:
 
     def __init__(self, record: library.Record, ratio: float, seconds: float,
                  stream_factory: Callable[..., object] = open_pcm, buffer_frames: int = 150,
-                 gain: float = 0.0, pad: int = 0, offset: float = 0.0, semitones: int = 0):
+                 gain: float = 0.0, pad: int = 0, offset: float = 0.0, semitones: int = 0,
+                 use_stems: bool = True):
         self.record = record
         self.ratio = ratio
         self.gain = gain
@@ -422,7 +418,7 @@ class Deck:
         extra: dict[str, Any] = {**({"gain": gain} if gain else {}), **({"offset": self.offset} if self.offset else {}),
                  **({"semitones": self.semitones} if self.semitones else {})}
         # Only the real decoder can hand over a record in parts.
-        stem_file = _stem_file(record.path) if stream_factory is open_pcm else None
+        stem_file = _stem_file(record.path) if use_stems and stream_factory is open_pcm else None
         if stem_file:
             extra["stems"] = stem_file
         self.streams = STEM_STREAMS if stem_file else 1
@@ -3153,6 +3149,10 @@ class CrossfadeSource(_AudioSource):
                 elif self.plan is None and self._pending_planning_mode is None:
                     self._pending_planning_mode = mode
                 return
+            # An exhausted picker has no transition to plan. Retrying here
+            # would launch a planner for every remaining 20 ms of audio.
+            if self._exhausted and self._queued is None and not self._picking:
+                return
             if (self.plan or self.current is None or self.hand is not None or self._hand_starting
                     or getattr(self.current, "pitch_ramping", False)):
                 return
@@ -3408,15 +3408,6 @@ class CrossfadeSource(_AudioSource):
         except Exception as e:
             log_warning(f"[records] voices not arranged: {e}")
             return None
-
-    def _fine(self, deck: Deck, plan: Plan) -> Optional[float]:
-        from utils.audio import beatgrid
-        shift = beatgrid.fine_offset(deck.record.path, deck.ratio, plan.drop, plan.nxt.record.path,
-                                     plan.ratio, plan.drop - plan.start + plan.offset / plan.ratio, plan.beat)
-        if shift is not None:
-            log_debug(f"[records] kicks lined up: incoming moved {shift * 1000:+.0f} ms"
-                      + ("" if abs(shift) <= MAX_FINE_S else " (too far to trust; kept the grid's alignment)"))
-        return shift
 
     def _headphone_descriptor_locked(self, slot: int):
         """Resolve a booth slot to an authoritative decoder description."""
@@ -4173,7 +4164,8 @@ def get_records(guild_id: int) -> Optional["RecordsSession"]:
 
 class RecordsSession:
     def __init__(self, vc, crate: list[library.Record], requested_by: str, text_channel=None,
-                 alone_grace_s: float = 120.0):
+                 alone_grace_s: float = 120.0, *, premixed: bool = False):
+        self.premixed = premixed
         self.vc = vc
         self.crate = crate
         self.requested_by = requested_by
@@ -4219,10 +4211,10 @@ class RecordsSession:
         # played through it. Measured again in the background for anything new.
         from utils.audio import setlist
         self._by_path = {r.path: r for r in crate}
-        self.graph = setlist.load()
+        self.graph = {} if premixed else setlist.load()
         try:
             from utils.audio import set_script
-            self.scripts = set_script.load()
+            self.scripts = {} if premixed else set_script.load()
         except Exception as e:
             log_debug(f"[records] stored blends not read: {e}")
             self.scripts = {}
@@ -4250,7 +4242,6 @@ class RecordsSession:
                 pending = setlist.pending(self.graph, crate)
                 sets_only = (
                     self.graph.get("method", 2) >= setlist.METHOD
-                    and self.graph.get("sets_method", 1) < setlist.SET_METHOD
                     and pending["records"] == 0
                     and pending["pairs"] == 0
                 )
@@ -4258,7 +4249,10 @@ class RecordsSession:
             except Exception as e:
                 log_warning(f"[records] graph freshness check failed: {e}")
 
-        threading.Thread(target=check_graph, daemon=True, name="kaia-records-graph-check").start()
+        # A single mastered performance must never replace the library graph
+        # or trigger a separation job for an hour of already mixed audio.
+        if not premixed:
+            threading.Thread(target=check_graph, daemon=True, name="kaia-records-graph-check").start()
         self.loading: Optional[str] = None        # the newest record being readied for the free deck
         # Loads are prepared off-thread. A generation token makes a newer
         # booth choice supersede an older preparation that finishes later.
@@ -4458,7 +4452,7 @@ class RecordsSession:
 
     def _queue_skill_profile(self, record: library.Record) -> None:
         """Clear stale actions and enqueue a latest-deck-wins profile compilation."""
-        if self._closing or self._skill_profile_stop.is_set():
+        if self.premixed or self._closing or self._skill_profile_stop.is_set():
             return
         src = self.source
         if src is not None:
@@ -4725,7 +4719,8 @@ class RecordsSession:
         from utils.audio import set_script
         src = self.source
         return set_script.lookup(self.scripts, self.graph, deck, nxt,
-                                 src._mix_beats if src is not None else MIX_BEATS)
+                                 src._mix_beats if src is not None else MIX_BEATS,
+                                 [deck.semitones, src._semitones(deck, nxt)] if src is not None else None)
 
     def _stored(self, deck: Deck, nxt: Next, mix_beats: int) -> Optional[dict]:
         """The blend stored for the record on air into `nxt` at `mix_beats`, if
@@ -4733,7 +4728,9 @@ class RecordsSession:
         if nxt is None or nxt.source == "hand":
             return None
         from utils.audio import set_script
-        return set_script.stored_for(self.scripts, self.graph, deck.record.path, nxt.record.path, mix_beats)
+        src = self.source
+        shifts = [deck.semitones, src._semitones(deck, nxt)] if src is not None else None
+        return set_script.stored_for(self.scripts, self.graph, deck.record.path, nxt.record.path, mix_beats, shifts)
 
     def play_set(self, index: int) -> Optional[tuple]:
         """Follow set `index` (of `setlist.live_sets`) from here on: its first
@@ -5190,7 +5187,8 @@ async def start_records(channel, crate: list[library.Record], first: library.Rec
 
 async def _start_records(channel, crate: list[library.Record], first: library.Record, *,
                          requested_by: str, text_channel=None, mix_beats: int = MIX_BEATS,
-                         alone_grace_s: float = 120.0, set_list: Optional[list] = None) -> RecordsSession:
+                         alone_grace_s: float = 120.0, set_list: Optional[list] = None,
+                         premixed: bool = False) -> RecordsSession:
     guild = channel.guild
     if (old := _sessions.get(guild.id)):
         await old.stop()
@@ -5221,15 +5219,19 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
     else:
         vc = await channel.connect(timeout=30.0, reconnect=True)
 
-    session = RecordsSession(vc, crate, requested_by, text_channel, alone_grace_s)
+    session = RecordsSession(vc, crate, requested_by, text_channel, alone_grace_s, premixed=premixed)
 
     deck = None
     try:
         session.set_list = set_list
-        deck = Deck(first, 1.0, seconds, gain=await asyncio.to_thread(gain_db, first.path))
-        from utils.audio import beatgrid
-        await asyncio.to_thread(beatgrid.ensure_ticks, first.path, first.bpm)
-        deck.grid = await asyncio.to_thread(beatgrid.grid_for, first.path, first.bpm)
+        if premixed:
+            deck = Deck(first, 1.0, seconds, use_stems=False)
+            deck.outs = []
+        else:
+            deck = Deck(first, 1.0, seconds, gain=await asyncio.to_thread(gain_db, first.path))
+            from utils.audio import beatgrid
+            await asyncio.to_thread(beatgrid.ensure_ticks, first.path, first.bpm)
+            deck.grid = await asyncio.to_thread(beatgrid.grid_for, first.path, first.bpm)
         if set_list and first.path == set_list[0]:
             try:
                 from utils.audio import dj_voice
@@ -5238,7 +5240,8 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
             except Exception as e:
                 log_debug(f"[records] chatter: {e}")
         session._changed(first)
-        session.source = CrossfadeSource(deck, session._choose, on_change=session._changed,
+        session.source = CrossfadeSource(deck, (lambda _: None) if premixed else session._choose,
+                                         on_change=session._changed,
                                          mix_beats=int(mix_beats), scripted=session._scripted,
                                          stored=session._stored)
         session.source.say = session.say
@@ -5246,7 +5249,7 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
         session.source._on_picked = session._listener_intent_selected
         try:
             from utils.infrastructure.system.yaml_config import config
-            session.source.rides = bool(config.get("music.records_kaia_hands", True))
+            session.source.rides = not premixed and bool(config.get("music.records_kaia_hands", True))
             session.source.key_sync = bool(config.get("music.records_key_sync", True))
             session.source.tempo_glide = bool(config.get("music.records_tempo_glide", True))
         except Exception as e:
@@ -5297,7 +5300,8 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
             log_debug(f"[records] startup voice disconnect failed: {cleanup_exc}")
         raise
     _sessions[guild.id] = session
-    session.start_skill_profile_worker(first)
+    if not premixed:
+        session.start_skill_profile_worker(first)
     try:
         from utils.audio import dj_dashboard
         await asyncio.to_thread(dj_dashboard.serve)

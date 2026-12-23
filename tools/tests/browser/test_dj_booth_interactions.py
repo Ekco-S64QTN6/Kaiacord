@@ -56,7 +56,6 @@ def booth(monkeypatch, tmp_path):
         grid_at=lambda *_args: grid,
     )
     source.rides = False
-    source._fine = lambda _deck, _plan: None
     session.source = source
     session._humans = lambda: ["Browser Test"]
     session.names = ["Browser Test — Gesture Track"]
