@@ -40,6 +40,7 @@ shows how they fit together.
 | `kaia_reactions.py` | Non-verbal emoji reactions — 11 mood-biased pools of emoji, graded so the heaviest is not as likely as the mildest |
 | `kaia_sheep.py` | `!art`: real Electric Sheep flock genomes rendered by flam3 (an external GPL program); `kaia_art.py` is the NumPy fallback |
 | `kaia_flock.py` | Her own flock: the sheep she breeds and mutates, their lineage, and the 👍/👎 votes that steer picks and culls |
+| `kaia_farm.py` | The sheep farm: frames of a loop or a morph handed to other machines over ssh while this one draws too (off unless `art.farm.hosts`; a node's side is `tools/farm/`) |
 | `prompt_prefix.py` | Keeps the start of her prompt unchanged turn to turn so the model can reuse its cache; warms the persona into the replies model at boot and loads that model back 30 s after other work, a tool run in its own process included |
 | `image_links.py` | Pictures shared as links (an image URL, an `image`/`gifv` embed) sent to vision with uploads |
 | `commands_note.py` | What her `!` commands are, from the registry, when a turn names one |
@@ -79,6 +80,7 @@ shows how they fit together.
 | `kaia_tastes.py` | Her real favourites — most-reflected books, sets and the artists on her records, pieces made, and what changed lately — for turns that ask |
 | `kaia_lately.py` | What she's been into lately: her last two weeks against everything before (artists played more or for the first time, more or less art and music than usual, the book, what she looked up); for her tastes and, one change a fortnight, her monologue |
 | `voice_checks.py` | Her voice measured weekly: one row of fact-probe scores and reply lengths per run, with model, digest and persona hash (`memory/voice_checks.jsonl`, no reply text); when the next run is due; read by KAIA // OPS |
+| `dated_copies.py` | Dated copies on another disk of what no repository holds (her memory, the logs, the training data, the adapters): a file that didn't change is stored once, new ones are read back (off unless `backup.enabled`; `tools/maintenance/dated_copies.py`) |
 | `kaia_notes.py` | Writes `knowledge_base/kaia_notes/<name>.md` when a reply says she is keeping a note |
 | `sky_facts.py` | Live space-weather, launch, asteroid, quake and ISS readings for turns that ask about them |
 | `architecture_claims.py` | Notices a user stating how she works, and adds a soft note |
@@ -139,6 +141,7 @@ shows how they fit together.
 | `gpu_manager.py` | Ollama GPU options. `chat_options(**overrides)` is how every chat-model call builds its options — the runner options must match or Ollama reloads the model |
 | `gpu_manager.py` → `gpu_memory_manager` | `run_with_gpu_guard`: one semaphore for model calls, first come first served; the priority is logged, not used to reorder |
 | `clear_gpu_memory.py` | Unloads models and stops orphaned runners at shutdown |
+| `startup_load.py` | Loads the chat model at start-up and says how it ended: on the GPU, on the CPU, stuck there, not loaded, unknown |
 | `prewarm_recovery.py` | The delayed reload after a failed boot warm-up, registered so shutdown can cancel it |
 
 ## Commands (`utils/commands/`)
@@ -170,6 +173,7 @@ shows how they fit together.
 | `radio_handler.py` | `!skyking`, `!numbers`, `!radio`, `!buzzer`, `!tacamo`, `!beacons`, `!overnight` |
 | `sky_handler.py` | `!iss`, `!nasa`, `!earth`, `!spaceweather`, `!rocks`, `!launch`, `!quake`, `!sky` |
 | `nightshift.py` | `!nightshift`, and the small print on each radio/sky box naming its siblings |
+| `panels.py` | Registers the `!help` and `!nightshift` buttons at boot, so panels already posted keep answering |
 | `profile_handler.py` | Answers "kaia, who do you know?" with the names she has logs for |
 | `scanner_handler.py` | `!scanner` — the panel, listen-along, history and presets |
 | `stance_handler.py` | `!stance` — the stance-stability harness |

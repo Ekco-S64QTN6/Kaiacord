@@ -9,7 +9,7 @@
 | **[Maintenance](05-maintenance/)** | [Maintenance](05-maintenance/procedures.md): starting and stopping, the everyday tools |
 | **[Troubleshooting](06-troubleshooting/)** | [Troubleshooting](06-troubleshooting/common-issues.md): by area, with the fix for each |
 | **[Security](07-security/)** | [Security policy](../SECURITY.md): how to report a vulnerability privately · [X credentials](07-security/x-twikit-credentials.md) |
-| **Her own computer** | [Setting up her Raspberry Pi](../tools/lab/README.md): written, waiting for the hardware |
+| **Her own computer** | [Setting up her Raspberry Pi](../tools/lab/README.md): written, waiting for the hardware. [The sheep farm](../tools/farm/README.md) on the other three: the same |
 | **[Aethelgard](ttrpg/)** | [System](ttrpg/aethelgard_system.md): rules, formulas, classes, balance targets · [Lore](ttrpg/aethelgard_lore_bible.md) |
 | **Planning** | [Roadmap](ROADMAP.md): what is open, with a decision on each · [Review ledger](audits/README.md): which files have been reviewed, and at which version |
 

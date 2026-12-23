@@ -88,7 +88,8 @@ venv/bin/python3 tools/maintenance/kaia_admin.py --no-window  # serve only
 `knowledge_base/`, Ollama, the journal and `/proc` — and has cards for her mood, beliefs, anchors,
 relationships, monologue, generation and voice (with her weekly fact-probe scores), the corpus and
 index, her unprompted posts and which of them people answer, social and the agent boards,
-radio, records, art, Aethelgard and the machine. Every card names its source and has a table of
+radio, records, art, Aethelgard and the machine. HER PI shows her nights at [her own computer](../../tools/lab/README.md):
+each step and what came back, her note, and the programs as she left them. Every card names its source and has a table of
 the rows behind it. The bars for her needs (social, intellect, creative, rest) are full when she is
 content and run down as she goes without. The only thing it runs is the read-only diagnostics on its CHECKS tab, when
 clicked. It logs to `logs/kaia_admin.log`, never to the bot's log.

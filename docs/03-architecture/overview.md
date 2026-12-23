@@ -148,6 +148,7 @@ wrapped so that a failure never blocks the reply.
 | `curiosity_scanner.py`, `open_threads.py`, `conversation_arc.py` | Unresolved mentions, open threads, the shape of a conversation |
 | `kaia_tastes.py`, `kaia_lately.py`, `kaia_notes.py`, `sky_facts.py`, `architecture_claims.py` | Her real favourites and what she has been into lately, the notes she keeps, live sky data, claims about how she works |
 | `voice_checks.py` | Her weekly fact-probe scores (`tools/maintenance/voice_check.py`), charted on KAIA // OPS |
+| `dated_copies.py` | Dated copies of what no repository holds, on another disk |
 
 [`utils/` reference](utils-reference.md) has every module.
 

@@ -4,7 +4,8 @@ Kaia can have a Raspberry Pi of her own: once a night, after her dreams, she sit
 and leaves herself a note. `utils/core/kaia_lab.py` is the night; this folder is the Pi's side.
 
 > **Status, 23 December 2026: written, not running.** The Pis are ordered and have not arrived. It has been tried
-> only against a stand-in with the real model, never on a real board, and `lab.enabled` is off. What comes after
+> only against a stand-in with the real model, never on a real board, and `lab.enabled` is off. Her nights can be read
+> on the HER PI tab of KAIA // OPS once there are any. What comes after
 > it runs is in the [roadmap](../../docs/ROADMAP.md#her-own-computer-the-pi-cluster).
 
 | File | What it is |

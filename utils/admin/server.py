@@ -64,6 +64,7 @@ READERS = {
     "social": (S.social, lambda: [S.MEM / "agent_boards" / "log.jsonl"]),
     "answers": (S.answers, lambda: [S.MEM / "post_answers.jsonl"]),
     "probes": (S.probes, lambda: [S.MEM / "voice_checks.jsonl"]),
+    "lab": (S.lab, lambda: [S.MEM / "lab" / "sessions.jsonl"]),
     "radio": (S.radio, lambda: [S.MEM / "radio" / "local_ledger.sqlite3", S.MEM / "radio" / "eam_messages.json"]),
     "records": (S.records, lambda: [S.MEM / "records" / "transitions.jsonl", S.MEM / "records" / "graph.json"]),
     "art": (S.art, lambda: [S.MEM / "art"]),

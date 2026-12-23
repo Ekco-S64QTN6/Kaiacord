@@ -390,6 +390,40 @@ def probes() -> dict:
     return {"runs": runs, "source": ["memory/voice_checks.jsonl"]}
 
 
+def lab() -> dict:
+    """Her nights at her own small computer (utils/core/kaia_lab.py): each step, what
+    came back and her note; and each thing she made, with its files as she left them.
+    A name is only one project's while it is on the go: used again, it is a new one."""
+    nights: list = []
+    made: list = []
+    for r in _jsonl(MEM / "lab" / "sessions.jsonl"):
+        if not r.get("ts"):
+            continue
+        p = r.get("project") or {}
+        steps = []
+        for s in r.get("steps") or []:
+            asked, given = s.get("request") or {}, s.get("answer") or {}
+            back = "\n".join(str(given[k]) for k in ("why", "out") if given.get(k))
+            steps.append([asked.get("do") or "", asked.get("name") or "", s.get("why") or "", bool(given.get("ok")), back])
+        nights.append({"ts": r["ts"], "line": r.get("line") or "", "note": r.get("note") or "", "level": r.get("level"),
+                       "title": p.get("title") or "", "night": p.get("night"), "finished": bool(r.get("finished")),
+                       "steps": steps})
+        if not p.get("title"):
+            continue
+        if not made or made[-1]["title"] != p["title"] or p.get("night") == 1:
+            made.append({"title": p["title"], "what": p.get("what") or "", "pictured": p.get("prints") or "",
+                         "first": r["ts"], "files": {}, "printed": ""})
+        project = made[-1]
+        project.update(last=r["ts"], nights=p.get("night") or 1, finished=bool(r.get("finished")))
+        for s in r.get("steps") or []:
+            asked, given = s.get("request") or {}, s.get("answer") or {}
+            if asked.get("do") == "write" and given.get("ok"):
+                project["files"][str(asked.get("name"))] = str(asked.get("text") or "")
+            elif asked.get("do") == "run":
+                project["runs"], project["printed"] = bool(given.get("ok")), str(given.get("out") or given.get("why") or "")
+    return {"nights": nights, "made": made, "source": ["memory/lab/sessions.jsonl"]}
+
+
 def radio() -> dict:
     db = MEM / "radio" / "local_ledger.sqlite3"
     out = {"events": [], "channels": []}
@@ -577,7 +611,8 @@ def config_summary() -> dict:
     flags = {k: pick(k) for k in ("bluesky.enabled", "x_twitter.enabled", "agent_boards.enabled",
                                    "unprompted.enabled", "unprompted.max_per_day", "features.dream_mode_enabled",
                                    "features.self_model_injection", "features.constitution_injection",
-                                   "performance.max_context_tokens", "radio.enabled", "music.records_kaia_hands")}
+                                   "performance.max_context_tokens", "radio.enabled", "music.records_kaia_hands",
+                                   "lab.enabled")}
     srcs = (pick("unprompted.sources") or {})
     return {"flags": flags, "unprompted_sources": srcs if isinstance(srcs, dict) else {},
             "source": ["config/default_config.yaml", "config/kaia.yaml"]}

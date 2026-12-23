@@ -17,6 +17,7 @@ finished thing works is in the [docs](README.md).
 - **On a few days of talk:** how fine-tune run 10 does with real people (*Her voice*).
 - **On the post:** the four Raspberry Pis. Her own computer is written and switched off; it has never run
   on a real Pi (*Her own computer*).
+- **On the owner's tidying of the music folder** (from 23 December): the two crate ideas under *Records*.
 - **On the owner's ears:** the record sets rebuilt on 16 and 23 December. Measurements say the blends
   lock, not that they are good (*Records*).
 
@@ -43,7 +44,6 @@ Her day, the book she reads, her Sunday letter, curiosity, the weekly voice chec
 
 | Item | What | Call |
 |:--|:--|:--|
-| **Say more of what people answer** | Counted from 7 to 23 December. Posts that pick up something between her and a person (a follow-up, a memory, a check-in): 133 sent, 18 answered. Her own musings (a belief, a dream, a mood, something she read or did): 127 sent, 2 answered. Quips: 137 sent, 3 answered. Lean the choice of opener toward the first kind, and keep some of the others because they are her. | Suggested (2 h). How many posts a day stays the owner's setting |
 | **A project of her own** | A week-long theme she picks from her tastes, such as an artist in the crate or a line in her flock, which her choices lean to and her day records. | Later: once her voice has settled. Her own computer may turn out to be this |
 
 ## Her own computer (the Pi cluster)
@@ -53,17 +53,18 @@ Pi 3Bs, and node 4 is hers. The boards were ordered on 19 December and had not a
 
 What exists: her side of it (`utils/core/kaia_lab.py`) and the Pi's side (`tools/lab/`), tried over 33 pretend
 nights with the real model against a stand-in, and off (`lab.enabled: false`). Once a night, after her
-dreams, she picks something small to make, works on it a step at a time and leaves herself a note.
+dreams, she picks something small to make, works on it a step at a time and leaves herself a note. The HER PI tab
+of KAIA // OPS shows her nights once there are any.
 
 | Step | What | Call |
 |:--|:--|:--|
 | 1. **Build the cluster** | Cards, cases, power, addresses and an hour's burn-in, by the owner. | Waits for the parts |
 | 2. **Set up node 4** | Follow [`tools/lab/README.md`](../tools/lab/README.md). The menu check at its end must answer before `lab.enabled` is turned on. Start her at level 1: at level 0 she can only look at the temperature and the disk. | Yes, after step 1 |
 | 3. **Read her first nights** | `memory/lab/sessions.jsonl` against the Pi's own log (`journalctl -t kaia-lab`), and what her day says about it against both. This is the first real test. Try it unplugged too: she should find nobody home and get on with the night. | Yes, after step 2 |
-| 4. **A page to read over her shoulder** | Her nights, what she made and her notes, as a tab on KAIA // OPS. | Suggested, once there are nights to read |
-| 5. **A real shell** | Any command, as herself, on node 4 only. | Yes in principle (the owner): after a few weeks of nights that read well |
-| 6. **A few websites** | Web text is written by strangers and could steer what she types, so it needs a short list of sites and comes after the shell. | Yes in principle (the owner), last |
-| 7. **A sheep farm** | The other three nodes render frames of her Electric Sheep loops with flam3, which splits cleanly by frame. | Suggested: the cluster's first real job |
+| 4. **A real shell** | Any command, as herself, on node 4 only. | Yes in principle (the owner): after a few weeks of nights that read well |
+| 5. **A few websites** | Web text is written by strangers and could steer what she types, so it needs a short list of sites and comes after the shell. | Yes in principle (the owner), last |
+| 6. **The sheep farm** | The other three nodes draw frames of `!art loop` and `!art morph` beside the desktop. Written and tried with stand-ins on the desktop, off (`art.farm.hosts` is empty). Follow [`tools/farm/README.md`](../tools/farm/README.md); its check says how long a frame takes a Pi. | Yes, after step 1 |
+| 7. **A long loop overnight** | A Pi 3B is slow, so the farm may gain little on a loop somebody is waiting for. Its better job could be one long, fine loop of her own flock, drawn while everybody sleeps and posted in the morning. | Owner's call, once the check has a real number |
 
 ## Records (`!music records`)
 
@@ -77,17 +78,15 @@ The full bar is in [records-and-booth.md](03-architecture/records-and-booth.md).
 | **Judgment and storytelling** | Choose by what the records are doing (voices, hooks, density, tension, release) and by the shape of the hour. Be able to wait, turn down a blend that locks, cut, or pick a surprising partner. | Yes: the main work |
 | **Skills she can combine** | Pitch rides, cue and beat juggling, real scratches, drop and breakdown swaps, vocal overlays, filters, stutters, backspins, brakes. Each needs a musical reason, limits and a safe way out. No cosmetic controls. | Yes |
 | **The rest of the booth** | More effects, each with its own limits and recovery; one shared list of what the engine can do, for her skills to check against; a test on real headphones. | Yes |
-| **Keep a good set as a mix** | A finished mix can be listed under `music.records_mixes` and played by number. The mixer can already render without Discord, so a saved set could be written to one audio file and listed the same way. | Suggested (half a day) |
-| **Music she hasn't got in the crate** | The crate is a catalogue made outside this project, so a file added to the music folder stays unknown until somebody runs it again. List the files on disk that it doesn't hold, in the booth and in `!music records sets`. | Suggested (1 h) |
+| **Keep a good set as a mix** | A finished mix can be listed under `music.records_mixes` and played by number. The mixer can already render without Discord, so a saved set could be written to one audio file and listed the same way. | Yes, on hold: the owner is adding music and tidying the folder first |
+| **Music she hasn't got in the crate** | The crate is a catalogue made outside this project, so a file added to the music folder stays unknown until somebody runs it again. List the files on disk that it doesn't hold, in the booth and in `!music records sets`. | Yes, on hold: the same |
+| **After the tidying** | Files that were moved, renamed or removed leave the catalogue, the measurements and the planned sets pointing at old names. Rebuild the catalogue, measure what is new, then plan again. | Yes, when the owner says the folder is done |
 | **Records with no fixed tempo** | About 40% of the crate (live drums, old vinyl). A neural beat tracker, run once per record on the processor, is the candidate; it needs torch and a package from GitHub. | Owner's call |
 
 ## Start-up, commands and the machine
 
 | Item | What | Call |
 |:--|:--|:--|
-| **Say what happened to the model at start-up** | When the model does not reach the GPU, the log can't tell "not loaded" from "couldn't ask", a failed unload is silent, and a load still running when the wait ends is left running. Details in [gpu-management.md](03-architecture/gpu-management.md#what-start-up-cannot-tell). | Suggested (half a day, testable without a GPU) |
-| **Panels that survive a restart** | The buttons on `!help` and `!nightshift` stop answering once she restarts. Register them at boot. | Suggested (1–2 h) |
-| **Older versions of what can't be rebuilt** | Her memory, everybody's logs, the training data and the adapters are in no repository, on purpose. The owner's full copy on a second disk holds them, one version at a time, so a bad change that nobody notices is copied over the good one. Keep a few dated copies of just these, on that disk, never in a cloud. | Suggested (1–2 h) |
 | **Reading the whole code** | [`repository-review-ledger.csv`](audits/repository-review-ledger.csv) lists every file, its version and whether anybody has read that version. It is a list, not a finished audit: do not call the project audited. | Ongoing |
 
 ## Aethelgard
@@ -103,6 +102,7 @@ Seen, and not worth acting on unless it comes back.
 
 | Item | What |
 |:--|:--|
+| **What she opens with** | Until 23 December about half her openers were musings of her own, and people answered 2 of 127 of those against 18 of 133 about something shared. At most three of the last ten are musings now. Compare the answers after two weeks. |
 | **Two answers from her memory** | Asked about a fact told two ways, she states one of them; asked about a dog she knows nothing of, she names a cat she does know. Both only in tests. |
 | **Private talk, asked about in public** | Asked what somebody "said in DMs", she has summed up their public talk as if it had been private, or made something up. Only in tests, and what she repeated was public. |
 | **Invented facts about real works** | Song titles and word meanings, defended when corrected. A fix needs a source to check against. |

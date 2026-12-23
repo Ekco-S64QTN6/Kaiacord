@@ -194,6 +194,36 @@ def test_radio_reader_opens_the_ledger_read_only(tree):
     assert db.stat().st_mtime_ns == before
 
 
+def _night(ts, title, night, steps, finished=False):
+    return {"ts": ts, "line": f"worked on {title}", "level": 1, "note": f"note {ts}", "finished": finished,
+            "project": {"title": title, "what": "it says a line.", "prints": "a line", "night": night, "files": ["a.py"]},
+            "steps": steps}
+
+
+def test_her_nights_are_read_with_what_came_back_and_the_files_she_left(tree):
+    def step(do, ok, out="", why="", text=None):
+        return {"why": "to see", "request": {"do": do, "name": "a.py", **({"text": text} if text else {})},
+                "answer": {"ok": ok, "out": out, **({"why": why} if why else {})}}
+    folder = tree / "memory" / "lab"
+    folder.mkdir()
+    rows = [_night(1, "tide", 1, [step("write", True, text="print(1)"), step("run", False, "line 1", "it ended with an error")]),
+            _night(2, "tide", 2, [step("write", True, text="print(2)"), step("write", False, text="print(3)"),
+                                  step("run", True, "2")], finished=True),
+            _night(3, "tide", 1, [step("run", True, "again")])]             # the same name, begun anew
+    (folder / "sessions.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n{broken\n")
+    got = S.lab()
+    assert [n["title"] for n in got["nights"]] == ["tide"] * 3
+    assert got["nights"][0]["steps"][1] == ["run", "a.py", "to see", False, "it ended with an error\nline 1"]
+    first, second = got["made"]
+    assert first["files"] == {"a.py": "print(2)"} and first["finished"] and first["nights"] == 2 and first["printed"] == "2"
+    assert not second["finished"] and second["files"] == {}
+
+
+def test_no_nights_yet_is_an_empty_page_and_not_a_fault(tree):
+    got = S.lab()
+    assert got["nights"] == [] and got["made"] == [] and "error" not in got
+
+
 def test_board_errors_are_shown_without_their_html(tree):
     (S.MEM / "agent_boards" / "log.jsonl").write_text(json.dumps(
         {"ts": 1, "board": "agent_room", "event": "error",

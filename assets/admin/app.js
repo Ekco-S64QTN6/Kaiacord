@@ -775,6 +775,43 @@ tab("corpus", "CORPUS", (root, x) => {
 }, { noRange: false });
 
 // ════════════════════════════════════════════════════════════════════
+// HER PI — her nights at her own small computer
+// ════════════════════════════════════════════════════════════════════
+tab("pi", "HER PI", (root, x) => {
+  x.t = {
+    nights: tile(root, { key: "NIGHTS", title: "sessions, memory/lab/sessions.jsonl" }),
+    now: tile(root, { key: "ON THE GO", title: "the last night's project, when she had not finished it" }),
+    done: tile(root, { key: "FINISHED", title: "projects she called finished" }),
+    runs: tile(root, { key: "NIGHTS THAT ENDED RUNNING", title: "the last program run that night worked" }),
+  };
+  x.nights = card(root, { title: "HER NIGHTS · NEWEST FIRST", span: 7, noPlot: true });
+  x.made = card(root, { title: "WHAT SHE MADE · AS SHE LEFT IT", span: 5, noPlot: true });
+}, async x => {
+  const [lab, cfg] = await Promise.all([src("lab"), src("config")]);
+  const key = `${lab.as_of} ${RANGE}`; if (x.key === key) return; x.key = key;       // an open night stays open
+  const nights = lab.nights.filter(n => inRange(n.ts)), last = lab.nights[lab.nights.length - 1], made = lab.made;
+  const ran = n => { const r = n.steps.filter(s => s[0] === "run").pop(); return r ? r[3] : null; };
+  const tried = nights.filter(n => ran(n) != null), good = tried.filter(ran).length, going = last && last.title && !last.finished;
+  x.t.nights.set(Fmt.n(nights.length), "", last ? `<b>${Fmt.n(lab.nights.length)}</b> in all · last ${Fmt.ago(last.ts)}` : "none yet");
+  x.t.now.set(going ? `night ${Fmt.n(last.night)}` : "—", "", going ? `<b>${esc(last.title)}</b>` : "nothing");
+  x.t.done.set(Fmt.n(made.filter(m => m.finished).length), "", `of <b>${Fmt.n(made.length)}</b> begun`);
+  x.t.runs.set(tried.length ? Fmt.pct(100 * good / tried.length) : "—", "", tried.length ? `<b>${good}</b> of ${tried.length} nights with a program` : "no program run");
+  // Every tile gets its line, empty or not: a chart never drawn keeps the browser's own size and lies over the cards.
+  x.t.nights.spark.set(nights.map(n => [n.ts, n.steps.length])); x.t.now.spark.set([]); x.t.done.spark.set([]);
+  x.t.runs.spark.set(tried.map(n => [n.ts, ran(n) ? 1 : 0]), { min: 0, max: 1 });
+  const pre = t => `<pre class="out">${esc(t)}</pre>`;
+  const step = s => `<div class="it"><div class="t">${esc(s[0])}<br><span class="tag">${s[3] ? "ok" : "failed"}</span></div><div>${s[1] ? `<b>${esc(s[1])}</b> ` : ""}${esc(s[2])}${s[4] ? pre(s[4]) : ""}</div></div>`;
+  const off = (cfg.flags || {})["lab.enabled"] !== true;
+  const none = `<div class="sub">${lab.nights.length ? "No nights in this range." : off ? "No nights yet: her computer is switched off (<code>lab.enabled</code>). Setting it up is in <code>tools/lab/README.md</code>." : "No nights yet. She sits down at it after her dreams."}</div>`;
+  x.nights.body.innerHTML = nights.length ? nights.slice(-60).reverse().map((n, i) => `<details class="night"${i ? "" : " open"}><summary>${esc(Fmt.t(n.ts))} · ${esc(n.line)}</summary>${n.note ? `<blockquote>${esc(n.note)}</blockquote>` : ""}<div class="list">${n.steps.map(step).join("")}</div></details>`).join("") : none;
+  x.nights.source(lab, nights.length > 60 ? `newest 60 of ${Fmt.n(nights.length)}` : "");
+  x.nights.table([{ h: "night" }, { h: "project" }, { h: "what her day says", w: 1 }, { h: "steps", n: 1 }, { h: "note", w: 1 }], nights.map(n => [Fmt.t(n.ts), n.title, n.line, n.steps.length, n.note]));
+  const state = m => m.finished ? "finished" : going && m === made[made.length - 1] ? "on the go" : "left as it is";
+  x.made.body.innerHTML = made.length ? made.slice().reverse().map(m => `<details class="night"><summary>${esc(m.title)} · ${state(m)} · ${Fmt.n(m.nights)} night${m.nights === 1 ? "" : "s"}</summary><div class="sub">${esc(m.what)}</div>${m.printed ? `<div class="sub">${m.runs ? "what it last printed" : "how it last failed"}</div>${pre(m.printed)}` : ""}${Object.entries(m.files).map(([f, t]) => `<details class="night"><summary>${esc(f)}</summary>${pre(t)}</details>`).join("")}</details>`).join("") : `<div class="sub">Nothing yet.</div>`;
+  x.made.source(lab, "the files as she last wrote them");
+});
+
+// ════════════════════════════════════════════════════════════════════
 // CHECKS — read-only diagnostics, config switches, the source index
 // ════════════════════════════════════════════════════════════════════
 tab("checks", "CHECKS", (root, x) => {
@@ -800,7 +837,7 @@ tab("checks", "CHECKS", (root, x) => {
   const fv = v => v === true ? '<span class="on-c">● on</span>' : v === false ? '<span class="off-c">○ off</span>' : esc(v ?? "—");
   x.cfg.body.innerHTML = `<div class="kv">${Object.entries(fl).map(([k, v]) => `<div>${esc(k)}</div><div>${fv(v)}</div>`).join("")}${Object.entries(us).map(([k, v]) => `<div>unprompted.sources.${esc(k)}</div><div>${fv(v)}</div>`).join("")}</div>`;
   x.cfg.source(cfg, "defaults merged with kaia.yaml, read-only");
-  const names = ["mood", "desires", "beliefs", "anchors", "growth", "relationships", "monologue", "self", "checks", "generation", "voice", "corpus", "social", "answers", "probes", "radio", "records", "art", "ttrpg", "journal", "git", "config"];
+  const names = ["mood", "desires", "beliefs", "anchors", "growth", "relationships", "monologue", "self", "checks", "generation", "voice", "corpus", "social", "answers", "probes", "lab", "radio", "records", "art", "ttrpg", "journal", "git", "config"];
   const all = await Promise.all(names.map(n => src(n).catch(() => null)));
   const ls = D.logstats || await logstats();
   const rows = [["logstats", (ls.source || []).join(", "), Fmt.n(ls.lines) + " lines", ls.read_s * 1000, Date.now() / 1000]].concat(names.map((n, i) => { const v = all[i]; if (!v) return [n, "—", "error", null, null]; const size = Object.entries(v).filter(([k, a]) => Array.isArray(a) && !["source"].includes(k)).map(([k, a]) => `${k} ${Fmt.n(a.length)}`).join(" · "); return [n, (v.source || []).join(", "), v.error || size, v.read_ms, v.as_of]; }));

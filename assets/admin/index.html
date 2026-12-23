@@ -140,6 +140,10 @@ mark { background: rgba(255,47,209,.28); color: var(--text); border-radius: 2px;
 .gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 .gallery figcaption { font-size: 10.5px; padding: 4px 6px; color: var(--mid); background: var(--panel2); }
 .gallery figcaption span { color: var(--dim); display: block; }
+details.night { margin: 0 10px 4px; border-bottom: 1px solid rgba(24,34,58,.6); }
+details.night summary { cursor: pointer; padding: 5px 0; font-size: 11.5px; } details.night summary:hover { color: var(--cyan); }
+details.night blockquote { margin: 2px 0 8px; padding: 2px 10px; border-left: 2px solid var(--pink); font-size: 11.5px; }
+details.night .list { margin: 0 0 6px; max-height: none; } details.night pre.out { margin: 4px 0 6px; max-height: 220px; }
 pre.out { margin: 0 8px 8px; background: #03050a; border: 1px solid var(--line); border-radius: 3px; padding: 8px 10px; font-size: 11px; max-height: 520px; overflow: auto; white-space: pre-wrap; color: var(--mid); }
 .kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 4px 10px 8px; font-size: 11.5px; }
 .kv div:nth-child(odd) { color: var(--dim); } .kv div:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
