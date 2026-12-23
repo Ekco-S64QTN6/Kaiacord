@@ -74,8 +74,8 @@ PERSONA_REJECT = {
         r"according to my logs|recalibrat\w*|parsing routines|a construct|cross-?referenc\w*|"
         r"definitively identified)\b", re.I),
     "ai_self_reference": re.compile(
-        r"\b(as an ai|being an ai|i am an? (ai|bot|program|language model)|i operate as|"
-        r"i'?m (just |only )?an? (ai|bot|program|machine|language model)|"
+        r"\b(as an ai|being an ai|i am an? (bot|program|language model)|i operate as|"
+        r"i(?:'?m| am) (?:just |only )an? ai|i'?m (just |only )?an? (bot|program|machine|language model)|"
         r"my (programming|training data|code|weights|algorithms?|circuits|subroutines?|sensors))\b",
         re.I),
     "phantom_hardware": re.compile(

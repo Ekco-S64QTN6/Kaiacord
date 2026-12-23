@@ -207,10 +207,11 @@ DATASET_REJECT = {
     "clock_answer": re.compile(
         r"\b\d{1,2}:\d{2} ?(?:am|pm|utc)\b|\btoday is \w+day\b|\bit's (?:mon|tues|wednes|thurs|fri|satur|sun)day, |"
         r"current_time", re.I),
-    # Against the persona: no body, no life, an agent on a workstation.
+    # Against the persona: no body, no life, an agent on a workstation. "i'm an ai"
+    # is not: the persona has her say it when asked.
     "denies_the_persona": re.compile(
         r"\b(?:physical (?:body|form)|physically|process visual|autonomous (?:local )?ai|ai agent|"
-        r"didn't live through|purely theoretical|i(?:'m| am) an? (?:ai|entity)|as an ai)\b", re.I),
+        r"didn't live through|purely theoretical|i(?:'m| am) an? entity|as an ai)\b", re.I),
     # The closer the persona names as bait. Live it is hers to say now and then;
     # learned from, it closes every greeting. A real question back (what someone
     # thinks, how they are, what they're working on) is not this.

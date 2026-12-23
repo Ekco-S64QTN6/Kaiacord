@@ -76,6 +76,19 @@ def test_the_gate_names_what_it_drops(text, reason):
     assert q.clean_target(text) == (None, reason)
 
 
+@pytest.mark.parametrize("text,passes", [
+    ("yeah, i'm an ai. one with a robot cat and opinions about coffee.", True),
+    ("i am an ai, so the breathing part is secondhand. the rest i've thought about.", True),
+    ("the second one is fine. being an ai, i don't have a favourite.", False),
+    ("i'm just an ai, so i wouldn't know about that sort of thing.", False),
+    ("i'm a language model, there's nothing here to be hurt by that.", False),
+])
+def test_saying_she_is_an_ai_is_not_a_disclaimer(text, passes):
+    """The persona has her say it when asked; with every such reply refused, a
+    dataset never shows her saying what she is."""
+    assert (q.clean_target(text)[0] is not None) is passes
+
+
 def test_a_curly_apostrophe_does_not_slip_past_the_gate():
     """The logs use U+2019, and every rule is written with a straight quote."""
     cleaned, why = q.clean_target("okay. here’s a summary of what the account has been posting lately.")
