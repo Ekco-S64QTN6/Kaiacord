@@ -137,6 +137,14 @@ def test_a_second_start_while_one_is_starting_is_refused(monkeypatch):
     asyncio.run(run())
 
 
+def _with_mixes(monkeypatch, *paths):
+    """The owner's `music.records_mixes`, as the command and the booth read it."""
+    from utils.infrastructure.system.yaml_config import config
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda key, default=None: (
+        [str(p) for p in paths] if key == "music.records_mixes" else real(key, default)))
+
+
 def _records_command_fixture(monkeypatch, start_records, tmp_path):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -159,6 +167,8 @@ def _records_command_fixture(monkeypatch, start_records, tmp_path):
     monkeypatch.setattr(setlist, "_rotation_path", lambda: tmp_path / "set_rotation.json")
     monkeypatch.setattr(setlist, "peek_next_set", lambda _g, _crate: chosen)
     monkeypatch.setattr(setlist, "advance_rotation", lambda _g, _crate: calls.append("advance") or True)
+
+    _with_mixes(monkeypatch)                    # not the owner's own list
 
     async def start(*_args, **kwargs):
         calls.append("start")
@@ -414,7 +424,7 @@ def test_a_saved_set_can_be_picked_by_number_and_the_rotation_stays(monkeypatch,
 
     asyncio.run(handler._records(None, msg, "9"))
     assert calls == ["start"]
-    assert "there are 2 sets" in msg.channel.send.await_args.kwargs["embed"].description
+    assert "goes up to 2" in msg.channel.send.await_args.kwargs["embed"].description
 
 
 def test_the_saved_sets_are_listed_by_number(monkeypatch, tmp_path):
@@ -431,20 +441,86 @@ def test_the_saved_sets_are_listed_by_number(monkeypatch, tmp_path):
     assert "**1.**" in text and "**2.**" in text and "← next" in text
 
 
-def test_premix_plays_as_one_master_without_rotating_or_loading_the_crate(monkeypatch, tmp_path):
+def test_a_finished_mix_is_number_one_and_plays_whole_without_the_crate(monkeypatch, tmp_path):
+    started = []
+
     async def succeed(kwargs):
-        assert kwargs["premixed"] is True
-        assert kwargs["set_list"] is None
+        started.append((kwargs["premixed"], kwargs["set_list"]))
+        return object()
+
     handler, msg, calls, _ = _records_command_fixture(monkeypatch, succeed, tmp_path)
-    monkeypatch.setattr(handler, "_MIXES", tmp_path)
-    folder = tmp_path / "pavilion"
-    folder.mkdir()
-    (folder / "Pavilion 2501.flac").touch()
-    (folder / "Pavilion 2501.cue").write_text('FILE "Pavilion 2501.flac" WAVE\n')
+    mix = tmp_path / "Kaia Voices (Ghost in the Shell Mix).mp3"
+    mix.touch()
+    _with_mixes(monkeypatch, mix)
     monkeypatch.setattr(R.library, "load", lambda _: pytest.fail("should not use the crate"))
-    asyncio.run(handler._records(None, msg, "PAVILION"))
-    assert calls == ["start"]
-    assert "Pavilion 2501" in msg.channel.send.await_args.kwargs["embed"].description
+    asyncio.run(handler._records(None, msg, "1"))
+    assert calls == ["start"] and started == [(True, None)]         # and the rotation stays
+    assert "Kaia Voices (Ghost in the Shell Mix)" in msg.channel.send.await_args.kwargs["embed"].description
+
+
+def test_her_sets_are_numbered_after_the_finished_mixes(monkeypatch, tmp_path):
+    """The number in the list, the number the command takes and the number in
+    the booth are one number."""
+    from utils.audio import dj_dashboard, setlist
+    started = []
+
+    async def succeed(kwargs):
+        started.append(kwargs["set_list"])
+        return object()
+
+    handler, msg, calls, chosen = _records_command_fixture(monkeypatch, succeed, tmp_path)
+    second = list(reversed(chosen))
+    monkeypatch.setattr(setlist, "load", lambda: {"sets": [chosen, second]})
+    mix = tmp_path / "An Hour.mp3"
+    mix.touch()
+    _with_mixes(monkeypatch, mix)
+    monkeypatch.setattr(R, "probe_seconds", lambda _path: 3600.0)
+
+    asyncio.run(handler._records(None, msg, "sets"))
+    lines = msg.channel.send.await_args.kwargs["embed"].description.splitlines()
+    assert lines[0] == "**1.** An Hour · one continuous mix · ~60 min"
+    assert lines[1].startswith("**2.**") and lines[1].endswith("← next") and lines[3].startswith("**3.**")
+
+    asyncio.run(handler._records(None, msg, "2"))
+    asyncio.run(handler._records(None, msg, "3"))
+    assert started == [chosen, second]
+    asyncio.run(handler._records(None, msg, "4"))
+    assert calls == ["start", "start"]
+    assert "goes up to 3" in msg.channel.send.await_args.kwargs["embed"].description
+
+    crate = R.library.load("")
+    booth = SimpleNamespace(crate=crate, graph={"sets": [chosen, second]}, played=[], now=None, set_list=None)
+    assert [(x["i"], x["n"]) for x in dj_dashboard.sets(booth)["sets"]] == [(0, 2), (1, 3)]
+
+
+def test_a_missing_mix_keeps_its_number_and_says_so(monkeypatch, tmp_path):
+    async def succeed(_kwargs):
+        return object()
+
+    handler, msg, calls, _ = _records_command_fixture(monkeypatch, succeed, tmp_path)
+    _with_mixes(monkeypatch, tmp_path / "Gone.mp3")
+    asyncio.run(handler._records(None, msg, "1"))
+    assert calls == []
+    assert "isn't there" in msg.channel.send.await_args.kwargs["embed"].description
+    asyncio.run(handler._records(None, msg, "sets"))
+    lines = msg.channel.send.await_args.kwargs["embed"].description.splitlines()
+    assert "missing" in lines[0] and lines[1].startswith("**2.**")
+
+
+def test_a_mix_answers_to_its_name_where_no_record_does(monkeypatch, tmp_path):
+    started = []
+
+    async def succeed(kwargs):
+        started.append(kwargs["premixed"])
+        return object()
+
+    handler, msg, calls, _ = _records_command_fixture(monkeypatch, succeed, tmp_path)
+    mix = tmp_path / "One Hour.mp3"
+    mix.touch()
+    _with_mixes(monkeypatch, mix)
+    asyncio.run(handler._records(None, msg, "hour"))
+    asyncio.run(handler._records(None, msg, "one"))                 # a record in the crate is called "One"
+    assert started == [True, False]
 
 
 def test_premix_never_launches_graph_or_profile_workers(monkeypatch):

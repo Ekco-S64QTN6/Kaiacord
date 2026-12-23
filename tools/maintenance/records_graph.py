@@ -65,15 +65,18 @@ def _mix_beats() -> int:
 
 def write_listing(g: dict, crate: list, path: Path, mix_beats: int = 64) -> int:
     """The sets as a Markdown track listing, with each blend as planned at
-    `mix_beats`."""
-    from utils.audio import set_script, setlist
+    `mix_beats`, numbered as `!music records <n>` plays them."""
+    from utils.audio import library, set_script, setlist
     live = {r.path: r for r in crate}
     sets = setlist.live_sets(g, crate)
     scripts = set_script.load()
     key_sync = _key_sync()
     lines = ["# Kaia's DJ sets", "",
              f"{len(sets)} sets, every transition measured to lock. Written {time.strftime('%Y-%m-%d %H:%M')}.", ""]
-    for i, st in enumerate(sets, 1):
+    mixes = library.finished_mixes()
+    for i, mix in enumerate(mixes, 1):
+        lines += [f"## {i} · {mix.name} · one continuous mix", ""]
+    for i, st in enumerate(sets, len(mixes) + 1):
         d = setlist.describe(g, st, live, scripts=scripts, mix_beats=mix_beats, key_sync=key_sync)
         shifts = set_script.semitone_chain(st, live, key_sync)
         bpm = f"{d['bpm'][0]:.0f}–{d['bpm'][1]:.0f} bpm" if d["bpm"] else ""

@@ -9,8 +9,8 @@ Handles !music — joins a voice channel and performs generative music.
     !music <genre>          switch without leaving
     !music records [query]  a set from the local record library, mixed record
                             to record (starting from the query, if given)
-    !music records sets     her saved sets, numbered, and named local mixes
-    !music records <n>      play saved set n (the rotation stays where it is)
+    !music records sets     the finished mixes, then her saved sets, numbered
+    !music records <n>      play number n (the rotation stays where it is)
     !music skip             the next record, now
     !music booth            the DJ booth window: both decks and the mixer, live
 
@@ -185,7 +185,7 @@ async def handle_music_command(ctx, msg, send_kaia_response):
             "`!music on --<genre>` · `!music <genre>` — play or switch genre",
             "`!music off` · `!music status` · `!music genres`",
             "`!music records [artist or title]` — records from the library, mixed · "
-            "`!music records sets` — her saved sets · `!music records <n>` — play one · `!music skip` · "
+            "`!music records sets` — my mixes and sets, numbered · `!music records <n>` — play one · `!music skip` · "
             "`!music booth` — the DJ booth window",
             "",
             "**records direction:** more/less bass · darker/brighter · build/drop · calmer/harder",
@@ -347,26 +347,10 @@ def _records_status(session) -> discord.Embed:
     return e
 
 
-_MIXES = Path(__file__).resolve().parents[2] / "scratch" / "booth"
-
-
-def _local_mixes() -> dict[str, Path]:
-    """One named master per folder. A matching cue sheet marks the finished
-    FLAC, so demos and individual tracks stay out of rotation. Never resolve
-    a listener's query as a file path."""
-    mixes = {}
-    for cue in sorted(_MIXES.glob("*/*.cue")):
-        name = cue.parent.name.lower()
-        master = cue.with_suffix(".flac")
-        if name.isalpha() and name not in {"list", "sets"} and master.is_file():
-            mixes[name] = master
-    return mixes
-
-
 async def _list_sets(msg) -> None:
-    """`!music records sets`: her saved sets, numbered as `!music records <n>` plays them."""
-    from utils.audio import library, set_script, setlist
-    mixes = await asyncio.to_thread(_local_mixes)
+    """`!music records sets`: the finished mixes, then her saved sets, numbered as `!music records <n>` plays them."""
+    from utils.audio import library, records, set_script, setlist
+    mixes = library.finished_mixes()
     graph = await asyncio.to_thread(setlist.load)
     crate = await asyncio.to_thread(library.load, config.get("music.library_catalog", "") or "")
     live = {r.path: r for r in crate}
@@ -377,14 +361,18 @@ async def _list_sets(msg) -> None:
     mix_beats = int(config.get("music.records_mix_beats", 64))
     key_sync = bool(config.get("music.records_key_sync", True))
     nxt = setlist.peek_rotation(len(sets)) or 0
-    lines = [f"`!music records {name}` · {clean(path.stem, 70)} · continuous mix" for name, path in mixes.items()]
-    for n, st in enumerate(sets, 1):
+    lines = []
+    for n, mix in enumerate(mixes, 1):
+        seconds = await asyncio.to_thread(records.probe_seconds, mix.path)
+        lines.append(f"**{n}.** {clean(mix.name, 70)} · " + (
+            f"one continuous mix · ~{round(seconds / 60)} min" if seconds else "its file is missing or unreadable"))
+    for n, st in enumerate(sets, len(mixes) + 1):
         d = setlist.describe(graph, st, live, scripts=scripts, mix_beats=mix_beats, key_sync=key_sync)
         partial = " · partial" if st not in graph.get("sets", []) else ""
         bpm = f" · {d['bpm'][0]:g}–{d['bpm'][1]:g} bpm" if d.get("bpm") else ""
         opener = live[st[0]].name if st[0] in live else st[0]
         lines.append(f"**{n}.** {d['family']} · {len(st)} records · ~{d['minutes']} min{bpm}{partial}"
-                     f"{'  ← next' if n - 1 == nxt else ''}\n   starts with {clean(opener, 70)}")
+                     f"{'  ← next' if n - 1 - len(mixes) == nxt else ''}\n   starts with {clean(opener, 70)}")
     await msg.channel.send(embed=box(
         "🎧  Her sets", "\n".join(lines), COLOR_MUSIC,
         footer="!music records <n> plays one · !music records plays the next"))
@@ -440,27 +428,31 @@ async def _records_locked(ctx, msg, query: str) -> None:
         opening.add_done_callback(lambda t: t.cancelled() or t.exception())
         await wait_for_loading(ctx, msg)
     number = _set_number(query) if query else None
-    master = (await asyncio.to_thread(_local_mixes)).get(query.strip().lower()) if query else None
+    mixes = library.finished_mixes() if query else []
+    master = mixes[number - 1] if number is not None and 1 <= number <= len(mixes) else None
     chosen = None
-    if master:
-        first = library.Record(str(master), "Kaia", master.stem, None, None, "Continuous mix")
-        crate = [first]
-    else:
+    if not master:
         crate = await asyncio.to_thread(library.load, config.get("music.library_catalog", "") or "")
-        if not crate:
+        if number is None and query and not library.find(crate, query):
+            master = library.find(mixes, query)         # a mix by name, where no record answers to it
+        if not crate and not master:
             return await msg.channel.send(embed=notice(
                 "i don't have a record library — `music.library_catalog` in kaia.yaml points at it.", error=True))
     if master:
-        why = "continuous mix"
+        first, crate = master, [master]
+        why = "one continuous mix"
+        if not await asyncio.to_thread(Path(master.path).is_file):
+            log_warning(f"[records] finished mix not found: {master.path}")
+            return await msg.channel.send(embed=notice(f"the file for *{clean(master.name, 200)}* isn't there.", error=True))
     elif number is not None:
         from utils.audio import setlist
         graph = await asyncio.to_thread(setlist.load)
         sets = setlist.live_sets(graph, crate)
-        if not 1 <= number <= len(sets):
+        if not 1 <= number - len(mixes) <= len(sets):
             return await msg.channel.send(embed=notice(
-                f"there are {len(sets)} sets — `!music records sets` lists them." if sets
+                f"the list goes up to {len(mixes) + len(sets)}: `!music records sets` shows it." if sets or mixes
                 else "no sets are built yet; `!music records` mixes as it goes."))
-        chosen = sets[number - 1]
+        chosen = sets[number - len(mixes) - 1]
         first = next((r for r in crate if r.path == chosen[0]), None)
         why = f"set {number}, {len(chosen)} records that all lock together"
     elif query:

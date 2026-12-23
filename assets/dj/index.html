@@ -2315,7 +2315,7 @@ function renderSets() {
       : x.i === d.next ? `<span class="tag up" title="the next !music records starts this one">NEXT UP</span>` : "";
     const bpm = x.bpm ? (Math.round(x.bpm[0]) === Math.round(x.bpm[1]) ? `${Math.round(x.bpm[0])}` : `${Math.round(x.bpm[0])}–${Math.round(x.bpm[1])}`) : "?";
     return `<div class="genre mset${open ? "" : " shut"}${x.playing ? " playing" : ""}">` +
-      `<div class="gh" data-set="${x.i}">${open ? "▾" : "▸"} SET ${x.i + 1} ${tag}` +
+      `<div class="gh" data-set="${x.i}">${open ? "▾" : "▸"} SET ${x.n} ${tag}` +
       `<span class="meta">${x.tracks.length} · ${bpm} BPM · ${esc(x.keys[0] || "?")} → ${esc(x.keys[1] || "?")} · ${esc(x.tracks[0].title)}</span>` +
       `<span class="play" data-play="${x.i}" title="follow this set from here: its first record comes in next">${x.playing ? "▶ PLAYING" : "▶ PLAY"}</span></div>` +
       `<div class="rows">` + x.tracks.map((t, k) => {
@@ -2330,9 +2330,9 @@ function renderSets() {
 $("setspane").addEventListener("click", (e) => {
   const play = e.target.closest("[data-play]");
   if (play) {
-    const i = +play.dataset.play;
-    post("/set", { i }).then((r) => (r && r.ok ? r.json() : Promise.reject())).then((j) => { toast(j.on_air ? `set ${i + 1}: ${j.next} is already on air — following set ${i + 1} from here`
-                                          : `set ${i + 1}: ${j.next} comes in next`); setTimeout(loadSets, 600); })
+    const i = +play.dataset.play, n = setsData.sets[i].n;
+    post("/set", { i }).then((r) => (r && r.ok ? r.json() : Promise.reject())).then((j) => { toast(j.on_air ? `set ${n}: ${j.next} is already on air — following set ${n} from here`
+                                          : `set ${n}: ${j.next} comes in next`); setTimeout(loadSets, 600); })
       .catch(() => toast("that set couldn't be started"));
     return;
   }

@@ -444,10 +444,12 @@ def crate(session) -> dict:
 
 def sets(session) -> dict:
     """Kaia's pre-measured sets, for the booth's SETS tab: every transition in
-    each was measured to lock (`setlist`)."""
+    each was measured to lock (`setlist`). `n` is the number
+    `!music records <n>` plays it by, after the finished mixes."""
     if session is None:
         return {"live": False, "sets": []}
-    from utils.audio import setlist
+    from utils.audio import library, setlist
+    before = len(library.finished_mixes())
     by_path = {r.path: r for r in session.crate}
     live = setlist.live_sets(getattr(session, "graph", {}) or {}, session.crate)
     played = set(session.played)
@@ -457,7 +459,7 @@ def sets(session) -> dict:
     for i, st in enumerate(live):
         recs = [by_path[p] for p in st]
         bpms = [r.bpm for r in recs if r.bpm]
-        out.append({"i": i, "playing": current == st,
+        out.append({"i": i, "n": before + i + 1, "playing": current == st,
                     "bpm": [min(bpms), max(bpms)] if bpms else None,
                     "keys": [recs[0].key, recs[-1].key],
                     "tracks": [{"id": track_id(r.path), "title": r.title, "artist": r.artist, "bpm": r.bpm,

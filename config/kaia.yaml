@@ -275,6 +275,9 @@ radio:
 music:
   # !music records: the local record library (BPM, Camelot key, genre per file).
   library_catalog: "~/Music/music/dj_catalog.json"
+  # Finished mixes, first in `!music records sets`: this one is `!music records 1`.
+  records_mixes:
+    - "~/Music/music/Kaia Voices (Ghost in the Shell Mix).mp3"
   # Share of the bars with a kick in both records that must agree on one lag
   # for two beats to ride together (mixcheck.agree_share). A pair under it
   # swaps for another record that locks, else an echo-out.

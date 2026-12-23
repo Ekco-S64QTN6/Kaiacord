@@ -74,6 +74,20 @@ def load(path: str | os.PathLike) -> list[Record]:
     return out
 
 
+def finished_mixes() -> list[Record]:
+    """Finished mixes, each one file played whole (`music.records_mixes`), in
+    the owner's order. They are numbered ahead of her sets wherever sets are
+    numbered, so a file that is missing keeps its place: a number never comes
+    to mean another set."""
+    try:
+        from utils.infrastructure.system.yaml_config import config
+        listed = config.get("music.records_mixes", []) or []
+    except ImportError:
+        return []
+    paths = [os.path.expanduser(str(p)) for p in ([listed] if isinstance(listed, str) else listed) if p]
+    return [Record(path=p, artist="", title=Path(p).stem, bpm=None, key=None, genre="Continuous mix") for p in paths]
+
+
 _VERSION = re.compile(r"\s+[-–—]\s+.*\b(?:remix|mix|edit|version|rework|remaster(?:ed)?|restor(?:ation|ed)|vip|dub|bootleg"
                       r"|flip|cover|live|acoustic|demo|mono|stereo|4k|hd|hq|(?:official|music|lyric) (?:video|audio))\b.*$")
 _ARTIST_FILLER = {"feat", "ft", "vs", "and", "the", "with", "official", "music", "x", "various", "artist", "artists",

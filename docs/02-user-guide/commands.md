@@ -234,9 +234,8 @@ Puts Kaia in your voice channel performing a live-coded set. Anyone in the serve
 !music genres                the fourteen genres
 !music help                  every request
 !music records [query]       records from the local library, mixed one into the next
-!music records sets          her saved sets, numbered, with the one that plays next
-!music records <n>           play saved set n; the rotation stays where it was
-!music records <mix>         play a finished mix by the name `!music records sets` gives it
+!music records sets          the finished mixes, then her saved sets, numbered, with the set that plays next
+!music records <n>           play number n; the rotation stays where it was
 !music skip                  bring the next record in now
 ```
 
