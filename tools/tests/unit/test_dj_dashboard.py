@@ -1,9 +1,12 @@
 """Unit and HTTP tests for the DJ booth's real mixer and deck controls."""
 import io
 import json
+import shutil
+import subprocess
 import time
 import threading
 import types
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -1050,3 +1053,26 @@ def test_the_desktop_window_process_ends_with_the_one_that_opened_it(tmp_path, m
         while time.time() < deadline and running(child):
             time.sleep(0.02)
         assert not running(child)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg isn't installed")
+def test_the_cover_inside_a_record_is_served_and_a_record_without_one_is_not_found(session, tmp_path, monkeypatch):
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1",
+                    str(tmp_path / "label.jpg")], check=True)
+    silence = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=d=1"]
+    subprocess.run([*silence, "-i", str(tmp_path / "label.jpg"), "-map", "0:a", "-map", "1:v", "-c:v", "copy",
+                    "-disposition:v", "attached_pic", str(tmp_path / "with.mp3")], check=True)
+    subprocess.run([*silence, str(tmp_path / "without.mp3")], check=True)
+    session.crate = [library.Record(path=str(tmp_path / f"{n}.mp3"), artist="A", title=n, bpm=120, key="8A", genre="House")
+                     for n in ("with", "without")]
+    monkeypatch.setattr(D, "_server", None)
+    url = D.serve()
+    try:
+        with urllib.request.urlopen(f"{url}cover/{D.track_id(session.crate[0].path)}") as r:
+            assert r.headers["Content-Type"] == "image/jpeg" and r.read() == (tmp_path / "label.jpg").read_bytes()
+        for missing in (D.track_id(session.crate[1].path), "nosuchrecord"):
+            with pytest.raises(urllib.error.HTTPError, match="404"):
+                urllib.request.urlopen(f"{url}cover/{missing}")
+    finally:
+        D._server.shutdown()
+        D._server.server_close()

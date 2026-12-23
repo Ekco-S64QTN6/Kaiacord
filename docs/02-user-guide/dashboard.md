@@ -109,6 +109,10 @@ drag to cue it, hear it in the window's PHONES, ▶ to start it synced, and mix 
 A set asked for while Kaia is still starting up, or reading new documents, waits: the window opens on
 its idle page with a load bar, and Discord shows the same progress. The music starts when that is done.
 
+The record on air also shows in the desktop's own media controls (Plasma's, a now-playing widget, a phone through KDE
+Connect), with its cover, and next and pause there do what the booth's buttons do. A player that was already running
+keeps the controls until it is paused.
+
 The booth's lock, meters and timeline report technical synchronization and the mixer's actual
 state; they do **not** grade whether a transition is musically good. The deck surface now has
 memory/hot cues, counted beat loops and momentary **SLIP** roll pads, plus a separate **AUDIO FX**

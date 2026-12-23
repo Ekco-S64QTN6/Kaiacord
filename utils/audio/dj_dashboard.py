@@ -78,6 +78,18 @@ def track_id(path: str) -> str:
     return hashlib.sha1(path.encode("utf-8")).hexdigest()[:12]
 
 
+def cover(path: str) -> bytes:
+    """The picture inside a record's file, as it is there (PNG or JPEG); b"" for none."""
+    if not path:
+        return b""
+    try:
+        out = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-frames:v", "1",
+                              "-c:v", "copy", "-f", "image2pipe", "-"], capture_output=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return b""
+    return out.stdout if out.stdout.startswith((b"\x89PNG", b"\xff\xd8")) else b""
+
+
 # ── Waveforms ────────────────────────────────────────────────────────
 
 def waveform(path: str) -> Optional[dict]:
@@ -524,6 +536,10 @@ class _Handler(BaseHTTPRequestHandler):
                 self._phones_stream()
             elif path.startswith("/audio/"):
                 self._audio(path.rsplit("/", 1)[-1])
+            elif path.startswith("/cover/"):
+                picture = cover(self._file(path.rsplit("/", 1)[-1]))
+                self._send(200 if picture else 404, picture,
+                           "image/png" if picture.startswith(b"\x89PNG") else "image/jpeg" if picture else "text/plain")
             elif path.startswith("/wave/"):
                 tid = path.rsplit("/", 1)[-1]
                 with _lock:
@@ -613,12 +629,17 @@ class _Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
 
-    def _audio(self, tid: str) -> None:
-        """Legacy local range endpoint; PHONES now uses the engine's PFL PCM bus."""
+    def _file(self, tid: str) -> str:
+        """The record's file by its id, "" when there is none."""
         s = _session()
         rec = next((r for r in (s.crate if s else []) if track_id(r.path) == tid), None)
-        path = rec.path if rec else _paths.get(tid)
-        if not path or not os.path.isfile(path):
+        path = (rec.path if rec else _paths.get(tid)) or ""
+        return path if os.path.isfile(path) else ""
+
+    def _audio(self, tid: str) -> None:
+        """Legacy local range endpoint; PHONES now uses the engine's PFL PCM bus."""
+        path = self._file(tid)
+        if not path:
             return self._send(404, b"", "text/plain")
         size = os.path.getsize(path)
         ctype = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".flac": "audio/flac", ".ogg": "audio/ogg",

@@ -205,6 +205,7 @@ No model and no VRAM: Strudel runs in a headed browser and is captured into voic
 | `steadygrid.py` | The fixed beat grid of a record made to one tempo: tempo, phase, the kick's half of the beat, bar and phrase, read off the whole record |
 | `beatgrid.py` | Beat and bar grids (from `steadygrid` where there is one, else tracked ticks and the first strong beat), the bassline's entry bar, the last strong beat, the rubberband stretch and key-shift filter |
 | `dj_dashboard.py` | The DJ booth: state and waveform server, bounded local PFL PCM stream, pop-out window, and validated loopback routes for cue, loop, slip-roll, jog-bend, persistent pitch and echo controls (page in `assets/dj/`) |
+| `now_playing.py` | The record she is spinning on the desktop's media controls (MPRIS): title, artist, cover, next and pause. Runs beside the bot under the system Python and reads the booth's state; there is none without a desktop session |
 | `stems.py` | Where a record sings, and its voice and melody apart from its drums (written by `tools/maintenance/record_stems.py`): what a blend turns off, and the booth's VOCAL and MELODY |
 | `genre_lookup.py` | An artist's or song's genre from MusicBrainz and Deezer, for the tools that fill genres in; not called at runtime |
 | `setlist.py`, `mixcheck.py` | Which records lock with which, measured ahead of time, and the sets that follow; whether a planned blend locks, measured on the two records' attacks bar by bar |

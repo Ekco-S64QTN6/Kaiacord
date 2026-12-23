@@ -5096,6 +5096,12 @@ class RecordsSession:
                 log_debug(f"[records] disconnect: {e}")
         if self._task and not self._task.done() and self._task is not asyncio.current_task():
             self._task.cancel()
+        if not _sessions:
+            try:
+                from utils.audio import now_playing
+                await asyncio.to_thread(now_playing.close)
+            except Exception as e:
+                log_debug(f"[records] the desktop's media controls: {e}")
         # The booth window stays open when the set ends: it shows "no set
         # running" until the next !music records, which uses it again.
         minutes = (time.time() - self.started_at) / 60
@@ -5313,6 +5319,13 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
             lambda t: t.cancelled() or not t.exception() or log_warning(f"[records] DJ booth window: {t.exception()}"))
     except Exception as e:
         log_debug(f"[records] DJ booth not opened: {e}")
+    try:
+        from utils.audio import dj_dashboard, now_playing
+        why = await asyncio.to_thread(now_playing.launch, dj_dashboard.url())
+        if why:
+            log_info(f"[records] the desktop's media controls won't show the set: {why}")
+    except Exception as e:
+        log_warning(f"[records] the desktop's media controls won't show the set: {type(e).__name__}: {e}")
     from utils.infrastructure.monitoring.async_task_registry import task_registry
     session._task = asyncio.create_task(session._watch())
     task_registry.register(f"records_watch_{guild.id}", session._task)
