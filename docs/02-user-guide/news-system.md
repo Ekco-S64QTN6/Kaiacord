@@ -54,8 +54,9 @@ opens story 3 with its background from earlier briefs. `!news <category>` shows 
 `general`, `technology`, `security`, `hacker`, `politics`, `business`, `science` or `culture`.
 
 `tools/maintenance/scrape_tech_news.py` writes `knowledge_base/news/tech_updates/tech_digest_YYYYMMDD.md`
-on its own schedule, each headline stored as a single item with its source, so `!news technology`
-stays useful on a day the brief could not be written.
+right after the brief, in a run of its own, each headline stored as a single item with its source, so
+`!news technology` stays useful on a day the brief could not be written. When none of its feeds
+answers it writes nothing and exits with an error, which the refresh reports as a missing digest.
 
 ## Filing a brief by hand
 

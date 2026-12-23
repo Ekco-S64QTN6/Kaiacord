@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 13 December 2026. This page is the tracker: the GitHub
+What is open, and the call on each. Updated 23 December 2026. This page is the tracker: the GitHub
 issues it used to point at are closed, and what was left of each is written here.
 
 Each item carries a decision: **Yes** (to build), **Watch** (measure before building), **Owner's
@@ -188,7 +188,7 @@ she looked up), given to a question about her tastes and, one change a fortnight
 |:--|:--|:--|:--|
 | **Her own posts in her voice** | The LoRA writes replies only; her quips, openers, letter and dreams are stock gemma3. A retrain with non-reply targets (her own posts, written by stock on her real prompts and kept by the owner) would give them her voice. | a day + review | Later: after the owner's review of the existing targets, so it is one retrain |
 | **Posts that lean to what people answer** | Her choice of what to post unprompted weighted by which kinds get replies. | 1–2 h | Watch: a few weeks of replies first |
-| **The day's posts spread over the day** | Inside the owner's daily limit, a post waits while the day's count is ahead of an even share of the day so far; on 6 December all 32 were out by 15:12. Changes no setting. | 1–2 h | Built 12 December |
+| **The day's posts spread over the day** | Inside the owner's daily limit, a post waits while the day's count is ahead of an even share of the day so far; on 6 December all 32 were out by 15:12. Changes no setting. The overnight log and the Sunday letter have an hour of their own and are not held by it. | 1–2 h | Built 12 December |
 | **Her voice: drift against a baseline** | The weekly probe replies compared with the first weeks' (the same questions, how far the answers moved), beside the pass rate already charted. | half a day | Later: after a few weeks of runs |
 | **A project of her own** | A week-long theme she picks from her tastes (an artist in the crate, a lineage in the flock), which her choices lean to and her day records. | 1–2 days | Later: after her voice is measured |
 | **A computer of her own** | A Raspberry Pi nothing depends on: she decides on something small to make and works on it a night at a time, choosing each step from a short list, then leaves herself a note; her day records what really ran (`kaia_lab`, `tools/lab/`). Looking first, then making files and small programs. | — | Yes (the owner, 19 December). Built and off: waits for the Pi. A real shell, the other three boards and any internet are the owner's call, one at a time |

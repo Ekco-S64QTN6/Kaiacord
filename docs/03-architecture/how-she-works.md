@@ -128,9 +128,10 @@ message or a scraped page, has the pipeline's own markers neutralised before it 
 Kaia sometimes speaks without being asked: an opener when she has something on her mind, an
 idle remark when a channel has gone quiet, an observation about a conversation she followed, a
 passing thought, and a morning write-up of what her night shift saw. All of these go through one
-gate, configured in a single `unprompted:` block: one daily limit, a minimum gap per kind of post
+gate, configured in a single `unprompted:` block: one daily limit, spread over the day, a minimum gap per kind of post
 (so a quip never uses up a passing thought's turn), a short spacing between any two posts, and
-one set of posting hours. A post held only by that spacing waits in a queue. The next post
+one set of posting hours. The overnight log and the Sunday letter have an hour of their own, so the
+day's pace does not hold them back; the daily limit still counts them. A post held only by that spacing waits in a queue. The next post
 checks the remaining allowance after Discord acknowledges the preceding one.
 
 Each post carries a short label that fits it (*Unspooling* when she revisits

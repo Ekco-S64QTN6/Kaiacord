@@ -563,6 +563,14 @@ to that resource rather than saving each file independently.
   receipt and debits bait only once; the per-character consumed-cast marker prevents a delayed retry
   from respawning an encounter after session cleanup.
 
+**Locks and record ids.** A read-modify-write on a sheet holds
+`session_manager.get_action_lock("user:<uid>")` and reloads the sheet under it. An action on several
+characters takes each lock once, in sorted order. The housing transaction lock is taken before a sheet
+lock, never after: loading a sheet can finish an interrupted commit, which takes them in that order.
+Every loader checks the owner stored in a record against its file name and refuses a mismatch. A name
+that is not a record id (`record_scan.safe_record_id`) is "no such record" to a loader and an error to
+a writer. Housing getters only read.
+
 The hunt entry flow deliberately reserves hunt stamina before rolling/spawning monsters. That is a
 one-way reservation: a failure after the debit does not create a free reroll. These journals are
 write-ahead records, not substitutes for per-file atomic writers or action locks. A successful

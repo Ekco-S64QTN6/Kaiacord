@@ -119,3 +119,14 @@ def test_in_page_anchors_resolve_and_fenced_code_is_not_a_heading(capsys):
         "A": "a", "B": "b", "C": "c"}
     broken = [str(p) for p in TRACKED if anchors.check(p)]
     assert not broken, capsys.readouterr().out
+
+
+def test_claude_md_stays_inside_its_own_limit():
+    """It is read whole at the start of every session, and it had grown past the
+    size it sets itself with nothing to say so."""
+    text = Path("CLAUDE.md").read_text(encoding="utf-8")
+    limit = int(re.search(r"([\d,]+) characters \(`test_docs_current\.py` checks\)", text).group(1).replace(",", ""))
+    assert len(text) <= limit, f"CLAUDE.md is {len(text):,} characters of {limit:,}: move detail to the docs"
+    missing = [f for f in re.findall(r"`((?:utils|tools|docs|config|knowledge_base|finetune|scripts)/[\w./-]+\.(?:py|md|yaml|sh))`", text)
+               if not f.startswith("docs/reports/") and not Path(f).exists()]      # that folder is git-ignored
+    assert not missing, f"CLAUDE.md names files that do not exist: {missing}"

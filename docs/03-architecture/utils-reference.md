@@ -37,7 +37,7 @@ shows how they fit together.
 | `kaia_expression.py` | A set she played or a piece she made, remembered as something she did (marked `event`: a note in her prompt, not a turn of hers) |
 | `pronouns.py` | `people.pronouns`, and they/them for anyone not listed: a line in the prompts, and `settle()`, which puts a guessed he or she right in what she writes to herself and in her openers. `people.accounts` (read by `BotState.known_here_as`) says which logins elsewhere are someone in the server |
 | `stance_harness.py` | `!stance`: pressure scenarios through the real pipeline |
-| `kaia_reactions.py` | Non-verbal emoji reactions — 85 emoji across 11 mood-biased pools, graded so the heaviest is not as likely as the mildest |
+| `kaia_reactions.py` | Non-verbal emoji reactions — 11 mood-biased pools of emoji, graded so the heaviest is not as likely as the mildest |
 | `kaia_sheep.py` | `!art`: real Electric Sheep flock genomes rendered by flam3 (an external GPL program); `kaia_art.py` is the NumPy fallback |
 | `kaia_flock.py` | Her own flock: the sheep she breeds and mutates, their lineage, and the 👍/👎 votes that steer picks and culls |
 | `prompt_prefix.py` | Keeps the start of her prompt unchanged turn to turn so the model can reuse its cache; warms the persona into the replies model at boot and loads that model back 30 s after other work, a tool run in its own process included |
@@ -118,6 +118,7 @@ shows how they fit together.
 | `circuit_breaker.py` | Stop calling a service that keeps failing, and try again later |
 | `logging/kaia_logger.py` | Structured logging |
 | `logging/unified_logging.py` | The logger behind it; sends test runs to `logs/kaiacord.test.log` |
+| `logging/swallowed.py` | `swallowed(exc)`: what a wrapped feature's handler calls, so a failure is a warning once and counted after |
 | `logging/log_sanitize.py` | `summarize_payload`: report a document's size, never its text |
 | `monitoring/telemetry_paths.py` | Where telemetry, corpus writes and the RAG store go, redirected under pytest |
 | `monitoring/retrieval_trace.py` | In-memory ring buffer of recent RAG retrievals, so `!explain N` can look past the single cached one |
@@ -125,7 +126,7 @@ shows how they fit together.
 | `monitoring/async_task_registry.py`| Background task lifecycle tracking. Register fire-and-forget tasks here: asyncio holds tasks weakly, so a bare `create_task` can be collected mid-run |
 | `monitoring/watchdog.py` | Event loop health monitor |
 | `monitoring/stats_tracker.py` | Thread-safe pipeline statistics counter |
-| `monitoring/stats_poller.py` | Background poller for hardware and cognitive telemetry (helpers in `stats_helpers.py`) |
+| `monitoring/stats_poller.py` | Background poller for the GPU (`nvidia-smi`), the loaded models and cognitive telemetry (helpers in `stats_helpers.py`) |
 | `monitoring/async_lock_metrics.py` | Process-local lock-registry size, lifetime peak, and contention measurements for RPG `!sysmon` |
 | `monitoring/mem_probe.py` | The 15-minute memory audit: RSS, a heap trim and what it returned, optional tracemalloc growth sites |
 | `system/app_window.py` | The DJ booth and KAIA//RX opened as desktop windows rather than browser tabs |

@@ -38,7 +38,8 @@ reachable from `kaia-tools.sh` → Dreams & Curation:
 
 - `triage_dreams.py` sorts `kaia_dreams/` and quarantines what is not a reflection.
 - `consolidate_dreams.py` writes one document per book, person and topic, and **extends** an
-  existing document rather than replacing it.
+  existing document rather than replacing it. A draft that reads as an essay, a review or a comment
+  on the task is rejected (`reads_as_essay`).
 
 They run weekly from `_make_dream_curation_task` (`dream_mode.auto_curate`).
 

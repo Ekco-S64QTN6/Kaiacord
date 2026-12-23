@@ -48,6 +48,7 @@ slow/model/GPU/network checks. Markers classify tests; they do not skip them aut
 | `ollama` | Needs a running Ollama daemon |
 | `network` | Reaches the public internet |
 | `integration` | Exercises more than one subsystem |
+| `swallows` | A feature failing quietly is what the test is about (see below) |
 
 `--strict-markers` is on: an undeclared marker is an error, not a silent
 no-op. Add new ones to `pytest.ini`.
@@ -91,6 +92,9 @@ implementation tests nothing that ships. The checks:
 | `test_every_command_answers.py` | Every `!` command and alias through the real dispatcher, as a member and as the owner |
 | `test_chat_model_calls.py` | Every model call sends the shared runner options and `keep_alive=-1` |
 | `test_docs_current.py` | The docs against the code: every command documented, links and anchors resolve, nothing links into `docs/reports/` |
+| `test_swallowed.py` | A failure a feature swallowed is said once, counted, and fails the test it happened in |
+| `test_config_options.py` | Every option in the defaults is read, and every option read is in the defaults |
+| `test_daily_clock.py` | The daily jobs keep their hour through a clock change, and talk from just before midnight is still in the digest |
 | `test_finetune_serving.py` | The serving fine-tune: the chat template it renders, the reply loss equal to the whole sequence's, the prompt read once and its cache freed with its loss |
 
 ## CI coverage
@@ -121,13 +125,16 @@ deleting the test would not.
 ## Fixtures
 
 `conftest.py` installs `live_write_guard`, which fails the run and names the test for any write under
-`memory/`, `knowledge_base/` or `logs/` outside a `.test` path, and three autouse fixtures:
+`memory/`, `knowledge_base/` or `logs/` outside a `.test` path, and these autouse fixtures:
 
 - `_no_live_teardown` replaces the GPU manager's `unload_all_models`, `force_clear_gpu` and
   `kill_orphaned_runners` with recorders; a test that calls one fails, so no test can unload the
   live model.
 - `_her_day_per_test` gives each test an empty day of her own (`kaia_day`) and no weather, meteor
   showers or recorded stations, so a note never depends on which tests ran before it.
+- `_nothing_wrong_was_swallowed` fails a test in which a feature's own mistake (`NameError`,
+  `AttributeError`, `TypeError`, `ImportError`) was swallowed or only logged, unless it is marked
+  `swallows`.
 - `_no_replies_swap_back` clears `prompt_prefix`'s client, so no test's model call queues the
   replies model to load back.
 

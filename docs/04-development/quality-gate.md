@@ -100,7 +100,10 @@ and DOCX are read directly.
 
 `discord.py==2.7.1` is installed without its `[voice]` extra, which requires `PyNaCl<1.6`
 (CVE-2025-69277). `PyNaCl>=1.6.2` and `davey>=0.1.6,<0.2` are listed separately, and the voice
-client checks for them at runtime. No FastAPI or Uvicorn application exists (the dashboards use
+client checks for them at runtime. Discord refuses voice without DAVE encryption (close code 4017),
+which `davey` provides. It stays below 0.2 until discord.py drives that version's transition API: with
+2.7.1, 0.2 encrypts every frame under a key no listener holds, so a set plays to nobody and nothing is
+logged. A regenerated lock can move such a pin, so read every line of its diff. No FastAPI or Uvicorn application exists (the dashboards use
 standard-library HTTP servers), so that stack is not installed.
 
 The audit covers the declared requirements graph only: not every package in the deployed

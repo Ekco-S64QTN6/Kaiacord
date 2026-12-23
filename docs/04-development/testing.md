@@ -38,6 +38,7 @@ not a silently ignored one.
 | `ollama` | Reaches the Ollama daemon, even only to embed |
 | `network` | Reaches the public internet |
 | `integration` | Exercises more than one subsystem together |
+| `swallows` | A feature failing quietly is what the test is about (see below) |
 
 ## Infrastructure
 
@@ -109,6 +110,14 @@ async def test_an_async_path():
   component that persists anything needs the same. `tools/tests/live_write_guard.py` is an audit
   hook over every run: a write, rename or remove under `memory/`, `knowledge_base/` or `logs/`
   without `.test` in its path fails the run and names the test.
+- **A quiet failure is a failure.** Features are wrapped so that they cannot break a reply, which also
+  hid them from their own tests: a fake without one attribute made the feature raise, the wrapper
+  caught it, and the test passed on a feature that had done nothing. An autouse fixture now fails any
+  test in which a `NameError`, `AttributeError`, `TypeError` or `ImportError` was swallowed or only
+  logged, and names the place. Fix the code or complete the fake. `@pytest.mark.swallows` is for a
+  test whose subject is the failure itself.
+- **Every option is read, and every option read is documented.** `test_config_options.py` compares
+  `config/default_config.yaml` with the code, both ways.
 - **Every command answers.** `test_every_command_answers.py` types every `!` command and alias
   through the real registry, dispatcher and handlers, as an ordinary member and as the owner, with
   no argument, a wrong one, a path with a mass mention, and a full-length message; the copy under

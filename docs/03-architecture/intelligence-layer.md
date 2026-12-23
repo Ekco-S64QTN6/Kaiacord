@@ -92,13 +92,57 @@ dream; a chat link waits no more than one second for the slot, then extraction f
 Parser errors, timeouts, unsupported resource-limit platforms, and saturated queues
 return no PDF text; untrusted PDFs are never parsed in the bot process.
 
+**Attached text** reaches the prompt as an `[ATTACHED_FILE_CONTEXT]` block. It is scaffolding, never
+the user's words; nothing in the file can end or forge a block, and a file that could not be read
+says `Contents unknown`.
+
+**Pictures** go inline to the chat model on the user message, from the message's attachments and the
+images it links (`image_links.vision_sources`), scaled down off the event loop: at most four a turn,
+10 MiB and 20 megapixels each, with redirects off and every hop checked again. The text beside them
+says where they came from, and she is asked to name only what she can make out.
+
+**What is kept is what the person typed** (`sanitizer.summarize_link_context`). In channel memory and
+the logs, an added block becomes a fixed citation (`[shared link: <host>]`, `[shared image]`), never a
+page title or a file name. `sanitize_prompt`'s 2,000-character cap applies to the typed text only.
+
+#### Notes beside the message
+
+Guidance about one turn is put beside the user message, where she reads it. In the system prompt it
+is followed less, and it breaks the cached prefix. Each note has one owner, reads only the speaker's
+own words, and is left out when it has nothing to report:
+
+| Note | Module | When |
+|:--|:--|:--|
+| How long to be | `turn_shape.py` | A passing remark or a social check-in gets "a line or two"; a question, something shared or anything offering room gets no note. No other module gives length advice |
+| What she can't see or place | `grounding_notes.py` | No picture loaded, a quote she can't attribute, when someone was last seen, a link that gave no page, her name, her DMs, her having no body |
+| What she has nothing on | `unknown_subject.py` | Nothing she was given mentions what she is asked about |
+| A clipped follow-up | `followup_note.py` | "do me next", "huh?": tied to the line it follows |
+| What they told her | `told_note.py` | Asked about somebody's life, the lines that person said nearest the question |
+| A belief | `belief_recall.py` | Only when the message is about it; narrow on purpose |
+| Her apartment | `kaia_home.py` | A message that mentions the tank, Pixel, the sign, the coffee |
+| Her commands | `commands_note.py` | A turn that names one, from the command registry |
+
+A reply to a line of hers (`ctx.replies_to_her`) is conversation, not a quote to place, and a reply to
+one of her unprompted posts is addressed to her. The CORE RULES block stays in the system prompt as
+well: without it she claims to be other model families.
+
 ### 4. Generation and salvage (`message_processor.py`)
 
 `_generate_with_retries` runs up to `generation.max_retry_attempts` passes (3 by default). A
 rejected attempt is not discarded: the text is kept, its ellipsis cadence defused with
 `EmergencyContaminationFilter.defuse_ellipsis_affect`, and the **full pipeline is run again** on
 the result. Salvaged text is used only if it passes on its own merits, so exhausting the retries
-does not mean saying nothing.
+does not mean saying nothing. An ellipsis cadence too mild to reject
+(`ELLIPSIS_REJECT_AFFECT`) is repaired in place without a retry.
+
+`base_temperature` (0.70) is for conversation and `rag_temperature` (0.35) for reference material or
+what someone told her: `is_grounded` keys on where the text came from, not on how it was found.
+`generation.repeat_penalty` applies to what she writes (`gpu_manager.voice_sampling`), never to JSON
+extraction or exact recall.
+
+The persona is the start of every prompt and does not change between turns (`prompt_prefix.py`), so
+Ollama reuses its cache; anything put ahead of it is read again on every reply. What follows it, and
+her own lines in the history, are shown without em dashes (`undash`), which she otherwise copies.
 
 ### 5. Keeping the model loaded
 
@@ -130,11 +174,26 @@ after)` and keep the original when it returns True; otherwise a cut leaves fragm
 
 **No guard may empty a good response.** An empty return costs a full regeneration.
 
+**Her recent replies are the next reply's template.** What she sees of her own history goes through
+`detemplate_history`: repeated lines and openers, grading sentences, stock fragments, litanies,
+musing paragraphs, greetings and address tags are left out. What she sends goes through the matching
+filters, in one order (`normalize_litany_paragraphs`). `tools/maintenance/clean_kaia_turns.py` applies the same
+filters to her turns in the logs, so retrieval does not bring back what the history leaves out. It
+never touches a person's lines, and it refuses to run while the bot is up.
+
+**A guard's log line is private in a private turn.** The text it cut is wrapped in
+`private_turn.text(...)`, so a DM never reaches the log.
+
 **Her roleplay is wanted.** Scenes, in-character crises, fictional telemetry and sci-fi framing
 are on purpose, and no guard may police them. A guard is added or widened only on a real user's
 report that the behaviour was wrong (`CLAUDE.md` §5).
 
 ### 7. Logging and monitoring
+
+Every feature here is wrapped so that it can never break the reply. The handler calls
+`swallowed(exc)` (`utils/infrastructure/logging/swallowed.py`), which writes the first failure of each
+kind at each place as a `[left out]` warning and counts the rest. Without it, a note that raised on
+every turn would look the same as one with nothing to say.
 
 Cognitive actions (monologues, dream summaries, belief shifts, memory anchors, scraper runs,
 proactive triggers, mood changes) are logged at `INFO` or `WARNING` so they reach the dashboard. Message and response-time

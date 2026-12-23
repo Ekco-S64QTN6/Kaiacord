@@ -14,7 +14,7 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 | `generation.base_temperature` / `rag_temperature` | `0.70` / `0.35` | Conversation, and answers from documents or from what someone told her about themselves. |
 | `generation.repeat_penalty` | `1.1` | Applied to what she writes (not to JSON extraction, nor to saying back what someone told her); holds back stock phrases and fragment runs. |
 | `unprompted.sources.<name>` | all on | Which kinds of unprompted post may appear. A kind switched off still runs; nobody sees it. |
-| `unprompted.max_per_day` / `min_interval_minutes` | `8` / `90` | Daily posts across every source / each source's own gap. |
+| `unprompted.max_per_day` / `min_interval_minutes` | `8` / `90` | Daily posts across every source / each source's own gap. The day's posts are spread over the posting hours; the overnight log and the Sunday letter have an hour of their own, so only the daily limit holds them. |
 | `unprompted.shared_gap_minutes` | `10` | Spacing between any two posts; a post held by it queues. |
 | `unprompted.per_source.<source>` | — | Per-source `min_interval_minutes` and `max_per_day`. |
 | `unprompted.bluesky.<name>` | `quip` only | Which kinds are also posted to Bluesky. A post that names someone from the server, or starts from something said there, stays on Discord whatever is set. |

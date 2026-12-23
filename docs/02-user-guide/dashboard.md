@@ -65,7 +65,7 @@ Every frame is drawn from a fresh snapshot, so there is no refresh key.
 Runs inside curses' alternate screen buffer to preserve shell history. Updates are managed thread-safely via curses' window locks.
 
 **Metric poller:** `utils/infrastructure/monitoring/stats_poller.py`.
-Runs a background loop fetching system diagnostics. Specifically, a 30-second throttled Custom File Stats task parses:
+Runs a background loop fetching system diagnostics. Once a minute it also reads:
 - `memory/beliefs.json`
 - `memory/anchors.json`
 - `memory/relationships/` directory
