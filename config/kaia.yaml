@@ -283,6 +283,10 @@ music:
   # swaps for another record that locks, else an echo-out.
   records_lock_agree: 0.7
 
+backup:
+  enabled: true
+  dir: "/mnt/backup_linux/home/ekco/kaia-copies"
+
 people:
   # Accounts elsewhere that belong to someone in the server (see default_config.yaml).
   accounts:

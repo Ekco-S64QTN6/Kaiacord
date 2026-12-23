@@ -339,7 +339,8 @@ class CoreTaskManager:
         self.surroundings_task = self._make_surroundings_task()
         self.voice_check_task = self._make_voice_check_task()
         self.webcam_task = self._make_webcam_task()
-        
+        self.dated_copies_task = self._make_dated_copies_task()
+
     def _make_news_refresh_task(self):
         @tasks.loop(hours=12)
         async def news_refresh_task():
@@ -2141,6 +2142,58 @@ class CoreTaskManager:
 
         return voice_check_task
 
+    def _make_dated_copies_task(self):
+        """Once a day, a dated copy on another disk of what can't be rebuilt
+        (`tools/maintenance/dated_copies.py`, `utils/core/dated_copies.py`).
+
+        Hourly, it asks a local stamp whether today's is still to come, so a
+        restart neither skips a day nor makes two, and a disk that isn't there
+        is reported once a day.
+        """
+        @tasks.loop(hours=1)
+        async def dated_copies_task():
+            if shutdown_manager.shutting_down or config.get("backup.enabled", False) is not True:
+                return
+            from utils.core import dated_copies
+            if not await asyncio.to_thread(dated_copies.due, int(config.get("backup.hour", 6))):
+                return
+            from utils.audio import voice_busy
+            if not await voice_busy.wait_until_quiet("Dated copy", max_wait_s=1800):
+                return
+            import sys as _sys
+            from pathlib import Path as _Path
+            root = _Path(__file__).resolve().parents[2]
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    _sys.executable, str(root / "tools" / "maintenance" / "dated_copies.py"),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    cwd=str(root), start_new_session=True)
+                out, err = await self._communicate_or_kill(proc, "Dated copy", timeout=4 * 3600)
+            except Exception as e:                       # noqa: BLE001
+                log_warning(f"[copies] no dated copy today: {type(e).__name__}: {e}")
+                return
+            said = (out or b"").decode(errors="replace").strip().splitlines()
+            for line in said:
+                if line.startswith("! "):
+                    log_warning(f"[copies] {line[2:]}")
+            if proc.returncode == 0 and said:
+                log_success(f"[copies] {said[-1]}")
+            else:
+                why = said or (err or b"").decode(errors="replace").strip().splitlines() or ["no output"]
+                log_warning(f"[copies] {why[-1][:300]}")
+
+        @dated_copies_task.before_loop
+        async def before_dated_copies():
+            if getattr(self.ctx, 'bot', None):
+                await self.ctx.bot.wait_until_ready()
+                await asyncio.sleep(600)
+
+        @dated_copies_task.error
+        async def dated_copies_error(error):
+            log_error(f"CRITICAL: Dated copies task died: {error}")
+
+        return dated_copies_task
+
     def _make_ingress_task(self):
         """File whatever is still staged in knowledge_base/_ingress/.
 
@@ -2654,6 +2707,9 @@ class CoreTaskManager:
         self.webcam_task.start()
         if self.webcam_task.get_task():
             task_registry.register("webcam_task", self.webcam_task.get_task())
+        self.dated_copies_task.start()
+        if self.dated_copies_task.get_task():
+            task_registry.register("dated_copies_task", self.dated_copies_task.get_task())
 
         from utils.core import prompt_prefix
         prompt_prefix.keep_replies_resident(self.ctx.ollama_client)
@@ -2692,6 +2748,7 @@ class CoreTaskManager:
         self.surroundings_task.stop()
         self.voice_check_task.stop()
         self.webcam_task.stop()
+        self.dated_copies_task.stop()
 
 # Helper for backward compatibility
 _task_manager = None

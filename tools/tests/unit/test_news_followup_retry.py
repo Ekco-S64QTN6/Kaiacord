@@ -132,6 +132,7 @@ async def test_followup_retry_is_registered_and_drained_during_shutdown(tmp_path
             "surroundings_task",
             "voice_check_task",
             "webcam_task",
+            "dated_copies_task",
         )
         for name in stop_names:
             setattr(manager, name, SimpleNamespace(stop=Mock()))

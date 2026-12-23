@@ -186,7 +186,7 @@ def test_every_background_subprocess_uses_a_dedicated_session():
         and node.func.attr == "create_subprocess_exec"
     ]
 
-    assert len(calls) == 6
+    assert len(calls) == 7
     assert all(
         any(
             kw.arg == "start_new_session"
@@ -203,6 +203,7 @@ def test_scheduled_maintenance_runners_share_the_cancellable_cleanup_helper():
         bg.CoreTaskManager._make_metadata_enrichment_task,
         bg.CoreTaskManager._make_dream_curation_task,
         bg.CoreTaskManager._make_corpus_hygiene_task,
+        bg.CoreTaskManager._make_dated_copies_task,
     )
     for method in methods:
         assert "self._communicate_or_kill(" in inspect.getsource(method)

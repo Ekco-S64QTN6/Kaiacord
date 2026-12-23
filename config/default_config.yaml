@@ -708,6 +708,13 @@ art:
   loop_quality: 120
   breed_chance: 0.15              # how often she crosses two sheep instead of picking one
   # render_threads: 10            # default: every core but two
+  # Other machines that draw frames of a loop or a morph beside this one, over
+  # ssh with a key of their own (utils/core/kaia_farm.py; setting one up:
+  # tools/farm/README.md). No hosts, no farm.
+  farm:
+    hosts: []                     # addresses, e.g. ["10.0.0.11", "10.0.0.12"]
+    user: farm
+    key: "~/.ssh/kaia_farm"
 
 music:
   enabled: true
@@ -914,6 +921,24 @@ radio:
     # and runs outside `hours`:
     #   - {mhz: 146.94, day: thu, time: "19:30", minutes: 60, label: "Club net"}
     nets: []
+
+# ============================================================================
+# Dated copies of what can't be rebuilt
+# ============================================================================
+# Her memory, the logs, the training data and the adapters, copied once a day to
+# another disk (utils/core/dated_copies.py). A file that didn't change is stored
+# once, whatever the number of copies.
+backup:
+  enabled: false
+  # A folder on another disk. It has to exist already: a disk that isn't there is
+  # reported, never replaced by a new folder. If a full mirror also writes to that
+  # disk and deletes what the source doesn't have, leave this folder out of it.
+  dir: ""
+  hour: 6                # local; the first quiet moment after it, once a day
+  # Kept: the newest of each of the last days, weeks and months.
+  keep_daily: 7
+  keep_weekly: 4
+  keep_monthly: 6
 
 diagnostics:
   # tracemalloc from boot, so the 15-minute memory audit can name the lines

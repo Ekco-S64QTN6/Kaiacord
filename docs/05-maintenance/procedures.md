@@ -20,6 +20,26 @@ token answer every message twice. Both match only a Python process running `Kaia
 the terminal it was started in. A bot the menu starts runs outside the service, with its output in
 `logs/kaiacord_startup.log`; use one way or the other, not both.
 
+## Dated copies, and putting something back
+
+Her memory, the logs, the training data and the adapters are in no repository. With `backup.enabled`, the bot copies
+them once a day to `backup.dir`, a folder on another disk, and keeps the last 7 days, 4 weeks and 6 months. Each copy
+is a plain folder named by its date, a file that didn't change is stored once, and every new file is read back before
+the copy gets its name. The day's line in the log starts with `[copies]`; it is a warning when there was no copy, when a
+folder that only grows lost a fifth of its size, or when older copies have gone missing.
+
+```bash
+venv/bin/python3 tools/maintenance/dated_copies.py           # make today's now
+venv/bin/python3 tools/maintenance/dated_copies.py --list    # the copies there are
+```
+
+To put something back, **stop the bot**, copy the file or folder from the day you want over the live one, and start her.
+After restoring logs or documents, ask for a reindex (below).
+
+- Make the folder yourself, once. A disk that isn't there is reported, never replaced by a new folder.
+- If a full mirror writes to the same disk with `--delete`, exclude this folder from it, or it removes the copies.
+- A copy holds private messages and her account sessions: keep it on your own disk. `.env` is not in it.
+
 ## Maintenance tools (`tools/maintenance/`)
 
 ### `health_check.py`
