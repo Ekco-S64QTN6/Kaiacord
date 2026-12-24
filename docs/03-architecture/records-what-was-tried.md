@@ -344,6 +344,9 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
   could be measured.
 - The set walk and the live pick do not read the stems: a pair is still chosen without knowing who sings where.
   The stored plans do read them, to choose *where* in a chosen pair the blend goes.
+  What that costs, measured on 44 separated trance records (24 Dec): orders walked on key labels had 13 of 27 blends
+  refused once the melodies were read. Walked on the melodies themselves, with each record free to sit a semitone up
+  or down, all 36 passed when heard. Of 1,301 pairs, 535 were good unshifted and 426 more only with the shift.
 - The stored plans' judgment (`set_script.judge`, `audition`) is measured. The first set replayed as planned
   (15 Dec: three blends at 64 and 32 beats, 13 to 16 of 16 bars locked) was "still pretty subpar" to Ekco; the
   cause measured was the mixer's bands and levels (table above), not the plans. Not yet heard: a set on the new
