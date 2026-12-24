@@ -278,7 +278,7 @@ music:
   # Finished mixes, first in `!music records sets` and numbered from 1 in this order.
   records_mixes:
     - "~/Music/music/Kaia Voices (Ghost in the Shell Mix).mp3"
-    # Kaia After Hours: hour-long trance shows she hosts herself.
+    # Kaia After Hours: hour-long shows she hosts herself.
     - "~/Music/music/Kaia After Hours 1 - Origins.mp3"
     - "~/Music/music/Kaia After Hours 2 - Before Sunrise.mp3"
     - "~/Music/music/Kaia After Hours 3 - Skylines.mp3"
@@ -287,6 +287,10 @@ music:
     - "~/Music/music/Kaia After Hours 6 - Deep Water.mp3"
     - "~/Music/music/Kaia After Hours 7 - The Basement.mp3"
     - "~/Music/music/Kaia After Hours 8 - Main Room.mp3"
+    - "~/Music/music/Kaia After Hours 9 - Mirrorball.mp3"
+    - "~/Music/music/Kaia After Hours 10 - Handle With Care.mp3"
+    - "~/Music/music/Kaia After Hours 11 - Neon Rain.mp3"
+    - "~/Music/music/Kaia After Hours 12 - The Long Way Home.mp3"
   # Share of the bars with a kick in both records that must agree on one lag
   # for two beats to ride together (mixcheck.agree_share). A pair under it
   # swaps for another record that locks, else an echo-out.
