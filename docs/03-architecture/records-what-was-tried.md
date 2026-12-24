@@ -347,6 +347,11 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
   What that costs, measured on 44 separated trance records (24 Dec): orders walked on key labels had 13 of 27 blends
   refused once the melodies were read. Walked on the melodies themselves, with each record free to sit a semitone up
   or down, all 36 passed when heard. Of 1,301 pairs, 535 were good unshifted and 426 more only with the shift.
+  Agreement of the melodies says nothing about level. Vocal, progressive and 2000s trance passed all 25 blends of
+  their first orders; of early acid's (1992-97) 8 of 36 were refused though the melodies agreed, most by a dip or a
+  fall of 5 to 11 dB at the swap: one record opens on a bare kick, or the other ends on a quiet passage. For the worst
+  of them 66 places in the pair were tried and none passed. Such a record opens a set or stays out of it. It took 37
+  candidates to find an hour there, against 16 elsewhere.
 - The stored plans' judgment (`set_script.judge`, `audition`) is measured. The first set replayed as planned
   (15 Dec: three blends at 64 and 32 beats, 13 to 16 of 16 bars locked) was "still pretty subpar" to Ekco; the
   cause measured was the mixer's bands and levels (table above), not the plans. Not yet heard: a set on the new
