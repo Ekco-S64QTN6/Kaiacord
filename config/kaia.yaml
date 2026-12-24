@@ -283,6 +283,10 @@ music:
     - "~/Music/music/Kaia After Hours 2 - Before Sunrise.mp3"
     - "~/Music/music/Kaia After Hours 3 - Skylines.mp3"
     - "~/Music/music/Kaia After Hours 4 - High Voltage.mp3"
+    - "~/Music/music/Kaia After Hours 5 - Say It Out Loud.mp3"
+    - "~/Music/music/Kaia After Hours 6 - Deep Water.mp3"
+    - "~/Music/music/Kaia After Hours 7 - The Basement.mp3"
+    - "~/Music/music/Kaia After Hours 8 - Main Room.mp3"
   # Share of the bars with a kick in both records that must agree on one lag
   # for two beats to ride together (mixcheck.agree_share). A pair under it
   # swaps for another record that locks, else an echo-out.
