@@ -277,8 +277,8 @@ music:
   library_catalog: "~/Music/music/dj_catalog.json"
   # Finished mixes, first in `!music records sets` and numbered from 1 in this order.
   records_mixes:
-    - "~/Music/music/Kaia Voices (Ghost in the Shell Mix).mp3"
-    # Kaia After Hours: hour-long shows she hosts herself.
+    # Kaia After Hours: hour-long shows she hosts herself. They stay first, so an
+    # episode's number is its number in the list; other mixes go below them.
     - "~/Music/music/Kaia After Hours 1 - Origins.mp3"
     - "~/Music/music/Kaia After Hours 2 - Before Sunrise.mp3"
     - "~/Music/music/Kaia After Hours 3 - Skylines.mp3"
@@ -308,6 +308,7 @@ music:
     - "~/Music/music/Kaia After Hours 27 - Two Voices.mp3"
     - "~/Music/music/Kaia After Hours 28 - Summer In Berlin.mp3"
     - "~/Music/music/Kaia After Hours 29 - The Same Two People.mp3"
+    - "~/Music/music/Kaia Voices (Ghost in the Shell Mix).mp3"
   # Share of the bars with a kick in both records that must agree on one lag
   # for two beats to ride together (mixcheck.agree_share). A pair under it
   # swaps for another record that locks, else an echo-out.
