@@ -297,6 +297,10 @@ music:
     - "~/Music/music/Kaia After Hours 16 - House Party.mp3"
     - "~/Music/music/Kaia After Hours 17 - Soft Landing.mp3"
     - "~/Music/music/Kaia After Hours 18 - Loading Dock.mp3"
+    - "~/Music/music/Kaia After Hours 19 - Snowed In.mp3"
+    - "~/Music/music/Kaia After Hours 20 - Zero Gravity.mp3"
+    - "~/Music/music/Kaia After Hours 21 - High Tide.mp3"
+    - "~/Music/music/Kaia After Hours 22 - Third Eye.mp3"
   # Share of the bars with a kick in both records that must agree on one lag
   # for two beats to ride together (mixcheck.agree_share). A pair under it
   # swaps for another record that locks, else an echo-out.
