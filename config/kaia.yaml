@@ -293,6 +293,10 @@ music:
     - "~/Music/music/Kaia After Hours 12 - The Long Way Home.mp3"
     - "~/Music/music/Kaia After Hours 13 - Night Drive.mp3"
     - "~/Music/music/Kaia After Hours 14 - Redline.mp3"
+    - "~/Music/music/Kaia After Hours 15 - Machine Room.mp3"
+    - "~/Music/music/Kaia After Hours 16 - House Party.mp3"
+    - "~/Music/music/Kaia After Hours 17 - Soft Landing.mp3"
+    - "~/Music/music/Kaia After Hours 18 - Loading Dock.mp3"
   # Share of the bars with a kick in both records that must agree on one lag
   # for two beats to ride together (mixcheck.agree_share). A pair under it
   # swaps for another record that locks, else an echo-out.
