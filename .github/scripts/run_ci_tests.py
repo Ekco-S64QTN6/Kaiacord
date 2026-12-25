@@ -96,6 +96,7 @@ RELATED_TESTS = {
     "utils/ttrpg/character_manager.py": ("tools/tests/unit/test_async_lock_metrics.py",),
     "utils/commands/sysmon_handler.py": ("tools/tests/unit/test_async_lock_metrics.py",),
     "utils/core/background_tasks.py": (
+        "tools/tests/unit/test_dawn_and_noon.py",
         "tools/tests/unit/test_daily_clock.py",
         "tools/tests/unit/test_rag_refresh_callers.py",
         "tools/tests/unit/test_kaia_surroundings.py",
@@ -150,6 +151,7 @@ RELATED_TESTS = {
     "utils/core/context_enricher.py": (
         "tools/tests/unit/test_context_enricher_files.py",
         "tools/tests/unit/test_context_enricher_links.py",
+        "tools/tests/unit/test_link_readers.py",
         "tools/tests/unit/test_enrich_process_lifecycle.py",
     ),
     "utils/core/message_processor.py": (

@@ -1268,6 +1268,10 @@ class CoreTaskManager:
                     state["def_mod"] = 0
                     state["xp_mult"] = 1.0
                     state["gil_mult"] = 1.0
+                    # Yesterday's raid bonus ended with the values above. Its
+                    # clock would run out at noon and clear today's instead.
+                    for bonus in ("atk_mod", "def_mod", "xp_mult", "gil_mult"):
+                        state[f"{bonus}_expiry"] = 0
 
                     effect = weather.get("effect")
                     if effect:
@@ -1309,30 +1313,19 @@ class CoreTaskManager:
                 date_str     = summary["date"]
                 special      = summary["special_day"]
 
+                lines = [
+                    "🌅 **A new day dawns in Aethelgard.**",
+                    f"{season_emoji} **{season_name}** — {date_str}",
+                    "",
+                    f"{state['weather_emoji']} **Weather:** {state['weather_name']} — *{state['weather_desc']}*",
+                ]
+                if state["event"] != "none":
+                    lines.append(f"📣 **Event:** {state['event_desc']}")
+                lines.append("")
                 if reset_count > 0:
-                    lines = [
-                        f"🌅 **A new day dawns in Aethelgard.**",
-                        f"{season_emoji} **{season_name}** — {date_str}",
-                        f"",
-                        f"{state['weather_emoji']} **Weather:** {state['weather_name']} — *{state['weather_desc']}*",
-                        f"",
-                        f"All hunters restored to 5/5 hunts."
-                        f" ({reset_count} refreshed)"
-                    ]
+                    lines.append(f"Every hunter's daily hunts are restored. ({reset_count} refreshed)")
                 else:
-                    lines = [
-                        f"🌅 **A new day dawns in Aethelgard.**",
-                        f"{season_emoji} **{season_name}** — {date_str}",
-                        f"",
-                        f"{state['weather_emoji']} **Weather:** {state['weather_name']} — *{state['weather_desc']}*",
-                    ]
-                    if state["event"] != "none":
-                        lines.append(f"📣 **Event:** {state['event_desc']}")
-                    
-                    lines.extend([
-                        f"",
-                        f"*{summary['season_flavor']}*",
-                    ])
+                    lines.append(f"*{summary['season_flavor']}*")
 
                 # Special day announcement appended if applicable
                 if special:
@@ -1462,9 +1455,12 @@ class CoreTaskManager:
                         if r_val < cum:
                             chosen_event = fn
                             break
+                    log_action(f"[noon-event] {chosen_event.__name__} starting in #{rpg_channel_name}")
                     await chosen_event(self.ctx, channel)
+                else:
+                    log_warning(f"[noon-event] RPG channel '{rpg_channel_name}' not found; no event today.")
             except Exception as e:
-                log_error(f"[noon-event] Task failed: {e}")
+                log_error(f"[noon-event] Task failed: {type(e).__name__}: {e}")
 
         @noon_raid_task.before_loop
         async def before_noon_raid():
@@ -2780,6 +2776,13 @@ async def run_news_update():
     if _task_manager:
         await _task_manager.run_news_update()
 
+def raid_attackers(defenders: int) -> int:
+    """How many monsters come at a town with this many defenders. Each defender
+    fights one, and half of the wave has to fall: more than twice as many
+    monsters as defenders is a raid nobody can win."""
+    return min(8, defenders + 1 if defenders >= 3 else 2)
+
+
 async def run_village_raid(bot_ctx, channel):
     """Shared raid logic — scaled to defenders' level, uses theme pools and real combat engine."""
     import secrets
@@ -2853,9 +2856,7 @@ async def run_village_raid(bot_ctx, channel):
     boss_pool = theme_data["boss_pools"][pool_index]
     
     # 5. Build attackers wave — scaled to active defender count
-    num_attackers = min(8, max(2, len(defenders)))
-    if len(defenders) >= 3:
-        num_attackers = min(8, len(defenders) + 1)
+    num_attackers = raid_attackers(len(defenders))
     has_boss = (max_level >= 9)
     attackers = []
     total_xp = 0
@@ -3526,7 +3527,7 @@ async def run_caravan_arrival(bot_ctx, channel):
     from utils.ttrpg.shop import find_item, process_purchase
     from utils.ttrpg.character_manager import load, save
     from utils.ttrpg.broadcast import log_world_event as _log_world_event
-    from utils.ttrpg.world_state import update_world_state
+    from utils.ttrpg.world_state import load_world_state, update_world_state
 
     TOWN_LOCATIONS = {
         "oakhaven", "stone_hearth", "hemlocks_store",
@@ -3668,6 +3669,8 @@ async def run_caravan_arrival(bot_ctx, channel):
             sheet = await load(uid)
             if not sheet:
                 return False, "No character found. (`!rpg new`)"
+            if not load_world_state().get("caravan_active", False):
+                return False, "The caravan has moved on. Its wagon left town at midnight."
             if sheet.get("location") not in TOWN_LOCATIONS:
                 return False, "You need to be in town to buy from the caravan."
             cha_mod = (sheet.get("stats", {}).get("cha", 10) - 10) // 2
@@ -4100,7 +4103,7 @@ async def run_construct_breach(bot_ctx, channel):
     normal_pool = theme_data["pools"][pool_index]
     boss_pool = theme_data["boss_pools"][pool_index]
     
-    num_attackers = min(8, 2 + max_level // 3)
+    num_attackers = raid_attackers(len(defenders))
     has_boss = (max_level >= 9)
     attackers = []
     total_xp = 0
@@ -4289,7 +4292,10 @@ async def run_construct_breach(bot_ctx, channel):
 
 
 async def run_caravan_ambush(bot_ctx, channel):
-    """Caravan ambush event — optional combat if caravan is active."""
+    """Caravan ambush: a fight for the caravan on the Trade Road.
+
+    It is on its way in unless one already stands in town. Saved, it arrives and
+    opens its shop (`run_caravan_arrival`); lost, it never comes."""
     import secrets
     import discord
     import asyncio
@@ -4304,13 +4310,7 @@ async def run_caravan_ambush(bot_ctx, channel):
     from utils.ttrpg.housing import load_housing
     from utils.ttrpg.pets import get_pet_passive
 
-    wstate = load_world_state()
-    if not wstate.get("caravan_active", False):
-        await channel.send(embed=discord.Embed(
-            description="📋 *The Trade Road is quiet today. No active caravans are currently traveling.*",
-            color=0x888888
-        ))
-        return
+    already_in_town = bool(load_world_state().get("caravan_active", False))
 
     await channel.send(embed=discord.Embed(
         title="🔔 CARAVAN DISTRESS SIGNAL",
@@ -4335,7 +4335,8 @@ async def run_caravan_ambush(bot_ctx, channel):
         await channel.send(embed=discord.Embed(
             description=(
                 "*No adventurers responded in time. The merchant caravan was ransacked by predators.*\n\n"
-                "**The caravan has left Aethelgard early. It is no longer active today.**"
+                + ("**The caravan has left Aethelgard early. It is no longer active today.**"
+                   if already_in_town else "**It never reached Oakhaven. There is no caravan today.**")
             ),
             color=0xcc4444
         ))
@@ -4365,7 +4366,7 @@ async def run_caravan_ambush(bot_ctx, channel):
     normal_pool = theme_data["pools"][pool_index]
     boss_pool = theme_data["boss_pools"][pool_index]
     
-    num_attackers = min(8, 2 + max_level // 3)
+    num_attackers = raid_attackers(len(defenders))
     has_boss = (max_level >= 9)
     attackers = []
     total_xp = 0
@@ -4513,7 +4514,7 @@ async def run_caravan_ambush(bot_ctx, channel):
         if defenders_won:
             state.update({
                 "event": "caravan_saved",
-                "event_desc": "Trade caravan was successfully defended. Stock remains open.",
+                "event_desc": "The trade caravan was successfully defended. Its stock is open in Oakhaven.",
             })
         else:
             state.update({
@@ -4549,6 +4550,8 @@ async def run_caravan_ambush(bot_ctx, channel):
         f"Defenders won: {defenders_won}. Casualties: {casualty_count}."
     )
     log_action("Noon Event: Caravan Ambush (Resolved)")
+    if defenders_won and not already_in_town:
+        await run_caravan_arrival(bot_ctx, channel)
 
 
 async def run_market_glut(bot_ctx, channel):
@@ -4794,9 +4797,7 @@ async def run_construct_incursion(bot_ctx, channel):
     boss_pool = theme_data["boss_pools"][pool_index]
 
     # 5. Build attackers wave — scaled to active defender count
-    num_attackers = min(8, max(2, len(defenders)))
-    if len(defenders) >= 3:
-        num_attackers = min(8, len(defenders) + 1)
+    num_attackers = raid_attackers(len(defenders))
     has_boss = (max_level >= 9)
     attackers = []
     total_xp = 0

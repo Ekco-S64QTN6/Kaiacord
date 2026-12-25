@@ -718,18 +718,18 @@ At 12:00 PM (Noon) daily, a random dynamic world event is selected from the acti
 |:--|:--|:--|:--|
 | 🔔 Village Alarm | `raid` / `invasion` | Combat (Defense) | Scaled raid on Oakhaven by waves of random themed monsters. Players in town and active in the last 48 hours defend to earn XP/Gil. |
 | 👁️ A Veiled Elder Appears | `oracle` | Buff | Grants a random class check buff (STR +1, DEX +1/2, INT +2, WIS +2, etc.) to present players. |
-| 📬 Moogle Mail Drop | `moogle` / `mail` | Items | Moogles drop random items (Healing Herb, Bandage, Tonic, Aeridor Shard, Lucky Charm) to present players. |
-| 💎 Aeridorian Tremor | `tremor` / `aeridor` | XP | Ruin resonance tremor grants all present players +50 XP. |
-| 🔪 Tonberry Procession | `tonberry` / `procession` | Mixed | Tonberries march through town. 80% chance for +10-25 XP and +10-30 Gil; 20% chance to lose 5-12 HP from eye contact. |
+| 📬 Moogle Mail Drop | `moogle` / `mail` | Items | Moogles press one random item (Bandage, Healing Herb, Tonic, Health Potion, Antidote or Lucky Charm) on each player in town. |
+| 💎 Aeridorian Tremor | `tremor` / `aeridor` | Mixed | Each player in town gets one of: +20-49 XP (40%), up to +10 HP (25%), an Aeridor Shard (15%), or -2-5 HP (20%). |
+| 🔪 Tonberry Procession | `tonberry` / `procession` | Mixed | Tonberries march through town. 80% chance for +10-24 XP and +10-29 Gil; 20% chance to lose 5-12 HP from eye contact. |
 | ⛈️ Storm of the Spine | `storm` | Buff + XP | Spine storm hits town, granting class-specific buffs and +5-14 XP to present players. |
-| 🐪 Caravan Arrival | `caravan` | Shop | Spawns the Corvus Road Trading Co. caravan (Trade Road) selling Tier 3 gear (limit 1 purchase/customer). |
+| 🐪 Caravan Arrival | `caravan` | Shop | The Corvus Road Trading Co. sets up in Oakhaven until midnight, selling Tier 3 gear (one piece per customer) and consumables. |
 | 🎵 Bard Performance | `bard` | Narrative | Caelindra the bard performs an LLM ballad summarizing recent world events and top adventurers. |
 | 🤖 Watchtower Intrusion | — | Combat (Defense) | Ranks of Aeridorian constructs attack. Defender waves fight constructs for XP and Gil. |
 | 🥀 Whisperwood Blight | — | Penalty | Mist creeping from the forest edge ruins a crop plot for up to 3 random farm owners in Oakhaven. |
 | 🕯️ Procession of Pilgrims | — | Buff + Healing | Pilgrims arrive, restoring +10 HP, granting Blessed to present players, and enhancing shrine blessings until the next noon event. |
 | 👁️ Night Terror Warning | — | Mechanics Mod | Shadow beast warning shifts all solo hunts up by 1 threat tier (+1 difficulty, better loot/XP) until the next noon event. |
 | 🤖 Construct Breach | `construct` | Combat (Defense) | An intense breach of constructs attacking Oakhaven town gates. |
-| 🐪 Caravan Ambush | `ambush` | Combat (Defense) | A raid defense centered on protecting the merchant caravan cargo from bandits on the Trade Road. |
+| 🐪 Caravan Ambush | `ambush` | Combat (Defense) | The caravan is attacked on the Trade Road on its way in. Players in town and active in the last 48 hours defend it: saved, it arrives and opens its shop; lost or undefended, it never comes. |
 | 📋 Market Glut / Shortage | `market` | Economy Mod | 50% chance for Market Glut (all shop prices -20% until the next noon event) or 50% chance for Bandit Blockade (prices +25% until the next noon event). |
 | 🌸 Whisperwood Bloom | `bloom` | Spawn Mod | Pollen bloom increases all Whisperwood edge/deep forest event chances by +15% until the next noon event. |
 | 🕯️ Shrine Vigil | `vigil` | Buff Window | Enhanced blessing window at Oakhaven Shrine (grants +5 HP and Blessed) until the next noon event. |
@@ -833,7 +833,8 @@ The game uses **Discord button-based navigation** (no command syntax shown to pl
 HUD title format: `(Title) Class Lv.N` — e.g. `(Channeler) Mage Lv.3`
 
 ### Background Tasks & Automation
-- **Dawn Reset (Midnight):** Resets daily hunts, clears temporary conditions, triggers farm growth, and logs dawn announcements.
+- **Raid size:** two monsters for one or two defenders, one more than the defenders from three up, eight at most (`raid_attackers`). Each defender fights one, and half the wave has to fall.
+- **Dawn Reset (Midnight):** Resets daily hunts, clears temporary conditions, ends the last day's raid bonuses, triggers farm growth, and announces the weather, the day's event if there is one, and any special day.
 - **Noon Events (Noon):** Triggers dynamic world events like Caravan Arrivals or Caelindra's Bard Performances.
 - **Automatic XP:** Combat wins, quests and events grant XP to the player as they resolve; there is no command for it.
 
