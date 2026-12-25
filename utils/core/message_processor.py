@@ -1466,6 +1466,16 @@ class MessageProcessor:
         if ctx.replies_to_her and not re.search(r"\w", clean_query):
             # "?" or a picture under a line of hers: the line is what it is about.
             clean_query = (ctx.parent_context or "").split(":", 1)[-1].strip().lower()
+        elif ctx.replies_to_her and not ctx.pointed_at:
+            # "i'll check back on that" under an earlier line of hers: the
+            # subject to look up is in the line.
+            try:
+                from utils.core import answered_line
+                _line = answered_line.quoted(ctx.parent_context)
+                if answered_line.is_older(self.bot_state.channel_memory_snapshot(ctx.channel_id), _line):
+                    clean_query = f"{clean_query} {_line[:300].lower()}"
+            except Exception as _line_err:
+                swallowed(_line_err)
 
         if not clean_query or clean_query in ["who am i", "what am i"]:
             clean_query = f"Who is {display_name}?"
@@ -1920,14 +1930,18 @@ class MessageProcessor:
             if images and messages and messages[-1].get("role") == "user":
                 messages[-1]["images"] = images
                 log_info(f"Attached {len(images)} images to user message for inline multimodal processing.")
+                from utils.core import grounding_notes
+                _shown = grounding_notes.shown_picture_note(ctx.own_words or "", ctx.author_name)
+                if _shown:
+                    messages[-1]["content"] += f"\n\n{_shown}"
                 if messages and messages[0].get("role") == "system":
                     # The framing has to match where the picture came from: a
-                    # linked picture may be from anywhere, not "the user's
-                    # physical environment".
+                    # linked one may be from anywhere, and an upload is as often
+                    # a screenshot as something in front of them.
                     _origin = ("The user shared an image by link; it may be a screenshot, "
                                "meme or photo from anywhere"
                                if all(getattr(a, "linked", False) for a in image_attachments)
-                               else "The user attached an image from their physical environment")
+                               else "The user attached an image; it may be a photo, a screenshot or a meme")
                     messages[0]["content"] += (
                         f"\n\n[VISUAL GROUNDING: {_origin}. "
                         "Describe what you see plainly and naturally. If the image depicts a pet or animal, "
@@ -2063,6 +2077,21 @@ class MessageProcessor:
             swallowed(_dash_err)
         context_str = optimized['rag']
         optimized_history = optimized.get('history', [])
+        # A reply to something she said earlier: her other posts that nobody
+        # answered are not what they mean (utils/core/answered_line.py).
+        _answered, _answers_older = "", False
+        try:
+            from utils.core import answered_line
+            if ctx.replies_to_her and not ctx.pointed_at:
+                _answered = answered_line.quoted(ctx.parent_context)
+                _answers_older = answered_line.is_older(optimized_history, _answered)
+                _full = len(optimized_history)
+                optimized_history = answered_line.up_to_the_line(optimized_history, _answered)
+                if _answers_older:
+                    log_info(f"[answered_line] {ctx.author_name} is answering an earlier line of hers; "
+                             f"{_full - len(optimized_history)} unanswered post(s) left out of this turn.")
+        except Exception as _line_err:
+            swallowed(_line_err)
         # Asked the same small thing again, she is not shown what she said last
         # time: that line came back word for word (utils/core/asked_before.py).
         try:
@@ -2079,6 +2108,11 @@ class MessageProcessor:
             optimized_history = PostGenerationSafetyPipeline.without_greeting_lines(optimized_history)
         except Exception as _tpl_err:
             swallowed(_tpl_err)
+        try:
+            from utils.core import answered_line
+            optimized_history = answered_line.with_answered_lines(optimized_history)
+        except Exception as _line_err:
+            swallowed(_line_err)
 
         # An image with almost no text is the one case where history can
         # outweigh the message: a picture captioned "Kaia," against 27 injected
@@ -2087,20 +2121,21 @@ class MessageProcessor:
         #
         # With a picture in hand and nothing to go on textually, the picture is
         # the subject. Keep enough history for continuity, not enough to drown
-        # the turn.
+        # the turn: the last exchange when the words only point at it ("thoughts?").
         try:
-            from utils.core.sanitizer import user_authored_text
+            from utils.core.sanitizer import only_points, user_authored_text
             from utils.core.image_links import vision_sources, image_link_urls
             _attachments = vision_sources(ctx.message)   # uploads and linked pictures
             _own = user_authored_text(ctx.sanitized_content)
             for _u in image_link_urls(_own):
                 _own = _own.replace(_u, " ")
             _words = len(_own.split())
-            if _attachments and _words < 4 and len(optimized_history) > 4:
+            _keep = 2 if only_points(_own) else 4
+            if _attachments and (_words < 4 or _keep == 2) and len(optimized_history) > _keep:
                 log_info(f"Image with {_words}-word caption: trimming history "
-                         f"{len(optimized_history)} -> 4 turns to stop another "
-                         f"speaker's context dominating the reply.")
-                optimized_history = optimized_history[-4:]
+                         f"{len(optimized_history)} -> {_keep} turns to stop "
+                         f"what was said before dominating the reply.")
+                optimized_history = optimized_history[-_keep:]
         except Exception as _trim_err:
             swallowed(_trim_err)
         
@@ -2471,6 +2506,8 @@ class MessageProcessor:
             clipped_parent = ctx.parent_context[:1000] + ("..." if len(ctx.parent_context) > 1000 else "")
             
             context_reminder = (
+                f"{label}\n" + answered_line.note(ctx.author_name, _answered[:1000], _answers_older)
+            ) if _answered else (
                 f"{label}\n"
                 f"IMPORTANT: You are talking to {ctx.author_name}. "
                 f"Do NOT address or greet the author of the quoted message below, they are NOT the current speaker.\n"
@@ -3018,8 +3055,10 @@ class MessageProcessor:
                         setattr(self, cooldown_key, time.time())
                         try:
                             oldest_turns = list(mem[:15])
+                            from utils.core.answered_line import with_answered_lines
                             history_text = "\n".join(
-                                f"{t.get('role','?')}: {t.get('content','')[:300]}" for t in oldest_turns
+                                f"{t.get('role','?')}: {t['content']}" for t in with_answered_lines(
+                                    [{**t, "content": str(t.get('content', ''))[:300]} for t in oldest_turns])
                             )
                             summary_prompt = (
                                 f"Summarize these conversation turns in 3 sentences, lowercase, "
@@ -3063,6 +3102,17 @@ class MessageProcessor:
                 from utils.core.sanitizer import persisted_turn
                 _persisted_user_turn = persisted_turn(ctx.sanitized_content, ctx.message)
                 user_msg_with_author = f"{ctx.author_name}: {_persisted_user_turn}"
+                # Which earlier line of hers it answered: typed words alone would
+                # read as an answer to whatever she posted last.
+                _line_mark: dict = {}
+                if ctx.replies_to_her:
+                    try:
+                        from utils.core import answered_line
+                        _line_mark = answered_line.mark(
+                            self.bot_state.channel_memory_snapshot(ctx.channel_id),
+                            answered_line.quoted(ctx.parent_context))
+                    except Exception as _line_err:
+                        swallowed(_line_err)
                 
                 # Kept always. A "style drift" check here withheld a reply with
                 # four ellipses or five dashes from channel memory and the user
@@ -3072,7 +3122,7 @@ class MessageProcessor:
                 # platform external, so nothing that reads across channels (the
                 # monologue, an opener) carries either into the server.
                 self.bot_state.append_channel_turns(ctx.channel_id, [
-                    {"role": "user", "content": user_msg_with_author, "timestamp": time.time(), **_mark},
+                    {"role": "user", "content": user_msg_with_author, "timestamp": time.time(), **_mark, **_line_mark},
                     {"role": "assistant", "content": bot_response, "timestamp": time.time(), **_mark},
                 ], maxlen=self.config.max_memory_messages)
                 
@@ -3300,6 +3350,9 @@ class MessageProcessor:
                         from utils.core.open_loops import find as _find_open_loop
                         _loop_text = _find_open_loop(_own)
                         if _loop_text:
+                            _about = _line_mark.get("answers")
+                            if _about:      # "i'll check back on that" needs the "that"
+                                _loop_text += f' (about: {_about})'
                             if self.bot_state.set_open_loop(ctx.author_id, _loop_text):
                                 self.bot_state.save()
                                 log_info(f"Open loop saved for {ctx.author_name}: {_loop_text[:60]}")

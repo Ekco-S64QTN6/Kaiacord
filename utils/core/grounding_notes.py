@@ -194,6 +194,22 @@ def private_note(own_words: str) -> str:
     return ""
 
 
+def shown_picture_note(own_words: str, speaker: str) -> str:
+    """The note for a picture handed to her with nothing said but "look at this", or "".
+
+    "thoughts kaia?" names no subject, so she took one from the messages above
+    and never mentioned the picture."""
+    from utils.core.image_links import image_link_urls
+    from utils.core.sanitizer import only_points
+    own = own_words or ""
+    for url in image_link_urls(own):
+        own = own.replace(url, " ")
+    if not only_points(own):
+        return ""
+    return (f"[the picture is what {speaker} is showing you, and it is the subject, whatever the messages "
+            "above were about. answer what is in it; if it is text, read it and answer what it says.]")
+
+
 def notes_for(own_words: str, *, has_picture: bool, tried_pictures: bool, given: str,
               history: list = None, last_seen: dict = None, now: float = None,
               said_lately: Optional[list] = None) -> str:

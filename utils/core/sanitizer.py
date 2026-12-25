@@ -244,10 +244,13 @@ def pointed_at(sanitized_content: str, parent_context: str | None,
     own = _DISCORD_LINK.sub(" ", user_authored_text(text))
     if re.search(r"https?://", own):
         return None     # a web link is a subject of its own
-    words = re.findall(r"[a-z']+", own.lower().replace("@", " "))
-    if len(words) > 6 or any(w.strip("'") not in _POINTING_WORDS for w in words):
-        return None
-    return subject
+    return subject if only_points(own) else None
+
+
+def only_points(own_words: str) -> bool:
+    """The words typed say nothing but "look at this": her name, "thoughts?", or nothing at all."""
+    words = re.findall(r"[a-z']+", (own_words or "").lower().replace("@", " "))
+    return len(words) <= 8 and all(w.strip("'") in _POINTING_WORDS for w in words)
 
 
 def strip_runtime_scaffolding(text: str) -> str:

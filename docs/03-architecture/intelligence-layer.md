@@ -123,6 +123,8 @@ own words, and is left out when it has nothing to report:
 | How long to be | `turn_shape.py` | A passing remark or a social check-in gets "a line or two"; a question, something shared or anything offering room gets no note. No other module gives length advice |
 | What she can't see or place | `grounding_notes.py` | No picture loaded, a quote she can't attribute, when someone was last seen, a link that gave no page, her name, her DMs, her having no body |
 | What she has nothing on | `unknown_subject.py` | Nothing she was given mentions what she is asked about |
+| Which line of hers they are answering | `answered_line.py` | A Discord reply to something she said. When it is an earlier line, her other posts nobody answered are left out of that turn's history, retrieval looks the line up too, and the turn is kept with the line it answered |
+| The picture is the subject | `grounding_notes.shown_picture_note` | A picture sent with nothing but "thoughts?" or her name; only the last exchange is shown above it |
 | A clipped follow-up | `followup_note.py` | "do me next", "huh?": tied to the line it follows |
 | What they told her | `told_note.py` | Asked about somebody's life, the lines that person said nearest the question |
 | A belief | `belief_recall.py` | Only when the message is about it; narrow on purpose |

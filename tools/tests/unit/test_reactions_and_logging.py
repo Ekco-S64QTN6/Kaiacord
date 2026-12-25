@@ -334,18 +334,21 @@ def test_the_logging_call_sites_strip():
 
 # ── Image turns must not inherit another speaker's conversation ──────
 
-def test_a_captionless_image_trims_the_history():
+def test_a_captionless_image_trims_the_history(build_messages):
     """Ekco posted a picture captioned only "Kaia,". The 27 injected turns were
     dominated by Starkind, who had just posted two photos of his own, so she
     answered Starkind's conversation and addressed Ekco by his name. The
     addressee anchor was already in the prompt and lost to sheer volume."""
-    from pathlib import Path
-    src = Path("utils/core/message_processor.py").read_text(encoding="utf-8")
-    assert "optimized_history[-4:]" in src
-    trim = src.index("optimized_history[-4:]")
-    window = src[trim - 700:trim]
-    assert "_words < 4" in window, "trim must be conditioned on a short caption"
-    assert "attachments" in window, "trim must be conditioned on an attachment"
+    from types import SimpleNamespace
+    history = [t for i in range(13) for t in ({"role": "user", "content": f"Starkind: photo talk {i}"},
+                                              {"role": "assistant", "content": f"photo answer number {i}."})]
+    picture = SimpleNamespace(filename="a.png", url="https://cdn.discordapp.com/a.png", content_type="image/png", size=9)
+
+    def above(text, attachments):
+        return len(build_messages(text, author="Ekco", history=history, attachments=attachments)) - 2
+    assert above("Kaia,", [picture]) == 2
+    assert above("he turned nine", [picture]) == 4
+    assert above("Kaia,", []) == len(history), "without a picture nothing is trimmed"
 
 
 def test_the_addressee_anchor_is_still_present(build_messages):
