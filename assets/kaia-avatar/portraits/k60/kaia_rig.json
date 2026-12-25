@@ -1,35 +1,35 @@
 {
  "eyeR_outer": [
-  0.37644,
-  0.52504
+  0.37009,
+  0.52619
  ],
  "eyeR_inner": [
-  0.46438,
-  0.51137
+  0.46616,
+  0.51548
  ],
  "eyeR_top": [
-  0.40858,
-  0.50007
+  0.41703,
+  0.49167
  ],
  "eyeR_bot": [
-  0.4227,
-  0.53027
+  0.4214,
+  0.53571
  ],
  "eyeL_outer": [
-  0.64318,
-  0.44119
+  0.64738,
+  0.43452
  ],
  "eyeL_inner": [
-  0.56687,
-  0.47848
+  0.56332,
+  0.48452
  ],
  "eyeL_top": [
-  0.60812,
-  0.43954
+  0.60808,
+  0.43214
  ],
  "eyeL_bot": [
-  0.60888,
-  0.47117
+  0.60808,
+  0.475
  ],
  "irisR": [
   0.4206,
@@ -72,24 +72,24 @@
   0.38383
  ],
  "mouth_R": [
-  0.4983,
-  0.7013
+  0.49563,
+  0.70119
  ],
  "mouth_L": [
-  0.6227,
-  0.663
+  0.62336,
+  0.6619
  ],
  "lip_top": [
   0.55801,
   0.65942
  ],
  "lip_upper_in": [
-  0.56268,
-  0.67962
+  0.56223,
+  0.67857
  ],
  "lip_lower_in": [
-  0.56357,
-  0.68045
+  0.56332,
+  0.68095
  ],
  "lip_bot": [
   0.57196,
@@ -119,5 +119,14 @@
   916,
   840
  ],
- "_source": "kaia_60.png crop x=633 y=125 w=420 h=385; Swin2SR x4 -> 916x840; landmarks via MediaPipe FaceLandmarker"
+ "_source": "kaia_60.png crop x=633 y=125 w=420 h=385; Swin2SR x4 -> 916x840; landmarks via MediaPipe FaceLandmarker",
+ "nose_R": [
+  0.52511,
+  0.61786
+ ],
+ "nose_L": [
+  0.57096,
+  0.60595
+ ],
+ "_refinement": "Lid margins, mouth corners, inner lip seam and nasal wings placed on this portrait."
 }

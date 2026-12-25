@@ -90,3 +90,50 @@ def test_rapid_mood_changes_do_not_restart_static_and_blinks():
         for (let i=0; i<12; ++i) a.update(1/30);
         assert.ok(a.update(.03).gazeX > .68);
     """)
+
+
+def test_gestures_are_frame_rate_independent_and_return_to_idle():
+    run_js("""
+        for (const fps of [6, 30, 60]) {
+          for (const kind of ['twitch','wink','nod','yawn']) {
+            const actor = new KaiaAnimator();
+            actor.blink.next = 8;
+            actor.react(kind);
+            const frames = Array.from({length:fps*4}, () => actor.update(1/fps));
+            assert.ok(frames.every(s => Object.values(s).every(Number.isFinite)));
+            const at = n => frames[Math.round(n*fps)-1];
+            if (kind === 'twitch') {
+              assert.ok(at(1/6).twitch > .95 && at(1/3).twitch < .1 && at(.5).twitch > .65);
+            } else if (kind === 'wink') {
+              assert.equal(at(1/3).lidR, 1);
+              assert.ok(at(1/3).lidL < .2 && at(1/3).smile > .25);
+            } else if (kind === 'nod') {
+              assert.ok(at(1/3).pitch > .24 && at(5/6).pitch < .03);
+            } else {
+              const top = at(1.5);
+              assert.equal(top.lidR, 1);
+              assert.equal(top.lidL, 1);
+              assert.ok(top.mouthOpen > .85 && top.round > .7 && top.pitch < -.2);
+            }
+            assert.equal(actor.gesture, null);
+            for (const k of ['twitch','mouthOpen','round','smileAsym']) assert.equal(at(4)[k], 0);
+          }
+        }
+    """)
+
+
+def test_speech_and_link_loss_take_priority_over_a_gesture():
+    run_js("""
+        a.react('yawn');
+        for(let i=0;i<15;++i) a.update(.1);
+        a.speak('please wait');
+        const early = a.update(.016);
+        assert.ok(early.mouthOpen > .2 && early.mouthOpen < .91);
+        a.update(.15);
+        assert.equal(a.gesture, null);
+        a.react('yawn');
+        assert.equal(a.gesture, null);
+        a.setLink(false);
+        a.react('wink');
+        assert.equal(a.gesture, null);
+    """)

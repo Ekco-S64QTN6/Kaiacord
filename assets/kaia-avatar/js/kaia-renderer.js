@@ -45,15 +45,29 @@ class KaiaRenderer {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
+    this.setPortrait(image, rig);
+    this.texAtlas = this._texture(this._buildAtlas(), gl.LINEAR);
+    this.targets = {};
+    this.resize();
+
+    // Optional GPU timing (EXT_disjoint_timer_query_webgl2), enabled by enableProfiling().
+    this.timerExt = null;
+    this.gpuMs = null;
+    this._queries = [];
+  }
+
+  // Portrait changes keep the existing GL context, buffers and animation clock.
+  setPortrait(image, rig) {
+    const gl = this.gl, old = this.texKaia;
     this.aspect = image.naturalWidth / image.naturalHeight;
     this.rig = rig;
     this.texKaia = this._texture(image, gl.LINEAR);
-    this.texAtlas = this._texture(this._buildAtlas(), gl.LINEAR);
+    if (old) gl.deleteTexture(old);
 
     const pts = [];
     RIG_KEYS.forEach((k) => pts.push(rig[k][0], rig[k][1]));
-    const irisL = Math.hypot(rig.irisL_edge[0] - rig.irisL[0], rig.irisL_edge[1] - rig.irisL[1]);
-    const irisR = Math.hypot(rig.irisR_edge[0] - rig.irisR[0], rig.irisR_edge[1] - rig.irisR[1]);
+    const irisL = Math.hypot(rig.irisL_edge[0] - rig.irisL[0], (rig.irisL_edge[1] - rig.irisL[1]) / this.aspect);
+    const irisR = Math.hypot(rig.irisR_edge[0] - rig.irisR[0], (rig.irisR_edge[1] - rig.irisR[1]) / this.aspect);
     const sp = this.progs.scene;
     gl.useProgram(sp.p);
     gl.uniform2fv(sp.u.uRig, new Float32Array(pts));
@@ -63,14 +77,11 @@ class KaiaRenderer {
     const faceW = Math.abs(rig.cheekL[0] - rig.cheekR[0]);
     const faceH = rig.chin[1] - rig.forehead[1];
     gl.uniform4f(sp.u.uFace, faceW, faceH, faceW / 0.4, this.aspect);
-
-    this.targets = {};
-    this.resize();
-
-    // Optional GPU timing (EXT_disjoint_timer_query_webgl2), enabled by enableProfiling().
-    this.timerExt = null;
-    this.gpuMs = null;
-    this._queries = [];
+    // Older, custom portraits may only have a tip.
+    const [x, y] = rig.nose_tip;
+    const right = rig.nose_R || [x - faceW * 0.084, y + faceH * 0.025];
+    const left = rig.nose_L || [x + faceW * 0.084, y + faceH * 0.025];
+    gl.uniform4f(sp.u.uNose, ...right, ...left);
   }
 
   enableProfiling() {
@@ -293,7 +304,7 @@ class KaiaRenderer {
     gl.uniform1f(u.uTime, s.time);
     gl.uniform4fv(u.uPort, port);
     gl.uniform1f(u.uZoom, s.zoom);
-    gl.uniform4f(u.uBrow, s.browRaise, s.browInner, s.browAsym, 0);
+    gl.uniform4f(u.uBrow, s.browRaise, s.browInner, s.browAsym, s.twitch || 0);
     gl.uniform4f(u.uEye, s.lidR, s.lidL, s.wide, s.squint);
     gl.uniform4f(u.uGaze, s.gazeX, s.gazeY, s.spread || 0, s.contact || 0);
     gl.uniform4f(u.uMouth, s.smile, s.smileAsym, s.mouthOpen, s.round || 0);

@@ -159,6 +159,38 @@ function lipTrack(line) {
   });
 }
 
+// One short voluntary gesture at a time. Each muscle has its own attack,
+// hold and release, in seconds, independent of frame rate or the mood springs.
+const GESTURES = { twitch: 0.88, wink: 1.24, yawn: 3.65, nod: 1.14 };
+function gesturePose(kind, t) {
+  const ease = (a, b) => {
+    const u = clamp((t-a)/(b-a), 0, 1);
+    return u*u*(3-2*u);
+  };
+  const pulse = (a, b, c, d) => ease(a,b) * (1-ease(c,d));
+  if (kind === 'twitch') {
+    const nose = pulse(0,.12,.16,.34) + .72*pulse(.32,.43,.49,.70);
+    const cheek = pulse(.03,.19,.44,.88);
+    return { twitch: nose, squint: .35*cheek, lidR: .26*cheek, lidL: .12*cheek,
+      browInner: -.25*cheek, smileAsym: -.15*cheek, pitch: -.06*nose };
+  }
+  if (kind === 'wink') {
+    const eye = pulse(.09,.24,.46,.72), grin = pulse(0,.34,.58,1.24);
+    return { lidR: eye, squint: .19*grin, browAsym: .30*grin, smile: .33*grin,
+      smileAsym: -.26*grin, roll: -.037*grin, pitch: .08*eye };
+  }
+  if (kind === 'yawn') {
+    const inhale = pulse(0,.68,1.84,2.98), jaw = pulse(.22,1.43,1.87,2.94);
+    const squeeze = pulse(.46,1.25,2.08,3.22), exhale = pulse(2.16,2.93,3.03,3.65);
+    return { open: .91*jaw, round: .77*inhale, lidR: squeeze, lidL: squeeze,
+      squint: .34*squeeze, browInner: .31*inhale, browRaise: .22*inhale,
+      pitch: -.35*inhale + .17*exhale, breath: .86*inhale, smile: .15*exhale };
+  }
+  const dip = pulse(.08,.39,.43,.95), lift = pulse(.50,.81,.86,1.14);
+  return { pitch: .31*dip - .09*lift, lidR: .33*dip, lidL: .33*dip,
+    smile: .21*pulse(.12,.53,.70,1.14) };
+}
+
 class KaiaAnimator {
   constructor() {
     this.springs = {};
@@ -186,6 +218,7 @@ class KaiaAnimator {
     this.speech = { done: true, duration: 0 };
     this.lastBlink = -Infinity;
     this.reactions = [];
+    this.gesture = null;
     this.sweep = -1;
     this.signal = 0;
     this.linkOk = true;
@@ -247,12 +280,25 @@ class KaiaAnimator {
   }
 
   speak(text) {
+    this.relaxGesture();
     const track = lipTrack(String(text || '').slice(0, 140));
     const duration = track.reduce((sum, shape) => sum + shape[4], 0);
     this.speech = { track, duration, i: 0, acc: 0, done: !track.length };
   }
 
+  relaxGesture() {
+    const g = this.gesture;
+    if (g && g.stop == null) g.stop = this.time;
+  }
+
   react(kind) {
+    if (Object.hasOwn(GESTURES, kind)) {
+      if (!this.linkOk || !this.speech.done || this.gesture) return;
+      this.gesture = { kind, start: this.time };
+      // Don't let an incidental blink swallow the wink.
+      if (kind === 'wink') this.blink.next = Math.max(this.blink.next, this.time + 1);
+      return;
+    }
     const R = REACTIONS[kind];
     if (!R) return;
     this.reactions.push({ ...R, t: 0 });
@@ -347,6 +393,17 @@ class KaiaAnimator {
       for (const [k, v] of Object.entries(r)) if (typeof v === 'number' && k !== 'dur' && k !== 't') add[k] = (add[k] || 0) + v * env;
       return r.t < r.dur;
     });
+    if (this.gesture) {
+      const {kind, start, stop} = this.gesture;
+      const t = this.time - start;
+      const weight = stop == null ? 1 : Math.max(0, 1-(this.time-stop)/.15);
+      if (t >= GESTURES[kind] || !weight) this.gesture = null;
+      else {
+        for (const [key, value] of Object.entries(gesturePose(kind, t))) {
+          add[key] = (add[key] || 0) + value * weight;
+        }
+      }
+    }
     const A = (k) => add[k] || 0;
 
     // breathing + heartbeat (60 BPM neutral, 30 BPM sleepy)
@@ -422,22 +479,23 @@ class KaiaAnimator {
       time: this.time,
       browRaise: S('browRaise') + A('browRaise'),
       browInner: S('browInner') + A('browInner'),
-      browAsym: S('browAsym'),
-      lidR: clamp(lid + asym, 0, 1),
-      lidL: clamp(lid - asym, 0, 1),
+      browAsym: S('browAsym') + A('browAsym'),
+      twitch: A('twitch'),
+      lidR: clamp(lid + asym + (1 - lid - asym) * A('lidR'), 0, 1),
+      lidL: clamp(lid - asym + (1 - lid + asym) * A('lidL'), 0, 1),
       wide: S('wide') + A('wide'),
       squint: S('squint') + A('squint'),
       smile: S('smile') + A('smile'),
       smileAsym: S('smileAsym') + A('smileAsym'),
-      mouthOpen: clamp(S('mouthOpen') + this.mouth.x, 0, 1) * (1 - contact),
-      round: this.round.x, spread: this.spread.x, contact,
+      mouthOpen: clamp(S('mouthOpen') + Math.max(this.mouth.x, A('open')), 0, 1) * (1 - contact),
+      round: Math.max(this.round.x, A('round')), spread: this.spread.x, contact,
       gazeX: clamp(S('gazeX'), -1, 1),
       gazeY: gy,
-      roll: S('roll') + swayRoll,
+      roll: S('roll') + swayRoll + A('roll'),
       yaw: S('yaw') + swayYaw + this.lookYaw.x,
-      pitch: S('pitch') + swayPitch,
+      pitch: S('pitch') + swayPitch + A('pitch'),
       zoom: S('zoom'),
-      breath,
+      breath: breath + A('breath'),
       glow: Math.max(0, (S('glow') + A('glow')) * (0.88 + 0.12 * beat)),
       flowPhase: this.flowPhase,
       flowDir: S('flowDir'),
@@ -475,6 +533,7 @@ class KaiaAnimator {
       lidR: clamp(lid + S('lidAsym'), 0, 1), lidL: clamp(lid - S('lidAsym'), 0, 1),
       wide: S('wide'), squint: S('squint'), smile: S('smile'), smileAsym: S('smileAsym'),
       round: 0, spread: 0, contact: 0,
+      twitch: 0,
       mouthOpen: clamp(S('mouthOpen') + (this.forceOpen || 0), 0, 1), gazeX: S('gazeX'), gazeY: S('gazeY'),
       roll: S('roll') + (this.forcePose ? this.forcePose[0] : 0),
       yaw: S('yaw') + (this.forcePose ? this.forcePose[1] : 0),

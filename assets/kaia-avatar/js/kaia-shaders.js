@@ -37,7 +37,8 @@ uniform float uZoom;
 uniform float uExposure;
 uniform vec4  uFace;   // faceW, faceH (portrait uv), FS = faceW / 0.40 (rig tuning reference), aspect
 
-uniform vec4 uBrow;    // raise, inner, asym, -
+uniform vec4 uNose;    // right and left alar landmarks
+uniform vec4 uBrow;    // raise, inner, asym, twitch
 uniform vec4 uEye;     // lidR, lidL, wide, squint
 uniform vec4 uGaze;    // gx, gy, lip spread, contact
 uniform vec4 uMouth;   // smile, smileAsym, open, rounding
@@ -133,8 +134,9 @@ void main() {
   // head rig: tilt pivots at the base of her neck
   vec2 pivot = vec2(chin.x, chin.y + 0.4 * faceH);
   float ang = -uHead.x * wHead;
-  vec2 o = p - pivot;
-  vec2 q = pivot + vec2(cos(ang) * o.x - sin(ang) * o.y, sin(ang) * o.x + cos(ang) * o.y);
+  vec2 metric = vec2(1.0,uFace.w);
+  vec2 o = (p - pivot) / metric;
+  vec2 q = pivot + metric * vec2(cos(ang) * o.x - sin(ang) * o.y, sin(ang) * o.x + cos(ang) * o.y);
   q.x -= uHead.y * FS * (0.016 * wCore + 0.005 * wHead);
   q.y -= uHead.z * FS * (0.013 * wFace + 0.006 * wHead);
   q.y += uHead.w * 0.0045 * FS * (0.55 + 0.45 * wHead);                       // breathing: whole bust rises
@@ -166,49 +168,70 @@ void main() {
   smR *= 1.0 - 0.40*roundness;
   smL *= 1.0 - 0.40*roundness;
   float widthBias = spread*0.008 - roundness*0.013;
-  d += vec2(-max(smR,0.0)*0.009-widthBias,-smR*0.021) * FS * G(q,mR,corner);
-  d += vec2( max(smL,0.0)*0.009+widthBias,-smL*0.021) * FS * G(q,mL,corner);
+  // Work in the mouth's own plane. A chin drop follows the tilted jaw,
+  // and the lip seal stays on the seam even on the three-quarter views.
+  vec2 tangent = normalize((mL-mR)/metric);
+  vec2 normal = vec2(-tangent.y,tangent.x);
+  vec2 across = tangent*metric, down = normal*metric;
+  d += (-across*(max(smR,0.0)*0.009+widthBias)-down*smR*0.021) * FS * G(q,mR,corner);
+  d += ( across*(max(smL,0.0)*0.009+widthBias)-down*smL*0.021) * FS * G(q,mL,corner);
+  // A small asymmetric lift at the nostrils, carried into the tip and philtrum.
+  if (uBrow.w > 0.0) {
+    float r = G(q,uNose.xy,vec2(0.021,0.023)*FS);
+    float l = G(q,uNose.zw,vec2(0.021,0.023)*FS);
+    float bridge = G(q,nose,vec2(0.048,0.046)*FS);
+    float lip = G(q,uRig[23],vec2(0.033,0.024)*FS);
+    d += FS*uBrow.w*(across*(0.003*l-0.004*r-0.002*bridge)
+         - down*(0.005*r+0.003*l+0.004*bridge+0.003*lip));
+  }
   q -= d;
 
   float mouthInterior = 0.0, cavity = 0.0;
-  float cx = 0.5*(mR.x+mL.x), hw = 0.5*(mL.x-mR.x);
-  if ((open > 0.001 || uGaze.w > 0.001) && abs(q.x-cx) < 2.6*hw && q.y > uRig[23].y-0.06*FS && q.y < chin.y+0.065*FS) {
-    float x = (q.x-cx)/hw;
+  vec2 center = 0.5*(mL+mR);
+  float hw = 0.5*length((mL-mR)/metric);
+  float x = dot((q-center)/metric,tangent)/hw;
+  if ((open > 0.001 || uGaze.w > 0.001) && abs(x) < 2.6 && q.y > uRig[23].y-0.06*FS && q.y < chin.y+0.065*FS) {
     float shape = max(0.0,1.0-sq(x/(0.94-0.21*roundness+0.04*spread)));
     float arch = shape * (1.55-0.55*shape);
-    float seam = quad3(q.x,mR,mid,mL);
-    float gap = max(0.0,quad3(q.x,mR,below,mL)-seam);
-    float parted = smoothstep(0.006,0.013,(below.y-mid.y)/FS);
-    float part = open * clamp((uRig[19].y-uRig[23].y)*0.88,0.042*FS,0.059*FS);
+    vec2 lip = (mid-center)/metric, low = (below-center)/metric;
+    float curve = max(0.0,1.0-x*x);
+    float seam = dot(lip,normal)*curve/max(0.1,1.0-sq(dot(lip,tangent)/hw));
+    float gap = max(0.0,dot(low,normal)*curve/max(0.1,1.0-sq(dot(low,tangent)/hw))-seam);
+    float parted = smoothstep(0.006,0.013,dot(low-lip,normal)/FS);
+    float part = open * clamp(dot((uRig[19]-uRig[23])/metric,normal)*0.88,0.042*FS,0.059*FS);
     // Close the photographed gap on M/B/P as well as the animated one.
     float seal = clamp(uGaze.w*1.18,0.0,1.0) * gap * smoothstep(0.0,0.45,arch);
     float lift = part * arch * (0.18+0.09*spread) - 0.34*seal;
     float drop = part * arch - lift - seal;
     float top = seam - lift, bottom = seam + gap + drop;
-    float y = q.y;
+    float y = dot((q-center)/metric,normal);
     float aa = 0.0024*FS;
     if (y < top) {
-      q.y += lift * (1.0-smoothstep(0.0,0.044*FS,top-y));
+      q += down * lift * (1.0-smoothstep(0.0,0.044*FS,top-y));
     } else if (y > bottom) {
       float depth = smoothstep(0.0,0.090*FS,y-bottom);
       float jaw = part * 0.18 * exp(-sq(x/1.55)) * (1.0-smoothstep(1.6,2.5,abs(x)));
-      q.y -= mix(drop,jaw,depth) * (1.0-smoothstep(chin.y-0.012*FS,chin.y+0.047*FS,y));
+      q -= down * mix(drop,jaw,depth) * (1.0-smoothstep(chin.y-0.012*FS,chin.y+0.047*FS,q.y));
     } else {
       float h = max(0.0001,bottom-top);
       float t = (y-top)/h;
-      q.y = seam + gap*t;
+      vec2 lipUV = q + down*(seam-y);
+      q = lipUV + down*gap*t;
       mouthInterior = smoothstep(0.0,aa,min(y-top,bottom-y)) * smoothstep(0.0,0.16,arch)
                     * smoothstep(0.0,0.11,open);
       // Soft shadow beneath the upper lip, a narrow enamel edge, tongue below.
       float edge = min(0.009*FS,h*0.45) * (1.0-0.44*x*x);
       float enamel = smoothstep(0.0,aa,y-top) * (1.0-smoothstep(edge-aa,edge+aa,y-top))
                    * (1.0-smoothstep(0.34,0.79,abs(x))) * (1.0-0.62*roundness);
-      float tongue = exp(-sq((t-0.83)/0.20) - sq(x/0.53));
+      // The tongue rises behind the lower lip. A thin rim of reflected
+      // light helps a held open vowel read at the widget's small scale.
+      float tongue = exp(-sq((t-0.79-0.18*x*x)/0.19) - sq(x/0.51));
+      float rim = exp(-sq((bottom-y)/(0.0035*FS)) - sq(x/0.60));
       // Some portraits already show teeth. Keep their actual texture at
       // the upper lip and let the lower lip slide clear of it.
-      float toothLuma = dot(texture(uKaia,vec2(q.x,seam+min(y-top,gap))).rgb,LUMA)*uExposure;
+      float toothLuma = dot(texture(uKaia,lipUV+down*min(y-top,gap)).rgb,LUMA)*uExposure;
       float nativeMask = parted * (1.0-smoothstep(gap*0.66,gap+aa,y-top));
-      cavity = 0.027 + 0.105*tongue + (0.33+0.17*spread)*enamel;
+      cavity = 0.038 + 0.174*tongue + 0.080*rim + (0.36+0.17*spread)*enamel;
       cavity = mix(cavity,toothLuma,nativeMask);
     }
   }

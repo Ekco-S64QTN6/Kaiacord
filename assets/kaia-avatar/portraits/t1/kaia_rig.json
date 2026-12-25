@@ -1,35 +1,35 @@
 {
  "eyeR_outer": [
-  0.42457,
-  0.44468
+  0.40785,
+  0.44643
  ],
  "eyeR_inner": [
-  0.50592,
-  0.46425
+  0.50818,
+  0.46786
  ],
  "eyeR_top": [
-  0.46601,
-  0.43144
+  0.4602,
+  0.42738
  ],
  "eyeR_bot": [
-  0.46286,
-  0.46239
+  0.46674,
+  0.4619
  ],
  "eyeL_outer": [
-  0.68811,
-  0.51905
+  0.68702,
+  0.52024
  ],
  "eyeL_inner": [
-  0.60322,
-  0.49171
+  0.60196,
+  0.49286
  ],
  "eyeL_top": [
-  0.64449,
+  0.64231,
   0.47976
  ],
  "eyeL_bot": [
-  0.64231,
-  0.5119
+  0.6434,
+  0.51071
  ],
  "irisR": [
   0.4593,
@@ -72,24 +72,24 @@
   0.4616
  ],
  "mouth_R": [
-  0.47425,
-  0.64759
+  0.4711,
+  0.64405
  ],
  "mouth_L": [
-  0.59585,
-  0.67961
+  0.59324,
+  0.67976
  ],
  "lip_top": [
   0.55362,
   0.61519
  ],
  "lip_upper_in": [
-  0.53435,
-  0.63333
+  0.53871,
+  0.6369
  ],
  "lip_lower_in": [
-  0.53544,
-  0.65238
+  0.53762,
+  0.64881
  ],
  "lip_bot": [
   0.54451,
@@ -119,5 +119,14 @@
   917,
   840
  ],
- "_source": "test1.png crop x=99 y=0 w=225 h=206; Swin2SR x4 -> 917x840; landmarks via MediaPipe FaceLandmarker"
+ "_source": "test1.png crop x=99 y=0 w=225 h=206; Swin2SR x4 -> 917x840; landmarks via MediaPipe FaceLandmarker",
+ "nose_R": [
+  0.52563,
+  0.55714
+ ],
+ "nose_L": [
+  0.58342,
+  0.57143
+ ],
+ "_refinement": "Lid margins, mouth corners, inner lip seam and nasal wings placed on this portrait."
 }
