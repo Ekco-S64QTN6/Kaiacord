@@ -318,7 +318,16 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
   border-radius: 2px; padding: 1px 8px; cursor: pointer; }
 .mset .gh .play:hover { background: var(--cyan); color: #04060c; }
 .mset.playing > .gh { color: var(--green); }
+.mix { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto 78px; gap: 8px; align-items: center; padding: 3px 8px; font-size: 12px; }
+.mix .pos { color: var(--dim); font-size: 10px; text-align: right; }
+.mix .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix .len { color: var(--dim); font-size: 9px; letter-spacing: 1px; }
+.mix .play { font-size: 9px; letter-spacing: 1.5px; text-align: center; color: var(--cyan); border: 1px solid var(--cyan); border-radius: 2px; padding: 1px 6px; cursor: pointer; }
+.mix .play:hover { background: var(--cyan); color: #04060c; }
+.mix .play.on { color: #04060c; background: var(--green); border-color: var(--green); cursor: default; }
+.mix.now .nm { color: var(--green); } .mix.gone .nm { color: var(--dim); }
 .mset .trk .pos { color: var(--dim); font-size: 10px; margin-right: 6px; }
+.rest { color: var(--dim); font-size: 10px; padding: 4px 8px; }
 .trk .bpm.fit { font-weight: 700; font-size: 10px; letter-spacing: .5px; }
 .trk.loaded { background: rgba(255,47,209,.10); } .trk.loaded .st { color: var(--pink); }
 #collapse { font-size: 9px; letter-spacing: 1.5px; color: var(--dim); border: 1px solid var(--faint); border-radius: 2px; padding: 2px 7px; cursor: pointer; user-select: none; margin-left: 8px; }
@@ -530,7 +539,7 @@ body.turning, body.turning * { cursor: ns-resize !important; user-select: none; 
 
   <div id="bottom">
     <div class="panel crate">
-      <div class="tabs"><span class="tab on" data-tab="crate">BY GENRE</span><span class="tab" data-tab="match" title="what sits with the record playing, by Camelot key and tempo">MATCHES</span><span class="tab" data-tab="set">SET LIST</span><span class="tab" data-tab="sets" title="kaia's pre-measured sets: every transition in each was measured to lock">SETS</span><span class="count" id="cratecount"></span><span id="collapse" title="fold or unfold every group">FOLD ALL</span></div>
+      <div class="tabs"><span class="tab on" data-tab="crate">BY GENRE</span><span class="tab" data-tab="match" title="what sits with the record playing, by Camelot key and tempo">MATCHES</span><span class="tab" data-tab="set">SET LIST</span><span class="tab" data-tab="sets" title="the finished mixes, then kaia's pre-measured sets: every transition in each was measured to lock">SETS</span><span class="count" id="cratecount"></span><span id="collapse" title="fold or unfold every group">FOLD ALL</span></div>
       <input id="search" placeholder="search the crate — click a record to load it on the free deck" autocomplete="off">
       <div class="scroll" id="cratepane"></div>
       <div class="scroll list" id="setpane" style="padding:0"><ol id="setlist"></ol></div>
@@ -2132,6 +2141,9 @@ function renderFeed() {
 // ── the crate ────────────────────────────────────────────────────
 let crateCount = "", crateData = null, crateShut = new Set(), crateSig = "", crateStatusSig = "", crateMode = "crate";
 const MATCH_GROUPS = ["BLENDS · IN KEY", "BLENDS · KEY CHANGE", "SWITCH ONLY · TEMPO TOO FAR", "NO TEMPO KNOWN"];
+// Rows of a MATCHES group on the page, best first; the search still finds the rest. The list
+// is built again as the tempo moves, and a whole library of rows held up the platters.
+const MATCH_ROWS = 150;
 const KEY_WEIGHT = [1, 0.9, 0.9, 0.6, 0.3];        // same, ±1, relative, ±2 (energy), anything else
 function relation(a, b) {
   const x = camelot(a), y = camelot(b); if (!x || !y) return 4;
@@ -2200,7 +2212,7 @@ function renderCrate() {
   // The list is rebuilt only when what it holds or its order changes (and a
   // rebuild keeps its scroll); a record starting, loading or finishing only
   // changes its row.
-  const sig = crateMode + "|" + qv + "|" + [...crateShut].join() + crateData.count
+  const sig = crateMode + "|" + qv + "|" + [...crateShut].join() + crateData.count + "+" + (crateData.new || []).length
     + "|" + (crateMode === "match" && md ? md.id + md.key + (md.tempo || 0).toFixed(1) : "");
   const statusSig = ids.air + "|" + ids.free + "|" + crateData.stamp;
   if (sig === crateSig) {
@@ -2228,8 +2240,9 @@ function renderCrate() {
     const hit = rows.filter((r) => !qv || `${r.title} ${r.artist} ${genre} ${r.key} ${r.bpm}`.toLowerCase().includes(qv));
     if (!hit.length) continue; shown += hit.length;
     const shut = crateShut.has(genre) && !qv;
+    const rest = crateMode === "match" && !qv ? Math.max(0, hit.length - MATCH_ROWS) : 0;
     html += `<div class="genre${shut ? " shut" : ""}"><div class="gh" data-g="${esc(genre)}">${shut ? "▸" : "▾"} ${esc(genre.toUpperCase())}<span class="n">${hit.length}</span></div><div class="rows">` +
-      hit.map((r) => {
+      (rest ? hit.slice(0, MATCH_ROWS) : hit).map((r) => {
         const [st, cls] = statusOf(r, ids);
         let col = `<span class="bpm">${r.bpm ? r.bpm.toFixed(0) : "—"}</span>`;
         if (crateMode === "match" && md && md.tempo && r.bpm) {
@@ -2241,7 +2254,15 @@ function renderCrate() {
         return `<div class="trk ${cls}" data-id="${r.id}" title="load on the free deck">` +
           `<span class="nm">${esc(r.title)}${r.artist ? ` <i>— ${esc(r.artist)}</i>` : ""}</span>` + col +
           `<span class="key" style="background:${keyColor(r.key)}">${esc(r.key || "?")}</span><span class="st">${st}</span></div>`;
-      }).join("") + "</div></div>";
+      }).join("") + (rest ? `<div class="rest">${rest} more fit less well: search for one by name</div>` : "") + "</div></div>";
+  }
+  // Songs in the music folder nobody has analysed: named, so they are not taken for lost.
+  const fresh = crateMode === "crate" ? (crateData.new || []).filter((n) => !qv || n.toLowerCase().includes(qv)) : [];
+  if (fresh.length) {
+    const name = "not in the crate yet", shut = crateShut.has(name) && !qv;
+    html += `<div class="genre${shut ? " shut" : ""}"><div class="gh" data-g="${name}">${shut ? "▸" : "▾"} NOT IN THE CRATE YET<span class="n">${fresh.length}</span></div><div class="rows">` +
+      `<div class="rest">in the music folder, not analysed: they can't be mixed until the catalog is made again</div>` +
+      fresh.slice(0, MATCH_ROWS).map((n) => `<div class="rest nm">${esc(n)}</div>`).join("") + `</div></div>`;
   }
   $("cratepane").innerHTML = html || `<div style="color:var(--dim);font-size:12px;padding:8px">nothing matches</div>`;
   $("cratepane").scrollTop = keepScroll;
@@ -2291,24 +2312,34 @@ document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () 
   if (setsOn) { renderSets(); loadSets(); } else setText($("cratecount"), crateCount);
 }));
 // ── SETS: Kaia's pre-measured sets ────────────────────────────────────
-let setsOn = false, setsData = null, setsSig = "", setsOpen = new Set();
+let setsOn = false, setsData = null, setsSig = "", setsOpen = new Set(), mixesOpen = null;
 function loadSets() {
   fetch("/sets").then((r) => r.json()).then((d) => { setsData = d; renderSets(); }).catch(() => {});
 }
 function renderSets() {
   const d = setsData; if (!d) return;
-  const sig = JSON.stringify(d.sets.map((x) => [x.playing, x.tracks.map((t) => +t.played + 2 * t.on_air)])) + d.next + [...setsOpen].join();
-  if (setsOn) setText($("cratecount"), d.sets.length ? `${d.sets.length} sets` : "");
+  const mixes = d.mixes || [];
+  const sig = JSON.stringify(d.sets.map((x) => [x.playing, x.tracks.map((t) => +t.played + 2 * t.on_air)])) + d.next + [...setsOpen].join()
+    + "|" + mixesOpen + mixes.map((m) => m.title + m.minutes + +m.playing).join();
+  if (setsOn) setText($("cratecount"), [mixes.length ? `${mixes.length} mixes` : "", d.sets.length ? `${d.sets.length} sets` : ""].filter(Boolean).join(" · "));
   if (sig === setsSig) return;
   setsSig = sig;
   const keep = $("setspane").scrollTop;
+  // Finished mixes: one file each, played whole. Folded, unless there is nothing else to show.
+  const mopen = mixesOpen === null ? !d.sets.length || mixes.some((m) => m.playing) : mixesOpen;
+  const mixHtml = !mixes.length ? "" : `<div class="genre mset${mopen ? "" : " shut"}"><div class="gh" data-mixes="1">${mopen ? "▾" : "▸"} FINISHED MIXES` +
+    `<span class="meta">1–${mixes.length} · each one file, played from start to end</span></div><div class="rows">` +
+    mixes.map((m) => `<div class="mix${m.playing ? " now" : ""}${m.minutes ? "" : " gone"}"><span class="pos">${m.n}</span><span class="nm">${esc(m.title)}</span>` +
+      `<span class="len">${m.minutes ? `${m.minutes} MIN` : "FILE MISSING"}</span>` +
+      (m.playing ? `<span class="play on">▶ PLAYING</span>` : m.minutes ? `<span class="play" data-mix="${m.i}" title="ends what is playing and puts this on">▶ PLAY</span>` : "<span></span>") +
+      `</div>`).join("") + `</div></div>`;
   if (!d.sets.length) {
-    $("setspane").innerHTML = `<div style="color:var(--dim);font-size:12px;padding:8px">${d.building
+    $("setspane").innerHTML = mixHtml || `<div style="color:var(--dim);font-size:12px;padding:8px">${d.building
       ? "measuring which records lock with which — the sets appear when it's done"
       : "no sets yet — they're built from records measured to lock together"}</div>`;
     return;
   }
-  $("setspane").innerHTML = d.sets.map((x) => {
+  $("setspane").innerHTML = mixHtml + d.sets.map((x) => {
     const open = setsOpen.has(x.i) || (x.playing && !setsOpen.has(-1 - x.i));
     const done = x.tracks.filter((t) => t.played).length;
     const tag = x.playing ? `<span class="tag now">NOW · ${done}/${x.tracks.length}</span>`
@@ -2328,6 +2359,16 @@ function renderSets() {
   $("setspane").scrollTop = keep;
 }
 $("setspane").addEventListener("click", (e) => {
+  const mix = e.target.closest("[data-mix]");
+  if (mix) {
+    post("/mix", { i: +mix.dataset.mix }).then((r) => (r && r.ok ? r.json() : Promise.reject()))
+      .then((j) => { toast(`${j.name} is coming on`); setTimeout(loadSets, 3000); })
+      .catch(() => toast("that mix couldn't be started"));
+    return;
+  }
+  if (e.target.closest("[data-mixes]")) {
+    mixesOpen = e.target.closest(".genre").classList.contains("shut"); renderSets(); return;
+  }
   const play = e.target.closest("[data-play]");
   if (play) {
     const i = +play.dataset.play, n = setsData.sets[i].n;

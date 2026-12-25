@@ -34,10 +34,6 @@ sys.path.insert(0, str(ROOT))
 MODEL_RATE = 44100
 CHUNK_S = 30.0
 OVERLAP_S = 2.0
-#: Longer than this is a mix, not a record: never separated.
-MAX_RECORD_S = 20 * 60.0
-#: Shorter than this is a clip or a broken download: nothing to separate.
-MIN_RECORD_S = 30.0
 
 
 def set_playing() -> bool:
@@ -205,7 +201,7 @@ def one(model, path: str, quiet) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--apply", action="store_true", help="separate; without it, say what there is to do")
-    ap.add_argument("--catalog", type=Path, default=Path.home() / "Music" / "music" / "dj_catalog.json")
+    ap.add_argument("--catalog", type=Path, help="dj_catalog.json (default: music.library_catalog)")
     ap.add_argument("--crate", type=Path, help="rows of records to use instead (the bot's own list)")
     ap.add_argument("--only", help="records whose path contains this")
     ap.add_argument("--limit", type=int, default=0)
@@ -223,7 +219,14 @@ def main() -> int:
     if args.crate:
         paths = [r["path"] for r in json.loads(args.crate.read_text(encoding="utf-8"))]
     else:
-        paths = [r.path for r in library.load(args.catalog)]
+        catalog = args.catalog
+        if not catalog:
+            from utils.infrastructure.system.yaml_config import config
+            catalog = config.get("music.library_catalog", "") or ""
+        paths = [r.path for r in library.load(catalog)]
+        if not paths:
+            print("no records: the catalog is missing or empty", file=sys.stderr)
+            return 2
     if args.only:
         paths = [p for p in paths if args.only.lower() in p.lower()]
     todo = sets_first([p for p in dict.fromkeys(paths) if stems.audio(p) is None])
@@ -256,11 +259,11 @@ def main() -> int:
         start = time.time()
         try:
             seconds = _seconds(path)
-            if seconds and seconds > MAX_RECORD_S:
+            if seconds and seconds > stems.MAX_RECORD_S:
                 left += 1
                 say(f"[{i}/{len(todo)}] {Path(path).stem}: {seconds / 60:.0f} min, a mix — left alone")
                 continue
-            if seconds is not None and seconds < MIN_RECORD_S:
+            if seconds is not None and seconds < stems.MIN_RECORD_S:
                 left += 1
                 print(f"[{i}/{len(todo)}] {Path(path).stem[:60]}: {seconds:.0f} s, too short to be the record "
                       "(a broken download?) — left alone", flush=True)

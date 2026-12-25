@@ -221,7 +221,10 @@ RELATED_TESTS = {
         "tools/tests/unit/test_audio_cache_identity.py",
     ),
     "utils/audio/stems.py": ("tools/tests/unit/test_stems.py", "tools/tests/unit/test_records.py"),
-    "tools/maintenance/record_stems.py": ("tools/tests/unit/test_record_stems_tool.py",),
+    "tools/maintenance/record_stems.py": (
+        "tools/tests/unit/test_record_stems_tool.py",
+        "tools/tests/unit/test_relocate_records.py",
+    ),
     "utils/audio/mixcheck.py": (
         "tools/tests/unit/test_mixcheck.py",
         "tools/tests/unit/test_audio_cache_identity.py",

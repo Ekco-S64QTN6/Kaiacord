@@ -44,6 +44,7 @@ def rec(name):
 def session(monkeypatch):
     monkeypatch.setattr(D, "_want_wave", lambda path: D.track_id(path))
     monkeypatch.setattr(D, "_mood", lambda: {"arousal": 0.5})
+    monkeypatch.setattr(D, "_new_songs", (time.time() + 3600, []))      # not the real music folder's
     first = R.Deck(rec("one"), 1.0, 300.0, tone(1000, 20.0))      # long enough not to plan its end yet
     first.grid = Grid(120.0, 0.0, 8.0)
     queue = [R.Next(rec("two"), 300.0, 0.0, Grid(120.0, 0.0, 8.0))]
@@ -1077,3 +1078,82 @@ def test_the_cover_inside_a_record_is_served_and_a_record_without_one_is_not_fou
     finally:
         D._server.shutdown()
         D._server.server_close()
+
+
+def test_the_sets_tab_lists_the_finished_mixes_first_and_plays_one(session, monkeypatch, tmp_path):
+    """The mixes were numbered ahead of her sets and shown nowhere at the booth.
+    Choosing one does what `!music records <n>` does, on the bot's own loop."""
+    import asyncio
+    there, gone = tmp_path / "Night One.mp3", tmp_path / "Lost.mp3"
+    there.write_bytes(b"x")
+    mixes = [library.Record(str(p), "", p.stem, None, None, "Continuous mix") for p in (there, gone)]
+    monkeypatch.setattr(library, "finished_mixes", lambda: mixes)
+    monkeypatch.setattr(R, "probe_seconds", lambda path: 3540.0)
+    one, two, a, b = (rec(n) for n in ("one", "two", "a", "b"))
+    session.crate, session.graph = [one, two, a, b], {"sets": [[one.path, two.path, a.path, b.path]]}
+    data = D.sets(session)
+    assert data["mixes"] == [{"i": 0, "n": 1, "title": "Night One", "minutes": 59, "playing": False},
+                             {"i": 1, "n": 2, "title": "Lost", "minutes": None, "playing": False}]
+    assert data["sets"][0]["n"] == 3
+    assert D.sets(None) == {"live": False, "sets": [], "mixes": []}
+
+    started = []
+
+    async def start_records(channel, crate, first, **kw):
+        started.append((channel.name, [r.path for r in crate], first.path, kw["premixed"], kw["requested_by"]))
+    monkeypatch.setattr(R, "start_records", start_records)
+
+    async def choose():
+        assert session.play_mix(0) is None                      # nothing is on yet
+        session._task = asyncio.current_task()
+        assert await asyncio.to_thread(session.play_mix, 1) is None and await asyncio.to_thread(session.play_mix, 7) is None
+        name = await asyncio.to_thread(session.play_mix, 0)
+        await asyncio.wrap_future(session._mix_start)
+        return name
+    try:
+        assert asyncio.run(choose()) == "Night One"
+    finally:
+        session._task = None
+    assert started == [("General", [str(there)], str(there), True, "Ekco")]
+
+
+def test_choosing_a_mix_goes_through_the_booths_door(session, monkeypatch):
+    monkeypatch.setattr(D, "_cfg", lambda key, default=None: 0 if key == "dj_dashboard_port" else default)
+    monkeypatch.setattr(session, "play_mix", lambda i: "Night One" if i == 0 else None, raising=False)
+    base = D.serve()
+    try:
+        def post(body):
+            r = urllib.request.Request(base + "mix", json.dumps(body).encode(), {"Content-Type": "application/json"})
+            with urllib.request.urlopen(r, timeout=5) as answer:
+                return json.loads(answer.read())
+        assert post({"i": 0}) == {"name": "Night One"}
+        for bad in ({"i": 4}, {"i": "x"}, {}):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                post(bad)
+            assert refused.value.code == 400
+    finally:
+        server, D._server = D._server, None
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_song_nobody_analysed_is_named_in_the_crate(session, monkeypatch, tmp_path):
+    """The crate is a catalog made outside the bot: 1,468 of 1,938 songs were in
+    the folder and nowhere in the booth, and nothing said so."""
+    music = tmp_path / "Music"
+    for name in ("House/held.mp3", "New/Fresh One.mp3", "New/An Hour.mp3", "New/cover.jpg", ".trash/old.mp3", "Mixes/Show.mp3"):
+        (music / name).parent.mkdir(parents=True, exist_ok=True)
+        (music / name).write_bytes(b"x")
+    (music / "House" / "linked.mp3").symlink_to(music / "House" / "held.mp3")
+    catalog = music / "dj_catalog.json"
+    catalog.write_text(json.dumps([{"filepath": str(music / "House/held.mp3")}]))
+    show = library.Record(str(music / "Mixes/Show.mp3"), "", "Show", None, None, "Continuous mix")
+    monkeypatch.setattr(library, "finished_mixes", lambda: [show])
+    monkeypatch.setattr(D, "_cfg", lambda key, default=None: str(catalog) if key == "library_catalog" else default)
+    monkeypatch.setattr(D, "_new_songs", (0.0, []))
+    monkeypatch.setattr(R, "probe_seconds", lambda path: 3600.0 if "Hour" in path else 240.0)
+    assert [Path(p).name for p in library.uncatalogued(catalog)] == ["An Hour.mp3", "Fresh One.mp3"]
+    assert D.crate(session)["new"] == ["Fresh One"]
+    (music / "New/Another.mp3").write_bytes(b"x")
+    assert D.crate(session)["new"] == ["Fresh One"]             # looked for once a minute
+    assert library.uncatalogued(tmp_path / "none.json") == [] and library.uncatalogued("") == []

@@ -544,3 +544,23 @@ def test_premix_never_launches_graph_or_profile_workers(monkeypatch):
     session._changed(rec)
     assert session._skill_profile_queue.empty()
     assert not session.graph and not session.scripts
+
+
+def test_a_long_list_of_sets_is_sent_whole_in_as_many_messages_as_it_takes(monkeypatch, tmp_path):
+    """Past 4,096 characters Discord takes no more of an embed: the last sets
+    were cut from the list without a word."""
+    async def succeed(_kwargs):
+        return object()
+
+    handler, msg, _calls, _chosen = _records_command_fixture(monkeypatch, succeed, tmp_path)
+    from utils.audio import dj_dashboard
+    monkeypatch.setattr(dj_dashboard, "new_songs", lambda: ["Fresh One", "Fresh Two"])
+    _with_mixes(monkeypatch, *(tmp_path / f"A mix with quite a long name to it, number {i} of them.mp3" for i in range(1, 91)))
+    asyncio.run(handler._records(None, msg, "sets"))
+    sent = [c.kwargs["embed"] for c in msg.channel.send.await_args_list]
+    assert len(sent) > 1 and all(len(e.description) <= 4096 for e in sent)
+    lines = "\n".join(e.description for e in sent).splitlines()
+    assert [n for n in range(1, 91) if not any(line.startswith(f"**{n}.** A mix with") for line in lines)] == []
+    assert [bool(e.footer.text) for e in sent] == [False] * (len(sent) - 1) + [True]
+    assert sent[0].title.endswith(f"(1/{len(sent)})")
+    assert "2 songs in the music folder are not in the crate yet: Fresh One, Fresh Two" in sent[-1].description

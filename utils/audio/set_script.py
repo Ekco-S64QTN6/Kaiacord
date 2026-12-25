@@ -680,9 +680,31 @@ def step_judge(g: dict, live: dict, key_sync: bool = True, mix_beats: int = DEFA
     return StepJudge(g, live, mix_beats, scripts, hear=hear)
 
 
+def standing(g: dict, scripts: dict, live: dict, key_sync: bool, judged_at: int) -> list:
+    """The graph's sets worth keeping as they are when it is walked again: made
+    by this taste, every record still there and every blend heard to be `good`.
+    Where they would fill every place, only the best KEEP_SHARE of them, so the
+    records that came since have sets to be in."""
+    from utils.audio import setlist
+    if g.get("sets_method", 1) < setlist.SET_METHOD:
+        return []
+    found = []
+    for path in g.get("sets", []):
+        if len(path) < 2 or not all(p in live for p in path):
+            continue
+        shifts = semitone_chain(path, live, key_sync=key_sync)
+        plans = [entry(scripts, a, b, judged_at, shifts[i:i + 2]) for i, (a, b) in enumerate(zip(path, path[1:]))]
+        if all(good(p) for p in plans):
+            found.append((sum(p["points"] for p in plans if p) / len(plans), path))
+    most = setlist.max_sets(live)
+    if len(found) >= most:
+        found = sorted(found, key=lambda f: -f[0])[:int(most * setlist.KEEP_SHARE)]
+    return [path for _, path in found]
+
+
 def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync: bool = True,
               lengths=LENGTHS, mix_beats: int = DEFAULT_BEATS, render: bool = True, jobs: int = 1,
-              progress: Optional[Callable[[str], None]] = None) -> tuple[list, dict]:
+              progress: Optional[Callable[[str], None]] = None, fresh: bool = False) -> tuple[list, dict]:
     """The sets walked only through good blends (`step_judge` at `mix_beats`),
     each set's blends planned ahead at every length and heard (`build`); then
     the sets holding a step whose heard plan is not `good` walked again around
@@ -690,12 +712,13 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
     on, a step not yet heard is heard before it is taken: judged without
     rendering, about one step in six the walk took was not good once heard,
     and walking again around those found as many new ones. Saves the graph's
-    sets each round. Returns (sets, scripts)."""
+    sets each round. The sets already standing are kept where every blend was
+    heard to be good (`standing`), unless `fresh`. Returns (sets, scripts)."""
     from utils.audio import setlist
     judged_at = int(mix_beats) if int(mix_beats) in _lengths(lengths) else _lengths(lengths)[0]
     scripts = load()
     sets: list = []
-    keep: list = []
+    keep = [] if fresh else standing(g, scripts, live, key_sync, judged_at)
     for n in range(1, ROUNDS + 1):
         judge = step_judge(g, live, key_sync, judged_at, scripts=scripts, hear=render and n > 1)
         sets = setlist.make_sets(g, live, profiles=profiles, key_sync=key_sync, step_ok=judge, keep=keep)

@@ -6,8 +6,9 @@ share a pulse, laid over each other for 64 beats because their tracked ticks ran
 straight — and four of the six that did were 30–55 ms apart. No grid can fix a
 pair that does not lock; choosing partners that do can.
 
-`build` plans every tempo-compatible pair the way the mixer would (end of the
-outgoing, the default blend length) and measures it (`mixcheck`): an edge is
+`build` plans the pairs worth playing (`candidates`: each record's likeliest
+partners by tempo, key and kind of music) the way the mixer would (end of the
+outgoing, the default blend length) and measures them (`mixcheck`): an edge is
 kept only if the bars agree, as planned or after one measured shift. The result
 — `memory/records/graph.json` — is extended, never rebuilt: a record added to
 the library costs its own pairs, and a record removed drops out. `make_sets`
@@ -28,7 +29,9 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
+
+import numpy as np
 
 from utils.infrastructure.logging.kaia_logger import log_action, log_debug, log_info, log_warning
 
@@ -39,7 +42,19 @@ VERSION = 2
 METHOD = 6
 # Playlist taste changes rebuild paths, not the expensive measured audio graph.
 SET_METHOD = 10
-MAX_SETS = 16
+#: How many partners of each record are measured. Every pair of a few hundred
+#: records is minutes; of two thousand it is a million pairs, most of them two
+#: records nobody would play together.
+CANDIDATES = 80
+#: Sets walked: one for this many records of the library, within these bounds.
+RECORDS_PER_SET = 45
+MIN_SETS, MAX_SETS = 16, 40
+#: When the sets are at their most, this share of them stays as it is when the
+#: library changes, the best of them; the rest are walked again, so that new
+#: records get into sets.
+KEEP_SHARE = 0.75
+#: A build saves what it has measured this often.
+SAVE_EVERY_S = 60.0
 #: A set runs about an hour: it is walked until it reaches SET_TARGET_S of
 #: played time, and one that cannot reach SET_MIN_S is not a set.
 SET_TARGET_S = 3600.0
@@ -109,19 +124,45 @@ def graph_path() -> Path:
     return Path(telemetry_path("memory/records/graph.json"))
 
 
+#: The columns of a measured pair as it is written, in order.
+_EDGE = ("ms", "agree", "bars", "ratio", "beats", "back", "cue")
+
+
+def _packed(g: dict) -> dict:
+    """The graph as it is written: each path once, and a pair as its two numbers
+    and its columns. Written out in full, the paths were nine tenths of it, and
+    reading it back held up everything else in the process."""
+    index: dict[str, int] = {}
+    number = lambda p: index.setdefault(p, len(index))
+    edges = {str(number(a)): {str(number(b)): ([e.get(k) for k in _EDGE] if set(e) == set(_EDGE) else e)
+                              for b, e in nb.items()} for a, nb in g.get("edges", {}).items()}
+    checked = {str(number(a)): [number(b) for b in done] for a, done in g.get("checked", {}).items()}
+    return {**g, "edges": edges, "checked": checked, "paths": list(index)}
+
+
+def _unpacked(g: dict) -> dict:
+    paths = g.pop("paths", None)
+    if paths is None:                       # written before it was packed
+        return g
+    g["edges"] = {paths[int(a)]: {paths[int(b)]: (dict(zip(_EDGE, e)) if isinstance(e, list) else e)
+                                  for b, e in nb.items()} for a, nb in g.get("edges", {}).items()}
+    g["checked"] = {paths[int(a)]: [paths[b] for b in done] for a, done in g.get("checked", {}).items()}
+    return g
+
+
 def load() -> dict:
     try:
         g = json.loads(graph_path().read_text(encoding="utf-8"))
         if g.get("version") == VERSION:
-            return g
-    except (OSError, ValueError):
+            return _unpacked(g)
+    except (OSError, ValueError, IndexError, AttributeError):
         pass
     return {"version": VERSION, "records": {}, "edges": {}, "checked": {}, "sets": [], "built": 0}
 
 
 def save(g: dict) -> None:
     from utils.core.atomic_write import write_atomic
-    write_atomic(graph_path(), json.dumps(g, ensure_ascii=False))
+    write_atomic(graph_path(), json.dumps(_packed(g), ensure_ascii=False, separators=(",", ":")))
 
 
 class _Side:
@@ -406,19 +447,49 @@ def building() -> bool:
     return False
 
 
+def _stat(path: str) -> Optional[list]:
+    """What the file system says of a file: nothing can write to one and leave
+    all of it as it was."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def identity(entry: Optional[dict], path: str) -> Optional[str]:
+    """A record's audio identity: the graph's, where the file is the one it was
+    read from, else read from the file. A scan of the library would otherwise
+    read every byte of it."""
+    from utils.audio import library
+    entry = entry or {}
+    if entry.get("sig") and entry.get("stat") and entry["stat"] == _stat(path):
+        return entry["sig"]
+    return library.audio_signature(path)
+
+
 def _changed(entry: Optional[dict], path: str) -> bool:
     """Whether the complete audio payload differs from the graph's identity."""
-    from utils.audio import library
     if not entry:
         return True
-    current = library.audio_signature(path)
+    current = identity(entry, path)
     # Missing/legacy identity is not evidence that the old measurements are safe.
     return current is None or entry.get("sig") != current
+
+
+def _whole_mix(g: dict, path: str) -> bool:
+    """A finished mix among the records, known by its length: played when asked
+    for, and never a partner she could pick, so never measured."""
+    return _seconds(g, path) > MAX_SET_RECORD_S
 
 
 def _forget_record(g: dict, path: str) -> None:
     """Drop every measured edge and checked marker involving one changed file."""
     g.get("records", {}).pop(path, None)
+    _forget_pairs(g, path)
+
+
+def _forget_pairs(g: dict, path: str) -> None:
     g.get("edges", {}).pop(path, None)
     g.get("checked", {}).pop(path, None)
     for edges in g.get("edges", {}).values():
@@ -445,18 +516,59 @@ def needs_build(g: dict, crate: list) -> bool:
     return any(_changed(recs.get(p), p) for p in live if os.path.exists(p))
 
 
+def candidates(live: dict, only: Optional[Iterable] = None) -> dict:
+    """{path: its CANDIDATES likeliest partners, best first}: records it can be
+    stretched to, by what a step costs in a set (`flow_cost`: tempo and key, as
+    key sync would play it), its kind of music, and the smaller stretch. A kind
+    it is never mixed into comes last. `only`: for these records alone."""
+    from utils.audio import library
+    paths = [p for p in live if live[p].bpm]
+    if not paths:
+        return {}
+    bpm = np.array([float(live[p].bpm) for p in paths])
+    camelot = [library._camelot(live[p].key) for p in paths]
+    number = np.array([c[0] if c else 0 for c in camelot])
+    minor = np.array([bool(c and c[1] == "A") for c in camelot])
+    kinds, families = [library.kinds(live[p]) for p in paths], [family(live[p]) for p in paths]
+    kind_of, family_no = {k: i for i, k in enumerate(dict.fromkeys(kinds))}, {f: i for i, f in enumerate(dict.fromkeys(families))}
+    kind, fam = np.array([kind_of[k] for k in kinds]), np.array([family_no[f] for f in families])
+    # One record of each kind stands for the rest of it.
+    one = {k: live[p] for k, p in zip(kinds, paths)}
+    apart = np.array([[library.clash(one[a], one[b]) for b in kind_of] for a in kind_of], dtype=bool)
+    related = np.array([[bool(a & b) for b in kind_of] for a in kind_of], dtype=bool)
+
+    def fits(shift, i):
+        around = (number[i] - ((number - 1 + 7 * shift) % 12 + 1)) % 12
+        around = np.minimum(around, 12 - around)
+        return np.where(minor == minor[i], around <= 1, around == 0)
+
+    wanted = set(paths if only is None else only)
+    out = {}
+    for i, path in enumerate(paths):
+        if path not in wanted:
+            continue
+        ratios = np.stack([bpm[i] / bpm, 2 * bpm[i] / bpm, 0.5 * bpm[i] / bpm])
+        gap = np.abs(ratios - 1.0).min(axis=0)
+        able = np.flatnonzero((gap <= library.BPM_TOLERANCE) & (np.arange(len(paths)) != i))
+        key = np.where(fits(0, i), 0.0, np.where(fits(1, i) | fits(-1, i), KEY_SHIFTED, KEY_CLASH))
+        key = np.where((number > 0) & (number[i] > 0), key, KEY_UNKNOWN)
+        style = np.where(fam == fam[i], 0.0, np.where(related[kind[i]][kind], 0.5, 1.0) * STYLE_WEIGHT)
+        cost = (key + style + TEMPO_PER_PCT * np.maximum(0.0, gap - TEMPO_FREE) * 100.0
+                + np.where(np.abs(ratios[0] - 1.0) > 0.33, FLIP_COST, 0.0) + 10.0 * apart[kind[i]][kind] + gap)
+        out[path] = [paths[j] for j in able[np.argsort(cost[able], kind="stable")][:CANDIDATES]]
+    return out
+
+
 def pending(g: dict, crate: list) -> dict:
     """What a build would measure: records new or changed, and pairs not yet checked."""
-    from utils.audio import library
     live = {r.path: r for r in crate if r.bpm}
     changed = {p for p in live if os.path.exists(p) and _changed(g["records"].get(p), p)}
     stale = g.get("method", 2) < METHOD
     pairs = 0
-    for a, ra in live.items():
+    for a, likely in candidates({p: r for p, r in live.items() if not _whole_mix(g, p)}).items():
         done = set() if a in changed or stale else set(g["checked"].get(a, []))
         done -= changed
-        pairs += sum(1 for b, rb in live.items()
-                     if b != a and b not in done and library.tempo_ratio(ra.bpm, rb.bpm))
+        pairs += sum(1 for b in likely if b not in done)
     return {"records": len(changed), "pairs": pairs}
 
 
@@ -481,7 +593,7 @@ def _side(path: str) -> Optional[_Side]:
         except Exception as e:
             log_debug(f"[sets] {path} not readable: {e}")
             _W_SIDES[key] = None
-        if len(_W_SIDES) > 400:
+        if len(_W_SIDES) > 2000:
             _W_SIDES.pop(next(iter(_W_SIDES)))
     side = _W_SIDES[key]
     return side if side is not None and side.ok else None
@@ -489,6 +601,8 @@ def _side(path: str) -> Optional[_Side]:
 
 def _worker_init() -> None:
     """A measuring worker dies with the process that started it."""
+    from utils.audio import mixcheck
+    mixcheck.MEM_RECORDS = 400              # neighbouring rows share most of their partners
     import ctypes
     import signal
     # A forked worker keeps its parent's Python handlers; one that only sets a
@@ -517,8 +631,8 @@ def _measure_row(row: tuple) -> tuple:
 
 def build(crate: list, budget_s: Optional[float] = None,
           progress: Optional[Callable[[str], None]] = None, jobs: int = 1) -> Optional[dict]:
-    """Measure every unmeasured tempo-compatible pair in `crate`, extending the
-    saved graph; drop records no longer in it. Resumable: saved as it goes.
+    """Measure every unmeasured pair worth playing in `crate` (`candidates`),
+    extending the saved graph; drop records no longer in it. Resumable: saved as it goes.
     None if another build is running."""
     from utils.audio import library
     lock = _take_lock()
@@ -547,8 +661,9 @@ def build(crate: list, budget_s: Optional[float] = None,
             except OSError:
                 _forget_record(g, p)
                 continue
-            signature = library.audio_signature(p)
             entry = g["records"].get(p)
+            stat = _stat(p)                 # before the file is read: one written to since is read again
+            signature = identity(entry, p)
             if signature is None:
                 _forget_record(g, p)
                 continue
@@ -558,22 +673,24 @@ def build(crate: list, budget_s: Optional[float] = None,
             else:
                 _forget_record(g, p)
                 g["records"][p] = {"mtime": m, "sig": signature}
+            g["records"][p]["stat"] = stat
             if not g["records"][p].get("seconds"):
                 from utils.audio import records as R
                 g["records"][p]["seconds"] = R.probe_seconds(p)
             if "drive" not in g["records"][p]:
                 from utils.audio import beatgrid
                 g["records"][p]["drive"] = beatgrid.drive(p, live[p].bpm, g["records"][p].get("seconds"))
-        valid = {p for p in live if g["records"].get(p, {}).get("sig")}
+        for p in [p for p in live if _whole_mix(g, p)]:
+            _forget_pairs(g, p)
+        valid = {p for p in live if g["records"].get(p, {}).get("sig") and not _whole_mix(g, p)}
         rows = []
-        for a_path, a_rec in live.items():
-            if a_path not in valid:
-                continue
+        for a_path, likely in candidates({p: r for p, r in live.items() if p in valid}).items():
             checked = set(g["checked"].get(a_path, []))
-            cands = [b.path for b in live.values() if b.path in valid and b.path != a_path
-                     and b.path not in checked and library.tempo_ratio(a_rec.bpm, b.bpm)]
+            cands = [b for b in likely if b not in checked]
             if cands:
                 rows.append((a_path, cands))
+        # Neighbours in kind, tempo and key share their partners: read once, used again.
+        rows.sort(key=lambda row: (family(live[row[0]]), round((live[row[0]].bpm or 0) / 4), live[row[0]].key or ""))
         measured = locked = 0
         jobs = max(1, min(jobs, len(rows)))
         global _W_LIVE, _W_IDENTITIES
@@ -585,6 +702,7 @@ def build(crate: list, budget_s: Optional[float] = None,
             results = pool.imap_unordered(_measure_row, rows)
         else:
             pool, results = None, map(_measure_row, rows)
+        saved = time.time()
         try:
             for n, (a_path, edges, done) in enumerate(results, 1):
                 g["edges"].setdefault(a_path, {}).update(edges)
@@ -593,18 +711,26 @@ def build(crate: list, budget_s: Optional[float] = None,
                 g["checked"][a_path] = sorted(set(g["checked"].get(a_path, [])) | set(done))
                 measured += len(done)
                 locked += len(edges)
-                if n % max(1, jobs) == 0 or n == len(rows):
+                if time.time() - saved > SAVE_EVERY_S or n == len(rows):
                     with _lock:
                         save(g)
+                    saved = time.time()
                 if progress:
                     progress(f"[{n}/{len(rows)}] {live[a_path].name}: {len(edges)} of {len(done)} lock")
                 if budget_s and time.time() - started > budget_s:
                     break
+        except BaseException:               # stopped: what was measured since the last save is kept
+            with _lock:
+                save(g)
+            raise
         finally:
             if pool is not None:
                 pool.terminate()
         profiles = build_profiles(live, g)
-        g["sets"] = make_sets(g, live, profiles=profiles)
+        # The sets standing are left as they are; the walk that follows
+        # (`set_script.walk_sets`) keeps the good ones and fills in the rest.
+        standing = g.get("sets", []) if g.get("sets_method", 1) >= SET_METHOD else []
+        g["sets"] = make_sets(g, live, profiles=profiles, keep=standing)
         g["built"] = time.time()
         with _lock:
             save(g)
@@ -828,6 +954,11 @@ def transition_rank(current, candidate, edge: Optional[dict], *, history=(),
     )
 
 
+def max_sets(live) -> int:
+    """How many sets a library of this many records is walked into."""
+    return max(MIN_SETS, min(MAX_SETS, len(live) // RECORDS_PER_SET))
+
+
 def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
               *, profiles: Optional[dict] = None, key_sync: bool = True,
               step_ok: Optional[Callable[[str, str, int, int], bool]] = None,
@@ -865,6 +996,7 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
                  and not drive_jump(g, a, b) > DRIVE_MAX}
              for a, nb in g.get("edges", {}).items() if eligible(a)}
     fam = {p: family(live[p]) for p in live}
+    most = max_sets(live)
     used: dict = {}
     sets: list = []
     assessment_cache = {}
@@ -968,12 +1100,12 @@ def make_sets(g: dict, live: dict, rng: Optional[random.Random] = None,
             if grp:
                 starts.append(grp.pop(0))
     for path in keep or []:
-        if len(sets) < MAX_SETS and len(path) >= 2 and all(p in live for p in path):
+        if len(sets) < most and len(path) >= 2 and all(p in live for p in path):
             sets.append(list(path))
             for p in path:
                 used[p] = used.get(p, 0) + 1
     for start in starts:
-        if len(sets) >= MAX_SETS:
+        if len(sets) >= most:
             break
         if used.get(start, 0) >= 1:
             continue

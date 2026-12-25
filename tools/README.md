@@ -68,8 +68,8 @@ nobody is talking to her.
 | `fetch_art_flock.py` | `!art` setup: `--build-flam3` builds flam3 into `~/.local/bin`, `--count N` fetches Electric Sheep genomes into `memory/art/flock/`, `--gate` preview-checks them. Run once after cloning. |
 | `fetch_radio_assets.py` | Fetches kiwiclient for `!radio`. Run once. |
 | `audition_tracks.py` | Plays each `!music` track and measures every part; `--calibrate` writes `levels.json`. |
-| `records_graph.py` | Measures which records lock with which and walks hour-long sets through them (`memory/records/graph.json`, extended, never rebuilt). The bot runs it niced when a set starts with unmeasured records. |
-| `record_stems.py` | Separates each record's voice and melody from its drums, once (`memory/records/stems/`, CPU, about 6 h for the library; needs torch and torchaudio). The bot runs it niced when a set starts with records not done; it waits while a set plays. Dry run unless `--apply`. |
+| `records_graph.py` | Measures which records lock with which and walks hour-long sets through them (`memory/records/graph.json`, extended, never rebuilt). Sets heard to be good are kept; `--fresh` walks them all again. The bot runs it niced when a set starts with unmeasured records. |
+| `record_stems.py` | Separates each record's voice and melody from its drums, once (`memory/records/stems/`, CPU, about an eighth of a record's length; needs torch and torchaudio). The bot runs it niced when a set starts with records not done; it waits while a set plays. Dry run unless `--apply`. |
 | `record_genres.py` | Gives the records filed only as "Electronic" or "Music" their genre (title, then MusicBrainz and Deezer), in the catalog and the file's tag. Dry run unless `--apply`; `--set "WORDS=GENRE"` by hand. Rebuild the sets after. |
 | `beat_ticks.py` | Caches Essentia beat positions for each record, for the mixer's grids. |
 | `band_notebook.py` | The local scanner's ledger as a notebook, one entry per frequency; `--write` updates the git-ignored `docs/reports/reference/local_band_notebook.md`, keeping its "My notes". Runs after every watch. |
@@ -78,6 +78,7 @@ nobody is talking to her.
 | `fetch_street_names.py` | Builds the scanner's street list from OpenStreetMap into `memory/radio/streets.json`. |
 | `uvk5.py` | Read-only Quansheng UV-K5 over its programming cable: find the port, firmware, EEPROM backup. Never transmits. |
 | `check_md_anchors.py` | Validates in-page Markdown anchors against GitHub's slug rules. |
+| `relocate_records.py` | After the music files were moved or renamed: finds each record again by its audio and carries the catalog, the graph, the planned blends and every cache to the new path. `--from DIR` brings in measurements made in another records folder. Dry run unless `--apply`; refuses while a set plays or a build runs. |
 | `migrate_record_identity.py` | Carries the records caches over when the audio identity changes; dry run unless `--apply`. |
 | `replay_turns.py` | Replays logged turns through the real prompt on the live model, one arm per prompt variant; `--probes` scores the fact probes; `--model` replays on another model (a candidate adapter against stock). |
 | `voice_check.py` | Runs the fact probes on the prompt as shipped and keeps the scores in `memory/voice_checks.jsonl` (no reply text); the bot runs it weekly (`voice_check.*`); `--show` lists the runs. |

@@ -241,7 +241,9 @@ Puts Kaia in your voice channel performing a live-coded set. Anyone in the serve
 
 `!music records` plays the local music library instead of a live-coded set. The library is a
 `dj_catalog.json` listing each file with its BPM, Camelot key and genre, written by the library
-analysis outside this repo; `music.library_catalog` in `kaia.yaml` points at it. Each next record
+analysis outside this repo; `music.library_catalog` in `kaia.yaml` points at it. Sort the files into any
+folders you like, then run `tools/maintenance/relocate_records.py --apply` so nothing has to be measured
+again. Songs the catalog doesn't hold yet are named in the booth's crate and under `!music records sets`. Each next record
 is chosen to sit with the last in key (the same Camelot code, a neighbour, or the relative key)
 and tempo (within 6%, counting half and double time), stretched to the playing tempo without
 changing pitch, and levelled to the same loudness. Its first downbeat lands on a bar of the record

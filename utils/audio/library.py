@@ -74,6 +74,32 @@ def load(path: str | os.PathLike) -> list[Record]:
     return out
 
 
+_AUDIO = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav", ".aac"}
+
+
+def uncatalogued(catalog: str | os.PathLike) -> list[str]:
+    """The songs in the catalog's folder, and the folders in it, that the
+    catalog does not hold: added since the library was last analysed, so no set
+    and no search finds them. Finished mixes are not songs."""
+    p = Path(os.path.expanduser(str(catalog)))
+    if not str(catalog) or not p.is_file():
+        return []
+    try:
+        held = {row.get("filepath") for row in json.loads(p.read_text(encoding="utf-8")) if isinstance(row, dict)}
+    except (OSError, ValueError, TypeError):
+        return []
+    held |= {mix.path for mix in finished_mixes()}
+    out = []
+    for folder, below, names in os.walk(p.parent):
+        below[:] = [d for d in below if not d.startswith(".")]
+        for name in names:
+            path = os.path.join(folder, name)
+            if (os.path.splitext(name)[1].lower() in _AUDIO and not name.startswith(".") and path not in held
+                    and not os.path.islink(path)):
+                out.append(path)
+    return sorted(out, key=lambda f: os.path.basename(f).lower())
+
+
 def finished_mixes() -> list[Record]:
     """Finished mixes, each one file played whole (`music.records_mixes`), in
     the owner's order. They are numbered ahead of her sets wherever sets are

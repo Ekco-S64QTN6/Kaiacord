@@ -499,3 +499,42 @@ def test_an_alternate_key_rejection_survives_pruning(monkeypatch, tmp_path):
     scripts = set_script.build(g, [], live, 64)
     monkeypatch.setattr(set_script, "plan_pair", lambda *a, **k: pytest.fail("rejudged a rejected pair"))
     assert not set_script.step_judge(g, live, scripts=scripts)("a", "b", 0, -1)
+
+
+def test_the_good_sets_already_there_are_kept_when_the_library_grows(monkeypatch, tmp_path):
+    """A walk began from nothing: one new record and every set somebody had
+    listened to was gone."""
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c", "d", "e"))
+    monkeypatch.setattr(setlist, "save", lambda graph: None)
+    monkeypatch.setattr(set_script, "plan_pair", lambda a, b, mix_beats, *k, render=True: dict(
+        _stored(mix_beats=mix_beats), points=1.0 if b.rec.path == "b" else 3.0, notes=[]))
+    scripts = set_script.build(g, [["a", "c"], ["a", "b"]], live, 64)
+    g.update(sets=[["a", "c"], ["a", "b"], ["d", "gone"]], sets_method=setlist.SET_METHOD)
+    assert set_script.standing(g, scripts, live, True, 64) == [["a", "c"]]      # one is weak, one lost a record
+    kept = []
+
+    def make_sets(graph, recs, *, profiles=None, key_sync=True, step_ok=None, keep=None):
+        kept.append(list(keep or []))
+        return list(keep or []) + [["d", "e"]]
+    monkeypatch.setattr(setlist, "make_sets", make_sets)
+    set_script.walk_sets(g, live, lengths=(64,), mix_beats=64)
+    set_script.walk_sets(g, live, lengths=(64,), mix_beats=64, fresh=True)
+    assert kept == [[["a", "c"]], []]
+    g["sets_method"] = setlist.SET_METHOD - 1
+    assert set_script.standing(g, scripts, live, True, 64) == []                # another taste made them
+
+
+def test_a_full_list_of_sets_leaves_room_for_the_new_records(monkeypatch, tmp_path):
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c", "d", "e"))
+    points = {"b": 3.0, "c": 5.0, "d": 4.0, "e": 6.0}
+    monkeypatch.setattr(set_script, "plan_pair", lambda a, b, mix_beats, *k, render=True: dict(
+        _stored(mix_beats=mix_beats), points=points[b.rec.path], notes=[]))
+    sets = [["a", b] for b in "bcde"]
+    scripts = set_script.build(g, sets, live, 64)
+    g.update(sets=sets, sets_method=setlist.SET_METHOD)
+    monkeypatch.setattr(setlist, "max_sets", lambda live: 4)
+    assert set_script.standing(g, scripts, live, True, 64) == [["a", "e"], ["a", "c"], ["a", "d"]]
+    monkeypatch.setattr(setlist, "max_sets", lambda live: 5)
+    assert set_script.standing(g, scripts, live, True, 64) == sets

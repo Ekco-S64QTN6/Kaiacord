@@ -20,6 +20,7 @@ browser, and closed when the set ends.
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import json
 import math
@@ -440,10 +441,36 @@ def _name_of(session, path: str) -> str:
     return rec.name if rec else os.path.basename(path)
 
 
+_new_songs: tuple = (0.0, [])
+NEW_SONGS_S = 60.0
+
+
+def new_songs() -> list:
+    """The names of the songs in the music folder the catalog does not hold,
+    looked for once a minute at most. One too long to be a record is a mix."""
+    global _new_songs
+    from utils.audio import library, stems
+    if time.time() - _new_songs[0] > NEW_SONGS_S:
+        found = library.uncatalogued(_cfg("library_catalog", "") or "")
+        if len(found) <= 60:                    # each one's length is read from its file
+            found = [p for p in found if (_length(p) or 0) * 60 <= stems.MAX_RECORD_S]
+        _new_songs = (time.time(), [Path(p).stem for p in found])
+    return _new_songs[1]
+
+
+def _length(path: str) -> Optional[int]:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return _minutes(path, (st.st_size, st.st_mtime_ns))
+
+
 def crate(session) -> dict:
-    """The library by genre, for the booth's crate browser."""
+    """The library by genre, for the booth's crate browser, and what is in the
+    music folder but not in the library yet."""
     if session is None:
-        return {"live": False, "genres": {}}
+        return {"live": False, "genres": {}, "new": []}
     played = set(session.played)
     asked = set(session.requests)
     genres: dict[str, list] = {}
@@ -451,17 +478,37 @@ def crate(session) -> dict:
         genres.setdefault(r.genre or "Unsorted", []).append({
             "id": track_id(r.path), "title": r.title, "artist": r.artist, "bpm": r.bpm, "key": r.key,
             "played": r.path in played, "requested": r.path in asked})
-    return {"live": True, "count": len(session.crate), "genres": genres}
+    return {"live": True, "count": len(session.crate), "genres": genres, "new": new_songs()}
+
+
+@functools.lru_cache(maxsize=512)
+def _minutes(path: str, stat: tuple) -> Optional[int]:
+    """How long a file plays, read once for each version of it."""
+    from utils.audio import records
+    seconds = records.probe_seconds(path)
+    return round(seconds / 60) if seconds else None
+
+
+def finished(session) -> list:
+    """The finished mixes, for the top of the SETS tab, numbered as
+    `!music records <n>` plays them. One whose file is gone says so."""
+    from utils.audio import library
+    on_air = session.now.path if session.now else None
+    out = []
+    for i, mix in enumerate(library.finished_mixes()):
+        out.append({"i": i, "n": i + 1, "title": mix.title, "minutes": _length(mix.path), "playing": mix.path == on_air})
+    return out
 
 
 def sets(session) -> dict:
-    """Kaia's pre-measured sets, for the booth's SETS tab: every transition in
-    each was measured to lock (`setlist`). `n` is the number
-    `!music records <n>` plays it by, after the finished mixes."""
+    """The booth's SETS tab: the finished mixes, then Kaia's pre-measured sets,
+    every transition in each measured to lock (`setlist`). `n` is the number
+    `!music records <n>` plays it by."""
     if session is None:
-        return {"live": False, "sets": []}
-    from utils.audio import library, setlist
-    before = len(library.finished_mixes())
+        return {"live": False, "sets": [], "mixes": []}
+    from utils.audio import setlist
+    mixes = finished(session)
+    before = len(mixes)
     by_path = {r.path: r for r in session.crate}
     live = setlist.live_sets(getattr(session, "graph", {}) or {}, session.crate)
     played = set(session.played)
@@ -477,7 +524,7 @@ def sets(session) -> dict:
                     "tracks": [{"id": track_id(r.path), "title": r.title, "artist": r.artist, "bpm": r.bpm,
                                 "key": r.key, "played": r.path in played, "on_air": r.path == on_air}
                                for r in recs]})
-    return {"live": True, "sets": out, "next": setlist.peek_rotation(len(live)),
+    return {"live": True, "sets": out, "mixes": mixes, "next": setlist.peek_rotation(len(live)),
             "building": setlist.building()}
 
 
@@ -919,6 +966,14 @@ class _Handler(BaseHTTPRequestHandler):
                 if chosen is None:
                     return self._send(400, b"", "text/plain")
                 return self._send(200, json.dumps({"next": chosen[0], "on_air": chosen[1]}).encode(), "application/json")
+            elif self.path == "/mix":
+                try:
+                    name = s.play_mix(int(body.get("i")))
+                except (TypeError, ValueError):
+                    name = None
+                if name is None:
+                    return self._send(400, b"", "text/plain")
+                return self._send(200, json.dumps({"name": name}).encode(), "application/json")
             elif self.path in ("/load", "/queue"):
                 rec = next((r for r in s.crate if track_id(r.path) == body.get("id")), None)
                 if rec:

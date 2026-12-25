@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import math
+import os
 import queue
 import random
 import re
@@ -36,7 +37,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Iterable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
 import numpy as np
 from pathlib import Path
@@ -50,6 +51,9 @@ except Exception:                      # pragma: no cover
 from utils.audio import library
 from utils.infrastructure.logging.kaia_logger import log_action, log_debug, log_error, log_info, log_warning
 from utils.infrastructure.system.gc_quiet import settle
+
+if TYPE_CHECKING:
+    from utils.audio import beatgrid
 
 RATE = 48000
 FRAME_MS = 20
@@ -4229,7 +4233,7 @@ class RecordsSession:
             # callback; the measuring subprocess is already separate.
             try:
                 from utils.audio import stems
-                stems.separate_in_background(crate)
+                stems.separate_in_background(crate, self.graph)
             except Exception as e:
                 log_warning(f"[records] stems not checked: {e}")
             try:
@@ -4771,6 +4775,27 @@ class RecordsSession:
         except Exception:
             pass
         return self._by_path[first].name, False
+
+    def play_mix(self, index: int) -> Optional[str]:
+        """Put finished mix `index` (of `library.finished_mixes`) on in this
+        set's place, as `!music records <n>` does. Called from the booth's own
+        thread; the start runs on the bot's loop. Its name, or None."""
+        mixes = library.finished_mixes()
+        if not 0 <= index < len(mixes) or not os.path.isfile(mixes[index].path) or self._task is None or self._closing:
+            return None
+        mix = mixes[index]
+        if self.now is not None and self.now.path == mix.path:
+            return mix.name
+
+        async def start():
+            try:
+                await start_records(self.vc.channel, [mix], mix, requested_by=self.requested_by,
+                                    text_channel=self.text_channel, alone_grace_s=self._alone_grace, premixed=True)
+            except Exception as e:
+                log_error(f"[records] {mix.name} chosen at the booth did not start: {type(e).__name__}: {e}")
+        log_action(f"[records] {mix.name} chosen at the booth")
+        self._mix_start = asyncio.run_coroutine_threadsafe(start(), self._task.get_loop())
+        return mix.name
 
     def _partner(self, deck: Deck) -> Optional[Next]:
         """Pick a measured partner, optionally steering it with one listener intent."""

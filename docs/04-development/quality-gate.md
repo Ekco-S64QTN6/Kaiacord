@@ -40,8 +40,8 @@ the gate runs over the whole tree and not only the files a change touches.
 
 Baseline: two findings, both `F821`. `utils/admin/logscan.py` read a local that was only bound
 later in the same loop (now pre-initialised). `utils/audio/records.py` names `beatgrid.Grid` in a
-quoted dataclass annotation that is never evaluated; that file is excused from `F821` in
-`ruff.toml`.
+quoted dataclass annotation that is never evaluated: it imports the name under `TYPE_CHECKING`. No
+file is excused from a rule: an excuse for one name let every undefined name in that file through.
 
 The classic style set (`E4,E7,E9,F`) stood at 1,298 findings and is reported, not gated:
 

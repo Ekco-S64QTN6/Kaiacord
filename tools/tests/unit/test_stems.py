@@ -348,3 +348,16 @@ def test_a_map_is_kept_by_the_audio_and_the_stems_count_only_once_it_is_there(mo
 
 def test_nothing_is_separated_by_a_test_run():
     assert stems.separate_in_background([REC]) is False
+
+
+def test_a_mix_or_a_broken_file_is_not_queued_again_at_every_set(monkeypatch, tmp_path):
+    from utils.audio import setlist
+    monkeypatch.setattr(stems, "STEM_DIR", tmp_path)
+    monkeypatch.setattr(library, "audio_signature", lambda p, refresh=False: f"v2:{p[3:]}")
+    crate = [SimpleNamespace(path=f"/m/{n}") for n in ("done", "todo", "mix", "clip", "new")]
+    graph = {"records": {"/m/mix": {"seconds": 3600.0}, "/m/clip": {"seconds": 6.0}, "/m/todo": {"seconds": 300.0}}}
+    flac, npz = stems.files("/m/done")
+    flac.write_bytes(b"x")
+    stems.save_map(npz, _map(20.0, sung=[(2, 5)]))
+    assert [r.path for r in stems.unseparated(crate, graph)] == ["/m/todo", "/m/new"]
+    assert setlist.identity({}, "/m/done") == "v2:done"

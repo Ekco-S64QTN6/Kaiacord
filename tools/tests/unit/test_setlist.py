@@ -4,6 +4,7 @@
 preferred the long ones: on 31 Oct a third of the hour sets' transitions were
 16-beat blends, which Ekco heard as "mixes into the next song super quick".
 """
+import json
 import random
 from types import SimpleNamespace
 
@@ -688,3 +689,142 @@ def test_missing_middle_record_invalidates_saved_set_and_drops_short_prefix():
     g["sets"] = [list(live)[-10:]]
     assert not setlist.needs_build(g, crate)
     assert setlist.live_sets(g, crate) == g["sets"]
+
+
+# ── a library of thousands ───────────────────────────────────────────
+
+def _library(n, genre="Trance", start=0, **kw):
+    keys = [f"{i % 12 + 1}{'AB'[i % 2]}" for i in range(n)]
+    return {f"/m/{genre}{i}.mp3": Record(f"/m/{genre}{i}.mp3", f"{genre} artist {i}", f"t{i}",
+                                         kw.get("bpm", 132.0 + i % 12), keys[i], genre)
+            for i in range(start, start + n)}
+
+
+def test_a_record_is_measured_with_its_likeliest_partners_only():
+    live = _library(300)
+    likely = setlist.candidates(live)
+    assert set(likely) == set(live) and all(len(c) == setlist.CANDIDATES for c in likely.values())
+    a = "/m/Trance0.mp3"
+    assert a not in likely[a]
+    for b in likely[a]:
+        assert library.tempo_ratio(live[a].bpm, live[b].bpm) is not None
+    # The keys that sit together, as they are or a semitone moved, before the ones that clash.
+    fits = [library.key_step(live[a].key, library.shift_key(live[b].key, library.key_sync(live[a].key, live[b].key))) in (0, 1)
+            for b in likely[a]]
+    assert fits[0] and fits == sorted(fits, reverse=True)
+
+
+def test_a_partner_costs_what_the_walk_says_it_costs():
+    """The ranking is `flow_cost` worked out for the whole library at once."""
+    live = _library(40)
+    a = live["/m/Trance0.mp3"]
+    order = setlist.candidates(live)[a.path]
+    costs = [setlist.flow_cost(a, 0, live[b], None)[0] for b in order]
+    assert costs == pytest.approx(sorted(costs), abs=0.02)
+
+
+def test_a_kind_she_never_mixes_in_is_measured_last():
+    live = {**_library(5, "Metal", bpm=138.0), **_library(100, bpm=138.0)}
+    likely = setlist.candidates(live)["/m/Trance0.mp3"]
+    assert len(likely) == setlist.CANDIDATES and not any("Metal" in b for b in likely)
+    few = setlist.candidates({**_library(5, "Metal", bpm=138.0), **_library(10, bpm=138.0)})["/m/Trance0.mp3"]
+    assert ["Metal" in b for b in few] == [False] * 9 + [True] * 5       # a small library is measured whole
+
+
+def test_the_graph_is_written_small_and_reads_back_the_same(monkeypatch, tmp_path):
+    monkeypatch.setattr(setlist, "graph_path", lambda: tmp_path / "graph.json")
+    edge = {"ms": -3.5, "agree": 14, "bars": 16, "ratio": 0.99, "beats": 64, "back": 1, "cue": None}
+    g = {"version": setlist.VERSION, "records": {"/m/a": {"sig": "s"}, "/m/b": {"sig": "t"}},
+         "edges": {"/m/a": {"/m/b": dict(edge), "/m/c": {"beats": 32}}}, "checked": {"/m/b": ["/m/a", "/m/c"]},
+         "sets": [["/m/a", "/m/b"]], "built": 1}
+    setlist.save(g)
+    assert setlist.load() == g
+    assert (tmp_path / "graph.json").read_text().count("/m/c") == 1
+    (tmp_path / "graph.json").write_text(json.dumps(g))                 # as it was written before
+    assert setlist.load() == g
+
+
+def test_a_file_nobody_touched_is_not_read_again(monkeypatch, tmp_path):
+    """Checking the library for changes read every byte of it at each set's start."""
+    f = tmp_path / "a.mp3"
+    f.write_bytes(b"one")
+    read = []
+    monkeypatch.setattr(library, "audio_signature", lambda p, refresh=False: read.append(p) or "v2:new")
+    entry = {"sig": "v2:held", "stat": setlist._stat(str(f))}
+    assert setlist.identity(entry, str(f)) == "v2:held" and not setlist._changed(entry, str(f)) and not read
+    f.write_bytes(b"two")
+    assert setlist.identity(entry, str(f)) == "v2:new" and setlist._changed(entry, str(f)) and read
+    assert setlist.identity({"sig": "v2:held"}, str(f)) == "v2:new"     # a graph that never looked
+
+
+def _measured_world(monkeypatch, tmp_path, live, seconds=400.0):
+    from utils.audio import beatgrid
+    from utils.audio import records as R
+    monkeypatch.setattr(setlist, "graph_path", lambda: tmp_path / "graph.json")
+    monkeypatch.setattr(setlist, "_lock_path", lambda: tmp_path / "graph.lock")
+    monkeypatch.setattr(library, "audio_signature", lambda p, refresh=False: f"v2:{p}")
+    monkeypatch.setattr(R, "probe_seconds", lambda p: seconds(p) if callable(seconds) else seconds)
+    monkeypatch.setattr(beatgrid, "drive", lambda *a: 0.6)
+    monkeypatch.setattr(setlist, "build_profiles", lambda live, g: {})
+    monkeypatch.setattr(setlist, "_stat", lambda p: [1])
+    monkeypatch.setattr(setlist.os.path, "getmtime", lambda p: 1.0)
+    asked = []
+
+    def row(r):
+        asked.append(r)
+        return r[0], {b: {"ms": 0.0, "agree": 16, "bars": 16, "ratio": 1.0, "beats": 64, "back": 0, "cue": None}
+                      for b in r[1]}, list(r[1])
+    monkeypatch.setattr(setlist, "_measure_row", row)
+    return asked
+
+
+def test_a_build_measures_what_pending_says_and_then_nothing(monkeypatch, tmp_path):
+    live = _library(120)
+    crate = list(live.values())
+    asked = _measured_world(monkeypatch, tmp_path, live)
+    monkeypatch.setattr(setlist, "make_sets", lambda *a, **k: [])
+    monkeypatch.setattr(setlist.os.path, "exists", lambda p: True)
+    todo = setlist.pending(setlist.load(), crate)
+    g = setlist.build(crate)
+    assert todo == {"records": 120, "pairs": sum(len(c) for _, c in asked)} and todo["pairs"] == 120 * setlist.CANDIDATES
+    assert setlist.pending(g, crate) == {"records": 0, "pairs": 0}
+    asked.clear()
+    setlist.build(crate)
+    assert asked == []
+
+
+def test_a_finished_mix_among_the_records_is_never_a_partner(monkeypatch, tmp_path):
+    live = _library(12, bpm=138.0)
+    mix = "/m/Trance3.mp3"
+    asked = _measured_world(monkeypatch, tmp_path, live, lambda p: 3600.0 if p == mix else 400.0)
+    monkeypatch.setattr(setlist, "make_sets", lambda *a, **k: [])
+    setlist.save({**setlist.load(), "method": setlist.METHOD, "checked": {"/m/Trance0.mp3": [mix]},
+                  "records": {p: {"sig": f"v2:{p}", "drive": 0.5} for p in live},
+                  "edges": {"/m/Trance0.mp3": {mix: {"beats": 64}}, mix: {"/m/Trance0.mp3": {"beats": 64}}}})
+    g = setlist.build(list(live.values()))
+    assert mix not in g["edges"] and not any(mix in nb for nb in g["edges"].values())
+    assert asked and all(mix != a and mix not in c for a, c in asked)
+    monkeypatch.setattr(setlist.os.path, "exists", lambda p: True)
+    assert setlist.pending(g, list(live.values()))["pairs"] == 0
+
+
+def test_a_build_that_is_stopped_keeps_what_it_measured(monkeypatch, tmp_path):
+    live = _library(6, bpm=138.0)
+    _measured_world(monkeypatch, tmp_path, live)
+    done = setlist._measure_row
+
+    def stopped(row, seen=[]):
+        seen.append(row)
+        if len(seen) == 3:
+            raise SystemExit(143)
+        return done(row)
+    monkeypatch.setattr(setlist, "_measure_row", stopped)
+    with pytest.raises(SystemExit):
+        setlist.build(list(live.values()))
+    assert len(setlist.load()["checked"]) == 2
+
+
+def test_a_bigger_library_is_walked_into_more_sets():
+    assert setlist.max_sets(range(100)) == setlist.max_sets(range(500)) == setlist.MIN_SETS
+    assert setlist.MIN_SETS < setlist.max_sets(range(1000)) < setlist.MAX_SETS
+    assert setlist.max_sets(range(9000)) == setlist.MAX_SETS

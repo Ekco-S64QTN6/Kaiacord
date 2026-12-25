@@ -349,7 +349,7 @@ def _records_status(session) -> discord.Embed:
 
 async def _list_sets(msg) -> None:
     """`!music records sets`: the finished mixes, then her saved sets, numbered as `!music records <n>` plays them."""
-    from utils.audio import library, records, set_script, setlist
+    from utils.audio import dj_dashboard, library, records, set_script, setlist
     mixes = library.finished_mixes()
     graph = await asyncio.to_thread(setlist.load)
     crate = await asyncio.to_thread(library.load, config.get("music.library_catalog", "") or "")
@@ -373,9 +373,26 @@ async def _list_sets(msg) -> None:
         opener = live[st[0]].name if st[0] in live else st[0]
         lines.append(f"**{n}.** {d['family']} · {len(st)} records · ~{d['minutes']} min{bpm}{partial}"
                      f"{'  ← next' if n - 1 - len(mixes) == nxt else ''}\n   starts with {clean(opener, 70)}")
-    await msg.channel.send(embed=box(
-        "🎧  Her sets", "\n".join(lines), COLOR_MUSIC,
-        footer="!music records <n> plays one · !music records plays the next"))
+    new = await asyncio.to_thread(dj_dashboard.new_songs)
+    if new:
+        lines.append(f"\n{len(new)} song{'s' if len(new) != 1 else ''} in the music folder {'are' if len(new) != 1 else 'is'} "
+                     f"not in the crate yet: {clean(', '.join(new[:3]), 200)}{'…' if len(new) > 3 else ''}")
+    pages = _pages(lines)
+    for i, page in enumerate(pages, 1):
+        await msg.channel.send(embed=box(
+            "🎧  Her sets" + (f" ({i}/{len(pages)})" if len(pages) > 1 else ""), page, COLOR_MUSIC,
+            footer="!music records <n> plays one · !music records plays the next" if i == len(pages) else ""))
+
+
+def _pages(lines: list, limit: int = 3800) -> list:
+    """The lines joined into as few texts as fit an embed, none cut in half."""
+    pages: list = []
+    for line in lines:
+        if pages and len(pages[-1]) + len(line) + 1 <= limit:
+            pages[-1] += "\n" + line
+        else:
+            pages.append(line)
+    return pages
 
 
 def _set_number(query: str) -> "int | None":

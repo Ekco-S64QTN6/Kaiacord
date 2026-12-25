@@ -224,7 +224,8 @@ mandatory ([the roadmap](../ROADMAP.md#records-music-records)).
 `music.records_mixes` lists finished mixes: audio files played whole. They come first in
 `!music records sets`, in the order listed, and her own sets are numbered after them, so with
 one mix listed `!music records 1` is the mix and her first set is number 2. The booth's SETS tab
-and the written listing (`records_graph.py --md`) use the same numbers. A mix also answers to
+and the written listing (`records_graph.py --md`) use the same numbers. The SETS tab lists them first,
+and ▶ PLAY there puts one on in the set's place (`RecordsSession.play_mix`), as the command does. A mix also answers to
 words from its file name where no record in the crate does. A listed file that is missing keeps
 its number and says so when asked for: a number never comes to mean another set. The command never
 turns a message into a file path; the audio stays on this machine.
@@ -281,7 +282,9 @@ it; the bot starts one when a set has blends not yet planned).
   there is `good` (`MIN_POINTS`, and no melodies clashing): the stored, heard plan where
   there is one, else one judged without rendering. Once every set's blends are heard, a
   set holding a step that is not good is walked again around it and the others are kept,
-  up to `ROUNDS` times; from the second walk on, a step not yet heard is heard before it is
+  up to `ROUNDS` times. A later build keeps the sets whose every blend was heard good
+  (`standing`, best first, three quarters of the list at most, so new records get sets too);
+  `records_graph.py --fresh` walks them all again. From the second walk on, a step not yet heard is heard before it is
   taken (`StepJudge(hear=True)`) and its plan stored for the build. A pair heard to be no
   good stays in `set_scripts.json` and is refused at any key shift, so no walk takes it
   again. An artist comes back only after `ARTIST_GAP` others, and at most
@@ -532,7 +535,10 @@ capabilities honest: a planner can only select a skill the mixer can actually ex
 
 **`!music records` mixes the local library** (`utils/audio/library.py`, `records.py`,
 `beatgrid.py`). The crate is a `dj_catalog.json` of BPM, Camelot key and genre written *outside* the
-repo. The next record is plain Python (key step, tempo within 6% counting half/double time, genre,
+repo; it names each file by its full path, so the music may sit in any folders. Songs in the catalog's
+folder that it does not hold are named at the bottom of the booth's crate and under `!music records sets`
+(`library.uncatalogued`). **Moved files keep what was measured of them:** `relocate_records.py` finds each
+record again by its audio and carries the catalog, graph, plans, beats, envelopes, maps and stems. The next record is plain Python (key step, tempo within 6% counting half/double time, genre,
 nothing recent, a steady opening preferred), levelled to a common LUFS (`gain_db`), and
 mixed in NumPy inside the audio source — so §7's "no model, no VRAM" holds. Rules, each learned from
 a mix that sounded wrong:
@@ -718,8 +724,12 @@ a mix that sounded wrong:
   live phrase-wait policy, vocal detector or proof of taste; [the roadmap](../ROADMAP.md#records-music-records)
   still requires real-crate listening and independent assessment. `SET_METHOD` versions these preference
   changes separately from `METHOD`, so set paths rebuild without re-measuring audio edges.
-- **She picks partners that lock** (`setlist`). `memory/records/graph.json` holds every tempo-compatible
-  pair measured with `find_blend` at the outgoing's end; it is extended, never rebuilt — a new or changed
+- **She picks partners that lock** (`setlist`). `memory/records/graph.json` holds each record's likeliest
+  `CANDIDATES` partners (`candidates`: tempo, key after key sync, kind of music, by the walk's own costs)
+  measured with `find_blend` at the outgoing's end. Every pair of a library of thousands would be millions
+  of measurements, nearly all of pairs she would never pick. Finished mixes among the records
+  (`MAX_SET_RECORD_S`) are never measured or picked, only loaded by hand. The file names each path once
+  (`_packed`), and a file whose size and time have not moved is not read again (`identity`). The graph is extended, never rebuilt — a new or changed
   record costs its own pairs (a file only retagged keeps them: `library.audio_signature` hashes the
   audio, not the ID3 block). The measuring runs in a niced separate process
   (`tools/maintenance/records_graph.py`, cross-process lock), never in the bot: it is numpy-heavy and in
@@ -735,7 +745,8 @@ a mix that sounded wrong:
   2 Dec the preference sorted first and 59 of 201 steps stayed in a family; at 0.5, 183 of 207), read from the
   set's first record, which no record of the set may clash with (from the last, Mobb Deep walked to Metallica); whole mixes over
   `MAX_SET_RECORD_S` left out; a record in at most `MAX_USES` sets; starts spread over families and
-  tempo bands. Rotated per session (`set_rotation.json`) — the booth's SETS tab lists them, marks the one
+  tempo bands. A bigger library gets more of them (`max_sets`: one for `RECORDS_PER_SET` records, between
+  `MIN_SETS` and `MAX_SETS`). Rotated per session (`set_rotation.json`) — the booth's SETS tab lists them, marks the one
   playing and the one the rotation starts next, and ▶ PLAY follows a set from there (`play_set`: its
   first unplayed record is the next pick; a plan not yet begun is called off and the pick in flight
   dropped by generation). `records_graph.py --md FILE` writes the listing.
@@ -907,7 +918,7 @@ Kaia on the knobs): 30 → 60 fps, web process 99% → 45%, input lag median 21 
   one request in flight. The debounces before it sent nothing until the hand paused, and jog bends queued one
   behind another.
 - **MATCHES holds its tempo under a hand** (`matchDeck`): a bend moves the tempo every frame, and each move rebuilt
-  the whole crate.
+  the whole crate. It draws the best `MATCH_ROWS` of each group; the search box finds the rest.
 - **Replies set `TCP_NODELAY`** (`disable_nagle_algorithm`): head and body are two writes, and the second waited
   43 ms for an acknowledgement on every kept-alive request.
 - **Every control is visible at the size the window opens at** (1600×1000): the lanes and the bottom row give way

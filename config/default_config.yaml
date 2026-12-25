@@ -756,12 +756,12 @@ music:
   # `!music records`: the local record library, a dj_catalog.json listing each
   # file with its BPM, Camelot key and genre (written by the library analysis,
   # outside this repo). Empty switches records off. Example:
-  #   library_catalog: "~/Music/music/dj_catalog.json"
+  #   library_catalog: "~/Music/dj_catalog.json"
   library_catalog: ""
   # Finished mixes: audio files played whole, on one deck, as they were
   # mastered. They come first in `!music records sets`, so the first is
   # `!music records 1` and her own sets are numbered after them. Example:
-  #   records_mixes: ["~/Music/music/An Hour of Trance.mp3"]
+  #   records_mixes: ["~/Music/Mixes/An Hour of Trance.mp3"]
   records_mixes: []
   # The longest blend she plans, in beats: the incoming record rides in over the
   # first half, the bass swaps halfway, and the outgoing is gone within 32 beats

@@ -82,19 +82,27 @@ def find_lines(mix: np.ndarray, voice: np.ndarray) -> list:
     return [(a / RATE, b / RATE) for a, b in joined if b - a >= LINE_S * RATE]
 
 
-def _base(path: str) -> Optional[Path]:
-    from utils.audio import library
+def _files(identity: str) -> tuple[Path, Path]:
     from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
-    identity = library.audio_signature(path)
-    if identity is None:
-        return None
-    return Path(telemetry_path(str(STEM_DIR / identity.split(":")[-1])))
+    base = Path(telemetry_path(str(STEM_DIR / identity.split(":")[-1])))
+    return base.with_name(base.name + ".flac"), base.with_name(base.name + ".npz")
 
 
 def files(path: str) -> Optional[tuple[Path, Path]]:
     """Where this record's stems and map are, or are to be put."""
-    base = _base(path)
-    return None if base is None else (base.with_name(base.name + ".flac"), base.with_name(base.name + ".npz"))
+    from utils.audio import library
+    identity = library.audio_signature(path)
+    return None if identity is None else _files(identity)
+
+
+def _held(identity: str) -> bool:
+    """Whether this audio has been separated, without reading its whole map."""
+    flac, npz = _files(identity)
+    try:
+        with np.load(npz) as z:
+            return int(z["version"]) == VERSION and flac.is_file()
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 _MEM: dict = {}
@@ -136,7 +144,29 @@ def audio(path: str) -> Optional[str]:
     return str(found[0])
 
 
-def separate_in_background(crate: list) -> bool:
+#: Longer than this is a mix, not a record, and shorter a clip or a broken
+#: download: neither is separated.
+MAX_RECORD_S = 20 * 60.0
+MIN_RECORD_S = 30.0
+
+
+def unseparated(crate: list, graph: Optional[dict] = None) -> list:
+    """The records still to separate. `graph` (`setlist.load`) says how long each
+    is and, where its file has not been touched, which audio it holds."""
+    from utils.audio import setlist
+    known = (graph or {}).get("records", {})
+    out = []
+    for r in crate:
+        entry = known.get(r.path) or {}
+        if entry.get("seconds") and not MIN_RECORD_S <= entry["seconds"] <= MAX_RECORD_S:
+            continue
+        identity = setlist.identity(entry, r.path)
+        if identity is not None and not _held(identity):
+            out.append(r)
+    return out
+
+
+def separate_in_background(crate: list, graph: Optional[dict] = None) -> bool:
     """Separate the records that are not, in a niced process of its own that
     waits while a set plays and ends with the bot. True when one was started."""
     import json
@@ -146,7 +176,7 @@ def separate_in_background(crate: list) -> bool:
     from dataclasses import asdict
     from utils.infrastructure.logging.kaia_logger import log_action, log_info, log_warning
     from utils.infrastructure.monitoring.telemetry_paths import is_test_run
-    missing = [r for r in crate if audio(r.path) is None]
+    missing = unseparated(crate, graph)
     if not missing or is_test_run():
         return False
     if importlib.util.find_spec("torchaudio") is None:

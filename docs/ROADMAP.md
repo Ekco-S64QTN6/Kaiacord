@@ -17,8 +17,7 @@ finished thing works is in the [docs](README.md).
 - **On a few days of talk:** how fine-tune run 10 does with real people (*Her voice*).
 - **On the post:** the four Raspberry Pis. Her own computer is written and switched off; it has never run
   on a real Pi (*Her own computer*).
-- **On the owner's tidying of the music folder** (from 23 December): the two crate ideas under *Records*.
-- **On the owner's ears:** the record sets rebuilt on 16 and 23 December. Measurements say the blends
+- **On the owner's ears:** the record sets, rebuilt from 25 December with the new music. Measurements say the blends
   lock, not that they are good (*Records*).
 
 ## Her voice
@@ -73,13 +72,11 @@ The full bar is in [records-and-booth.md](03-architecture/records-and-booth.md).
 
 | Item | What | Call |
 |:--|:--|:--|
-| **Listen to the rebuilt sets** | Nobody has judged the sets since the mixing was reworked on 15–16 December ("still pretty subpar" was the verdict before it), and they were built again on the 23rd. Listen for: where she leaves a record (outro or last breakdown), one voice at a time, blends moved far to line up, a 256-beat set, a skip. | Owner's ears; nothing may be called better before this |
+| **Listen to the rebuilt sets** | Nobody has judged the sets since the mixing was reworked on 15–16 December ("still pretty subpar" was the verdict before it), and they are built again from 25 December for a crate four times the size. Listen for: where she leaves a record (outro or last breakdown), one voice at a time, blends moved far to line up, a 256-beat set, a skip. | Owner's ears; nothing may be called better before this |
 | **Judgment and storytelling** | Choose by what the records are doing (voices, hooks, density, tension, release) and by the shape of the hour. Be able to wait, turn down a blend that locks, cut, or pick a surprising partner. | Yes: the main work |
 | **Skills she can combine** | Pitch rides, cue and beat juggling, real scratches, drop and breakdown swaps, vocal overlays, filters, stutters, backspins, brakes. Each needs a musical reason, limits and a safe way out. No cosmetic controls. | Yes |
 | **The rest of the booth** | More effects, each with its own limits and recovery; one shared list of what the engine can do, for her skills to check against; a test on real headphones. | Yes |
-| **Keep a good set as a mix** | A finished mix can be listed under `music.records_mixes` and played by number. The mixer can already render without Discord, so a saved set could be written to one audio file and listed the same way. | Yes, on hold: the owner is adding music and tidying the folder first |
-| **Music she hasn't got in the crate** | The crate is a catalogue made outside this project, so a file added to the music folder stays unknown until somebody runs it again. List the files on disk that it doesn't hold, in the booth and in `!music records sets`. | Yes, on hold: the same |
-| **After the tidying** | Files that were moved, renamed or removed leave the catalogue, the measurements and the planned sets pointing at old names. Rebuild the catalogue, measure what is new, then plan again. | Yes, when the owner says the folder is done |
+| **Keep a good set as a mix** | A finished mix can be listed under `music.records_mixes` and played by number. The mixer can already render without Discord, so a saved set could be written to one audio file and listed the same way. | Yes, ready to build: the music folder is sorted |
 | **Records with no fixed tempo** | About 40% of the crate (live drums, old vinyl). A neural beat tracker, run once per record on the processor, is the candidate; it needs torch and a package from GitHub. | Owner's call |
 
 ## Start-up, commands and the machine

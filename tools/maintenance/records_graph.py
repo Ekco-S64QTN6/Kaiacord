@@ -106,7 +106,8 @@ def _key_sync() -> bool:
 
 def _walk(g: dict, crate: list, args) -> None:
     """Walk the sets through good blends only, plan and hear every one, and
-    walk again around any heard to be no good (`set_script.walk_sets`)."""
+    walk again around any heard to be no good (`set_script.walk_sets`). The good
+    sets already there stay, unless --fresh."""
     from utils.audio import set_script, setlist
     live = {r.path: r for r in crate if r.bpm}
     lengths = (args.mix_beats,) if args.mix_beats else set_script.LENGTHS
@@ -117,7 +118,8 @@ def _walk(g: dict, crate: list, args) -> None:
     key_sync = _key_sync()
     sets, scripts = set_script.walk_sets(
         g, live, profiles=setlist.build_profiles(live, g), key_sync=key_sync, lengths=lengths,
-        mix_beats=args.mix_beats or _mix_beats(), render=not args.no_render, jobs=args.jobs, progress=progress)
+        mix_beats=args.mix_beats or _mix_beats(), render=not args.no_render, jobs=args.jobs, progress=progress,
+        fresh=args.fresh)
     for length in lengths:
         s = set_script.summary(scripts, sets, length, live=live, key_sync=key_sync)
         print(f"{length} beats: {s['stored']} of {s['pairs']} blends planned ahead (median {s['points']} points)")
@@ -146,6 +148,8 @@ def main() -> int:
     ap.add_argument("--sets-only", action="store_true", help="rebuild the sets from the graph as it is")
     ap.add_argument("--scripts-only", action="store_true",
                     help="only plan the sets' blends ahead of time, from the graph and sets as they are")
+    ap.add_argument("--fresh", action="store_true",
+                    help="walk every set again (default: the sets whose blends were all heard to be good stay)")
     ap.add_argument("--no-render", action="store_true",
                     help="judge each blend's places without rendering the best through the mixer")
     ap.add_argument("--mix-beats", type=int, default=None,

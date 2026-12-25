@@ -16,7 +16,7 @@ from typing import Optional
 
 IDENTITY_VERSION = 2
 _CHUNK = 1024 * 1024
-_CACHE_LIMIT = 1024
+_CACHE_LIMIT = 4096
 # ctime/inode catches ordinary same-mtime/same-size replacement immediately.
 # Periodic full revalidation also catches unusual filesystems or tooling that
 # can preserve the complete stat tuple while changing the payload.
