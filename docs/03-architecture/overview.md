@@ -190,7 +190,6 @@ narrates.
 captured into the voice channel. She picks the genre from her mood and the hour and takes requests, and
 no model is involved. [Strudel sets](strudel-sets.md) has the engine, the levels and the rules.
 
-
 `!music records` is a two-deck mixer and a playable booth for a local library, built on
 deterministic selection and measured transitions: a pre-measured set graph, key and tempo
 preferences, a beat grid read off the whole record, phrase-aware planning, every blend measured on

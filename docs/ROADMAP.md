@@ -17,8 +17,8 @@ finished thing works is in the [docs](README.md).
 - **On a few days of talk:** how fine-tune run 10 does with real people (*Her voice*).
 - **On the post:** the four Raspberry Pis. Her own computer is written and switched off; it has never run
   on a real Pi (*Her own computer*).
-- **On the owner's ears:** the record sets, rebuilt from 25 December with the new music. Measurements say the blends
-  lock, not that they are good (*Records*).
+- **On the owner's ears:** her own record sets, rebuilt from 25 December with the new music. Blends picked by hand have been
+  heard and are good; a whole set of hers has not been (*Records*).
 
 ## Her voice
 
@@ -33,6 +33,7 @@ on what is hers (her avatar, webcam, pictures and sets). Everything else she wri
 | **False corrections** | Told "Lucky is a calico", she apologises and agrees. No prompt wording fixed it, and no run holds the fact more often than not (the best, Serving 8, 4 times in 8; stock never). | Open: only training data is left to try |
 | **Her own posts in her voice** | Quips, openers, the letter and dreams are stock. Training on posts the owner has kept would give them her voice. | Later: after the owner's review of the existing targets, so it is one retrain |
 | **Drift against a baseline** | Once a week she answers the same fact probes and the pass rate is charted. Three runs so far: 38, 35 and 38 of 48. The answers themselves could be compared with the first week's too. The model changed on 15 and 23 December, so a baseline starts now. | Later: four weekly runs on one model |
+| **Which model wrote a reply** | `memory/generation_log.jsonl` records every reply but not the model behind it, so comparing models on live talk means working it out from dates. One field. | Suggested |
 | **Human-scored rubric** | Grounding, privacy and tone, scored by the owner on the same cases before and after a model change. | Owner's call (an evening) |
 
 ## Her inner life
@@ -72,7 +73,7 @@ The full bar is in [records-and-booth.md](03-architecture/records-and-booth.md).
 
 | Item | What | Call |
 |:--|:--|:--|
-| **Listen to the rebuilt sets** | Nobody has judged the sets since the mixing was reworked on 15–16 December ("still pretty subpar" was the verdict before it), and they are built again from 25 December for a crate four times the size. Listen for: where she leaves a record (outro or last breakdown), one voice at a time, blends moved far to line up, a 256-beat set, a skip. | Owner's ears; nothing may be called better before this |
+| **Listen to the rebuilt sets** | Blends picked by hand from MATCHES at 256 beats "seem real good now" (the owner, 25 December). Nobody has judged a set she walked herself since the mixing was reworked in December ("still pretty subpar" was the verdict before it), and the sets are built again from 25 December for a crate four times the size. Listen for: where she leaves a record (outro or last breakdown), one voice at a time, blends moved far to line up, a 256-beat set, a skip. | Owner's ears; nothing may be called better before this |
 | **Judgment and storytelling** | Choose by what the records are doing (voices, hooks, density, tension, release) and by the shape of the hour. Be able to wait, turn down a blend that locks, cut, or pick a surprising partner. | Yes: the main work |
 | **Skills she can combine** | Pitch rides, cue and beat juggling, real scratches, drop and breakdown swaps, vocal overlays, filters, stutters, backspins, brakes. Each needs a musical reason, limits and a safe way out. No cosmetic controls. | Yes |
 | **The rest of the booth** | More effects, each with its own limits and recovery; one shared list of what the engine can do, for her skills to check against; a test on real headphones. | Yes |

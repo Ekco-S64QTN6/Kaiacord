@@ -11,28 +11,40 @@ an RTX 3060 (12 GB), a Ryzen 5 9600X and 32 GB of RAM.
 | **gemma3:12b** | Chat / Generation / Vision | GPU | 6.8 GiB weights; ~9.5 GiB loaded at 16,384 context (table below) |
 | **nomic-embed-text-cpu** | Retrieval embeddings | CPU (`num_gpu: 0`) | 0 GB |
 
-Two models on the card at most, one at a time; intent is matched by regex, with no classifier model. The chat model is
-`models.chat` (`gemma3:12b`). Her replies to people can go to another, `models.replies`: `kaia-lora`
-is gemma3:12b with her persona LoRA merged in, the same size and context budget. Only one of the
-two fits in 12 GB: other work (a quip, an opener, a night's dreams) evicts the replies model, and
-once that work has been quiet for 30 s `prompt_prefix.after_model_use` loads it back with the
-persona (about 5 s), so the background job pays the swap and the next reply does not. A tool the bot
-runs in its own process (the news, enrichment, dream consolidation) is out of the guard's sight, so
-when one ends `prompt_prefix.after_a_tool` asks Ollama what is loaded and does the same; with neither
-model there the card was freed on purpose, and stays free. The warm-up request needs a user turn: `kaia-lora`'s template writes the system text inside the first user
-message, so a system message alone reaches the model as one token, caches nothing and clears what
-was cached. Every reply then reads its whole prompt (8.5 s for 9,300 tokens against 4.9 s). The
-warm-up checks the token count that came back and warns when it was not the persona. The
-warm-up waits its turn behind the GPU semaphore like any other call: the guard reports the model
-only after leaving its own context, so the task it starts does not count as already holding the GPU.
+Intent is matched by regex, with no classifier model. The chat model is `models.chat` (`gemma3:12b`). Her replies to
+people can go to another, `models.replies`: `kaia-lora` is gemma3:12b with her persona LoRA merged in, the same size and
+context budget.
+
+### Two models, one card
+
+Only one of the two fits in 12 GB, so they trade places:
+
+- Other work (a quip, an opener, a night's dreams) evicts the replies model. Once that work has been quiet for 30 s,
+  `prompt_prefix.after_model_use` loads it back with the persona (about 5 s), so the background job pays for the swap and the
+  next reply does not.
+- A tool the bot runs in its own process (the news, enrichment, dream consolidation) is out of the guard's sight. When one
+  ends, `prompt_prefix.after_a_tool` asks Ollama what is loaded and does the same. With neither model there, the card was
+  freed on purpose and stays free.
+- **The warm-up needs a user turn.** `kaia-lora`'s template writes the system text inside the first user message, so a system
+  message alone reaches the model as one token, caches nothing and clears what was cached. Every reply then reads its whole
+  prompt (8.5 s for 9,300 tokens against 4.9 s). The warm-up checks the token count that came back and warns when it was not
+  the persona.
+- The warm-up waits behind the GPU semaphore like any other call. The guard reports the model only after leaving its own
+  context, so the task it starts does not count as already holding the GPU.
+
+### Where the models are kept
+
+Ollama's service reads its own folder (`/var/lib/ollama` for a packaged install on Arch). To keep the models on another disk,
+copy the folder, set `OLLAMA_MODELS` in a drop-in for the service (`systemctl edit ollama`), make sure the service's user can
+read it and restart Ollama. `ollama list` must show the same models before the old folder goes.
 
 ## Allocation
 
-Kaia is built for continuous presence on a single 12 GB GPU: one generation model is resident at a time and all auxiliary inference (embeddings, transcription) runs on the CPU. With `models.replies` unset the chat model never leaves; with it set, the two trade places as described above.
+One generation model is resident at a time, and everything else (embeddings, transcription) runs on the CPU. With
+`models.replies` unset the chat model never leaves; with it set, the two trade places as described above.
 
 ### 1. Residency
-- **Chat Model** (`gemma3:12b`): Stays loaded in VRAM permanently — *provided every request asks
-  for the same runner*. Ollama keeps one runner per model and reloads it whenever a request's
+- **The chat model** stays loaded, *provided every request asks for the same runner*. Ollama keeps one runner per model and reloads it whenever a request's
   `num_ctx`, `num_gpu`, `num_thread` or `main_gpu` differ from the loaded one, so a single call
   that builds its own options evicts the chat runner and the next chat turn pays a full reload.
   Build options with `gpu_manager.chat_options(**overrides)` and override sampling
@@ -41,7 +53,8 @@ Kaia is built for continuous presence on a single 12 GB GPU: one generation mode
   Send `keep_alive: -1` as well: with no `OLLAMA_KEEP_ALIVE` set, a request without it resets the
   loaded model to a five-minute expiry. Raw HTTP calls count too. `test_chat_model_calls.py`
   checks both the client calls and raw payloads.
-- **Embedding Model** (`nomic-embed-text-cpu`): Runs on CPU via `ollama_additional_kwargs: {"num_gpu": 0}`. Zero VRAM usage.
+- **The embedding model** (`nomic-embed-text-cpu`) runs on the CPU (`ollama_additional_kwargs: {"num_gpu": 0}`) and uses no
+  VRAM.
 
 ### 2. The context window
 - **Default window**: 16,384 tokens (`performance.max_context_tokens`).
@@ -80,8 +93,7 @@ One `asyncio.Semaphore(1)` keeps model calls inside the bot from running at once
 
 **The semaphore does not span processes.** `gpu_semaphore` is a module-level object, so a
 standalone tool (`consolidate_dreams.py`, `enrich_metadata.py`, the news refresh subprocess) gets
-its *own* semaphore, which coordinates with nothing the bot is doing. Calling `run_with_gpu_guard` there serialises the tool
-against itself and nothing more.
+its *own* semaphore, which serialises the tool against itself and nothing more.
 
 What actually keeps them from colliding is the Ollama daemon: both processes talk to one server,
 which queues work per model rather than running it concurrently. So the failure mode is **latency,
@@ -91,16 +103,17 @@ which for a 400-token metadata call is several seconds.
 Practical consequence: a long batch is safe to run while she is up, but it will make her slower to
 answer for as long as it runs. Stop it if someone is actually talking to her. Every batch tool in
 this repository is resumable and idempotent for that reason.
-- A `ContextVar` tracks re-entrancy to prevent deadlocks from nested GPU calls.
-- The guard is managed through `GPUMemoryManager.run_with_gpu_guard()`.
+
+A `ContextVar` tracks re-entrancy, so a guarded call inside another does not deadlock.
 
 ### 4. Boot sequence
-On startup, `on_ready()` runs a sequenced boot:
-- **Phase 1**: `gemma3:12b` loaded alone, under `_gpu_startup_lock`. Timeout: `timeouts.model_load_seconds` (default 300 s). A 5s recovery delay after Ollama cleanup ensures the daemon is ready.
+On startup, `on_ready()` goes in order, so nothing competes for the card while the model loads:
+
+- **Phase 1**: `gemma3:12b` is loaded alone, under `_gpu_startup_lock`, for at most `timeouts.model_load_seconds` (300 s by
+  default). It waits 5 seconds after the Ollama cleanup.
 - **Phase 1.5**: `IntentParser` (regex, no model) is attached to the message processor.
-- **Phase 2**: Bot marked ready to serve messages.
-- **Phase 3**: RAG init and knowledge refresh — background, non-blocking. There is no
-  classifier to warm.
+- **Phase 2**: the bot is marked ready to serve messages.
+- **Phase 3**: the index is loaded and refreshed in the background.
 
 Phase 1 in detail (`gpu/startup_load.py`): the model is asked for with `keep_alive=-1`, and `ollama ps` is read
 every 2 seconds for up to `timeouts.model_load_seconds` plus 120. It ends in one of five ways, and the log says
@@ -123,36 +136,32 @@ GPU. A Discord reconnect does not run Phase 1 again.
 alongside VRAM, and a message that takes longer than 30 s to handle logs a
 `Slow response` warning (`timed_response` on `on_message`).
 
-### Indicators
-| Metric | Healthy | When it degrades |
+| Metric | Healthy | When it is not |
 |:---|:---|:---|
-| **Chat latency** | < 10.0s | Check for background model updates or GPU temperature. |
-| **Retrieval** | < 2.0s | Verify vector index integrity or disk I/O speed. |
-| **VRAM in use** | < 11.5GB | Check `nvidia-smi` for another process holding VRAM; see `max_context_tokens` in `kaia.yaml`. |
+| **Chat latency** | under 10 s | Look for background work on the model, or a hot card |
+| **Retrieval** | under 2 s | Check the vector index and the disk |
+| **VRAM in use** | under 11.5 GB | `nvidia-smi` shows what else holds VRAM; see `max_context_tokens` in `kaia.yaml` |
 
-## Shutdown and VRAM teardown
+## Shutdown
 
-If the application is stopped (either via `Ctrl+C` or the dashboard `[Q]uit` key), it triggers a specialized multi-tier teardown to ensure Ollama completely releases the 12GB VRAM lock:
-1. **Asynchronous Teardown**: `dashboard_manager.py` utilizes `asyncio.shield` to forcibly finalize HTTP unloading requests during OS interrupt signals, before the event loop drops.
-2. **Synchronous Fallback**: For hard-kills, `kill_orphaned_runners()` in `clear_gpu_memory.py` is called. It bypasses `asyncio` entirely, issuing blocking `urllib` POST requests with `keep_alive: 0` to immediately flush the Master Ollama daemon, followed by actively terminating `ollama runner` processes if they refuse to close. A runner is recognised by the program it runs (`/usr/lib/ollama/llama-server`, or `ollama runner`), never by words in its arguments: a match is stopped, and a log search or a test run can mention both.
+Stopping the bot (`Ctrl+C`, the service, or `[Q]uit` on the dashboard) unloads the models, in two steps:
 
-## Troubleshooting VRAM Issues
+1. `dashboard_manager.py` sends the unload requests under `asyncio.shield`, before the event loop closes.
+2. After a hard kill, `kill_orphaned_runners()` in `clear_gpu_memory.py` does it without `asyncio`: blocking requests with
+   `keep_alive: 0`, then it terminates runners that stay. A runner is recognised by the program it runs
+   (`/usr/lib/ollama/llama-server`, or `ollama runner`), never by words in its arguments: a log search or a test run can
+   mention both.
 
-### CUDA Out of Memory (OOM) (`cudaMalloc failed`)
-If you encounter OOM errors (e.g., during model pre-warming or generation):
+## Troubleshooting
+
+### CUDA out of memory (`cudaMalloc failed`)
+
 1. **Something else holds VRAM.** At 16,384 context the model takes ~9.5 GiB and the desktop about
    another 1.2, so a game or a second model leaves too little.
    `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` shows who holds what.
    - *Fix*: free the card, or lower `performance.max_context_tokens` in `config/kaia.yaml` (the
      KV cache shrinks with it), or set `OLLAMA_KV_CACHE_TYPE=q8_0` as above.
 2. **Restart Kaia**: `bash scripts/kaia-tools.sh` → restart, which waits for the old process to exit.
-3. **Clear GPU Cache**: `venv/bin/python3 utils/infrastructure/gpu/clear_gpu_memory.py`.
+3. **Clear what is left on the card**: `venv/bin/python3 utils/infrastructure/gpu/clear_gpu_memory.py`.
 4. **Fine-tuning** wants the card to itself: `finetune/02_check_hardware.py` refuses to start with
    less than 9.5 GB free, which is what it finds while the bot holds the model.
-
-## Summary
-✅ **Chat model always resident** for low latency.
-✅ **Embeddings on CPU, no classifier model** — the GPU belongs to the chat model.
-✅ **16,384-token context** by default (`performance.max_context_tokens`), measured against the 12 GB card.
-✅ **Semaphore guard** prevents concurrent GPU access.
-✅ Sequenced Phase 1/2/3 boot prevents VRAM contention at startup.
