@@ -42,6 +42,7 @@ shows how they fit together.
 | `kaia_flock.py` | Her own flock: the sheep she breeds and mutates, their lineage, and the 👍/👎 votes that steer picks and culls |
 | `kaia_farm.py` | The sheep farm: frames of a loop or a morph handed to other machines over ssh while this one draws too (off unless `art.farm.hosts`; a node's side is `tools/farm/`) |
 | `prompt_prefix.py` | Keeps the start of her prompt unchanged turn to turn so the model can reuse its cache; warms the persona into the replies model at boot and loads that model back 30 s after other work, a tool run in its own process included |
+| `link_readers.py` | What a shared link says: X and Bluesky posts and YouTube pages, whose own HTML is empty without a browser, and the article out of any other page |
 | `image_links.py` | Pictures shared as links (an image URL, an `image`/`gifv` embed) sent to vision with uploads |
 | `commands_note.py` | What her `!` commands are, from the registry, when a turn names one |
 | `review_flags.py` | "i'm flagging that for review" recorded in `memory/review_flags.jsonl` and posted to `#kaia-opolis` |

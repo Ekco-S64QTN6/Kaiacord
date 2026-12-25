@@ -50,6 +50,14 @@ def _embed_picture(embed) -> str:
     return ""
 
 
+def picture_embed_urls(msg) -> set:
+    """Links in a message that Discord has already resolved to a picture, which
+    the vision path takes from the embed: there is no page to read behind them."""
+    embeds = getattr(msg, "embeds", None)
+    return {str(getattr(e, "url", "") or "") for e in (embeds if isinstance(embeds, (list, tuple)) else ())
+            if _embed_picture(e)} - {""}
+
+
 def _as_attachment(url: str) -> SimpleNamespace:
     name = os.path.basename(urlparse(url).path) or "linked_image"
     if not name.lower().endswith(IMAGE_SUFFIXES):

@@ -84,6 +84,13 @@ like a two-hundred-word message.
 what she read last: with a long page after their words, she replied to the page and not to the
 person, and spoke of herself as "she" when the page did.
 
+**What a link says is read by `link_readers.py`.** X, Bluesky and YouTube answer an ordinary fetch with
+an empty shell, so a post is asked for by its number instead: X from the public FxTwitter API and then
+X's own oEmbed, Bluesky from its public API. A YouTube page gives its title, channel, length and
+description, and says the video itself was not watched. Any other page gives its article. A page with
+almost no text counts as not loaded, and she is told so. A link Discord already shows as a picture is
+left to the picture. The log says how much was read (`[links] read …`).
+
 **PDF links are parsed in a disposable child process.** The response is capped at 2 MB;
 the worker enforces a 256 MiB address-space limit, a 3-second CPU limit, a 5-second wall
 timeout, a 20-page limit, and a 16,000-character text budget. One PDF worker runs at a time per bot

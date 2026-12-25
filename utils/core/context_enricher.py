@@ -1,10 +1,10 @@
+import json
 import re
 import asyncio
 import discord
 import aiohttp
 from urllib.parse import urlparse
-from bs4 import BeautifulSoup
-from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
+from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
 from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.yaml_config import config
 from utils.core.sanitizer import (
@@ -14,7 +14,7 @@ from utils.core.sanitizer import (
     redact_urls_in_text,
 )
 from utils.core.private_turn import text as _private_text   # a DM's links stay out of the log
-from utils.core import pdf_worker
+from utils.core import link_readers, pdf_worker
 
 
 def _pt(value) -> str:
@@ -24,6 +24,8 @@ def _pt(value) -> str:
 
 # Each per-enricher cache has a hard entry cap; expired entries are pruned first.
 CACHE_MAX_ENTRIES = 256
+# What the post readers call themselves: these endpoints serve programs.
+SOURCE_USER_AGENT = "Mozilla/5.0 (compatible; link-reader/1.0)"
 # A page that answered 200 with nothing but a notice that it needs a browser:
 # Google's share links give "If you're having trouble accessing Google Search,
 # please click here", and she wrote a reply about what such a page "categorises".
@@ -633,8 +635,10 @@ class ContextEnricher:
         # A link at the end of a sentence carries its full stop or bracket.
         matches = [m.rstrip(_TRAILING_PUNCT) for m in matches]
         # A picture's link goes to vision (utils/core/image_links.py), not the scraper.
-        from utils.core.image_links import is_image_link
-        matches = [m for m in matches if not is_image_link(m)]
+        from utils.core.image_links import is_image_link, picture_embed_urls
+        # So does a GIF page (klipy, tenor) Discord has already turned into its picture.
+        pictured = picture_embed_urls(msg)
+        matches = [m for m in matches if not is_image_link(m) and m not in pictured]
         if not matches:
             return ""
         # Remove duplicates and limit to 2 links to prevent abuse/stall
@@ -651,12 +655,11 @@ class ContextEnricher:
         for url, res in zip(unique_urls, results):
             if isinstance(res, str) and res.strip():
                 resolved_texts.append(res)
+                log_info(f"[links] read {_pt(url)}: {len(res):,} characters")
             else:
                 failed_urls.append(url)
-                if isinstance(res, Exception):
-                    log_debug(f"URL scraping failed for {_pt(url)}: {_pt(res)}")
-                else:
-                    log_debug(f"URL scraping returned empty/invalid content for {_pt(url)}")
+                why = f": {type(res).__name__}: {_pt(res)}" if isinstance(res, Exception) else ""
+                log_warning(f"[links] could not read {_pt(url)}{why}; she is told the page did not load")
                 
         context_parts = []
         if resolved_texts:
@@ -672,6 +675,28 @@ class ContextEnricher:
             )
             
         return "\n\n".join(context_parts)
+
+    async def _read_source(self, source) -> str:
+        """A post's text from an endpoint that serves it (`link_readers.sources`),
+        or "" when it did not. No redirects: the address is one of ours."""
+        timeout = aiohttp.ClientTimeout(total=config.url_fetch_timeout)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": SOURCE_USER_AGENT},
+                                             connector=public_only_connector()) as session:
+                async with session.get(source.url, allow_redirects=False) as response:
+                    if response.status != 200:
+                        log_debug(f"Post reader {_pt(source.url)} returned status {response.status}")
+                        return ""
+                    raw = await read_capped(response, MAX_PAGE_BYTES)
+            data = json.loads(raw)
+            return source.read(data) if isinstance(data, dict) else ""
+        except asyncio.TimeoutError:
+            log_warning(f"Post reader timed out: {_pt(source.url)}")
+        except (aiohttp.ClientError, OSError, ValueError) as e:
+            log_warning(f"Post reader failed for {_pt(source.url)}: {type(e).__name__}: {_pt(e)}")
+        except Exception as _lost:
+            swallowed(_lost)
+        return ""
 
     async def _scrape_single_url(self, url: str) -> str:
         """Scrape text from a single URL with caching and limits."""
@@ -690,7 +715,18 @@ class ContextEnricher:
                 log_debug(f"URL Cache Hit: {_pt(url)}")
                 return cached_text
                 
-        # 2. Fetch using aiohttp with strict timeout
+        # 3. A post whose own page is empty without a browser
+        for source in link_readers.sources(url):
+            text = await self._read_source(source)
+            if text:
+                max_len = config.url_max_content_length
+                if len(text) > max_len:
+                    text = text[:max_len] + "... [TRUNCATED]"
+                final_result = f"Source: {url}\n{text}"
+                self._cache_store(self._url_cache, url, final_result, now)
+                return final_result
+
+        # 4. Fetch using aiohttp with strict timeout
         timeout = aiohttp.ClientTimeout(total=config.url_fetch_timeout)
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36'
@@ -768,32 +804,20 @@ class ContextEnricher:
                     except LookupError:          # a charset Python does not know
                         html = raw.decode("utf-8", errors="replace")
                     
-                    # 3. Parse with BeautifulSoup
-                    # Run in an executor since massive HTML trees can block the event loop
-                    def parse_html(html_content):
-                        soup = BeautifulSoup(html_content, 'html.parser')
-                        
-                        # Remove scripts, styles, forms, headers, footers
-                        for element in soup(["script", "style", "nav", "footer", "header", "aside", "form", "noscript"]):
-                            element.decompose()
-                            
-                        # Get text, strip whitespace
-                        text = soup.get_text(separator='\n', strip=True)
-                        
-                        # Collapse multiple newlines/spaces
-                        text = re.sub(r'\n+', '\n', text)
-                        text = re.sub(r' +', ' ', text)
-                        return text
-                        
-                    parsed_text = await asyncio.to_thread(parse_html, html)
+                    # 3. Its readable text, off the loop: a large tree takes a while
+                    if "text/plain" in content_type:
+                        parsed_text = html.strip()
+                    else:
+                        parsed_text = await asyncio.to_thread(link_readers.page_text, current_url, html)
 
                     if not parsed_text:
+                        log_debug(f"URL {_pt(url)} answered with a page that has no text on it")
                         return ""
                     if _is_shell_page(parsed_text):
                         log_debug(f"URL {_pt(url)} returned only a browser-check page")
                         return ""
                         
-                    # 4. Truncate to save VRAM tokens
+                    # Truncate to save VRAM tokens
                     max_len = config.url_max_content_length
                     if len(parsed_text) > max_len:
                         parsed_text = parsed_text[:max_len] + "... [TRUNCATED]"
