@@ -869,7 +869,7 @@ class CoreTaskManager:
                 if thought:
                     await self._broadcast_monologue(thought)
             except Exception as e:
-                log_debug(f"Monologue task error (non-fatal): {e}")
+                swallowed(e)
 
         @monologue_task.before_loop
         async def before_monologue():
@@ -879,7 +879,7 @@ class CoreTaskManager:
 
         @monologue_task.error
         async def monologue_error(error):
-            log_debug(f"Monologue task died (non-fatal): {error}")
+            log_error(f"CRITICAL: Monologue task died: {error}")
 
         return monologue_task
 
@@ -925,7 +925,8 @@ class CoreTaskManager:
         Shared by the periodic proactive loop and the observation-digest
         broadcast so both go through the same channel validation, typing
         delay, channel-memory append and diversity/rate bookkeeping.
-        Returns True if a message actually reached the channel.
+        Returns True if the message reached the channel or is waiting its turn
+        there; `unprompted` logs the post itself when it lands.
         """
         if not self.ctx or not self.ctx.bot or not self.proactive_engine:
             return False
@@ -997,7 +998,10 @@ class CoreTaskManager:
         if not (spoken.posted or spoken.queued):
             log_info(f"Proactive opener not posted: {spoken.reason}.")
             return False
-
+        if spoken.queued:
+            log_info(f"Proactive opener ({getattr(trigger, 'trigger_type', '')}) {spoken.reason}.")
+        else:
+            log_success(f"Proactive message sent ({getattr(trigger, 'trigger_type', '')})")
         return True
 
     def _make_proactive_task(self):
@@ -1021,9 +1025,7 @@ class CoreTaskManager:
                     log_info(f"Proactive: declined to initiate — {reason or 'no source produced a candidate'}.")
                     return
 
-                sent = await self._dispatch_proactive(trigger)
-                if sent:
-                    log_success(f"Proactive message sent ({trigger.trigger_type})")
+                await self._dispatch_proactive(trigger)
 
             except Exception as e:
                 log_warning(f"Proactive task error (non-fatal): {e}")
@@ -1036,7 +1038,7 @@ class CoreTaskManager:
 
         @proactive_task.error
         async def proactive_error(error):
-            log_warning(f"Proactive task died: {error}")
+            log_error(f"CRITICAL: Proactive task died: {error}")
 
         return proactive_task
 
@@ -1955,6 +1957,12 @@ class CoreTaskManager:
                 unverified.append(quote)
         return unverified
 
+    @staticmethod
+    def _found_nothing(text: str) -> bool:
+        """The model's "NOTHING", however it is punctuated: `finish_cleanly`
+        marks a line with no full stop as cut off, which makes it "NOTHING…"."""
+        return re.sub(r"[^a-z]", "", (text or "").lower()) == "nothing"
+
     @classmethod
     async def _recover_unverified_digest(
         cls, digest: str, conversation: str, retry_generation
@@ -1968,7 +1976,7 @@ class CoreTaskManager:
         if not unverified:
             return digest, False, []
         replacement = await retry_generation()
-        if not replacement or replacement.strip(" .").upper() == "NOTHING":
+        if not replacement or cls._found_nothing(replacement):
             return None, True, []
         remaining = cls._unverified_quotes(replacement, conversation)
         if remaining:
@@ -2357,7 +2365,7 @@ class CoreTaskManager:
                     return
 
                 # 2. Keep only what arrived after the last digest's watermark.
-                watermark = self._load_digest_watermark()
+                watermark = max(self._load_digest_watermark(), getattr(self, "_digest_passed_over", ""))
                 new_turns = [t for t in passive_turns if t[0] > watermark] if watermark else passive_turns
 
                 if len(new_turns) < min_new:
@@ -2418,7 +2426,13 @@ class CoreTaskManager:
                     prompt += f" Don't open on \"{opening(digest_text)}\"."
                     digest_text = await _digest()
 
-                if not digest_text or digest_text.strip(" .").upper() == "NOTHING":
+                if not digest_text:
+                    log_warning("Observation digest came back empty; the window stays eligible.")
+                    return
+                if self._found_nothing(digest_text):
+                    # Nothing stood out: asked again only once enough new has been said.
+                    self._digest_passed_over = new_watermark
+                    log_info(f"Observation digest: nothing stood out in {len(window)} turns.")
                     return
                 # It is posted as her observation of real people: a quote
                 # has to be something one of them actually said. Give one
@@ -2453,7 +2467,7 @@ class CoreTaskManager:
                 if did_retry:
                     log_info("Observation digest recovered with a validated quote-free paraphrase.")
 
-                if not digest_text or digest_text.strip(" .").upper() == "NOTHING":
+                if not digest_text:
                     return
 
                 # Save to memory/observation_digest.json with rolling window
@@ -2497,7 +2511,7 @@ class CoreTaskManager:
                         "message_count": len(new_turns)
                     })
                 except Exception as e:
-                    log_debug(f"Failed to log growth event for observation digest: {e}")
+                    swallowed(e)
 
                 # 3. Say it out loud, on this path rather than through the
                 #    proactive lottery — routed there the digest only airs when
@@ -2585,7 +2599,7 @@ class CoreTaskManager:
                 try:
                     mark_digest_broadcast(build_digest_content_id(entry_ts))
                 except Exception as mark_err:
-                    log_debug(f"Could not flag digest as aired: {mark_err}")
+                    swallowed(mark_err)
 
             spoken = await unprompted.speak(
                 self.ctx, channel, "observation", text, cross_post=False,

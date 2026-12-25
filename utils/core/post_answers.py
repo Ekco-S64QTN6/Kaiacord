@@ -30,6 +30,7 @@ from typing import Iterable, Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
+from utils.infrastructure.logging.swallowed import swallowed
 
 FILE = "memory/post_answers.jsonl"
 #: A reply later than this is to an old post, not an answer to it.
@@ -131,7 +132,7 @@ def posted(message_ids: Iterable, channel_id, source: str, about: str = "",
             _append(row)
             _index(row)
     except Exception as e:
-        log_debug(f"[post answers] post not recorded: {type(e).__name__}: {e}")
+        swallowed(e)
 
 
 def answered(reply_to, now: Optional[float] = None) -> bool:
@@ -153,7 +154,7 @@ def answered(reply_to, now: Optional[float] = None) -> bool:
             entry["answered"] = True
         return True
     except Exception as e:
-        log_debug(f"[post answers] answer not recorded: {type(e).__name__}: {e}")
+        swallowed(e)
         return False
 
 

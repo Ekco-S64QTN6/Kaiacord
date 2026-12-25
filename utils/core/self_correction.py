@@ -255,7 +255,7 @@ async def check(ctx, now: Optional[float] = None) -> int:
                     task_id=f"selfcheck_{uuid.uuid4().hex[:8]}")
                 quote = accept(c["claim"], passage, json.loads(resp["message"]["content"]))
             except Exception as e:
-                log_debug(f"Self-check of a claim failed: {type(e).__name__}: {e}")
+                swallowed(e)
                 continue
             entry.update(source=source, verdict="contradicted" if quote else "consistent",
                          quote=quote or "")

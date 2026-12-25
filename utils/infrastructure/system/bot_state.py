@@ -180,10 +180,9 @@ class BotState:
                         # Type contract: channel_memory uses int keys (Discord channel IDs).
                         # JSON always serialises keys as strings, so we cast back to int on load.
                         raw_mem = state.get('channel_memory', {})
-                        # maxlen must match config.max_memory_messages (default 35).
-                        # Was hardcoded to 5, silently truncating history on every restart.
-                        from utils.infrastructure.system.yaml_config import config as _cfg
-                        _maxlen = getattr(_cfg, 'max_memory_messages', 35)
+                        # The length comes through the checked reader: a config value
+                        # that is no number must not cost her the whole file.
+                        _maxlen = self._memory_maxlen()
                         self.channel_memory = {
                             int(k): deque(v, maxlen=_maxlen)
                             for k, v in raw_mem.items()

@@ -656,7 +656,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
                     return
                 log_debug(f"Quip novelty check passed ({why}).")
         except Exception as rep_err:
-            log_debug(f"Quip repetition check skipped: {rep_err}")
+            swallowed(rep_err)
 
         # Ensure lowercase (persona style)
         if quip and quip[0].isupper():
@@ -680,7 +680,10 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
             bot_state.last_quip_time = time.time()
             bot_state.last_interaction_time = time.time()
         bot_state.save()
-        log_success(f"Quip sent: {quip[:80]}...")
+        if spoken.queued:
+            log_info(f"Quip {spoken.reason}: {quip[:80]}")
+        else:
+            log_success(f"Quip sent: {quip[:80]}")
         return True
 
     except Exception as e:

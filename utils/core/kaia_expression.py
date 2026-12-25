@@ -17,6 +17,7 @@ from typing import Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
+from utils.infrastructure.logging.swallowed import swallowed
 
 
 def remember(kind: str, line: str, *, channel_id: Optional[int] = None,
@@ -36,13 +37,13 @@ def remember(kind: str, line: str, *, channel_id: Optional[int] = None,
                                        "event": True, "timestamp": time.time()},
                                        maxlen=config.max_memory_messages)
         except Exception as e:
-            log_debug(f"[expression] channel memory not updated: {e}")
+            swallowed(e)
 
     try:
         from utils.core.kaia_desires import desire_engine
         desire_engine.observe_creation()
     except Exception as e:
-        log_debug(f"[expression] creative need not discharged: {e}")
+        swallowed(e)
 
     try:
         event = {"type": "creation", "kind": kind, "title": title,
@@ -52,7 +53,7 @@ def remember(kind: str, line: str, *, channel_id: Optional[int] = None,
         from utils.core.growth_log import append_growth_event
         append_growth_event(event, telemetry_path("memory/growth_log.jsonl"))
     except Exception as e:
-        log_debug(f"[expression] growth log not updated: {e}")
+        swallowed(e)
 
 
 async def remember_async(kind: str, line: str, *, channel_id: Optional[int] = None,

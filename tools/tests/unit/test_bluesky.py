@@ -98,8 +98,16 @@ class TestBlueskyModule:
 
 # ── A retry must never re-post what is already live ───────────────────
 
+@pytest.fixture
+def atproto_loaded():
+    """The library loads on first use, and a test that stands in for its client
+    skips that load, which brings the post models too."""
+    import utils.social.kaia_bluesky as bs
+    bs._ensure_atproto()
+
+
 @pytest.mark.asyncio
-async def test_a_mid_thread_failure_does_not_repost_the_root(monkeypatch):
+async def test_a_mid_thread_failure_does_not_repost_the_root(monkeypatch, atproto_loaded):
     """The retry used to wrap the whole thread, root included. A blip on post 2
     of 3 sent it back to the top and put a second identical root on a public
     timeline, with the first one orphaned under a partial thread."""
@@ -135,7 +143,7 @@ async def test_a_mid_thread_failure_does_not_repost_the_root(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_live_root_reports_success_even_if_the_tail_fails(monkeypatch):
+async def test_a_live_root_reports_success_even_if_the_tail_fails(monkeypatch, atproto_loaded):
     """Reporting failure while the root is live invites the caller to post the
     whole thing again — the exact duplicate this guards against."""
     import utils.social.kaia_bluesky as bs
@@ -160,7 +168,7 @@ async def test_a_live_root_reports_success_even_if_the_tail_fails(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_failure_before_anything_is_posted_reports_failure(monkeypatch):
+async def test_a_failure_before_anything_is_posted_reports_failure(monkeypatch, atproto_loaded):
     import utils.social.kaia_bluesky as bs
 
     class _Client:

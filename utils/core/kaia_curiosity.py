@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info
+from utils.infrastructure.logging.swallowed import swallowed
 
 #: How much of the passage she reads.
 PASSAGE_CHARS = 2500
@@ -78,14 +79,14 @@ async def tonight(rag, history: Optional[dict] = None, now: Optional[float] = No
     try:
         threads = [t for t in open_threads.threads(now) if t.get("kind") == "wondering"]
     except Exception as e:
-        log_debug(f"[curiosity] open threads unreadable: {type(e).__name__}: {e}")
+        swallowed(e)
         return None
     if not threads or rag is None:
         return None
     try:
         bm25 = await rag.bm25_for("knowledge")
     except Exception as e:
-        log_debug(f"[curiosity] no keyword index: {type(e).__name__}: {e}")
+        swallowed(e)
         return None
     if bm25 is None:
         return None

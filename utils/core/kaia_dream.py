@@ -158,7 +158,7 @@ class DreamEngine:
                 max_entries=self.GROWTH_LOG_MAX_ENTRIES,
             )
         except Exception as e:
-            log_debug(f"Growth log write failed (non-fatal): {e}")
+            swallowed(e)
 
     def _growth_log_path(self) -> Path:
         """Resolve the production or pytest growth log, unless a test overrides it."""
@@ -634,7 +634,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         reading[text] = end
                         work_items_sorted.append((self.kb_dir / shown, text, 0.5))
             except Exception as e:
-                log_debug(f"Reading skipped tonight (non-fatal): {e}")
+                swallowed(e)
 
         # Something she keeps wondering about, looked up in her library: the
         # passage that answers it takes the place of one more source.
@@ -651,7 +651,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     work_items_sorted.insert(max(0, others - 1), (path, text, 0.5))
                     looking[text] = (thread, title)
             except Exception as e:
-                log_debug(f"Curiosity not followed tonight (non-fatal): {e}")
+                swallowed(e)
         
         # What she did herself since she last looked back, from her own record,
         # in the place of one more source: otherwise her nights hold everyone's
@@ -670,7 +670,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         work_items_sorted.pop(others - 1)
                     work_items_sorted.insert(max(0, others - 1), (own_path, own, 0.5))
             except Exception as e:
-                log_debug(f"Her own days not looked back on tonight (non-fatal): {e}")
+                swallowed(e)
 
         # 4. Generation, sequential behind the GPU guard.
         for idx, (file_path, snippet, salience) in enumerate(work_items_sorted):
@@ -766,7 +766,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                                           else kaia_day.source_title(str(file_path)))
                             await asyncio.to_thread(kaia_day.record, "dream", f"dreamed on {on}", people=people)
                     except Exception as e:
-                        log_debug(f"Her day not updated after a dream (non-fatal): {e}")
+                        swallowed(e)
 
                     # Update the continuity thread with a brief summary of what was just dreamed
                     await self._update_continuity(
@@ -1085,7 +1085,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
 
             log_debug(f"Dream insights extracted from {source_path}")
         except Exception as e:
-            log_debug(f"Dream extraction failed (non-fatal): {e}")
+            swallowed(e)
 
     REPORTED_INSIGHT = re.compile(r"^\s*the\s+(?:narrator|author|user|speaker|writer|reflection|text)\b", re.IGNORECASE)
     DIAGNOSIS = re.compile(r"\b(?:likely driven by|driven by a (?:desire|need)|coping mechanism|meltdown|"
@@ -1103,7 +1103,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
     REPORTED_VIEW = re.compile(
         r"^\s*(?:the\s+(?:author|narrator|speaker|writer|article|piece|text|essay|post|user|reflection|"
         r"document|source|video|report)s?|he|she|they|it|kaia)\b[^.]{0,40}\b(?:believes?|argues?|thinks?|"
-        r"feels?|suggests?|claims?|says?|sees?|views?|values?|considers?|is\s+(?:skeptical|concerned|critical))\b",
+        r"feels?|suggests?|claims?|says?|sees?|views?|values?|considers?|is\s+(?:skeptical|concerned|critical))\b"
+        r"|^\s*the\s+(?:author|narrator|speaker|writer)\s+(?:\w+ly\s+)?(?:finds?|wants?|seems?|expresses|questions|prefers?|"
+        r"rejects?|sees|hopes?|worries|appears|is|was|has)\b",
         re.IGNORECASE)
 
     @staticmethod

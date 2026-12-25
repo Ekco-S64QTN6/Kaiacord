@@ -984,7 +984,7 @@ class MessageProcessor:
                 self.bot_state.curiosity_last_sent[str(ctx.author_id)] = _time.time()
                 self.bot_state.save()
         except Exception as _ce:
-            log_debug(f"Curiosity scanner error (non-fatal): {_ce}")
+            swallowed(_ce)
             curiosity_note = ""
 
         # Append curiosity note to system prompt if present
@@ -1080,7 +1080,7 @@ class MessageProcessor:
                 if _disagreed:
                     ctx.system_prompt = ctx.system_prompt + f"\n\n{_disagreed}"
         except Exception as _rel_err:
-            log_debug(f"Relationship injection error (non-fatal): {_rel_err}")
+            swallowed(_rel_err)
 
         # 8b2. Episodic Memory Anchor injection — deep associative callbacks
         try:
@@ -1743,7 +1743,7 @@ class MessageProcessor:
                 )
                 log_debug(f"Constitution injected from cache ({len(constitution_content)} chars)")
         except Exception as _id_err:
-            log_debug(f"Identity injection error (non-fatal): {_id_err}")
+            swallowed(_id_err)
 
         # Diversification
         if is_news_query:
@@ -2060,7 +2060,7 @@ class MessageProcessor:
             if _persona and system_prompt.startswith(_persona):
                 system_prompt = _persona + _P.undash(system_prompt[len(_persona):])
         except Exception as _dash_err:
-            log_debug(f"Injected notes not undashed: {_dash_err}")
+            swallowed(_dash_err)
         context_str = optimized['rag']
         optimized_history = optimized.get('history', [])
         # Asked the same small thing again, she is not shown what she said last
@@ -2071,14 +2071,14 @@ class MessageProcessor:
             optimized_history = asked_before.without_old_answers(
                 optimized_history, ctx.own_words or "", _asked_at.timestamp() if _asked_at else None)
         except Exception as _asked_err:
-            log_debug(f"Old answers not left out: {_asked_err}")
+            swallowed(_asked_err)
         try:
             from utils.core.safety_pipeline import PostGenerationSafetyPipeline
             optimized_history = PostGenerationSafetyPipeline.detemplate_history(optimized_history)
             optimized_history = PostGenerationSafetyPipeline.events_as_notes(optimized_history)
             optimized_history = PostGenerationSafetyPipeline.without_greeting_lines(optimized_history)
         except Exception as _tpl_err:
-            log_debug(f"History not de-templated: {_tpl_err}")
+            swallowed(_tpl_err)
 
         # An image with almost no text is the one case where history can
         # outweigh the message: a picture captioned "Kaia," against 27 injected
@@ -2102,7 +2102,7 @@ class MessageProcessor:
                          f"speaker's context dominating the reply.")
                 optimized_history = optimized_history[-4:]
         except Exception as _trim_err:
-            log_debug(f"History trim for visual turn skipped: {_trim_err}")
+            swallowed(_trim_err)
         
         # Prompt assembly has no platform branch: an outside conversation
         # arrives as ordinary message content, and nothing here knows which
@@ -2536,7 +2536,7 @@ class MessageProcessor:
                 user_msg_content = user_msg_content.replace(_typed, _to_her, 1)
                 log_info("[whos_who] a line about her was put to her as \"you\".")
         except Exception as _who_err:
-            log_debug(f"A line about her left as typed: {_who_err}")
+            swallowed(_who_err)
 
         # A linked page goes ahead of the message, so their words are read last.
         linked_page = ""
@@ -2546,7 +2546,7 @@ class MessageProcessor:
             if linked_page:
                 linked_page = f"\n{linked_page}\n\n"
         except Exception as _page_err:
-            log_debug(f"A linked page left after the message: {_page_err}")
+            swallowed(_page_err)
 
         if context_reminder:
             messages.append({"role": "user", "content": f"{context_reminder}\n\n[You are speaking exclusively to {ctx.author_name}. Do NOT greet or address other users.]\n{linked_page}{ctx.author_name}: {user_msg_content}{held_note}"})
@@ -2731,7 +2731,7 @@ class MessageProcessor:
                     self.bot_state.first_chat_done = True
                     return salvaged
             except Exception as salvage_err:
-                log_debug(f"Salvage pass failed (non-fatal): {salvage_err}")
+                swallowed(salvage_err)
 
         _query = "(private turn)" if getattr(ctx, "is_dm", False) else getattr(ctx, 'sanitized_content', '')[:120]
         log_warning(f"[GENERATION_FAILURE] All {max_attempts} attempts exhausted for {getattr(ctx, 'author_name', 'unknown')}. Query: {_query}")
@@ -2823,7 +2823,7 @@ class MessageProcessor:
                     await asyncio.to_thread(_save_watchdog_prompt, ctx, response_text, reasons)
             return reasons
         except Exception as ce:
-            log_debug(f"Self-Consistency Watchdog failed (non-fatal): {_private_diagnostic_detail(ce)}")
+            swallowed(ce)
         return []
 
     async def _post_process_and_log(self, ctx: MessageContext):
@@ -2852,7 +2852,7 @@ class MessageProcessor:
                     )
                     ctx.response_text = _corrected
             except Exception as _wd_err:
-                log_debug(f"Watchdog stance correction skipped (non-fatal): {_private_diagnostic_detail(_wd_err)}")
+                swallowed(_wd_err)
         
         # The prose passes below leave code alone (utils/core/code_blocks.py).
         from utils.core import code_blocks
@@ -2926,7 +2926,7 @@ class MessageProcessor:
                 ctx.response_text = PostGenerationSafetyPipeline.correct_stated_time(
                     ctx.response_text, _true_time)
         except Exception as _tg_err:
-            log_debug(f"Time guard skipped (non-fatal): {_tg_err}")
+            swallowed(_tg_err)
         ctx.response_text = code_blocks.restore(ctx.response_text, _code)
 
         _note_line = ""
@@ -2945,7 +2945,7 @@ class MessageProcessor:
                     _note_line = kaia_notes.chat_line(_kept)
                     log_info(f"[notes] kept {_kept}.md with {ctx.author_name}")
             except Exception as _note_err:
-                log_debug(f"Note not kept (non-fatal): {_note_err}")
+                swallowed(_note_err)
 
         # 2. SEND RESPONSE. The note line goes out with the reply and is not
         # part of ctx.response_text, which is what gets logged and shown back.
@@ -3167,7 +3167,7 @@ class MessageProcessor:
                             await save_event_async(ctx.author_id, event)
                             log_debug(f"Relationship event saved: {event_type} for {ctx.author_name}")
                     except Exception as _rel_err:
-                        log_debug(f"Relationship update error (non-fatal): {_rel_err}")
+                        swallowed(_rel_err)
 
                 # A reply grounded in reference documents, kept so a later check
                 # can compare it with its sources. Discord only.
@@ -3177,7 +3177,7 @@ class MessageProcessor:
                         await asyncio.to_thread(record_claim, ctx.channel_id, ctx.author_name,
                                                 _own, bot_response, ctx.grounded_sources)
                     except Exception as _gc_err:
-                        log_debug(f"Grounded claim not recorded (non-fatal): {_gc_err}")
+                        swallowed(_gc_err)
 
                 # An argued point about one of her beliefs, kept for the nightly
                 # review. Discord only: strangers on a public feed don't
@@ -3187,7 +3187,7 @@ class MessageProcessor:
                         from utils.core.conversation_beliefs import note_argument
                         await asyncio.to_thread(note_argument, ctx.author_id, ctx.author_name, _own)
                     except Exception as _arg_err:
-                        log_debug(f"Belief argument not recorded (non-fatal): {_arg_err}")
+                        swallowed(_arg_err)
 
                 if not is_private_dm:
                     # ── Emotional Arc Update ───────────────────────────────────────
@@ -3291,7 +3291,7 @@ class MessageProcessor:
                                 except Exception as _write_err:
                                     log_warning(f"Continuity note not written: {type(_write_err).__name__}: {_write_err}")
                     except Exception as _growth_err:
-                        log_debug(f"Growth tracking error (non-fatal): {_growth_err}")
+                        swallowed(_growth_err)
 
                 if not is_private_dm:
                     # ── Open Loop Detection ────────────────────────────────────────

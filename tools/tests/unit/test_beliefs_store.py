@@ -69,12 +69,16 @@ def test_a_dream_belief_starts_tentative_and_firms_up_when_reached_again(store):
     assert first == DreamEngine.NEW_BELIEF_CONFIDENCE and second > first
 
 
-def test_a_source_s_view_is_not_taken_as_hers(store):
+@pytest.mark.parametrize("position", [
+    "The author believes retaliatory strikes are performative.",
+    "The narrator finds online speculation exhausting, leading to a desire to retreat.",
+    "The narrator is questioning their tendency to look for patterns.",
+])
+def test_a_source_s_view_is_not_taken_as_hers(store, position):
     from utils.core.kaia_dream import DreamEngine
     engine = DreamEngine.__new__(DreamEngine)
     engine._log_growth_event = lambda event: None
-    engine._update_beliefs({"topic": "geopolitics", "position": "The author believes retaliatory strikes "
-                            "are performative.", "confidence": 0.9})
+    engine._update_beliefs({"topic": "geopolitics", "position": position, "confidence": 0.9})
     assert "geopolitics" not in {b["topic"] for b in beliefs_store.load()}
 
 

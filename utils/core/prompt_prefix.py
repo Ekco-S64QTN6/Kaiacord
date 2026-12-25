@@ -32,6 +32,7 @@ import time
 import uuid
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 
 #: Cut from the end of the persona, so the checkpoint falls inside what every
 #: prompt shares: one written just past the shared text cannot be resumed from.
@@ -103,7 +104,7 @@ async def warm(ollama_client, chat_model: str) -> bool:
         log_debug(f"[prompt_prefix] persona warmed into the model's cache ({read} tokens)")
         return True
     except Exception as e:
-        log_debug(f"[prompt_prefix] warm-up skipped: {type(e).__name__}: {e}")
+        swallowed(e)
         return False
     finally:
         _warming = False
@@ -156,7 +157,7 @@ async def after_a_tool():
         await ModelContextMonitor.set_model(config.chat_model)      # what is there, not what the guard last saw
         return after_model_use(config.chat_model)
     except Exception as e:
-        log_debug(f"[prompt_prefix] could not ask what is loaded: {type(e).__name__}: {e}")
+        swallowed(e)
         return None
 
 

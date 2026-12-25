@@ -35,6 +35,7 @@ import time
 from typing import Any, Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_success, log_warning
+from utils.infrastructure.logging.swallowed import swallowed
 
 #: The longest a capture may take before its ffmpeg is ended.
 CAPTURE_TIMEOUT_S = 15.0
@@ -254,7 +255,7 @@ def remember_look() -> None:
         from utils.core import kaia_day
         kaia_day.record("look", "looked around the room through the webcam")
     except Exception as e:
-        log_debug(f"[webcam] not recorded in her day: {e}")
+        swallowed(e)
 
 
 # ── The glance ──────────────────────────────────────────────────────────────

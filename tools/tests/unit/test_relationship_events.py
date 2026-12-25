@@ -108,6 +108,19 @@ def test_an_unreadable_bot_state_is_kept_for_repair(tmp_path):
     assert len(kept) == 1 and "3140" in kept[0].read_text(encoding="utf-8") and not f.exists()
 
 
+def test_a_bad_length_in_the_config_does_not_cost_her_the_state_file(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from utils.infrastructure.system import bot_state, yaml_config
+    path = tmp_path / "bot_state.json"
+    path.write_text(json.dumps({"channel_memory": {"7": [{"role": "user", "content": "hi", "timestamp": 9e9}]},
+                                "relationships": {"42": {"interaction_count": 9}}}), encoding="utf-8")
+    monkeypatch.setattr(yaml_config, "config", SimpleNamespace(max_memory_messages="thirty"))
+    s = bot_state.BotState(state_file=str(path))
+    assert s.relationships == {"42": {"interaction_count": 9}} and len(s.channel_memory[7]) == 1
+    assert path.exists() and not list(tmp_path.glob("*.unreadable-*"))
+
+
 def test_engagement_decay_does_not_repeat_across_a_restart(tmp_path):
     import json, time
     from utils.infrastructure.system.bot_state import BotState

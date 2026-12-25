@@ -78,7 +78,11 @@ def test_nothing_left_means_no_confidence():
 
 def test_an_opener_is_shown_what_people_said_not_her_own_lines(tmp_path, monkeypatch):
     from utils.core.kaia_proactive import ProactiveEngine, ProactiveTrigger
-    monkeypatch.chdir(tmp_path)                       # no identity stream or beliefs file here
+    monkeypatch.chdir(tmp_path)                       # no beliefs file here
+    # Her journal is told as a subject of its own, not laid beside every other one.
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "memory" / "identity_stream.md").write_text(
+        "**2026-12-25**\nthe cuttlefish were a bit much, though.\n", encoding="utf-8")
     memory = [
         {"role": "system", "content": "[summary of earlier conversation: kaia found comfort in old notes on pgbackrest]"},
         {"role": "user", "content": "Ekco: the factory just makes furries now, deal with it old man"},
@@ -92,6 +96,7 @@ def test_an_opener_is_shown_what_people_said_not_her_own_lines(tmp_path, monkeyp
     got = ProactiveEngine()._gather_cognitive_injections(trigger, state)
     assert "Ekco: the factory just makes furries now, deal with it old man" in got
     assert "pgbackrest" not in got and "star system" not in got and "Kaia:" not in got
+    assert "cuttlefish" not in got
 
 
 @pytest.mark.parametrize("post, recent, worn", [

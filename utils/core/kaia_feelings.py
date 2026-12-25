@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug
+from utils.infrastructure.logging.swallowed import swallowed
 
 #: kind -> (valence, arousal). Valence runs -1..1, arousal 0..1.
 DEFAULTS = {
@@ -99,4 +100,4 @@ def felt(kind: str, detail: Optional[dict] = None) -> None:
         from utils.core.kaia_mood import emotional_arc
         emotional_arc.feel(v, a, reason=kind)
     except Exception as e:
-        log_debug(f"[feelings] {kind} not felt: {type(e).__name__}: {e}")
+        swallowed(e)

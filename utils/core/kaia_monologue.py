@@ -114,10 +114,7 @@ class InnerMonologue:
                     # private one. Public monologue generation fails
                     # closed when the identity check cannot establish that it
                     # is a real Discord channel.
-                    log_debug(
-                        f"Skipping channel in public monologue: Discord identity "
-                        f"check failed ({type(exc).__name__})"
-                    )
+                    swallowed(exc)
                     continue
             for msg in list(messages)[-5:]:
                 if msg.get("external") or msg.get("private"):
@@ -280,7 +277,7 @@ class InnerMonologue:
             if noticed:
                 return noticed
         except Exception as e:
-            log_debug(f"Her day unavailable to the monologue (non-fatal): {e}")
+            swallowed(e)
         return None
 
     async def _think_about(self, own, now: float) -> Optional[str]:
@@ -334,7 +331,7 @@ class InnerMonologue:
         except asyncio.TimeoutError:
             log_debug("Monologue generation timed out (non-fatal)")
         except Exception as e:
-            log_debug(f"Monologue generation failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     async def _keep(self, raw: str, now: float, source: str, about: str = "",
@@ -358,7 +355,7 @@ class InnerMonologue:
                     f.write(json.dumps(entry) + "\n")
             await asyncio.to_thread(_write_log)
         except Exception as ex:
-            log_debug(f"Failed to persist inner monologue (non-fatal): {ex}")
+            swallowed(ex)
         log_info(f"🧠 Inner monologue ({source}): {raw[:80]}...")
         return raw
 

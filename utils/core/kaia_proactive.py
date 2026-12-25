@@ -160,7 +160,7 @@ def mark_digest_broadcast(content_id: str) -> None:
         from utils.core.atomic_write import write_atomic
         write_atomic(digest_path, json.dumps(history, indent=4))
     except Exception as e:
-        log_debug(f"Marking digest as broadcast failed (non-fatal): {e}")
+        swallowed(e)
 
 
 def _last_word(people: dict, name: Optional[str] = "", user_id=None) -> Optional[float]:
@@ -374,7 +374,7 @@ class ProactiveEngine:
             from utils.core.atomic_write import write_atomic
             write_atomic(DIVERSITY_LOG_PATH, json.dumps({"history": history[-MAX_RECENT_MESSAGES:]}, indent=2))
         except Exception as e:
-            log_debug(f"Diversity log save failed (non-fatal): {e}")
+            swallowed(e)
 
     def _is_source_allowed(self, source_type: str, history: list) -> bool:
         """Check if a source type passes diversity constraints."""
@@ -429,7 +429,7 @@ class ProactiveEngine:
                                 content_id=f"absence:{user_id}",
                             )
         except Exception as e:
-            log_debug(f"Absence trigger check failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     def _get_personal_memory(self, bot_state=None) -> Optional[Tuple[str, str]]:
@@ -522,7 +522,7 @@ class ProactiveEngine:
             )
             return (context, "personal_memory", _content_id("said", content), display_name)
         except Exception as e:
-            log_debug(f"Personal memory source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     def _get_belief_musing(self) -> Optional[Tuple[str, str, str]]:
@@ -544,7 +544,7 @@ class ProactiveEngine:
             )
             return (context, "belief_musing", _content_id("belief", position))
         except Exception as e:
-            log_debug(f"Belief musing source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     def _get_mood_reflection(self) -> Optional[Tuple[str, str]]:
@@ -593,7 +593,7 @@ class ProactiveEngine:
 
             return (context, "mood_reflection")
         except Exception as e:
-            log_debug(f"Mood reflection source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     def _get_knowledge_source(self, bot_state) -> Optional[Tuple[str, str]]:
@@ -653,7 +653,7 @@ class ProactiveEngine:
             # Store filename as content_id for dedup tracking
             return (context, "knowledge", filename)
         except Exception as e:
-            log_debug(f"Knowledge source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     _ECHO_TYPES = frozenset({'belief_revised', 'belief_formed', 'identity_shift'})
@@ -742,7 +742,7 @@ class ProactiveEngine:
 
             return (context, "dream_echo", self._echo_id(evt))
         except Exception as e:
-            log_debug(f"Dream echo source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     def _get_anchor_callback(self, bot_state=None) -> Optional[Tuple[str, str]]:
@@ -793,7 +793,7 @@ class ProactiveEngine:
                 )
             return (context, "anchor_callback", content_id, user_name)
         except Exception as e:
-            log_debug(f"Anchor callback source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     def _get_own_experience(self) -> Optional[Tuple[str, str, str]]:
@@ -809,7 +809,7 @@ class ProactiveEngine:
                     continue
                 return (f"{kaia_day.when(e.ts, now)}, you {e.line}.", "own_experience", cid)
         except Exception as e:
-            log_debug(f"Own experience source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     # Digests older than this are no longer worth reacting to out loud —
@@ -858,7 +858,7 @@ class ProactiveEngine:
                 )
                 return (context, "overheard", content_id)
         except Exception as e:
-            log_debug(f"Overheard digest source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     def _get_conversation_followup(self, bot_state) -> Optional[Tuple[str, str]]:
@@ -951,7 +951,7 @@ class ProactiveEngine:
             )
             return (context, "conversation_followup", chosen['content_id'], author)
         except Exception as e:
-            log_debug(f"Conversation followup source failed (non-fatal): {e}")
+            swallowed(e)
         return None
 
     # ── Source Selection ────────────────────────────────────────────
@@ -1194,7 +1194,7 @@ class ProactiveEngine:
                 )
                 return None
         except Exception as e:
-            log_debug(f"Desire gate unavailable, proceeding (non-fatal): {e}")
+            swallowed(e)
 
         channel_id = self._find_active_channel(bot_state)
         if not channel_id:
@@ -1306,24 +1306,9 @@ class ProactiveEngine:
         except Exception as _lost:
             swallowed(_lost)
 
-        # 5. Identity Stream — recent self-reflection
-        try:
-            identity_path = os.path.join("memory", "identity_stream.md")
-            if os.path.exists(identity_path):
-                with open(identity_path, 'r', encoding='utf-8') as f:
-                    content = f.read().strip()
-                if content:
-                    snippet = content[-400:]
-                    # Find a clean sentence start
-                    period_idx = snippet.find('. ')
-                    if period_idx > 0 and period_idx < 100:
-                        snippet = snippet[period_idx + 2:]
-                    injections.append(
-                        f"[recent self-reflection: {snippet.strip()}]"
-                    )
-        except Exception as _lost:
-            swallowed(_lost)
-
+        # Her journal is not here: an entry is a source of its own, told once
+        # (`_get_dream_echo`). Beside every opener, its sentences came back in
+        # posts about something else.
         return "\n\n".join(injections)
 
     async def generate_opener(
@@ -1612,7 +1597,7 @@ class ProactiveEngine:
             history.append(entry)
             self._save_diversity_log(history)
         except Exception as e:
-            log_debug(f"Diversity log update failed (non-fatal): {e}")
+            swallowed(e)
 
     def record_sent(
         self, bot_state, trigger: ProactiveTrigger, message: str = ""
@@ -1642,7 +1627,7 @@ class ProactiveEngine:
             except Exception as e:
                 # The Discord post has already succeeded; a bookkeeping
                 # persistence error must not interrupt the remaining send path.
-                log_debug(f"Proactive bot-state save failed (non-fatal): {e}")
+                swallowed(e)
 
         source = getattr(trigger, "source_category", None) or trigger_type or "proactive"
         self.record_broadcast_sent(

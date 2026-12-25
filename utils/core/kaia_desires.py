@@ -155,7 +155,7 @@ class DesireEngine:
             from utils.core.atomic_write import write_atomic
             write_atomic(self.path, json.dumps(asdict(self.state), indent=2))
         except Exception as e:
-            log_debug(f"Desire state save failed (non-fatal): {e}")
+            swallowed(e)
 
     # ── Dynamics ────────────────────────────────────────────────────
     def _accrue(self, now: float | None = None) -> None:

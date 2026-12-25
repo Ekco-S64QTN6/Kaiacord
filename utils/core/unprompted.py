@@ -704,7 +704,7 @@ async def speak(ctx, channel, source: str, text: str = "", *,
         await asyncio.to_thread(post_answers.posted, [getattr(m, "id", None) for m in sent],
                                 getattr(channel, "id", ""), source, post_answers.about_of(trigger, brief))
     except Exception as e:
-        log_debug(f"[unprompted] post not recorded for answers: {e}")
+        swallowed(e)
 
     # Memory keeps what she said, not the label: the label is framing for the
     # reader. Not the overnight log: a bulletin of readings held as one of her
@@ -720,7 +720,7 @@ async def speak(ctx, channel, source: str, text: str = "", *,
                 {"role": "assistant", "content": body, "timestamp": time.time(), "unprompted": True}],
                 maxlen=config.max_memory_messages)
         except Exception as e:
-            log_debug(f"[unprompted] channel memory not updated: {e}")
+            swallowed(e)
 
     bluesky, kept = None, ""
     if cross_post and (cross_posts(source) or cross_posts_x(source)):
@@ -752,7 +752,7 @@ async def speak(ctx, channel, source: str, text: str = "", *,
             from utils.core.kaia_desires import desire_engine
             desire_engine.satisfy("creative", 0.25)    # a quip is a small thing made
         except Exception as e:
-            log_debug(f"[unprompted] creative need not discharged: {e}")
+            swallowed(e)
     where = f" (kept off her public feeds: {kept})" if kept else "" if bluesky is None \
         else (" + Bluesky" if bluesky else " (Bluesky failed)")
     log_success(f"[unprompted] {source} posted as {label or '(no label)'}{where}: {body[:70]}")

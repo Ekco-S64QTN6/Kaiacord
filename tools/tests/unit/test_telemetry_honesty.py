@@ -246,9 +246,27 @@ def test_the_watchdog_flags_capitulation_not_word_polarity(tmp_path, monkeypatch
     watchdog_source = inspect.getsource(MessageProcessor._run_consistency_watchdog)
     post_process_source = inspect.getsource(MessageProcessor._post_process_and_log)
     assert "_private_diagnostic_detail(reasons)" in watchdog_source
-    assert "_private_diagnostic_detail(ce)" in watchdog_source
     assert "_private_diagnostic_detail(_watchdog_reasons)" in post_process_source
-    assert "_private_diagnostic_detail(_wd_err)" in post_process_source
+
+    # A failure inside it is said in public and withheld in private too.
+    from utils.infrastructure.logging import kaia_logger, swallowed as swallowed_module
+    said = []
+    monkeypatch.setattr(kaia_logger, "log_warning", said.append)
+
+    class Failing:
+        def __getattr__(self, name):
+            raise ValueError("the codeword is pomegranate")
+    mp.bot_state = Failing()
+    monkeypatch.setattr(mp_module, "log_warning", Failing())
+    for private in (False, True):
+        swallowed_module._seen.clear()
+        token = private_turn.enter(private)
+        try:
+            assert run(own, reply, is_dm=private) == []
+        finally:
+            private_turn.leave(token)
+    assert len(said) == 2 and "pomegranate" in said[0]
+    assert private_turn.WITHHELD in said[1] and "pomegranate" not in said[1]
 
     # Pushback she holds against is fine.
     assert run("no, online narratives need no verification of information at all.",

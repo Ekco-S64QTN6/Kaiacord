@@ -21,6 +21,7 @@ from collections import Counter
 from typing import Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug
+from utils.infrastructure.logging.swallowed import swallowed
 
 #: What "lately" means.
 WINDOW_DAYS = 14
@@ -110,7 +111,7 @@ def lately(now: Optional[float] = None) -> dict:
         from utils.core import kaia_reading
         reading = kaia_reading.reading_now()
     except Exception as e:
-        log_debug(f"[lately] reading state unreadable: {type(e).__name__}: {e}")
+        swallowed(e)
 
     return {"artists": artists[:TOP_ARTISTS],
             "sets": (sets[True], _pace(sets[True], sets[False], before_days)),
@@ -128,7 +129,7 @@ def lines(now: Optional[float] = None) -> list:
     try:
         seen = lately(now)
     except Exception as e:
-        log_debug(f"[lately] not read: {type(e).__name__}: {e}")
+        swallowed(e)
         return []
     if not seen:
         return []

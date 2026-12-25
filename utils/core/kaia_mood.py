@@ -128,7 +128,7 @@ class EmotionalArc:
             except Exception as _lost:
                 swallowed(_lost)
         except Exception as e:
-            log_debug(f"Failed to log mood snapshot: {e}")
+            swallowed(e)
 
     def circadian_energy(self) -> float:
         """Calculate continuous sinusoidal circadian energy.
