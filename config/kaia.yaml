@@ -305,6 +305,9 @@ music:
     - "~/Music/music/Kaia After Hours 24 - Made In Belgium.mp3"
     - "~/Music/music/Kaia After Hours 25 - Hard Reset.mp3"
     - "~/Music/music/Kaia After Hours 26 - Many Names.mp3"
+    - "~/Music/music/Kaia After Hours 27 - Two Voices.mp3"
+    - "~/Music/music/Kaia After Hours 28 - Summer In Berlin.mp3"
+    - "~/Music/music/Kaia After Hours 29 - The Same Two People.mp3"
   # Share of the bars with a kick in both records that must agree on one lag
   # for two beats to ride together (mixcheck.agree_share). A pair under it
   # swaps for another record that locks, else an echo-out.
