@@ -12,7 +12,8 @@ pictures and music sets. Serving 8, which wrote them from 15 December, is kept a
 `models.replies: gemma3:12b` puts stock back. Read blind on real turns, run 10 is preferred to Serving 8
 35 to 18, with 60 even. It writes hardly any em dashes and uses a banned register in 7–10% of replies
 (Serving 8 12–16%, stock 32%). It mixes up who is who as often as Serving 8 on test messages, less with
-the paragraph, and it has claimed an invented line as its own 3 times in 8. What to try next is at the
+the paragraph. It claimed an invented line as its own 3 times in 8 before the paragraph, and in none of
+16 since. What to try next is at the
 end of this page.
 
 ---
@@ -402,18 +403,21 @@ model against stock on the same sample.
 
 ## What to try next
 
-In this order, cheapest first. None of it is started.
+In this order, cheapest first. 2 and 3 are done; 1 needs more days of talk (about two dozen
+exchanges in the first two days, too few to judge by).
 
 1. **Let her talk, then read.** A few days of real replies from run 10 with the new paragraph, and the
    owner's word on them. Collect the mix-ups that really happen, with their prompts: the next change is
    judged on those, not on more messages made up at a desk.
 2. **The two "you"s in the webcam line.** `utils/core/whos_who.py` puts a line about her to her as "you".
    In "hey claude, i plugged this webcam in, can you make it where kaia can look around", that makes
-   both Claude and her "you" in one sentence. Try leaving a line alone when it repeats what was said to
-   somebody else, and compare on the same seeds.
+   both Claude and her "you" in one sentence. **Tried on 25 December and not kept:** with the line left as
+   typed she spoke of herself as "she" or "her" in 8 of 10 replies, and in none of 10 as it is now.
 3. **"I made it up" about a quote.** No reply in run 10's training data claims a line as hers, so it is
-   not copied from there. Read the prompts of the misses first. If nothing in them invites it, write a
-   few replies in which she can't place a line and says it isn't hers.
+   not copied from there. **Read on 25 December:** nothing in the prompt invites it, and on the prompt as
+   served since the 23rd (with the paragraph on her own things) she claimed it in none of 16 replies. A
+   note telling her the line isn't hers had her credit a friend instead. Nothing to train unless it
+   comes back.
 4. **Name first, train second.** The next dataset build puts the new paragraph in every training prompt
    (`01h` rebuilds them), which no run has had. Anything else she gets (a computer of her own, a new
    voice) goes into the persona before a run is planned around it.

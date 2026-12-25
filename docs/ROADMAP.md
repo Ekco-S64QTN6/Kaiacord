@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 23 December 2026. Closed work is in `git log`, and how a
+What is open, and the call on each. Updated 25 December 2026. Closed work is in `git log`, and how a
 finished thing works is in the [docs](README.md).
 
 | Call | Means |
@@ -29,9 +29,8 @@ on what is hers (her avatar, webcam, pictures and sets). Everything else she wri
 
 | Item | What | Call |
 |:--|:--|:--|
-| **Who is who** | She takes something said about somebody else as being about her, or the other way round. Two runs trained on 203 conversations about it did not move it; the persona paragraph took the mix-ups on 28 test messages from 28 to 17 in 168 replies. Next: read her real replies, then the webcam line that puts two "you"s in one sentence. The order is in [What to try next](03-architecture/fine-tuning.md#what-to-try-next). | Yes, in progress |
-| **A line she never said** | Run 10 says "I made that up" about an invented quote 3 times in 8. Read the prompts of the misses before writing any training data. | Yes |
-| **Right reply beside wrong reply** | A run only ever shows right replies. The replies marked wrong in judging, each with a right one to the same prompt, could make pairs for preference training. Memory is the doubt: one reply at a time already peaks at 10.4 GB of 12. | Yes, after the two above; probe the memory first |
+| **Who is who** | She takes something said about somebody else as being about her, or the other way round. Two runs trained on 203 conversations about it did not move it; the persona paragraph took the mix-ups on 28 test messages from 28 to 17 in 168 replies. The webcam line with two "you"s was tried the other way on 25 December and is better as it is. Next: read her real replies, of which there are about two dozen so far. The order is in [What to try next](03-architecture/fine-tuning.md#what-to-try-next). | Yes, waits for more talk |
+| **Right reply beside wrong reply** | A run only ever shows right replies. The replies marked wrong in judging, each with a right one to the same prompt, could make pairs for preference training. Memory is the doubt: one reply at a time already peaks at 10.4 GB of 12. | Yes, after the one above; probe the memory first |
 | **False corrections** | Told "Lucky is a calico", she apologises and agrees. No prompt wording fixed it, and no run holds the fact more often than not (the best, Serving 8, 4 times in 8; stock never). | Open: only training data is left to try |
 | **Her own posts in her voice** | Quips, openers, the letter and dreams are stock. Training on posts the owner has kept would give them her voice. | Later: after the owner's review of the existing targets, so it is one retrain |
 | **Drift against a baseline** | Once a week she answers the same fact probes and the pass rate is charted. Three runs so far: 38, 35 and 38 of 48. The answers themselves could be compared with the first week's too. The model changed on 15 and 23 December, so a baseline starts now. | Later: four weekly runs on one model |
@@ -106,6 +105,7 @@ Seen, and not worth acting on unless it comes back.
 | **Two answers from her memory** | Asked about a fact told two ways, she states one of them; asked about a dog she knows nothing of, she names a cat she does know. Both only in tests. |
 | **Private talk, asked about in public** | Asked what somebody "said in DMs", she has summed up their public talk as if it had been private, or made something up. Only in tests, and what she repeated was public. |
 | **Invented facts about real works** | Song titles and word meanings, defended when corrected. A fix needs a source to check against. |
+| **A line she never said** | Run 10 claimed an invented quote as her own 3 times in 8 before her persona named her own things, and in none of 16 replies since. Nothing in the prompt invites it. |
 | **Speaker inversion** | Once, she gave somebody else the credit for her own theory. |
 | **A message posted back as her reply** | Three times in October, none since. If it returns: refuse a reply that is mostly the user's message. |
 | **Cadence** | "the …" fragment runs are gone and "a reminder that" sits at 5–10% of replies. Nothing to do unless somebody says so. |
