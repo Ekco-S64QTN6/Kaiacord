@@ -1369,6 +1369,32 @@ def test_an_ellipsis_after_felt_joins_the_clause():
         "the brief is dense. the file felt heavy, see notes.is/x and was.com/a"
 
 
+def test_an_ellipsis_against_the_next_word_leaves_a_space():
+    from utils.core.response_filter import EmergencyContaminationFilter as E
+    cases = {
+        "those digests…it's all the same": "those digests. it's all the same",
+        "they feel so…distant now.": "they feel so distant now.",
+        "it feels ... mine": "it feels mine",
+        "wait ... what": "wait. what",
+        "it's simple, but…there's more": "it's simple, but there's more",
+        "i think so… probably": "i think so. probably",
+        "inevitable, almost… it was": "inevitable, almost. it was",
+        "and then…": "and then.",
+    }
+    for raw, sent in cases.items():
+        assert E.defuse_ellipsis_affect(raw) == sent, raw
+        assert E.defuse_ellipsis_affect(sent) == sent, sent
+
+
+def test_two_sentences_run_together_are_parted_and_names_are_not():
+    from utils.core.response_filter import EmergencyContaminationFilter as E
+    assert E.repair_cut_ellipsis("in that proposal.it's odd. the trouble.it feels wrong. they seem so.distant.") == \
+        "in that proposal. it's odd. the trouble. it feels wrong. they seem so distant."
+    kept = ("dev.to and shvbsle.in, node.js and that, kaia_persona.md, utils/core.the, www.site.it is up, "
+            "e.g.the first, example.it")
+    assert E.repair_cut_ellipsis(kept) == kept
+
+
 def test_a_reflection_is_repaired_and_the_fragment_she_read_is_not(tmp_path, monkeypatch):
     from tools.maintenance import clean_kaia_turns as tool
     monkeypatch.setattr(tool, "ROOT", tmp_path)

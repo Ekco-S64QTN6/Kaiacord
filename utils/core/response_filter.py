@@ -123,7 +123,18 @@ class EmergencyContaminationFilter:
         and only before a lowercase word; and "is.dense", where the full stop
         took the space with it."""
         text = re.sub(r'\b(' + cls.NEVER_FINAL + r')\.[ \t]+(?=[a-z])', r'\1 ', text or "", flags=re.IGNORECASE)
-        return re.sub(r'(?<![\w./@-])((?:is|was|are|were|feels|felt|seems|just)\b)\.(?=[a-z]{3,}\b(?!\.\w|/))', r'\1 ', text)
+        text = re.sub(r'(?<![\w./@-])((?:is|was|are|were|feels|felt|seems|just|so|almost)\b)\.(?=[a-z]{3,}\b(?!\.\w|/))', r'\1 ', text)
+        text = re.sub(r'(, but)\.(?=[a-z])', r'\1 ', text)
+        return cls._FUSED_SENTENCE.sub(r'\1. ', text)
+
+    #: "proposal.it's", "stuff.that": two sentences whose space went with the
+    #: ellipsis. Only before words that open a clause and are no file ending or
+    #: domain; "it" is one (.it), so it needs its verb.
+    _FUSED_SENTENCE = re.compile(
+        r"(?<![\w./@-])([a-z][a-z'\u2019-]*[a-z])\."
+        r"(?=(?:(?:it|that|there|he|she|what)['\u2019]s|i['\u2019](?:m|d|ll|ve)|that|the|they|this|there|then|but|and|not|"
+        r"maybe|perhaps|we|you|it(?=[ ](?:is|was|isn|wasn|feels|felt|seems|makes|just|reminds|has|doesn|could|would|sounds)))"
+        r"(?:\s|$))", re.IGNORECASE)
 
     @classmethod
     def defuse_ellipsis_affect(cls, response: str) -> str:
@@ -137,6 +148,8 @@ class EmergencyContaminationFilter:
         """
         if not response:
             return response
+        # " ... " is the same pause with a space in front of it.
+        response = re.sub(r'(?<=\w)[ \t]+(?=' + cls._ELLIPSIS + r')', '', response)
         response = cls.RE_AFFECT_ELLIPSIS.sub(
             lambda m: re.sub(cls._ELLIPSIS, ' ', m.group(0)), response)
         # An ellipsis after a word no sentence ends on joins the clause back up
@@ -146,7 +159,14 @@ class EmergencyContaminationFilter:
                           flags=re.IGNORECASE)
         response = re.sub(r'\b((?i:' + cls.JOIN_AFTER_ELLIPSIS + r'))' + cls._ELLIPSIS + r'[ \t]*(?=[a-z])', r'\1 ',
                           response)
-        # Anything still trailing off becomes a full stop.
+        # "so… distant", "almost… sad": the pause is before the word they lean
+        # on. Not "i think so… probably", nor ", almost… it".
+        response = re.sub(r'(?<!\bthink )(?<!\bhope )(?<!\bguess )(?<!\bsuppose )(?<!\bsaid )(?<!\beven )(?<!\bor )(?<!, )'
+                          r'\b((?i:so|almost))' + cls._ELLIPSIS + r'[ \t]*(?=[a-z])', r'\1 ', response)
+        response = re.sub(r'(, but)' + cls._ELLIPSIS + r'[ \t]*(?=[a-z])', r'\1 ', response)
+        # Anything still trailing off becomes a full stop, with a space when the
+        # next word sat against the ellipsis ("digests…it's").
+        response = re.sub(r'(\w)' + cls._ELLIPSIS + r'(?=[A-Za-z])', r'\1. ', response)
         response = re.sub(r'(\w)' + cls._ELLIPSIS, r'\1.', response)
         response = re.sub(r'\.{2,}', '.', response)
         response = re.sub(r'[ \t]{2,}', ' ', response)
@@ -472,7 +492,8 @@ class BotSpeakFilter:
         r"\bterminat(ing|e)\s+this\s+(conversation|interaction)\s+(effective\s+immediately|thread)\b",
         r"\bnot\s+my\s+fictional\s+robotic\s+pet\s+pixel\b",
         # Assistant self-description: the model's own disclaimers about what it
-        # is and is not built for, in a persona who is a person. Each pattern was
+        # is and is not built for, which is not how Kaia speaks of being an AI.
+        # Each pattern was
         # checked against every Kaia turn in the logs; "processing capabilities"
         # alone also described language models in general, so it is anchored
         # on "my" / "i have no". "not equipped to process" and "inherent to my
@@ -593,8 +614,8 @@ class BotSpeakFilter:
         r"^[ \t]*(?:pause|beat|silence|long\s+pause)[ \t]*$",
     ]
 
-    # Hardware and telemetry Kaia does not have. She is a person at a desk in an
-    # apartment, not a datacenter, and she has no readout of her own internals.
+    # Hardware and telemetry Kaia does not have. She lives in a small apartment,
+    # not a datacenter, and she has no readout of her own internals.
     PHANTOM_HARDWARE_PATTERNS = [
         r"\bserver\s+racks?\b",
         r"\b(?:low-level\s+|the\s+)?server\s+hum\b",
