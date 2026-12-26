@@ -623,3 +623,108 @@ def test_a_stop_cancelled_mid_teardown_still_reaps_capture_and_closes_the_engine
         voice.disconnect.assert_not_awaited()
 
     asyncio.run(scenario())
+
+
+def test_an_opening_program_rejection_never_publishes_a_set(monkeypatch):
+    import pytest
+
+    engine = MagicMock()
+    engine.play.return_value = False
+    guild = SimpleNamespace(id=8891, voice_client=None)
+    channel = SimpleNamespace(guild=guild, name="test", connect=AsyncMock())
+    monkeypatch.setattr(ss.discord.opus, "is_loaded", lambda: True)
+    monkeypatch.setattr(ss, "StrudelEngine", lambda **kwargs: engine)
+    monkeypatch.setattr(ss, "_cfg", lambda key, default: 0 if key == "prime_seconds" else default)
+    monkeypatch.setattr(ss, "build_for_mood", lambda name: SimpleNamespace(code=lambda: "bad program"))
+    monkeypatch.setattr(ss, "StrudelAudioSource", lambda engine: None)
+    with pytest.raises(RuntimeError, match="rejected"):
+        asyncio.run(ss.start_session(channel, genre="techno", requested_by="tester"))
+    channel.connect.assert_not_awaited()
+    engine.close.assert_called_once()
+    assert ss.get_session(guild.id) is None
+
+
+def test_rejected_requests_and_genre_switches_leave_the_running_program_untouched(monkeypatch):
+    import pytest
+    from utils.audio.tracks import TrackPerformance
+
+    async def scenario():
+        vc = SimpleNamespace(guild=SimpleNamespace(id=8892), is_playing=lambda: False,
+                             disconnect=AsyncMock())
+        engine = MagicMock()
+        engine.human_edited.return_value = False
+        engine.cycle.return_value = 1.5
+        engine.play.side_effect = [False, False, True]
+        perf = TrackPerformance(ss.GENRES["techno"]["track"])
+        old = perf.code()
+        monkeypatch.setattr(ss, "build_for_mood", lambda genre, anchor: TrackPerformance(
+            ss.GENRES[genre]["track"], anchor=anchor))
+        session = ss.MusicSession(vc, engine, MagicMock(), perf, "techno", "tester")
+        try:
+            assert not (await session.request("no drums")).changed
+            assert session.perf.code() == old and session.requests == 0
+            with pytest.raises(RuntimeError, match="rejected"):
+                await session.set_genre("house")
+            assert session.genre == "techno" and session.perf.code() == old
+            assert (await session.request("faster")).changed
+            assert session.perf.lanes["kick"].live
+            assert engine.play.call_args.args[0].code() == session.perf.code()
+        finally:
+            await session.stop()
+
+    asyncio.run(scenario())
+
+
+def test_drop_restore_respects_later_mutes_and_retries_a_rejected_restore():
+    from utils.audio.tracks import TrackPerformance
+
+    async def scenario():
+        vc = SimpleNamespace(guild=SimpleNamespace(id=8893), is_playing=lambda: False,
+                             disconnect=AsyncMock())
+        engine = MagicMock()
+        engine.human_edited.return_value = False
+        engine.play.side_effect = [True, False, True]
+        perf = TrackPerformance(ss.GENRES["techno"]["track"])
+        session = ss.MusicSession(vc, engine, MagicMock(), perf, "techno", "tester")
+        try:
+            await session.request("drop")
+            await session.request("no hats")
+            assert "hats" not in session._restore[1]
+            session._restore = (0, session._restore[1])
+            await session._restore_drop()
+            assert not session.perf.lanes["kick"].live and session._restore
+            await session._restore_drop()
+            assert session.perf.lanes["kick"].live and session._restore is None
+            assert not session.perf.lanes["hats"].live
+        finally:
+            await session.stop()
+
+    asyncio.run(scenario())
+
+
+def test_back_to_back_drops_preserve_drums_except_explicit_mutes():
+    from utils.audio.tracks import TrackPerformance
+
+    async def scenario():
+        vc = SimpleNamespace(guild=SimpleNamespace(id=8894), is_playing=lambda: False,
+                             disconnect=AsyncMock())
+        engine = MagicMock()
+        engine.human_edited.return_value = False
+        perf = TrackPerformance(ss.GENRES["techno"]["track"])
+        session = ss.MusicSession(vc, engine, MagicMock(), perf, "techno", "tester")
+        try:
+            await session.request("drop")
+            await session.request("no clap")
+            await session.request("less hats")
+            await session.request("add kick")
+            await session.request("drop")
+            session._restore = (0, session._restore[1])
+            await session._restore_drop()
+            assert session.perf.lanes["kick"].live
+            assert session.perf.lanes["hats"].live
+            assert session.perf.lanes["perc"].live
+            assert not session.perf.lanes["clap"].live
+        finally:
+            await session.stop()
+
+    asyncio.run(scenario())

@@ -25,9 +25,9 @@ from utils.audio.tracks import TrackPerformance as Performance
 # ── lanes by role ────────────────────────────────────────────────────────
 
 DRUMS = {"kick", "hats", "clap", "open", "shaker", "ticks", "snare", "ohat", "roll",
-         "ride", "rim", "break", "ghost", "drums", "riser"}
-BASS = {"bass", "sub", "acid", "low"}
-VOICE = {"vox"}
+         "ride", "rim", "break", "ghost", "drums", "riser", "kit", "perc", "crash"}
+BASS = {"bass", "sub", "acid", "low", "reese", "pulse"}
+VOICE = {"vox", "choir"}
 
 _LANE_WORDS = {
     "drums": DRUMS, "beat": DRUMS, "beats": DRUMS, "percussion": DRUMS,
@@ -103,6 +103,7 @@ class RequestResult:
     changed: bool = False
     restore_after_s: Optional[float] = None
     restore_lanes: list[str] = field(default_factory=list)
+    override_lanes: list[str] = field(default_factory=list)
 
 
 _REPLIES = {
@@ -114,12 +115,10 @@ _REPLIES = {
     "build": ["everything in.", "bringing it all up.", "full rack."],
     "calmer": ["taking the drums out and settling it.", "softer now.", "letting it drift."],
     "harder": ["drums in, tempo up.", "heavier.", "more push."],
-    "more": ["bringing in the {lanes}.", "{lanes}, coming up."],
-    "less": ["taking out the {lanes}.", "{lanes} out."],
     "already": ["that's already how it is.", "it's already there."],
 }
 REQUESTS = ("darker", "brighter", "faster", "slower", "drop", "build", "calmer", "harder",
-            "more <part>", "no <part>")
+            "more <part>", "less <part>", "no <part>")
 
 _SYNONYMS = {
     "darker": "darker", "dark": "darker", "moodier": "darker", "deeper": "darker",
@@ -150,34 +149,49 @@ def apply_request(text: str, perf: Performance, base_cpm: str,
                   rng: Optional[random.Random] = None) -> RequestResult:
     """Turn a listener's words into an edit of the running performance."""
     rng = rng or random.Random()
-    words = re.findall(r"[a-z]+", (text or "").lower())
+    words = re.findall(r"[a-z]+[0-9]*", (text or "").lower())
     if not words:
         return RequestResult(False, "")
 
-    # "more bass", "no drums", "bring in the vocals"
-    for i, w in enumerate(words):
-        if w in _MORE | _LESS:
-            names = [n for x in words[i + 1:] for n in _lanes_named(x, perf)]
-            if not names:
-                missing = next((x for x in words[i + 1:] if x in _LANE_WORDS), None)
-                if missing:
-                    return RequestResult(True, f"there's no {missing} in this one.")
-                continue
-            on = w in _MORE
-            names = list(dict.fromkeys(names))
-            already = all(perf.lanes[n].live == on for n in names)
-            for n in names:
-                perf.lanes[n].live = on
-            if already:
-                return RequestResult(True, _say("already", rng))
-            label = " and ".join(names)
-            return RequestResult(True, _say("more" if on else "less", rng, lanes=label), changed=True)
+    # Each instruction owns just its phrase ("less drums and more bass").
+    # Keep level changes separate from muting and from the calibrated balance.
+    actions = {}
+    labels = {}
+    missing = None
+    verb = None
+    for word in words:
+        if word in _MORE or word in _LESS:
+            verb = word
+        elif verb:
+            names = _lanes_named(word, perf)
+            if not names and word in _LANE_WORDS:
+                missing = word
+            for name in names:
+                actions[name] = verb
+                labels[name] = word
+    if actions:
+        edits = {}
+        for name, verb in actions.items():
+            lane = perf.lanes[name]
+            if verb in ("more", "less") and lane.live:
+                trim = max(-12, min(6, lane.trim_db + (3 if verb == "more" else -3)))
+                if trim != lane.trim_db:
+                    lane.trim_db = trim
+                    edits.setdefault("up a touch" if verb == "more" else "down a touch", set()).add(labels[name])
+            elif verb != "less" and lane.live != (verb in _MORE):
+                lane.live = verb in _MORE
+                edits.setdefault("back in" if lane.live else "out", set()).add(labels[name])
+        reply = ". ".join(f"{' and '.join(sorted(names))} {edit}" for edit, names in edits.items())
+        return RequestResult(True, reply + "." if edits else _say("already", rng),
+                             changed=bool(edits),
+                             override_lanes=[n for n, action in actions.items() if action != "less"])
+    if missing:
+        return RequestResult(True, f"there's no {missing} in this one.")
 
     kind = next((_SYNONYMS[w] for w in words if w in _SYNONYMS), None)
     if kind is None:
         return RequestResult(False, "")
 
-    melodic = [n for n in perf.lanes if n not in DRUMS]
     drums = [n for n in perf.lanes if n in DRUMS]
     base = bpm_of(base_cpm)
 
@@ -191,14 +205,24 @@ def apply_request(text: str, perf: Performance, base_cpm: str,
         perf.cpm = scale_cpm(perf.cpm, target / now)
         return True
 
-    if kind == "darker":
-        for n in melodic:
-            perf.lanes[n].set_param("lpf", "300" if n in BASS else "750")
-        return RequestResult(True, _say("darker", rng), changed=True)
-    if kind == "brighter":
-        for n in melodic:
-            perf.lanes[n].set_param("lpf", "900" if n in BASS else "5200")
-        return RequestResult(True, _say("brighter", rng), changed=True)
+    if kind in ("darker", "brighter"):
+        # Leave the drum machine alone. A sampled break can carry the
+        # track's entire filter treatment, as it does in trip-hop.
+        before = perf.code()
+        saved = {}
+        delta = 1 if kind == "brighter" else -1
+        for name, lane in perf.lanes.items():
+            if name in DRUMS and not (name == "break" and ".lpf(" in lane.base):
+                continue
+            saved[name] = lane.filter_octaves
+            lane.filter_octaves = max(-2, min(2, lane.filter_octaves + delta))
+        # A muted break or a fully open filter can leave nothing to lift.
+        # Don't spend a step or claim success when the program is identical.
+        if perf.code() == before:
+            for name, value in saved.items():
+                perf.lanes[name].filter_octaves = value
+            return RequestResult(True, _say("already", rng))
+        return RequestResult(True, _say(kind, rng), changed=True)
     if kind in ("faster", "slower"):
         if not clamp_tempo(1.06 if kind == "faster" else 1 / 1.06):
             return RequestResult(True, _say("already", rng))
@@ -210,23 +234,21 @@ def apply_request(text: str, perf: Performance, base_cpm: str,
         for n in live:
             perf.lanes[n].live = False
         return RequestResult(True, _say("drop", rng), changed=True,
-                             restore_after_s=32.0, restore_lanes=live)
+                             restore_after_s=16 * 240 / (bpm_of(perf.cpm) or 120), restore_lanes=live)
     if kind == "build":
         if all(l.live for l in perf.lanes.values()) and perf.soloed is None:
             return RequestResult(True, _say("already", rng))
         for lane in perf.lanes.values():
             lane.live = True
         perf.soloed = None
-        return RequestResult(True, _say("build", rng), changed=True)
-    if kind == "calmer":
-        for n in drums:
-            perf.lanes[n].live = False
-        clamp_tempo(1 / 1.04)
-        return RequestResult(True, _say("calmer", rng), changed=True)
-    if kind == "harder":
-        for n in drums:
-            if n != "riser":
-                perf.lanes[n].live = True
-        clamp_tempo(1.03)
-        return RequestResult(True, _say("harder", rng), changed=True)
+        return RequestResult(True, _say("build", rng), changed=True, override_lanes=drums)
+    if kind in ("calmer", "harder"):
+        harder = kind == "harder"
+        targets = [n for n in drums if not harder or n != "riser"]
+        changed = clamp_tempo(1.03 if harder else 1 / 1.04)
+        for n in targets:
+            changed |= perf.lanes[n].live != harder
+            perf.lanes[n].live = harder
+        return RequestResult(True, _say(kind if changed else "already", rng),
+                             changed=changed, override_lanes=targets)
     return RequestResult(False, "")

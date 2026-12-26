@@ -40,11 +40,12 @@ class StrudelAudioSource(_AudioSource):
         # close the old process while _pump is opening its replacement, leaving
         # that replacement alive after the source has stopped.
         self._capture_lock = threading.Lock()
-        self._target = buffer_frames          # 100 frames = 2 s
+        self._target = max(1, buffer_frames)  # 100 frames = 2 s
         self.frames_sent = 0
         self.underruns = 0
         self.restarts = 0
         self._last_restart = 0.0
+        self.failure: str | None = None
 
         self._proc = engine.open_capture()
         self._thread = threading.Thread(target=self._pump, daemon=True,
@@ -55,17 +56,22 @@ class StrudelAudioSource(_AudioSource):
         # first reads are underruns — harmless, but they are the first thing
         # in the log after a successful join and read as a fault.
         deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
+        while not self.failure and time.monotonic() < deadline:
             with self._lock:
-                if len(self._frames) >= min(25, self._target):
+                if len(self._frames) >= min(25, self._target) and any(f != SILENCE for f in self._frames):
                     break
             time.sleep(0.05)
+        with self._lock:
+            if not self.failure and not any(f != SILENCE for f in self._frames):
+                self.failure = ("ffmpeg captured only silence" if self._frames else
+                                "ffmpeg produced no audio frames during startup")
 
     def _pump(self) -> None:
         while not self._stop.is_set():
             proc = self._proc
             if proc is None or proc.stdout is None:
-                break
+                self.failure = "ffmpeg capture has no output pipe"
+                return
             try:
                 # readexactly semantics: a pulse capture can return short reads
                 # and a partial frame would desynchronise the whole stream.
@@ -81,7 +87,8 @@ class StrudelAudioSource(_AudioSource):
                 self.restarts += 1
                 self._last_restart = time.monotonic()
                 if self.restarts > MAX_RESTARTS:
-                    log_warning(f"[music] capture died {self.restarts} times; giving up — the set plays silence")
+                    self.failure = f"capture died {self.restarts} times"
+                    log_warning(f"[music] {self.failure}")
                     return
                 log_warning(f"[music] capture died ({exc}); restarting (#{self.restarts})")
                 # A capture that dies as soon as it opens would otherwise be
@@ -92,10 +99,13 @@ class StrudelAudioSource(_AudioSource):
                     if not self._restart_capture():
                         return
                 except Exception as exc2:
-                    log_warning(f"[music] could not restart capture: {exc2}")
+                    self.failure = f"could not restart capture: {exc2}"
+                    log_warning(f"[music] {self.failure}")
                     return
                 continue
 
+            if self._stop.is_set():
+                return
             if self.restarts and time.monotonic() - self._last_restart > RESTART_FORGET_S:
                 self.restarts = 0           # it has been steady since: count deaths in a window, not for life
             with self._lock:

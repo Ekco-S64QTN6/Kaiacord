@@ -19,6 +19,8 @@ class Lane:
     base: str
     chain: list[str] = field(default_factory=list)
     live: bool = False
+    trim_db: int = 0
+    filter_octaves: int = 0
 
     def render(self, muted: bool = False) -> str:
         prefix = "_$: " if muted else "$: "

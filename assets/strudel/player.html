@@ -1,225 +1,465 @@
 <!doctype html>
-<html>
-  <head><meta charset="utf-8" /><title>Kaia · Strudel</title>
-    <script src="strudel-repl.js"></script>
-    <style>
-      /* ── tokens ──────────────────────────────────────────────────── */
-      :root{
-        --bg:#0a0c12; --panel:#11151f; --panel-2:#161b28;
-        --line:rgba(255,255,255,.07); --line-2:rgba(255,255,255,.12);
-        --ink:#e6edf6; --ink-dim:#8b98ad; --ink-faint:#5d6a7e;
-        --accent:#5eead4; --accent-dim:rgba(94,234,212,.14);
-        --radius:10px;
-        --ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;
-        --mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
-      }
-      *{box-sizing:border-box}
-      html,body{margin:0;height:100%;width:100%;overflow:hidden;background:var(--bg);
-                color:var(--ink);font-family:var(--ui);
-                -webkit-font-smoothing:antialiased}
-      body{display:flex;flex-direction:column}
-
-      /* ── header ──────────────────────────────────────────────────── */
-      #bar{flex:0 0 auto;display:flex;align-items:center;gap:14px;
-           padding:10px 16px;min-width:0;
-           background:linear-gradient(180deg,var(--panel) 0%,var(--panel-2) 100%);
-           border-bottom:1px solid var(--line)}
-
-      #now{display:flex;align-items:baseline;gap:9px;min-width:0;flex:0 1 auto}
-      #dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--ink-faint);
-           align-self:center;transition:background .3s}
-      body.playing #dot{background:var(--accent);
-                        box-shadow:0 0 0 0 var(--accent-dim);
-                        animation:pulse 2.4s ease-out infinite}
-      @keyframes pulse{
-        0%{box-shadow:0 0 0 0 rgba(94,234,212,.35)}
-        70%{box-shadow:0 0 0 7px rgba(94,234,212,0)}
-        100%{box-shadow:0 0 0 0 rgba(94,234,212,0)}
-      }
-      #genre{font-size:13px;font-weight:600;letter-spacing:.01em;color:var(--ink);
-             white-space:nowrap}
-      #section{font-size:12.5px;color:var(--ink-dim);white-space:nowrap;
-               overflow:hidden;text-overflow:ellipsis;min-width:0}
-
-      #spacer{flex:1 1 auto;min-width:8px}
-
-      #hint kbd{font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);
-                background:rgba(255,255,255,.06);border:1px solid var(--line-2);
-                border-radius:4px;padding:1px 4px;margin:0 1px}
-      #hint{font-size:11.5px;color:var(--ink-faint);white-space:nowrap;
-            overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
-      /* The hint is the first thing to go when the window gets narrow — the
-         status and the button are what actually matter. */
-      @media (max-width:760px){ #hint{display:none} }
-
-      #apply{flex:none;font-family:var(--ui);font-size:12px;font-weight:600;
-             letter-spacing:.02em;color:#06231e;background:var(--accent);
-             border:0;border-radius:var(--radius);padding:7px 15px;cursor:pointer;
-             transition:filter .15s,transform .08s}
-      #apply:hover{filter:brightness(1.08)}
-      #apply:active{transform:translateY(1px)}
-      #apply:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-
-      /* ── editor ──────────────────────────────────────────────────── */
-      /* <strudel-editor> renders NOTHING inside itself. Its connectedCallback
-         does `this.parentElement.insertBefore(div, this.nextSibling)` and hands
-         StrudelMirror that div as its root, so the editor is the host's next
-         SIBLING. Styling the host as the editor gave a full-viewport empty box
-         and pushed the real editor offscreen. StrudelMirror then sets
-         display:block inline on that root, which beats a stylesheet
-         `display:flex` — so it is sized by height, not by flex growth. */
-      strudel-editor{display:none}
-      strudel-editor + div{flex:1 1 auto;min-height:0;width:100%}
-      strudel-editor + div > .cm-editor{height:100%;width:100%;background:transparent}
-      .cm-scroller{flex:1 1 auto;min-height:0;overflow:auto;
-                   font-family:var(--mono);font-size:13px;line-height:1.65;
-                   padding:14px 0 40vh 0}
-
-      /* Wrap instead of scrolling sideways. These lines are long by nature —
-         a generative lane is one chain of forty calls — and a horizontal
-         scrollbar hides the end of every one of them. */
-      /* CodeMirror measures the widest line and pins a min-width on .cm-content,
-         which is what kept a horizontal scrollbar (and clipped the right-hand
-         end of every line) even once the text wrapped. These mirror CM's own
-         lineWrapping theme and then clear that measured width. */
-      .cm-content{white-space:pre-wrap !important;overflow-wrap:anywhere;
-                  word-break:break-word;flex-shrink:1;
-                  min-width:0 !important;max-width:100%;
-                  padding:0 20px 0 0}
-      .cm-line{white-space:pre-wrap !important;overflow-wrap:anywhere;
-               word-break:break-word}
-      .cm-scroller{overflow-x:hidden}
-      /* content and gutter are flex siblings inside the scroller: forcing the
-         content to 100% made it 100% *plus* the 42px gutter, which is exactly
-         how much was hanging off the right edge. Let flex hand it what is
-         left over instead. */
-      .cm-scroller > .cm-content{flex:1 1 auto}
-
-      .cm-gutters{background:transparent;border-right:1px solid var(--line);
-                  color:var(--ink-faint);padding-right:4px;min-width:42px}
-      .cm-activeLineGutter,.cm-activeLine{background:rgba(255,255,255,.03)}
-      .cm-cursor{border-left-color:var(--accent)}
-      .cm-selectionBackground,::selection{background:rgba(94,234,212,.18) !important}
-      .cm-scroller::-webkit-scrollbar{width:10px;height:10px}
-      .cm-scroller::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
-      .cm-scroller::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.2)}
-      .cm-scroller::-webkit-scrollbar-track{background:transparent}
-    </style>
-  </head>
-  <body>
-    <header id="bar">
-      <span id="now"><i id="dot"></i><b id="genre">idle</b><span id="section"></span></span>
-      <span id="spacer"></span>
-      <span id="hint">edit freely — <kbd>ctrl</kbd>+<kbd>enter</kbd> or apply to run your change; Kaia waits while you type</span>
-      <button id="apply">apply</button>
-    </header>
-    <strudel-editor id="ed"></strudel-editor>
-    <script>
-      // Kaia's music engine host page.
-      //
-      // This embeds Strudel's own REPL web component rather than the slim
-      // @strudel/web bundle. That is what provides the editor, the
-      // highlighting of whichever pattern is currently sounding, and the
-      // _scope / _pianoroll / slider visuals — none of which exist in
-      // @strudel/web, where they fail silently along with trancegate and rlpf.
-      //
-      // Strudel (https://codeberg.org/uzu/strudel, AGPL-3.0) is loaded as its
-      // own unmodified bundle and only driven from here.
-      const ed = document.getElementById('ed');
-      window.__kaia = {
-        ready: false, pending: null, current: null, error: null, plays: 0,
-        // Set by the engine when IT stages a pattern. Without it the apply
-        // button always ran `pending` — Kaia's code — so a human who edited
-        // and pressed apply had their edit replaced by her last pattern.
-        staged: false,
-        // True while a human has typed something Kaia has not seen. The engine
-        // reads this and holds off, so an edit in progress is never yanked
-        // away mid-thought.
-        dirty: false,
-      };
-
-      function repl() { return ed.editor; }
-
-      const waitReady = setInterval(() => {
-        if (ed.editor) {
-          clearInterval(waitReady);
-          window.__kaia.ready = true;
-          document.getElementById('genre').textContent = 'ready';
-          watchEdits();
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0d13">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d13'/%3E%3Cpath d='M6 14v5m5-10v14m5-17v13m5-7v14m5-12v5' stroke='%2363efce' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <title>KAIA // Strudel</title>
+  <!-- Strudel's unmodified REPL (AGPL-3.0) is fetched at install time. -->
+  <script src="strudel-repl.js"></script>
+  <style>
+    :root {
+      color-scheme:dark; --bg:#0b0d13; --panel:#11151f; --edge:#272d39;
+      --ink:#eff2fa; --muted:#a1abc0; --dim:#727e96; --mint:#63efce;
+      --gold:#ffbd76; --mono:"JetBrains Mono","DejaVu Sans Mono",monospace;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;overflow:hidden}
+    body{background:var(--bg);color:var(--ink);display:flex;flex-direction:column;
+      font:14px/1.4 system-ui,sans-serif;--pad:clamp(14px,2vw,32px)}
+    body,header *,#stage *{font-family:"Inter","DejaVu Sans",sans-serif}
+    header,.rack,.row,.stats,.tools,button,.brand,.stat,.bar,.lights{display:flex;align-items:center}
+    header{height:58px;flex:none;padding:0 var(--pad);gap:18px;border-bottom:1px solid var(--edge)}
+    .brand{gap:10px;font-size:20px;font-weight:750;letter-spacing:-.8px}
+    .brand svg{color:var(--mint)}
+    .brand span{font-weight:400;letter-spacing:-.5px;color:var(--muted)}
+    .label,#status,.stats span,#count,.part small{font:600 10px var(--mono);letter-spacing:1.3px;
+      text-transform:uppercase;color:var(--muted)}
+    #status{display:flex;align-items:center;gap:7px}
+    #status:before,.part:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--dim)}
+    .playing #status{color:var(--mint)}
+    .playing #status:before{background:currentColor;box-shadow:0 0 10px #63efce88}
+    #clock{margin-left:auto;font:13px var(--mono);color:var(--muted)}
+    .lights{gap:4px}
+    .lights i{height:10px;width:6px;border-radius:1px;background:var(--edge)}
+    .lights .on{background:var(--mint)}
+    .lights i:first-child.on{background:var(--gold)}
+    button{font:600 12px system-ui,sans-serif;cursor:pointer;color:var(--muted);
+      border:1px solid var(--edge);background:#171c28;padding:7px 11px;border-radius:6px;gap:7px}
+    button:hover{color:white;background:#242b3a}
+    button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+    button:disabled{opacity:.5;cursor:default}
+    [hidden]{display:none!important}
+    #apply{background:var(--mint);color:#05261f;border:0;font-weight:750;padding:8px 16px}
+    #apply:hover{background:#95ffe2}
+    #stage{background:linear-gradient(105deg,#151c29 0%,#101620 60%,#151725);
+      padding:18px var(--pad) 15px;border-bottom:1px solid var(--edge)}
+    .rack{gap:clamp(18px,3vw,52px)}
+    #genre{font-size:clamp(23px,3vw,37px);letter-spacing:-1.1px;line-height:1.2}
+    .title{min-width:145px;flex:none}
+    #section{color:var(--mint);font-size:14px;display:block;margin-top:4px}
+    #scope{flex:1;min-width:0;height:72px;overflow:hidden;padding:0;border:0;border-radius:0;background:none}
+    canvas{width:100%;height:100%;display:block}
+    .stats{gap:clamp(16px,2.3vw,44px)}
+    .stat{flex-direction:column;align-items:flex-start;gap:3px}
+    .stat b{font:500 clamp(18px,2.1vw,28px) var(--mono);letter-spacing:-.8px}
+    .stat small{font-size:13px;color:var(--dim)}
+    #form{position:relative;display:flex;gap:3px;margin-top:15px}
+    .segment{min-width:0;color:var(--muted);font:11px var(--mono);white-space:nowrap;
+      overflow:hidden;text-overflow:ellipsis;padding:9px 0 0;position:relative;text-transform:capitalize}
+    .segment:before{content:"";position:absolute;inset:0 0 auto;height:4px;border-radius:1px;
+      background:var(--color);opacity:.35}
+    .segment.active{color:var(--color)}
+    .segment.active:before{opacity:1}
+    #needle{width:2px;height:12px;background:white;box-shadow:0 0 6px #ffffff70;
+      position:absolute;top:-4px;pointer-events:none}
+    main{display:flex;min-height:0;flex:1}
+    .source,aside{min-width:0;display:flex;flex-direction:column}
+    .source{flex:1}
+    .bar{height:43px;flex:none;gap:14px;padding:0 var(--pad);border-bottom:1px solid var(--edge)}
+    #hint{font:11px var(--mono);margin-left:auto;color:var(--dim)}
+    #draft{font:11px var(--mono);color:var(--gold)}
+    #notice{padding:8px var(--pad);background:#3a202c;color:#ffced6;max-height:25%;overflow:auto;
+      font:12px/1.5 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap}
+    #notice.info{background:#13352f;color:#b1ffeb}
+    #revert{padding:4px 9px}
+    aside{width:clamp(204px,23vw,326px);background:#0f131c;border-left:1px solid var(--edge)}
+    aside .bar{justify-content:space-between}
+    #parts{padding:8px 10px;overflow:auto}
+    .part{display:flex;align-items:center;gap:10px;padding:9px 10px;font:12px var(--mono);
+      color:#8994aa;line-height:16px}
+    .part:before{background:#30384a;flex:none}
+    .part.on{color:var(--ink)}
+    .part.on:before{background:var(--mint);box-shadow:0 0 7px #63efce60}
+    .part small{letter-spacing:0;font-size:10px;color:var(--gold)}
+    .steps{margin-left:auto;display:flex;gap:2px}
+    .steps i{background:#262e40;width:clamp(4px,.65vw,10px);height:11px;border-radius:1px}
+    .steps i.set{background:#35655e}
+    .steps i.here{outline:1px solid var(--gold);outline-offset:1px}
+    .steps i.here.set{background:var(--mint)}
+    .part{width:100%;border:none;background:none}
+    .part:not(:disabled):hover{background:#1b2230;color:white}
+    .part.muted{text-decoration:line-through}
+    .part:disabled{opacity:.7}
+    .tools{margin-top:auto;padding:12px 18px;border-top:1px solid var(--edge);color:var(--dim);font:11px var(--mono)}
+    /* StrudelMirror inserts its root after the custom element. */
+    strudel-editor{display:none}
+    strudel-editor + div{flex:1;min-height:0;width:100%}
+    strudel-editor + div > .cm-editor{height:100%;background:var(--bg)!important}
+    .cm-editor .cm-scroller{overflow-y:auto;overflow-x:hidden;
+      font:13px/1.65 var(--mono)!important;padding:12px 0 35vh}
+    .cm-editor .cm-content{flex:1 1 auto;white-space:pre-wrap!important;overflow-wrap:anywhere;
+      min-width:0!important;max-width:100%;padding:0 16px 0 8px}
+    .cm-editor .cm-line{white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:break-all}
+    .cm-editor .cm-gutters{border:0!important;background:transparent!important;
+      color:#566179!important;min-width:34px}
+    .cm-editor .cm-activeLine,.cm-editor .cm-activeLineGutter{background:#ffffff08!important}
+    .cm-editor.cm-focused{outline:none}
+    .cm-editor .cm-cursor{border-left-color:var(--mint)}
+    *{scrollbar-width:thin;scrollbar-color:#394051 transparent}
+    @media(max-width:900px){
+      #stage{padding-block:12px}#scope{height:56px}.title{min-width:116px}
+      .part{padding:6px;gap:7px}#parts{padding:5px 8px}
+      #hint{font-size:10px}.bar{height:36px}header{height:50px}
+      .cm-editor .cm-scroller{font-size:12px!important}
+    }
+    @media(max-width:720px){
+      aside,.lights,#hint{display:none}.stats{gap:12px}.rack{gap:12px}.title{min-width:0}
+      .brand{font-size:17px;gap:7px}header{gap:10px}
+      .stat b{font-size:16px}#section{font-size:12px}
+      .segment{font-size:10px}
+    }
+    @media(max-width:540px){
+      .brand span,#clock,.segment:not(.active){font-size:0}
+      #status{margin-left:auto}.rack{flex-wrap:wrap;justify-content:space-between}
+      #scope{flex-basis:100%;height:42px;order:3}#form{margin-top:9px}
+      .segment.active{font-size:0}.stat small{font-size:10px}
+    }
+    @media(max-height:460px){#stage{padding-block:7px}#scope{height:40px}#form{margin-top:9px}
+      header{height:42px}#genre{font-size:20px}#section{margin-top:0}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+        <path d="M3 11v5m5-10v14m5-17v13m5-7v14m5-12v5"/>
+      </svg>
+      Kaia <span>Strudel</span>
+    </div>
+    <span id="status">Loading</span>
+    <time id="clock">00:00</time>
+    <span class="lights" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <button id="apply" disabled><svg width="10" height="12" viewBox="0 0 10 12" fill="currentColor"><path d="M0 0 10 6 0 12Z"/></svg>Apply</button>
+  </header>
+  <section id="stage" aria-label="Now playing">
+    <div class="rack">
+      <div class="title"><b id="genre">Soundcheck</b><span id="section">Loading the editor</span></div>
+      <button id="scope" title="Switch between spectrum and waveform" aria-label="Show waveform"><canvas></canvas></button>
+      <div class="stats">
+        <div class="stat"><span>BPM</span><b id="tempo">—</b></div>
+        <div class="stat"><span>Key</span><b id="key">—</b></div>
+        <div class="stat"><span>Bar</span><b><span id="bar" style="font:inherit;color:inherit;letter-spacing:inherit">—</span><small id="total"></small></b></div>
+      </div>
+    </div>
+    <div id="form" hidden></div>
+  </section>
+  <main>
+    <section class="source" aria-label="Strudel editor">
+      <div class="bar"><span class="label">Live code</span><span id="draft"></span>
+        <button id="revert" hidden>Revert</button><span id="hint">Ctrl + Enter to apply</span>
+      </div>
+      <div id="notice" role="status" hidden></div>
+      <strudel-editor id="ed"></strudel-editor>
+    </section>
+    <aside><div class="bar"><span class="label">Parts</span><span id="count"></span></div>
+      <div id="parts"></div><div class="tools" id="phrase">Waiting for a track</div>
+    </aside>
+  </main>
+  <script type="module">
+    const el = id => document.getElementById(id);
+    const ed = el('ed');
+    const k = window.__kaia = {ready:false, pending:null, staged:false, current:null,
+      dirty:false, error:null, applying:false, plays:0, track:null};
+    function repl() { return ed.editor; }
+    const genres = {drumnbass:'Drum & bass', deephouse:'Deep house', triphop:'Trip-hop',
+      lofi:'Lo-fi', berlinschool:'Berlin school'};
+    const displayName = s => genres[s] || s.charAt(0).toUpperCase() + s.slice(1);
+    let messageTimer;
+    function notice(message, info = false) {
+      clearTimeout(messageTimer);
+      el('notice').hidden = !message;
+      el('notice').classList.toggle('info',info);
+      el('notice').textContent = message;
+      if (info) messageTimer = setTimeout(() => { el('notice').hidden = true; }, 4800);
+    }
+    function edited(dirty) {
+      k.dirty = dirty;
+      el('draft').textContent = dirty ? 'Draft · Kaia waiting' : '';
+      el('revert').hidden = !k.manual && (!dirty || !k.current);
+    }
+    function watchEdits() {
+      const root = ed.nextElementSibling;
+      root.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          el('apply').click();
         }
-      }, 100);
+      }, true);
+      // Compare the document itself. Navigation never counts as an edit, and
+      // undo, paste and mouse-driven changes need no special key handling.
+      root.addEventListener('input', () => edited(true), true);
+    }
 
-      function applyPending() {
-        const k = window.__kaia;
-        try {
-          k.error = null;
-          if (k.staged) {
-            // Kaia's move: run what she staged.
-            k.staged = false;
-            if (k.pending === null) {
-              repl().stop(); k.current = null;
-              document.body.classList.remove('playing');
+    // Meter the actual stereo output. Reserve headroom before the browser
+    // converts to PCM. A soft knee catches coincident transients only.
+    // Calibration listens to the raw solo, without any master processing.
+    let master, analyser, scopeData, spectrum, rawSolo;
+    const curve = Float32Array.from({length:4097}, (_, i) => {
+      const x = (i / 2048 - 1) * 2.6;
+      return Math.abs(x) <= .55 ? x : Math.sign(x) * (.55 + .35 * Math.tanh((Math.abs(x)-.55)/.35));
+    });
+    function monitor(solo) {
+      const node = getSuperdoughAudioController().output.destinationGain;
+      if (node === master && rawSolo === solo) return;
+      const ctx = node.context;
+      const meter = ctx.createAnalyser();
+      meter.fftSize = 2048;
+      meter.smoothingTimeConstant = .78;
+      const input = ctx.createGain();
+      if (!solo) {
+        input.gain.value = .25;
+        const shaper = ctx.createWaveShaper();
+        shaper.curve = curve;
+        input.connect(shaper).connect(meter);
+      } else input.connect(meter);
+      node.disconnect();
+      node.connect(input);
+      meter.connect(ctx.destination);
+      master = node; analyser = meter; rawSolo = solo;
+      scopeData = new Float32Array(meter.fftSize);
+      spectrum = new Uint8Array(meter.frequencyBinCount);
+    }
+    const canvas = el('scope').firstElementChild, pen = canvas.getContext('2d');
+    let waveform = false;
+    el('scope').onclick = () => {
+      waveform = !waveform;
+      el('scope').setAttribute('aria-label',waveform ? 'Show spectrum' : 'Show waveform');
+    };
+    function draw() {
+      const w = canvas.clientWidth, h = canvas.clientHeight, scale = devicePixelRatio;
+      if (!w || !h) return;
+      if (canvas.width !== Math.round(w*scale) || canvas.height !== Math.round(h*scale)) {
+        canvas.width = Math.round(w*scale); canvas.height = Math.round(h*scale);
+        pen.setTransform(scale,0,0,scale,0,0);
+      }
+      pen.clearRect(0,0,w,h);
+      const gradient = pen.createLinearGradient(0,0,w,0);
+      gradient.addColorStop(0,'#5de5be'); gradient.addColorStop(.5,'#67c8ff'); gradient.addColorStop(1,'#b294ff');
+      if (waveform && analyser) {
+        analyser.getFloatTimeDomainData(scopeData);
+        pen.strokeStyle = gradient; pen.lineWidth = 1.6; pen.beginPath();
+        for(let i=0;i<scopeData.length;i++) pen.lineTo(w*i/scopeData.length,h/2 - scopeData[i]*h*.78);
+        pen.stroke();
+      } else {
+        if (analyser) analyser.getByteFrequencyData(spectrum);
+        pen.fillStyle = gradient;
+        for(let x=0;x<w;x+=5) {
+          const bin = Math.floor(780*Math.pow(x/w,2.6));
+          const level = spectrum ? spectrum[bin]/255 : 0;
+          const height = Math.max(2,Math.round(level*level*h));
+          pen.fillRect(x,(h-height)/2,3,height);
+        }
+      }
+    }
+    const pad = n => String(n).padStart(2,'0');
+    let total = 0, lastBar = -1, startedAt, lastDraw = 0;
+    function showTrack(track) {
+      k.track = track;
+      lastBar = -1;
+      const form = el('form'), parts = el('parts');
+      form.replaceChildren(); parts.replaceChildren();
+      form.hidden = !track;
+      el('count').textContent = '';
+      el('key').textContent = el('bar').textContent = '—';
+      el('total').textContent = '';
+      if (!track) {
+        el('phrase').textContent = k.manual ? 'Manual performance' : 'Waiting for a track';
+        el('genre').textContent = k.manual ? 'Live edit' : 'Soundcheck';
+        el('section').textContent = k.manual ? 'Your program' : 'Preparing samples';
+        return;
+      }
+      el('genre').textContent = displayName(track.genre);
+      el('key').textContent = track.key.toUpperCase().replace('#','♯');
+      total = track.form.reduce((n,section) => n+section[1],0);
+      el('total').textContent = ' / '+total;
+      const colors = ['#7ddbd4','#66dab1','#f4b45c','#ac9bff','#6dc0ed','#f4b45c','#ac9bff','#7ddbd4'];
+      track.form.forEach(([name,bars,label],i) => {
+        const item = document.createElement('div');
+        item.className = 'segment';
+        item.style.setProperty('--color',colors[i%colors.length]);
+        item.style.flex = bars;
+        item.textContent = name.replace('2',' 2');
+        item.title = label+' · '+bars+' bars';
+        form.append(item);
+      });
+      const needle = document.createElement('div');
+      needle.id = 'needle'; form.append(needle);
+      const lines = k.current.split('\n').flatMap((line,i) => line.startsWith('$: ') ? [i+1] : []);
+      for (const part of track.parts) {
+        const row = document.createElement('button');
+        row.disabled = !part.live;
+        if (part.live) {
+          const line = lines.shift();
+          row.title = 'Jump to ' + part.name + ' in the editor';
+          row.onclick = () => {
+            if (repl().code !== k.current) {
+              notice('Apply or revert your edits before jumping to a part.',true);
               return;
             }
-            repl().setCode(k.pending);
-            repl().evaluate();
-            k.current = k.pending;
-            k.dirty = false;
-            k.plays += 1;
-            document.body.classList.add('playing');
-          } else {
-            // A person pressed it: run exactly what is on screen, and do not
-            // clear `dirty` — they are still working, and that flag is what
-            // makes Kaia hold off instead of overwriting them.
-            const mine = repl().code;
-            repl().evaluate();
-            k.current = mine;
-            k.pending = mine;
-            k.plays += 1;
-            document.body.classList.add('playing');
-          }
-        } catch (e) { k.error = String(e); }
+            const view = repl().editor;
+            view.dispatch({selection:{anchor:view.state.doc.line(line).from},scrollIntoView:true});
+            view.focus();
+          };
+        }
+        row.className = part.live ? 'part' : 'part muted';
+        row.textContent = part.name;
+        if (part.trim) {
+          const trim = document.createElement('small');
+          trim.textContent = (part.trim>0 ? '+' : '')+part.trim+' dB';
+          row.append(trim);
+        }
+        const grid = document.createElement('span');
+        grid.className = 'steps';
+        for (let i=0;i<8;i++) grid.append(document.createElement('i'));
+        row.append(grid); parts.append(row);
       }
-
-      // evaluate() has to run inside a real user gesture or the AudioContext
-      // stays suspended: called straight from Playwright it returns cleanly,
-      // reports a running context, and makes no sound at all. The driver
-      // stages code and dispatches a genuine click here.
-      document.getElementById('apply').addEventListener('click', applyPending);
-
-      // Track human edits so Kaia holds off rather than clobbering them.
-      //
-      // This listened on <strudel-editor>, which renders nothing and is now
-      // display:none — the editor is its SIBLING. So no keystroke ever set
-      // `dirty`, human_edited() was permanently false, and every edit was
-      // overwritten at Kaia's next move despite the hint promising otherwise.
-      function watchEdits() {
-        const root = ed.nextElementSibling;
-        if (!root) return false;
-        const touched = (e) => {
-          // ctrl/cmd+enter is Strudel's own evaluate — that is the person
-          // applying their edit, not an edit still in progress.
-          if (e && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-            setTimeout(() => {
-              const mine = repl().code;
-              window.__kaia.current = mine;
-              window.__kaia.pending = mine;
-              document.body.classList.add('playing');
-            }, 60);
-            return;
-          }
-          window.__kaia.dirty = true;
-        };
-        root.addEventListener('keydown', touched, true);
-        root.addEventListener('input', () => { window.__kaia.dirty = true; }, true);
-        return true;
+    }
+    function showBar(bar,pass) {
+      const track = k.track;
+      el('bar').textContent = bar + 1;
+      let start = 0;
+      track.form.forEach(([name,bars,label],i) => {
+        const active = start <= bar && bar < start+bars;
+        el('form').children[i].classList.toggle('active',active);
+        if (active) el('section').textContent = displayName(label);
+        start += bars;
+      });
+      const first = bar - bar%8;
+      let on = 0;
+      track.parts.forEach(({live,mask},i) => {
+        const row = el('parts').children[i];
+        const sounding = live && mask[bar] === '1';
+        if (sounding) on++;
+        row.classList.toggle('on',sounding);
+        Array.from(row.lastChild.children).forEach((cell,j) => {
+          cell.classList.toggle('set',live && mask[first+j] === '1');
+          cell.classList.toggle('here',first+j === bar);
+          cell.hidden = first+j >= total;
+        });
+      });
+      el('count').textContent = on+' / '+track.parts.length;
+      el('phrase').textContent = 'Pass '+pad(pass+1)+'  ·  Bars '+(first+1)+'–'+Math.min(first+8,total);
+    }
+    function tick(now) {
+      requestAnimationFrame(tick);
+      if (!k.ready || now-lastDraw < 33) return;
+      lastDraw = now;
+      draw();
+      if (!k.applying && k.current && (repl().code !== k.current) !== k.dirty) {
+        edited(repl().code !== k.current);
       }
+      const clock = repl().repl.scheduler;
+      if (!clock.started) return;
+      const cycle = clock.now();
+      el('tempo').textContent = Math.round(clock.cps*2400)/10;
+      if (startedAt != null) {
+        const s = Math.floor((now-startedAt)/1000);
+        el('clock').textContent = pad(Math.floor(s/60))+':'+pad(s%60);
+      }
+      const beat = Math.floor(cycle*4)%4;
+      document.querySelectorAll('.lights i').forEach((light,i) => light.classList.toggle('on',i===beat));
+      if (!k.track) return;
+      const position = Math.max(0,cycle-k.track.anchor);
+      const bar = Math.floor(position%total);
+      el('needle').style.left = (position%total/total*100)+'%';
+      if (bar !== lastBar) {
+        lastBar = bar;
+        showBar(bar,Math.floor(position/total));
+      }
+    }
+    requestAnimationFrame(tick);
 
-      window.__kaiaSetLabel = (genre, section) => {
-        document.getElementById('genre').textContent = genre || '';
-        document.getElementById('section').textContent = section ? '· ' + section : '';
-      };
-      window.__kaiaGetCode = () => { try { return repl().code; } catch (e) { return null; } };
-    </script>
-  </body>
+    // AudioContext startup must happen inside the click. Wait for the REPL's
+    // evaluation to finish before publishing a new track or clearing a draft.
+    async function applyPending() {
+      if (k.applying) return;
+      const staged = k.staged, code = staged ? k.pending : repl().code;
+      const track = staged ? k.nextTrack : null;
+      k.staged = false;
+      k.applying = true;
+      el('apply').disabled = true;
+      k.error = null;
+      try {
+        if (code === null) {
+          await repl().stop();
+          k.current = null;
+          startedAt = null;
+          document.body.classList.remove('playing');
+          el('status').textContent = 'Standby';
+          return;
+        }
+        if (staged) repl().setCode(code);
+        await repl().evaluate();
+        const state = repl().repl.state;
+        if (state.evalError) throw state.evalError;
+        if (state.activeCode !== code) throw new Error('Strudel did not accept this edit');
+        monitor(Boolean(track?.solo));
+        k.current = code;
+        k.manual = !staged;
+        if (staged) { k.lastProgram = code; k.lastTrack = track; }
+        k.plays++;
+        edited(repl().code !== code);
+        if (k.manual) {
+          el('revert').textContent = 'Back to set';
+          el('revert').hidden = !k.lastProgram;
+        } else el('revert').textContent = 'Revert';
+        notice('');
+        showTrack(track);
+        if ((track || k.manual) && startedAt == null) startedAt = performance.now();
+        el('status').textContent = k.manual ? 'Manual' : track ? 'Live' : 'Warming up';
+        document.body.classList.add('playing');
+      } catch (error) {
+        k.error = String(error);
+        if (staged && k.current && repl().code === code) repl().setCode(k.current);
+        edited(!staged || repl().code !== k.current);
+        notice(k.error + (k.current ? ' · Previous program still playing' : ''));
+      } finally {
+        k.applying = false;
+        el('apply').disabled = false;
+      }
+    }
+    document.getElementById('apply').addEventListener('click', applyPending);
+    el('revert').onclick = () => {
+      if (k.manual && k.lastProgram) {
+        k.pending = k.lastProgram; k.nextTrack = k.lastTrack; k.staged = true;
+        applyPending();
+      } else {
+        repl().setCode(k.current);
+        edited(false); notice('');
+      }
+    };
+    window.__kaiaSetLabel = (genre, section) => {
+      if (!k.track && !k.manual) {
+        el('genre').textContent = displayName(genre);
+        el('section').textContent = section;
+      } else if (k.track && !k.track.form.some(s => s[2] === section) && !k.error) notice(section,true);
+    };
+    window.__kaiaGetCode = () => repl()?.code ?? null;
+    const ready = setInterval(async () => {
+      if (!ed.editor) return;
+      clearInterval(ready);
+      try {
+        await repl().prebaked;
+        watchEdits();
+        el('status').textContent = 'Ready';
+        el('section').textContent = 'Ready to play';
+        el('apply').disabled = false;
+        k.ready = true;
+      } catch (err) { notice(String(err)); }
+    },100);
+  </script>
+</body>
 </html>

@@ -9,6 +9,7 @@ performance so parts come and go over minutes instead of one pattern looping.
 from __future__ import annotations
 
 import asyncio
+import copy
 import math
 import time
 
@@ -25,7 +26,7 @@ from utils.infrastructure.logging.kaia_logger import (log_action, log_debug,
 from utils.infrastructure.system.gc_quiet import settle
 
 _sessions: dict[int, "MusicSession"] = {}
-WATCHDOG_PERIOD_S = 10.0
+WATCHDOG_PERIOD_S = 2.0
 
 
 def _cfg(key: str, default):
@@ -99,6 +100,9 @@ class MusicSession:
         self.text_channel = text_channel
         self.started_at = time.time()
         self._closing = False
+        self._stopped = asyncio.Event()
+        self._edit_lock = asyncio.Lock()
+        self.failure: str | None = None
         self._monitor_on_speakers = bool(monitor_on_speakers)
         self._alone_since: float | None = None
         self._restore: tuple[float, list[str]] | None = None
@@ -119,10 +123,12 @@ class MusicSession:
         self.listeners_seen.update(getattr(m, "display_name", str(m)) for m in humans)
         return len(humans)
 
-    async def _push(self) -> bool:
-        """Send the current program to the browser, off the event loop."""
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, self.engine.play, self.perf.code())
+    async def _push(self, candidate: TrackPerformance) -> bool:
+        """Publish only a program Strudel actually accepted."""
+        if self._closing or not await asyncio.to_thread(self.engine.play, candidate):
+            return False
+        self.perf = candidate
+        return True
 
     async def _label(self, text: str) -> None:
         loop = asyncio.get_running_loop()
@@ -130,17 +136,46 @@ class MusicSession:
 
     async def request(self, text: str, who: str = "") -> "dj.RequestResult":
         """A listener's request, applied to the running set."""
-        result = dj.apply_request(text, self.perf, GENRES[self.genre]["cpm"])
-        if result.changed:
-            if not await self._push():
-                log_warning(f"[music] request '{text}' produced a program Strudel rejected.")
-                return dj.RequestResult(True, "that didn't take — the engine refused it.")
-            self.requests += 1
-            await self._label(result.reply)
-            log_action(f"[music] request from {who or 'someone'}: '{text}' → {result.reply}")
+        async with self._edit_lock:
+            if self._closing:
+                return dj.RequestResult(True, "the set has ended.")
+            if await self._held_for_human():
+                return dj.RequestResult(True, "someone's editing the set. i'll leave it with them.")
+            candidate = copy.deepcopy(self.perf)
+            result = dj.apply_request(text, candidate, GENRES[self.genre]["cpm"])
+            if result.changed:
+                if not await self._push(candidate):
+                    log_warning("[music] Strudel rejected a listener's request.")
+                    return dj.RequestResult(True, "that didn't take — the engine refused it.")
+                self.requests += 1
+                await self._label(result.reply)
+                log_action(f"[music] request from {who or 'someone'} → {result.reply}")
+            # Even "no drums" while a drop is in progress is a permanent
+            # mute. Never let that drop's timer undo the newer instruction.
+            if self._restore and result.override_lanes:
+                deadline, lanes = self._restore
+                remaining = [n for n in lanes if n not in result.override_lanes]
+                self._restore = (deadline, remaining) if remaining else None
             if result.restore_after_s:
-                self._restore = (time.time() + result.restore_after_s, result.restore_lanes)
-        return result
+                # "drop → add kick → drop" restarts the break. The other
+                # drums from the first break still need to come back too.
+                waiting = self._restore[1] if self._restore else []
+                lanes = list(dict.fromkeys(waiting + result.restore_lanes))
+                self._restore = (time.monotonic() + result.restore_after_s, lanes)
+            return result
+
+    async def _restore_drop(self) -> None:
+        async with self._edit_lock:
+            if not self._restore or time.monotonic() < self._restore[0] or await self._held_for_human():
+                return
+            candidate = copy.deepcopy(self.perf)
+            for name in self._restore[1]:
+                if name in candidate.lanes:
+                    candidate.lanes[name].live = True
+            if await self._push(candidate):
+                self._restore = None
+                await self._label("and the beat's back")
+                log_info("[music] drop over; drums back in.")
 
     async def _run(self) -> None:
         """Advance the arrangement and keep the connection healthy."""
@@ -175,15 +210,11 @@ class MusicSession:
                 # Hold off while somebody is typing in the editor. Applying
                 # over a half-finished human edit is worse than being a beat
                 # late with the next move.
-                if self._restore and time.time() >= self._restore[0]:
-                    for name in self._restore[1]:
-                        if name in self.perf.lanes:
-                            self.perf.lanes[name].live = True
-                    self._restore = None
-                    if await self._push():
-                        await self._label("and the beat's back")
-                        log_info("[music] drop over; drums back in.")
+                if self._restore:
+                    await self._restore_drop()
 
+                if self.source.failure:
+                    raise RuntimeError(self.source.failure)
                 await self._follow_the_form()
 
                 if not self.vc.is_playing() and not self.vc.is_paused():
@@ -210,6 +241,7 @@ class MusicSession:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            self.failure = str(exc)
             log_error(f"[music] session loop failed: {exc}")
             # A watchdog failure must not leave the guild registered as active
             # while its source streams silence (or keeps playing stale audio).
@@ -242,7 +274,9 @@ class MusicSession:
 
         cps = (dj.bpm_of(self.perf.cpm) or 120) / 4 / 60
         until = self.perf.cycles_to_next_pass(cycle) / cps
-        if until < WATCHDOG_PERIOD_S + 2 and not getattr(self, "_pass_task", None):
+        if (until < WATCHDOG_PERIOD_S + 2 and not getattr(self, "_pass_task", None)
+                and getattr(self, "_scheduled_pass", None) != info["pass"]):
+            self._scheduled_pass = info["pass"]
             self._pass_task = asyncio.create_task(self._next_pass_at(until - 0.5 / cps))
 
     async def _next_pass_at(self, delay: float) -> None:
@@ -256,14 +290,19 @@ class MusicSession:
             # lifecycle ownership before mutating the performance or browser.
             if self._closing:
                 return
-            self.perf.next_pass()
-            if await self._push():
+            async with self._edit_lock:
+                if self._closing:
+                    return
+                candidate = copy.deepcopy(self.perf)
+                candidate.next_pass()
+                accepted = await self._push(candidate)
+            if accepted:
                 log_info(f"[music] {self.genre}: pass {self.perf.passes + 2}, now in {self.perf.key}")
             else:
                 log_warning("[music] the next pass was rejected; holding the current one.")
+        except Exception as exc:
+            log_warning(f"[music] could not apply the next pass: {exc}")
         finally:
-            if not self._closing:
-                await asyncio.sleep(1.0)
             if getattr(self, "_pass_task", None) is asyncio.current_task():
                 self._pass_task = None
 
@@ -274,30 +313,49 @@ class MusicSession:
         except Exception:
             return False
         if not edited:
-            self._held = 0
+            self._held_since = None
             return False
-        self._held = getattr(self, "_held", 0) + 1
-        if self._held * WATCHDOG_PERIOD_S > float(_cfg("human_edit_grace_seconds", 180)):
+        now = time.monotonic()
+        if getattr(self, "_held_since", None) is None:
+            self._held_since = now
+        if now - self._held_since >= float(_cfg("human_edit_grace_seconds", 180)):
             log_info("[music] resuming the script; the editor has been left dirty.")
-            self._held = 0
+            self._held_since = None
             return False
         return True
 
     async def set_genre(self, genre: str) -> None:
-        # The new track starts on the next bar Strudel plays.
-        cycle = await self._cycle()
-        self.genre = genre
-        self.perf = build_for_mood(genre, anchor=int(math.ceil(cycle)) if cycle is not None else 0)
-        self._restore = None
-        self._section = None
-        await self._push()
-        log_action(f"[music] switched to {genre}.")
+        async with self._edit_lock:
+            cycle = await self._cycle()
+            if cycle is None:
+                raise RuntimeError("could not read the Strudel clock")
+            candidate = build_for_mood(genre, anchor=math.ceil(cycle))
+            if not await self._push(candidate):
+                raise RuntimeError(f"Strudel rejected the switch to {genre}")
+            if getattr(self, "_pass_task", None):
+                self._pass_task.cancel()
+            self._scheduled_pass = None
+            self.genre = genre
+            self._restore = None
+            self._section = None
+            log_action(f"[music] switched to {genre}.")
+
+    async def wait_closed(self) -> None:
+        await self._stopped.wait()
 
     async def stop(self) -> None:
         if self._closing:
             return
         self._closing = True
-        _sessions.pop(self.guild_id, None)
+        try:
+            await self._shutdown()
+        finally:
+            if hasattr(self, "_stopped"):
+                self._stopped.set()
+
+    async def _shutdown(self) -> None:
+        if _sessions.get(self.guild_id) is self:
+            _sessions.pop(self.guild_id)
 
         # Stop session-owned coroutines before retiring the engine they use.
         # A scheduled pass can be waiting on an off-thread editor query.
@@ -427,7 +485,8 @@ async def start_session(channel, *, genre: str, requested_by: str,
                 log_warning("[music] local speaker monitor could not be enabled")
 
         perf = build_for_mood(genre)
-        await loop.run_in_executor(None, engine.play, perf.code())
+        if not await asyncio.to_thread(engine.play, perf):
+            raise RuntimeError(f"Strudel rejected the opening {genre} program")
         # Let the first section come up before Discord starts pulling frames.
         await asyncio.sleep(float(_cfg("prime_seconds", 6.0)))
 
@@ -450,7 +509,14 @@ async def start_session(channel, *, genre: str, requested_by: str,
             vc = await channel.connect(timeout=30.0, reconnect=True)
             connected_here = True
 
-        source = StrudelAudioSource(engine)
+        worker = asyncio.create_task(asyncio.to_thread(StrudelAudioSource, engine))
+        try:
+            source = await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            source = await _await_worker_completion(worker)
+            raise
+        if getattr(source, "failure", None):
+            raise RuntimeError(source.failure)
         settle("a live set")
         vc.play(source, after=lambda e: log_error(f"[music] playback error: {e}") if e else None,
                 signal_type="music")          # see records.OPUS_SIGNAL
@@ -483,7 +549,7 @@ async def start_session(channel, *, genre: str, requested_by: str,
                     log_debug(f"[music] startup playback cleanup failed: {cleanup_exc}")
             if source is not None:
                 try:
-                    source.cleanup()
+                    await asyncio.to_thread(source.cleanup)
                 except BaseException as cleanup_exc:
                     log_warning(f"[music] startup source cleanup failed: {cleanup_exc}")
             try:

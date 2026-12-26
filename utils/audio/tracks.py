@@ -136,7 +136,24 @@ def sequence(values: list, anchor: int) -> str:
     return "<" + " ".join(runs) + ">"
 
 
-def arrangement(track: Track, part: Part, anchor: int, energy: bool = True) -> tuple[str, bool]:
+def _shift_cutoff(hz, octaves: int) -> int:
+    return round(min(18000, max(60, float(hz) * 2 ** octaves)))
+
+
+def _shift_filter(sound: str, octaves: int) -> str:
+    """Shift the numeric and LFO filters written in the patches."""
+    if ".lpf(" not in sound:
+        return sound + f".lpf({_shift_cutoff(3200, octaves)})" if octaves < 0 else sound
+    return re.sub(
+        r"(\.lpf\((?:sine\.range\()?)([0-9]+)(?:, *([0-9]+))?\)",
+        lambda m: m[1] + str(_shift_cutoff(m[2], octaves)) +
+        (", " + str(_shift_cutoff(m[3], octaves)) if m[3] else "") + ")",
+        sound,
+    )
+
+
+def arrangement(track: Track, part: Part, anchor: int, energy: bool = True,
+                filter_octaves: int = 0) -> tuple[str, bool]:
     """The chain a part's arrangement adds, and whether it ever plays.
 
     The track's energy curve rides on every part as `velocity`, which Strudel
@@ -152,6 +169,8 @@ def arrangement(track: Track, part: Part, anchor: int, energy: bool = True) -> t
         auto["velocity"] = {"default": 1, **track.energy}
     for param, spec in auto.items():
         values = _per_bar(track, spec, spec.get("default", 1))
+        if filter_octaves and param == "lpf":
+            values = [_shift_cutoff(v, filter_octaves) for v in values]
         if len(set(map(_fmt, values))) == 1:
             chain += f".{param}({_fmt(values[0])})"
         else:
@@ -234,9 +253,6 @@ class TrackPerformance:
             if not plays:
                 continue
             self.lanes[part.name] = Lane(name=part.name, base=sound, live=True)
-            level = self._levels.get(part.name)
-            if level and abs(level - 1.0) > 0.01:
-                chain = f".postgain({_fmt(round(level, 3))})" + chain
             self._arr[part.name] = chain
             self._masks[part.name] = _mask_bars(self.track, part.play)
         self.soloed = None
@@ -246,24 +262,54 @@ class TrackPerformance:
         self.anchor = anchor
         for part in self.track.parts:
             if part.name in self._arr:
-                chain = arrangement(self.track, part, anchor, self.energy)[0]
-                level = self._levels.get(part.name)
-                if level and abs(level - 1.0) > 0.01:
-                    chain = f".postgain({_fmt(round(level, 3))})" + chain
-                self._arr[part.name] = chain
+                self._arr[part.name] = arrangement(self.track, part, anchor, self.energy)[0]
 
     def code(self) -> str:
         out = []
         if self.track.header:
             out.append(self.track.header)
         out.append(f"setcpm({self.cpm})")
+        # Share the long automation sequence so the live editor shows the
+        # notes and rhythm instead of the same envelope on every line.
+        envelope = ""
+        if self.energy and self.track.energy:
+            values = _per_bar(self.track, self.track.energy, 1)
+            envelope = f'"{sequence(values, self.anchor)}"'
+            out.append(f"const dynamics = {envelope}")
+        parts = {part.name: part for part in self.track.parts}
         for name, lane in self.lanes.items():
             if not lane.live:
                 continue
             muted = self.soloed is not None and name != self.soloed
-            body = lane.base + self._arr.get(name, "") + "".join(lane.chain)
+            level = self._levels.get(name, 1.0) * 10 ** (lane.trim_db / 20)
+            trim = f".postgain({_fmt(level)})" if level != 1 else ""
+            chain = self._arr[name]
+            sound = lane.base
+            if lane.filter_octaves:
+                if "lpf" in parts[name].auto:
+                    chain, _ = arrangement(self.track, parts[name], self.anchor, self.energy, lane.filter_octaves)
+                else:
+                    sound = _shift_filter(sound, lane.filter_octaves)
+            if envelope:
+                chain = chain.replace(f".velocity({envelope})", ".velocity(dynamics)")
+            body = sound + trim + chain + "".join(lane.chain)
             out.append(("_$: " if muted else "$: ") + body)
+        if not any(lane.live for lane in self.lanes.values()):
+            out.append('$: s("~")')
         return "\n".join(out)
+
+    def dashboard(self) -> dict:
+        """The same masks and clock origin the browser is about to play."""
+        return {
+            "genre": self.name, "key": self.key, "anchor": self.anchor,
+            "form": [(section, bars, self.label(section)) for section, bars in self.track.form],
+            "parts": [
+                {"name": name, "mask": "".join(map(str, self._masks[name])),
+                 "live": lane.live and self.soloed in (None, name), "trim": lane.trim_db}
+                for name, lane in self.lanes.items()
+            ],
+            "solo": self.soloed,
+        }
 
     # ── clock ────────────────────────────────────────────────────────
 
@@ -289,8 +335,14 @@ class TrackPerformance:
         return self.track.bars - (rel % self.track.bars)
 
     def next_pass(self) -> None:
-        """Re-patch for the coming pass. Push the code during its last bar."""
+        """Change the key and figures without undoing the listener's mix."""
+        previous = self.lanes
         self._repatch()
+        for name, lane in self.lanes.items():
+            old = previous[name]
+            lane.live = old.live
+            lane.trim_db = old.trim_db
+            lane.filter_octaves = old.filter_octaves
 
     def label(self, section: str) -> str:
         return self.track.labels.get(section, section.replace("_", " "))
@@ -299,13 +351,13 @@ class TrackPerformance:
         p, bar, frac = self.position(self._cycle)
         section, first, bars = self.track.section_at(bar)
         names = [s for s, _ in self.track.form]
-        bar_s = 4 * 60.0 / self.track.bpm
+        bar_s = 240.0 / float(self.cpm.split("/")[0])
         return {
             "section": self.label(section),
             "section_index": names.index(section) + 1,
             "sections_total": len(names),
-            "lanes": [n for n, l in self.lanes.items()
-                      if l.live and self._masks.get(n, [1] * self.track.bars)[bar]],
+            "lanes": [n for n, lane in self.lanes.items()
+                      if lane.live and self.soloed in (None, n) and self._masks[n][bar]],
             "soloed": self.soloed,
             "remaining_s": round(max(0.0, (first + bars - bar - frac) * bar_s), 1),
             "passes": self.passes,

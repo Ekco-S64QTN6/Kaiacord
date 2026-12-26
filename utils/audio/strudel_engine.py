@@ -35,7 +35,6 @@ import http.server
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 import os
-import socket
 import socketserver
 import subprocess
 import threading
@@ -80,11 +79,14 @@ def ensure_sink() -> bool:
     Discord alongside the music.
     """
     try:
-        if SINK_NAME in _pactl("list", "short", "sinks"):
+        def exists():
+            return any(row[1:2] == [SINK_NAME] for row in
+                       (line.split() for line in _pactl("list", "short", "sinks").splitlines()))
+        if exists():
             return True
         _pactl("load-module", "module-null-sink", f"sink_name={SINK_NAME}",
                "sink_properties=device.description=KaiaMusic")
-        ok = SINK_NAME in _pactl("list", "short", "sinks")
+        ok = exists()
         log_info(f"[music] created null sink '{SINK_NAME}'" if ok
                  else f"[music] could not create sink '{SINK_NAME}'")
         return ok
@@ -153,7 +155,7 @@ class StrudelEngine:
         self._srv = None
         self._srv_thread = None
         self._pw = None
-        self._browser = None
+        self._context = None
         self._page = None
         self._ffmpeg: subprocess.Popen | None = None
         self.port = 0
@@ -194,7 +196,6 @@ class StrudelEngine:
         # Quiet: SimpleHTTPRequestHandler logs every asset fetch to stderr.
         handler_cls = type("QuietHandler", (handler.func,),
                            {"log_message": lambda *a, **k: None})
-        socketserver.TCPServer.allow_reuse_address = True
         # Let the OS choose and bind the port in one operation. Reserving a
         # temporary socket, closing it and binding a second server left a race
         # in which another local process could steal the selected port.
@@ -227,21 +228,20 @@ class StrudelEngine:
         from playwright.sync_api import sync_playwright
 
         self._pw = sync_playwright().start()
-        args = ["--autoplay-policy=no-user-gesture-required", "--no-sandbox",
-                "--window-size=760,520"]
+        url = f"http://127.0.0.1:{self.port}/player.html"
+        args = [f"--app={url}", "--class=KaiaStrudel", "--window-size=1160,800",
+                "--autoplay-policy=no-user-gesture-required"]
         if not self.show_window:
             args.append("--window-position=-32000,-32000")
-        self._browser = self._pw.chromium.launch(
-            headless=False,                 # headless emits silence; see module docstring
-            executable_path=self._pw.chromium.executable_path, args=args,
-            env=_browser_environment())
-        # no_viewport: Playwright otherwise pins the page to a fixed 1280x720
-        # that ignores the real window. The window opens at 760x520 and the
-        # operator resizes it, but the page kept rendering at 1280x720 — so the
-        # code was cut off at 1280 however wide the window got, and everything
-        # past the viewport was black void. With no_viewport the page uses the
-        # window's own size and reflows when it is resized.
-        self._page = self._browser.new_page(no_viewport=True)
+        # Use the Booth's app mode. Strudel needs Playwright to drive its real
+        # audio-producing editor. Attach to the app's startup page: new_page()
+        # would open a second, ordinary tabbed window. The empty profile path
+        # gives each set its own temporary profile, removed on context.close().
+        self._context = self._pw.chromium.launch_persistent_context(
+            user_data_dir="", headless=False, no_viewport=True,
+            args=args, ignore_default_args=["about:blank", "--enable-automation"],
+            chromium_sandbox=True, env=_browser_environment())
+        self._page = self._context.pages[0]
         # Strudel reports a pattern it cannot evaluate only to the console
         # ("[eval] error: ..."); the REPL catches the exception, so nothing
         # reaches __kaia.error and the previous pattern simply keeps playing.
@@ -249,8 +249,7 @@ class StrudelEngine:
         # a success. The console is the only place the failure is said.
         self._eval_errors: list[str] = []
         self._page.on("console", self._on_console)
-        self._page.goto(f"http://127.0.0.1:{self.port}/player.html",
-                        wait_until="load", timeout=45000)
+        self._page.wait_for_url(url, wait_until="load", timeout=45000)
         self._page.wait_for_function("() => window.__kaia && window.__kaia.ready",
                                      timeout=30000)
         log_info(f"[music] Strudel engine up on port {self.port} "
@@ -263,21 +262,23 @@ class StrudelEngine:
         break genre never started at all, because the download ran past the
         gesture that unlocks audio.
         """
-        import time
         # Start the clock with something that needs nothing loaded: a first
         # program that waits on a download never gets its clock started.
-        self.play("setcpm(60/4)\n$: s(\"~\")")
+        if not self.play("setcpm(60/4)\n$: s(\"~\")"):
+            raise RuntimeError("Strudel could not start the audio clock")
         time.sleep(1.0)
         if not self.play(code):
-            return
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+            raise RuntimeError("Strudel rejected the sample warm-up")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             c = self.cycle()
             if c is not None and c >= 2.0:
                 break
             time.sleep(0.5)
+        else:
+            raise RuntimeError("Strudel's audio clock did not advance during warm-up")
         self.stop()
-        self._settle_downloads(deadline=time.time() + 60.0)
+        self._settle_downloads(deadline=time.monotonic() + 60.0)
 
     def _settle_downloads(self, deadline: float) -> None:
         """Wait until the warm-up's sample fetches have finished.
@@ -287,28 +288,29 @@ class StrudelEngine:
         first program of a set, whose kick loads from that host too, played its
         opening bars silent. Done when no resource has finished for 3 s.
         """
-        import time
-        count, quiet_since = -1, time.time()
+        count, quiet_since = -1, time.monotonic()
         try:    # the default buffer stops counting at 250 entries
             self._call(lambda: self._page.evaluate(
                 "() => performance.setResourceTimingBufferSize(100000)"))
         except Exception:
             return
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             try:
                 n = int(self._call(lambda: self._page.evaluate(
                     "() => performance.getEntriesByType('resource').length")))
             except Exception:
                 return
             if n != count:
-                count, quiet_since = n, time.time()
-            elif time.time() - quiet_since >= 3.0:
+                count, quiet_since = n, time.monotonic()
+            elif time.monotonic() - quiet_since >= 3.0:
                 return
             time.sleep(0.5)
 
-    def play(self, code: str) -> bool:
-        """Evaluate a pattern. Returns False if Strudel reported an error."""
-        return self._call(self._play_impl, code)
+    def play(self, program) -> bool:
+        """Accept raw Strudel or a performance with its matching dashboard."""
+        if isinstance(program, str):
+            return self._call(self._play_impl, program)
+        return self._call(self._play_impl, program.code(), program.dashboard())
 
     def _on_console(self, msg) -> None:
         text = getattr(msg, "text", "") or ""
@@ -317,20 +319,26 @@ class StrudelEngine:
             m = _re.search(r"\[eval\] error: (.*?)(?:\s+background-color|$)", text)
             self._eval_errors.append(m.group(1) if m else text[:200])
 
-    def _play_impl(self, code: str) -> bool:
+    def _play_impl(self, code: str, track: dict | None = None) -> bool:
         if self._page is None or self.page_closed:
             return False
         try:
             self._eval_errors.clear()
             self._page.evaluate(
-                "c => { window.__kaia.pending = c; window.__kaia.staged = true; }", code)
+                "([code, track]) => { window.__kaia.pending = code; window.__kaia.nextTrack = track;"
+                " window.__kaia.staged = true; }", [code, track])
             self._page.click("#apply", timeout=15000)
-            # Let the console events for this evaluation arrive.
-            self._page.wait_for_timeout(300)
+            # Sample loads can outlive a fixed delay. Wait for this specific
+            # click to be consumed and its async evaluation to settle.
+            self._page.wait_for_function(
+                "() => !window.__kaia.staged && !window.__kaia.applying", timeout=30000)
             err = self._page.evaluate("() => window.__kaia.error") or (
                 self._eval_errors[-1] if self._eval_errors else None)
             if err:
                 log_warning(f"[music] Strudel rejected the pattern: {err}")
+                return False
+            if not self._page.evaluate("c => window.__kaia.current === c", code):
+                log_warning("[music] the editor did not activate the submitted program")
                 return False
             self.current_code = code
             return True
@@ -427,7 +435,7 @@ class StrudelEngine:
             return False
         try:
             return bool(self._call(
-                lambda: self._page.evaluate("() => !!window.__kaia.dirty"),
+                lambda: self._page.evaluate("() => !!(window.__kaia.dirty || window.__kaia.manual)"),
                 timeout=self.PROBE_TIMEOUT_S))
         except Exception:
             return False
@@ -461,8 +469,8 @@ class StrudelEngine:
         self._ffmpeg = subprocess.Popen(
             ["ffmpeg", "-hide_banner", "-loglevel", "error",
              "-f", "pulse", "-i", f"{SINK_NAME}.monitor",
-             "-af", "acompressor=threshold=0.12:ratio=3:attack=25:release=450,"
-                    "alimiter=limit=0.85:attack=5:release=60",
+             "-af", "volume=1.5,acompressor=threshold=0.18:ratio=2:attack=18:release=250,"
+                    "alimiter=limit=0.89:attack=5:release=65:level=false",
              "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             bufsize=FRAME_BYTES * 8)
@@ -508,11 +516,11 @@ class StrudelEngine:
 
     def _close_impl(self) -> None:
         self.close_capture()
-        for shut, what in ((lambda: self._browser and self._browser.close(), "browser"),
+        for shut, what in ((lambda: self._context and self._context.close(), "browser"),
                            (lambda: self._pw and self._pw.stop(), "playwright")):
             try:
                 shut()
             except Exception as exc:
                 log_debug(f"[music] closing {what}: {exc}")
         self._close_server()
-        self._browser = self._pw = self._page = None
+        self._context = self._pw = self._page = None
