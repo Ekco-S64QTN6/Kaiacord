@@ -39,7 +39,7 @@ assets/kaia-avatar/portraits/t3/kaia_rig.json,2faa8d5a3f3659e4a900027a39a40ee789
 assets/rx/index.html,bb72574a9860b3a1a6f12217bc979ce4b82d21d8,86662,frontend,high,reviewed,bb72574a9860b3a1a6f12217bc979ce4b82d21d8,"Read whole on 2 Dec 2026; faults found (monitor off, gaze, lane scale, cancelled gestures) fixed in 96801114 and held by tools/tests/browser.",
 assets/strudel/player.html,479d4329dece942c790c943244f82d440eb07b51,22333,frontend,high,not_reviewed,,,
 config/default_config.yaml,814efad894e8d256723151940ed89726341d8773,42251,configuration_or_data,high,not_reviewed,,,
-config/kaia.yaml,8f737dbab181ad24a27a8a178d304a333c2a9a88,15000,configuration_or_data,high,not_reviewed,,,
+config/kaia.yaml,76b75b2b8c031876b37c7339dc0da8cf480969de,15079,configuration_or_data,high,not_reviewed,,,
 config/kaia.yaml.example,c9ab823910e1f0b52e91d69118455d1d4ae10fae,579,configuration_or_data,high,not_reviewed,,,
 docs/01-getting-started/installation.md,fc012cf1ff0888b3648801eafbf7f0f748ee87d1,7432,documentation,low,reviewed,fc012cf1ff0888b3648801eafbf7f0f748ee87d1,"2026-12-25: read whole; paths, commands, settings, names and numbers checked against the code",
 docs/01-getting-started/quick-start.md,051be40a498893a1f36c6958e731babd15fab97e,2968,documentation,low,reviewed,051be40a498893a1f36c6958e731babd15fab97e,"2026-12-25: read whole; paths, commands, settings, names and numbers checked against the code",
