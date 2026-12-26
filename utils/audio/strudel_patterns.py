@@ -38,7 +38,12 @@ DANCE_LABELS = {
 }
 # The whole mix sits lower before the first drop and falls away in the outro,
 # so the drop is the loudest thing in the track.
-DANCE_ENERGY = {"intro": 0.7, "groove": 0.82, "build": (0.82, 1.0), "outro": (0.85, 0.55)}
+DANCE_ENERGY = {"intro": (0.7, 0.8), "groove": 0.82, "build": (0.82, 0.96),
+                "break": (0.72, 0.84), "build2": (0.84, 0.98), "outro": (0.85, 0.5)}
+CHILL_ENERGY = {"intro": (0.72, 0.86), "a": 0.9, "break": (0.78, 0.88),
+                "a2": 0.94, "outro": (0.84, 0.45)}
+DRIFT_ENERGY = {"bed": (0.65, 0.85), "bloom": (0.85, 0.95), "deep": 0.88,
+                "bloom2": (1, 0.85), "fade": (0.8, 0.35)}
 CHILL = [("intro", 4), ("a", 16), ("b", 16), ("break", 8), ("a2", 16), ("b2", 16), ("outro", 4)]
 CHILL_LABELS = {"intro": "easing in", "a": "the groove", "b": "opening up",
                 "break": "a moment of space", "a2": "back in", "b2": "all of it", "outro": "fading"}
@@ -82,7 +87,10 @@ def crash(bank: str) -> Part:
 
 def kick(bank: str, extra: str = "", pattern: str = "bd*4") -> Part:
     """Four on the floor, out for the breakdown and the last two bars of each build."""
-    return Part("kick", f's("{pattern}").bank("{bank}"){extra}.o(1)', play=KICK_BARS, say="kick")
+    # The trigger ducks the *target* orbit. Leave the transients alone and
+    # dip the bass bus briefly, recovering before the offbeat.
+    return Part("kick", f's("{pattern}").bank("{bank}"){extra}.o(1)'
+                '.duck(3).duckdepth(0.32).duckattack(0.11)', play=KICK_BARS, say="kick")
 
 
 # ── the genres ───────────────────────────────────────────────────────────
@@ -96,10 +104,10 @@ PSYTRANCE = Track(
         Part("bass", [
             'n("[~ 0 0 0]*4").scale("@KEY@1:minor").s("sawtooth").lpq(9).lpenv(2.6).lpa(0.001).lpd(0.07)'
             '.attack(0.001).decay(0.085).sustain(0).release(0.03).distort(0.35).gain(0.9)'
-            '.duck("1").duckdepth(0.95).duckattack(0.03).o(3)',
+            '.o(3)',
             'n("[~ 0 0 0]*4").add(n("<0!3 [0 0 1 -2]>")).scale("@KEY@1:minor").s("sawtooth").lpq(10)'
             '.lpenv(2.8).lpd(0.07).attack(0.001).decay(0.085).sustain(0).release(0.03).distort(0.4).gain(0.9)'
-            '.duck("1").duckdepth(0.95).duckattack(0.03).o(3)',
+            '.o(3)',
         ], play=KICK_BARS,
             auto={"lpf": {"intro": (240, 420), "build": (420, 900), "build2": (420, 1000), "default": 460}},
             say="rolling bass"),
@@ -120,13 +128,13 @@ PSYTRANCE = Track(
         Part("zaps", 'n("<[0 ~ 7 ~] [~ 12 ~ 10] [3 ~ ~ 7] [~ 5 12 ~]>*2").scale("@KEY@4:minor").s("square")'
              '.fm(3).fmh(2.01).fmdecay(0.08).decay(0.12).sustain(0).lpf(5000).room(0.4).delay(0.45).delaytime(0.25)'
              '.delayfeedback(0.5).gain(0.24).pan(sine.slow(4)).o(4)',
-             play="drop2", say="FM zaps"),
+             play={"drop2": "000011110000111100001110"}, say="FM zaps"),
         Part("arp", 'n("{0 7 3 10 5 12}%16").scale("@KEY@4:minor").s("triangle").decay(0.12).sustain(0)'
              '.delay(0.55).delaytime(0.1875).delayfeedback(0.55).room(0.6).gain(0.26).o(5)',
              play="break build2 drop2",
              auto={"lpf": {"break": (1200, 5000), "default": 5000}}, say="arp"),
         Part("pad", 'n("<[0,2,4] [-2,0,2] [-3,-1,1] [-1,1,3]>").scale("@KEY@3:minor").s("supersaw").detune(0.35)'
-             '.attack(1.2).release(3).lpf(1800).room(0.8).roomsize(6).duck("1").duckdepth(0.5).o(5)',
+             '.attack(1.2).release(3).lpf(1800).room(0.8).roomsize(6).o(5)',
              play="break build2",
              auto={"gain": {"break": (0.12, 0.3), "build2": (0.3, 0.2), "default": 0.25}}, say="pad"),
         snare_roll("RolandTR909"), riser(), crash("RolandTR909"),
@@ -139,7 +147,7 @@ TECHNO = Track(
     parts=[
         kick("RolandTR909", ".shape(0.3).gain(1.1)"),
         Part("bass", 'n("[~ 0]*4").scale("@KEY@1:minor").s("sawtooth").lpf(230).lpq(5).decay(0.16).sustain(0.15)'
-             '.release(0.08).distort(0.25).gain(0.8).duck("1").duckdepth(0.9).o(3)',
+             '.release(0.08).distort(0.25).gain(0.8).o(3)',
              play=GROOVE_UP, say="rumble bass"),
         Part("hats", 's("hh*16").bank("RolandTR909").gain("0.3 0.1 0.2 0.1").pan(0.4).o(2)',
              play="intro groove build drop drop2 outro", say="hats"),
@@ -148,7 +156,7 @@ TECHNO = Track(
         Part("clap", 's("~ cp ~ cp").bank("RolandTR909").gain(0.42).room(0.35).o(2)',
              play="groove drop drop2", say="clap"),
         Part("ride", 's("rd*4").bank("RolandTR909").gain(0.14).pan(0.7).o(2)',
-             play="drop drop2", say="ride"),
+             play={"drop": "000000001", "drop2": "11111111000000001"}, say="ride"),
         Part("perc", 's("lt(3,8,2) mt(3,8,5)").bank("RolandTR909").gain(0.3).room(0.3).delay(0.25).delaytime(0.1875).o(2)',
              play="groove drop drop2", say="toms"),
         Part("stab", [
@@ -159,7 +167,7 @@ TECHNO = Track(
         ], play="groove build drop break build2 drop2",
             auto={"lpf": {"groove": (400, 1600), "build": (1600, 5000), "drop": 2800, "break": 1400,
                           "build2": (1200, 5500), "drop2": 3000}}, say="stab"),
-        Part("acid", 'n("0 0 12 0 [0 3] 0 7 [0 10]").scale("@KEY@2:minor").s("sawtooth").lpq(16).lpenv(3.5).lpd(0.11)'
+        Part("acid", 'n("<[0 0 7 0 [0 2] 0 4 [0 6]] [0 ~ [7 0] 2 0 4 [6 4] ~]>").scale("@KEY@2:minor").s("sawtooth").lpq(16).lpenv(3.5).lpd(0.11)'
              '.decay(0.13).sustain(0.1).distort(0.45).gain(0.3).o(4)',
              play="drop2", auto={"lpf": {"drop2": (500, 3200)}}, say="acid"),
         Part("pad", 'n("<[0,2,4,6] [0,2,4,6] [-2,0,2,4] [-2,0,2,4]>").scale("@KEY@3:minor").s("gm_pad_sweep:3").attack(1).release(4)'
@@ -182,9 +190,9 @@ HOUSE = Track(
              play="groove build drop drop2", say="shaker"),
         Part("bass", [
             'n("<[0 ~ 0 ~ ~ 0 ~ 0] [~ 0 ~ 7 ~ 0 ~ ~]>").scale("@KEY@2:minor").s("sawtooth").lpf(700).lpq(7)'
-            '.lpenv(2).lpd(0.15).decay(0.22).sustain(0.1).release(0.1).gain(0.78).duck("1").duckdepth(0.55).o(3)',
+            '.lpenv(2).lpd(0.15).decay(0.22).sustain(0.1).release(0.1).gain(0.78).o(3)',
             'n("<[0 ~ ~ 0 ~ 0 ~ ~] [3 ~ ~ 3 ~ 3 ~ 5]>").scale("@KEY@2:minor").s("gm_synth_bass_1:1").lpf(1400)'
-            '.gain(0.9).duck("1").duckdepth(0.5).o(3)',
+            '.gain(0.9).o(3)',
         ], play=GROOVE_UP, say="bass"),
         Part("piano", [
             'n("<[0,2,4,6] [3,5,7,9] [5,7,9,11] [4,6,8,10]>").scale("@KEY@3:minor").struct("~ x ~ x ~ [x x] ~ x")'
@@ -198,7 +206,7 @@ HOUSE = Track(
              play="break build2 drop2", say="choir"),
         Part("top", 'n("<[7 ~ 9 ~] [11 ~ 9 7]>*2").scale("@KEY@5:minor").s("kalimba").delay(0.4).delaytime(0.1875)'
              '.delayfeedback(0.5).room(0.5).gain(0.4).pan(sine.slow(3)).o(5)',
-             play="drop2", say="kalimba"),
+             play={"drop2": "000011110000111100001110"}, say="kalimba"),
         snare_roll("RolandTR909", "cp"), riser(), crash("RolandTR909"),
     ])
 
@@ -215,7 +223,7 @@ DEEPHOUSE = Track(
         Part("clap", 's("~ cp ~ cp").bank("RolandTR808").gain(0.32).room(0.45).o(2)',
              play="drop drop2", say="clap"),
         Part("bass", 'n("<[0 ~ ~ 0 ~ ~ 0 ~] [-2 ~ ~ -2 ~ 0 ~ ~]>").scale("@KEY@1:minor").s("sine").decay(0.4)'
-             '.sustain(0.3).release(0.2).gain(0.95).duck("1").duckdepth(0.5).o(3)',
+             '.sustain(0.3).release(0.2).gain(0.95).o(3)',
              play=GROOVE_UP, say="sub"),
         Part("keys", 'n("<[0,2,4,6,8] [-2,0,2,4,6] [-3,-1,1,3,5] [-1,1,3,5,7]>").scale("@KEY@3:minor")'
              '.struct("~ [~ x] ~ ~ x ~ ~ ~").s("gm_epiano1:4").room(0.4).gain(0.6).o(4)',
@@ -223,7 +231,7 @@ DEEPHOUSE = Track(
              auto={"lpf": {"groove": (900, 5000), "break": 2500, "default": 5000}}, say="rhodes"),
         Part("pluck", 'n("{0 4 7 9 11}%8").scale("@KEY@4:minor").s("triangle").decay(0.15).sustain(0)'
              '.delay(0.5).delaytime(0.375).delayfeedback(0.5).room(0.5).gain(0.25).pan(sine.slow(5)).o(5)',
-             play="drop break drop2", say="pluck"),
+             play={"drop": "000000001", "break": "111111110", "drop2": "11111111000000001"}, say="pluck"),
         Part("pad", 'n("<[0,2,4] [0,2,4] [-2,0,2] [-2,0,2]>").scale("@KEY@3:minor").s("gm_pad_warm:4").attack(1.5).release(3)'
              '.room(0.7).gain(0.35).o(5)', play="break build2 drop2", say="pad"),
         snare_roll("RolandTR808", "cp"), riser(), crash("RolandTR909"),
@@ -236,7 +244,7 @@ TRANCE = Track(
     parts=[
         kick("RolandTR909", ".shape(0.3).gain(1.05)"),
         Part("bass", 'n("<[~ 0 0 0]*4 [~ 0 0 0]*4 [~ -2 -2 -2]*4 [~ -4 -4 -4]*4>").scale("@KEY@1:minor").s("sawtooth")'
-             '.lpf(500).lpq(6).lpenv(2).lpd(0.08).decay(0.1).sustain(0).gain(0.85).duck("1").duckdepth(0.9).o(3)',
+             '.lpf(500).lpq(6).lpenv(2).lpd(0.08).decay(0.1).sustain(0).gain(0.85).o(3)',
              play=GROOVE_UP, say="rolling bass"),
         Part("hats", 's("[~ hh]*4, hh*16").bank("RolandTR909").gain("0.3 0.1").o(2)',
              play="intro groove build drop drop2 outro", say="hats"),
@@ -244,7 +252,7 @@ TRANCE = Track(
              play="groove drop drop2", say="clap"),
         Part("gate", 'n("<[0,2,4] [0,2,4] [-2,0,2] [-4,-2,0]>").scale("@KEY@3:minor").s("supersaw").detune(0.4)'
              '.struct("x*16").gain("0.36 0.1 0.26 0.1 0.36 0.1 0.26 0.16").decay(0.1).sustain(0).release(0.05)'
-             '.duck("1").duckdepth(0.6).o(4)',
+             '.o(4)',
              play="groove build drop build2 drop2",
              auto={"lpf": {"groove": (500, 2500), "build": (2500, 7000), "drop": 5000, "build2": (1500, 7000), "drop2": 6000}},
              say="trance gate"),
@@ -255,7 +263,7 @@ TRANCE = Track(
             'n("<[7 ~ 4 ~ 2 4 ~ 7] [9 ~ 7 ~ 4 ~ 2 ~] [7 ~ 4 ~ 2 4 ~ 0] [2 ~ 0 ~ -1 ~ 0 ~]>").scale("@KEY@4:minor")'
             '.s("supersaw").detune(0.5).attack(0.01).decay(0.2).sustain(0.4).release(0.3).lpf(5000)'
             '.delay(0.3).delaytime(0.1875).delayfeedback(0.4).room(0.4).gain(0.36).o(4)',
-        ], play="drop break drop2", auto={"lpf": {"break": (1200, 4000), "default": 5000}}, say="lead"),
+        ], play={"drop": "1111111100001111", "break": "000000001", "drop2": "11111111000000001"}, auto={"lpf": {"break": (1200, 4000), "default": 5000}}, say="lead"),
         Part("pad", 'n("<[0,2,4] [0,2,4] [-2,0,2] [-4,-2,0]>").scale("@KEY@3:minor").s("gm_synth_strings_1:1")'
              '.attack(1).release(3).room(0.8).roomsize(6).gain(0.4).o(5)',
              play="break build2 drop2", say="strings"),
@@ -268,22 +276,22 @@ DRUMNBASS = Track(
     form=DANCE, labels=DANCE_LABELS, energy=DANCE_ENERGY,
     parts=[
         Part("break", 's("breaks165").fit().gain(0.65).hpf(200).o(2)',
-             play=GROOVE_UP, say="break"),
+             play=KICK_BARS, say="break"),
         Part("kit", 's("bd ~ ~ ~ ~ ~ ~ ~ ~ ~ bd ~ ~ ~ ~ ~, ~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ sd ~ ~ ~").bank("RolandTR909")'
-             '.gain(0.9).shape(0.2).o(1)',
+             '.gain(0.9).shape(0.2).o(1).duck(3).duckdepth(0.18).duckattack(0.08)',
              play={"intro": 1, "groove": 1, "build": "11111100", "drop": 1, "build2": "11110000", "drop2": 1, "outro": 1},
              say="two-step"),
         Part("hats", 's("hh*8").bank("RolandTR909").gain("0.22 0.14").pan(0.6).o(2)',
              play="groove drop drop2", say="hats"),
         Part("reese", [
-            'n("<0 0 -2 -4>").scale("@KEY@1:minor").s("supersaw").detune(0.7).lpf(320).lpq(6).distort(0.35)'
-            '.gain(0.55).duck("1").duckdepth(0.7).o(3)',
-            'n("<[0 ~ ~ 0 ~ ~ 0 ~] [-2 ~ ~ -2 ~ ~ 3 ~] [-4 ~ ~ -4 ~ ~ 0 ~] [0 ~ ~ 0 ~ ~ -1 ~]>").scale("@KEY@1:minor")'
+            'n("<0 0 -2 -4>").scale("@KEY@2:minor").s("supersaw").detune(0.7).lpf(320).lpq(6).distort(0.35)'
+            '.gain(0.55).o(3)',
+            'n("<[0 ~ ~ 0 ~ ~ 0 ~] [0 ~ ~ 0 ~ ~ 3 ~] [-2 ~ ~ -2 ~ ~ 0 ~] [-4 ~ ~ -4 ~ ~ -1 ~]>").scale("@KEY@2:minor")'
             '.s("supersaw").detune(0.7).lpf(360).lpq(6).distort(0.35).decay(0.3).sustain(0.5).gain(0.55)'
-            '.duck("1").duckdepth(0.7).o(3)',
+            '.o(3)',
         ], play="groove build drop build2 drop2",
             auto={"lpf": {"build": (300, 1400), "build2": (300, 1600), "default": 340}}, say="reese"),
-        Part("sub", 'n("<0 0 -2 -4>").scale("@KEY@1:minor").s("sine").gain(0.75).duck("1").duckdepth(0.6).o(3)',
+        Part("sub", 'n("<0 0 -2 -4>").scale("@KEY@2:minor").s("sine").gain(0.75).o(3)',
              play=GROOVE_UP, say="sub"),
         Part("keys", 'n("<[0,2,4,6] [0,2,4,6] [-2,0,2,4] [-2,0,2,4] [-4,-2,0,2] [-4,-2,0,2] [-3,-1,1,3] [-3,-1,1,3]>").scale("@KEY@3:minor").s("gm_epiano1:4")'
              '.struct("x ~ ~ x ~ ~ ~ ~").room(0.5).gain(0.5).o(4)',
@@ -291,7 +299,7 @@ DRUMNBASS = Track(
         Part("pad", 'n("<[0,2,4] [0,2,4] [-2,0,2] [-2,0,2]>").scale("@KEY@3:minor").s("gm_pad_halo:2").attack(1).release(3)'
              '.room(0.8).gain(0.4).o(5)', play="break build2", say="pad"),
         Part("bells", 'n("{0 4 7 11 9}%8").scale("@KEY@5:minor").s("tubularbells").room(0.6)'
-             '.delay(0.4).delaytime(0.1875).gain(0.25).o(5)', play="drop2", say="bells"),
+             '.delay(0.4).delaytime(0.1875).gain(0.25).o(5)', play={"drop2": "000011110000111100001110"}, say="bells"),
         snare_roll("RolandTR909"), riser(), crash("RolandTR909"),
     ])
 
@@ -307,16 +315,16 @@ ACID = Track(
         Part("clap", 's("~ cp ~ cp").bank("RolandTR909").gain(0.4).room(0.3).o(2)',
              play="groove drop drop2", say="clap"),
         Part("acid", [
-            'n("0 0 [12 0] 0 [3 0] 0 [7 10] 0").scale("@KEY@2:minor").s("sawtooth").lpq(20).lpenv(3).lpd(0.12)'
+            'n("<[0 0 [7 0] 0 [2 0] 0 [4 6] 0] [0 ~ [7 0] 0 [2 0] 4 6 [4 2]]>").scale("@KEY@2:minor").s("sawtooth").lpq(20).lpenv(3).lpd(0.12)'
             '.decay(0.15).sustain(0.1).gain("0.42 0.3 0.42 0.3").delay(0.25).delaytime(0.1875).o(3)',
-            'n("0 [~ 0] 12 [0 3] ~ 0 [10 7] 0").scale("@KEY@2:minor").s("sawtooth").lpq(20).lpenv(3).lpd(0.12)'
+            'n("<[0 [~ 0] 7 [0 2] ~ 0 [6 4] 0] [0 [~ 0] 7 [0 2] 4 ~ [2 4] ~]>").scale("@KEY@2:minor").s("sawtooth").lpq(20).lpenv(3).lpd(0.12)'
             '.decay(0.15).sustain(0.1).gain("0.42 0.3 0.42 0.3").delay(0.25).delaytime(0.1875).o(3)',
         ], play="intro groove build drop break build2 drop2 outro",
             auto={"lpf": {"intro": (250, 500), "groove": (500, 1800), "build": (1800, 5500), "drop": 3000,
                           "break": (800, 2000), "build2": (1500, 6000), "drop2": (3000, 5000), "outro": (2000, 400)},
                   "distort": {"drop": 0.4, "drop2": 0.7, "build2": 0.5, "default": 0.2}},
             say="303"),
-        Part("bass", 'n("[0 ~ ~ 0]*2").scale("@KEY@1:minor").s("sine").gain(0.8).duck("1").duckdepth(0.6).o(3)',
+        Part("bass", 'n("[0 ~ ~ 0]*2").scale("@KEY@1:minor").s("sine").gain(0.8).o(3)',
              play="groove drop drop2", say="sub"),
         Part("stab", 'n("[0,3,7]").scale("@KEY@3:minor").struct("~ x ~ ~ ~ x ~ ~").s("square").decay(0.1)'
              '.sustain(0).lpf(2500).room(0.5).delay(0.5).delaytime(0.1875).delayfeedback(0.6).gain(0.22).o(4)',
@@ -331,15 +339,15 @@ BREAKBEAT = Track(
     parts=[
         Part("break", ['s("breaks152").fit().gain(0.75).o(2)',
                        's("breaks152").fit().chop(16).rev().sometimesBy(0.3, x => x.speed(1.5)).gain(0.7).o(2)'],
-             play=GROOVE_UP.replace("build ", ""), say="break"),
-        Part("kit", 's("bd ~ ~ bd ~ ~ bd ~, ~ ~ sd ~ ~ ~ sd ~").bank("RolandTR808").gain(0.85).o(1)',
+             play={**KICK_BARS, "build": 0}, say="break"),
+        Part("kit", 's("bd ~ ~ bd ~ ~ bd ~, ~ ~ sd ~ ~ ~ sd ~").bank("RolandTR808").gain(0.85).o(1).duck(3).duckdepth(0.16).duckattack(0.09)',
              play={"groove": 1, "build": "11111100", "drop": 1, "build2": "11110000", "drop2": 1}, say="kick and snare"),
         Part("bass", 'n("<0 0 3 -2>").scale("@KEY@1:minor").s("sawtooth").struct("x ~ x x ~ x ~ x")'
-             '.lpf(sine.range(200, 1600).fast(2)).lpq(10).distort(0.3).gain(0.6).duck("1").duckdepth(0.7).o(3)',
+             '.lpf(sine.range(200, 1600).fast(2)).lpq(10).distort(0.3).gain(0.6).o(3)',
              play="intro groove build drop build2 drop2 outro", say="wobble bass"),
         Part("hoover", 'n("<[0 ~ ~ 0] [3 ~ ~ 2]>").scale("@KEY@3:minor").s("supersaw").detune(0.9).decay(0.25)'
              '.sustain(0.3).lpf(3000).room(0.4).gain(0.32).o(4)',
-             play="drop drop2", say="hoover"),
+             play={"drop": "1111000011110000", "drop2": "11110000111100001"}, say="hoover"),
         Part("pad", 'n("<[0,2,4] [0,2,4] [-2,0,2] [-2,0,2]>").scale("@KEY@3:minor").s("gm_pad_sweep:3").attack(1).release(3)'
              '.room(0.7).gain(0.4).o(5)', play="break build2", say="pad"),
         Part("fx", 'n("<0 ~ ~ ~>").scale("@KEY@5:minor").s("square").fm(8).fmh(3.3).decay(0.4).sustain(0)'
@@ -351,7 +359,7 @@ BREAKBEAT = Track(
 DUB = Track(
     name="dub", bpm=140, keys=("a", "g", "d", "e"),
     blurb="dub: steppers half-time, sub bassline, echoing skank chords, melodica, a siren in the space",
-    form=CHILL, labels=CHILL_LABELS,
+    form=CHILL, labels=CHILL_LABELS, energy=CHILL_ENERGY,
     parts=[
         Part("kick", 's("bd*4").bank("RolandTR808").lpf(800).gain(1.0).o(1)',
              play="intro a b a2 b2 outro", say="steppers kick"),
@@ -369,10 +377,10 @@ DUB = Track(
              say="skank"),
         Part("melodica", 'n("<[4 ~ ~ 2 ~ 0 ~ ~] ~ [2 ~ 4 ~ 7 ~ ~ ~] ~>").scale("@KEY@4:minor").s("harmonica")'
              '.room(0.5).delay(0.4).delaytime(0.375).delayfeedback(0.5).gain(0.5).o(5)',
-             play="b b2", say="melodica"),
-        Part("siren", 'note("a5").s("square").vib(4).vibmod(7).attack(0.05).decay(1.2).sustain(0.2)'
+             play={"b": "000000001", "b2": "1111000000001111"}, say="melodica"),
+        Part("siren", 'n("4").scale("@KEY@4:minor").s("square").vib(4).vibmod(7).attack(0.05).decay(1.2).sustain(0.2)'
              '.lpf(2800).room(0.7).delay(0.6).delaytime(0.75).delayfeedback(0.6).o(6)',
-             play={"break": "1000", "b2": "00000001"}, say="dub siren"),
+             play={"break": "10", "b2": "000000010"}, say="dub siren"),
         Part("space", 's("~ ~ ~ [~ cp]").bank("RolandTR808").gain(0.4).room(0.9).roomsize(8)'
              '.delay(0.7).delaytime(0.375).delayfeedback(0.72).o(6)', play="break", say="echo throw"),
     ])
@@ -380,23 +388,23 @@ DUB = Track(
 LOFI = Track(
     name="lofi", bpm=80, keys=("d", "f", "a", "c"),
     blurb="lofi: dusty swung boom-bap, jazzy Rhodes nines, upright bass, vinyl crackle",
-    form=CHILL, labels=CHILL_LABELS,
+    form=CHILL, labels=CHILL_LABELS, energy=CHILL_ENERGY,
     parts=[
         Part("kick", 's("bd ~ ~ [~ bd] ~ ~ bd ~").bank("RolandTR808").lpf(1200).gain(0.95).o(1)',
              play="a b a2 b2", say="kick"),
-        Part("snare", 's("~ ~ sd ~ ~ ~ sd ~").bank("AkaiMPC60").lpf(3000).gain(0.55).room(0.2).o(2)',
+        Part("snare", 's("~ ~ sd ~ ~ ~ sd ~").bank("AkaiMPC60").late(0.007).lpf(3000).gain(0.55).room(0.2).o(2)',
              play="a b a2 b2", say="snare"),
-        Part("hats", 's("hh*8").bank("AkaiMPC60").gain("0.2 0.1").swingBy(1/6, 4).lpf(6000).o(2)',
+        Part("hats", 's("<[hh hh hh hh hh hh hh hh] [hh hh hh [hh hh] hh ~ hh hh]>").bank("AkaiMPC60").gain("0.2 0.09 0.16 0.08").swingBy(1/6, 4).lpf(6000).o(2)',
              play="a b a2 b2 outro", say="hats"),
         Part("keys", ['n("<[0,2,4,6,8] [-3,-1,1,3,5] [-2,0,2,4,6] [-4,-2,0,2,4]>").scale("@KEY@3:dorian")'
                       '.struct("x ~ ~ [~ x] ~ ~ x ~").s("gm_epiano1:4").lpf(2200).room(0.35).gain(0.6).o(4)',
-                      'n("<[0,2,4,6] [3,5,7,9] [1,3,5,7] [4,6,8,10]>").scale("@KEY@3:dorian")'
+                      'n("<[2,4,6,7] [1,3,4,6] [0,2,4,5] [0,2,3,5]>").scale("@KEY@3:dorian")'
                       '.struct("x ~ ~ x ~ [~ x] ~ ~").s("gm_epiano1:4").lpf(2200).room(0.35).gain(0.6).o(4)'],
              play="all", say="rhodes"),
-        Part("bass", 'n("<[0 ~ ~ 4] [-3 ~ ~ 1] [-2 ~ 2 ~] [-4 ~ ~ -1]>").scale("@KEY@1:dorian").s("gm_acoustic_bass:1")'
+        Part("bass", 'n("<[0 ~ ~ 4] [-3 ~ ~ 1] [-2 ~ 2 ~] [-4 ~ ~ -1]>").scale("@KEY@2:dorian").s("gm_acoustic_bass:1")'
              '.gain(0.9).o(3)', play="a b break a2 b2", say="upright bass"),
         Part("melody", 'n("<[~ 4 ~ ~ 6 ~ 4 ~] ~ [~ 2 ~ 4 ~ ~ 1 ~] ~>").scale("@KEY@4:dorian").s("vibraphone")'
-             '.room(0.5).delay(0.3).delaytime(0.375).gain(0.4).o(5)', play="b b2", say="vibes"),
+             '.room(0.5).delay(0.3).delaytime(0.375).gain(0.4).o(5)', play={"b": "000000001", "b2": "1111000011110000"}, say="vibes"),
         Part("crackle", 's("white*16").degradeBy(0.88).decay(0.004).sustain(0).hpf(3500).gain(0.12).o(6)',
              play="all", say="vinyl"),
     ])
@@ -404,18 +412,18 @@ LOFI = Track(
 TRIPHOP = Track(
     name="triphop", bpm=88, keys=("c", "d", "e", "a"),
     blurb="trip-hop: a slowed break, heavy sub, eerie strings and Rhodes, crackle",
-    form=CHILL, labels=CHILL_LABELS,
+    form=CHILL, labels=CHILL_LABELS, energy=CHILL_ENERGY,
     parts=[
         Part("break", 's("breaks125").fit().lpf(3500).gain(0.8).o(2)', play="a b a2 b2", say="slowed break"),
         Part("kick", 's("bd ~ ~ ~ ~ ~ bd ~").bank("RolandTR808").gain(0.85).o(1)', play="a b a2 b2", say="kick"),
-        Part("bass", 'n("<[0 ~ ~ ~ ~ ~ -2 ~] [-3 ~ ~ ~ -2 ~ ~ ~]>").scale("@KEY@1:minor").s("sine").decay(0.6)'
+        Part("bass", 'n("<[0 ~ ~ ~ ~ ~ -2 ~] [-2 ~ ~ ~ 0 ~ ~ ~] [-3 ~ ~ ~ ~ ~ 0 ~] [-1 ~ ~ ~ ~ ~ -1 ~]>").scale("@KEY@2:minor").s("sine").decay(0.6)'
              '.sustain(0.6).gain(1.0).o(3)', play="a b break a2 b2", say="sub"),
         Part("strings", 'n("<[0,2,4] [-2,0,3] [-3,0,2] [-1,1,4]>").scale("@KEY@3:minor").s("gm_string_ensemble_1:3")'
              '.attack(0.8).release(2.5).room(0.7).gain(0.4).o(4)', play="intro b break b2 outro", say="strings"),
         Part("keys", 'n("<[0,2,4,6] ~ [-2,0,2,4] ~>").scale("@KEY@3:minor").s("gm_epiano2:4").room(0.5)'
              '.delay(0.35).delaytime(0.5).delayfeedback(0.45).gain(0.5).o(4)', play="a a2 b2", say="rhodes"),
         Part("bells", 'n("<[4 ~ ~ ~] [~ ~ 7 ~] [6 ~ ~ ~] [~ ~ 2 ~]>").scale("@KEY@5:minor").s("gm_celesta:4")'
-             '.room(0.8).delay(0.5).delaytime(0.75).delayfeedback(0.5).gain(0.35).o(5)', play="b break b2", say="celesta"),
+             '.room(0.8).delay(0.5).delaytime(0.75).delayfeedback(0.5).gain(0.35).o(5)', play={"b": "000000001", "break": "11110000", "b2": "1111000011110000"}, say="celesta"),
         Part("crackle", 's("white*16").degradeBy(0.9).decay(0.004).sustain(0).hpf(3000).gain(0.14).o(6)',
              play="all", say="crackle"),
     ])
@@ -429,8 +437,8 @@ SYNTHWAVE = Track(
         Part("snare", 's("~ sd ~ sd").bank("LinnDrum").room(0.7).roomsize(4).gain(0.55).o(2)',
              play="groove drop drop2 outro", say="gated snare"),
         Part("hats", 's("hh*8").bank("LinnDrum").gain("0.25 0.14").o(2)', play=GROOVE_UP, say="hats"),
-        Part("bass", 'n("<[0 12]*8 [0 12]*8 [-4 8]*8 [-2 10]*8>").scale("@KEY@1:minor").s("sawtooth")'
-             '.lpf(900).lpq(4).decay(0.12).sustain(0.2).gain(0.55).duck("1").duckdepth(0.4).o(3)',
+        Part("bass", 'n("<[0 7]*8 [0 7]*8 [-4 3]*8 [[-2 5]*6 -2 5 -1 6]>").scale("@KEY@2:minor").s("sawtooth")'
+             '.lpf(900).lpq(4).decay(0.12).sustain(0.2).gain(0.55).o(3)',
              play=GROOVE_UP, auto={"lpf": {"intro": (400, 900), "build": (900, 2000), "default": 1000}},
              say="octave bass"),
         Part("pad", 'n("<[0,2,4] [0,2,4] [-4,-2,0] [-2,0,2]>").scale("@KEY@3:minor").s("gm_synth_strings_1:1")'
@@ -438,7 +446,7 @@ SYNTHWAVE = Track(
         Part("lead", ['n("<[4 ~ 2 ~ 0 ~ 2 4] [7 ~ ~ 4 ~ ~ 2 ~] [0 ~ -1 ~ 0 ~ 2 ~] [4 ~ ~ ~ ~ ~ ~ ~]>")'
                       '.scale("@KEY@4:minor").s("gm_lead_2_sawtooth:4").room(0.5).delay(0.35).delaytime(0.375)'
                       '.delayfeedback(0.4).gain(0.45).o(4)'],
-             play="drop break drop2", say="lead"),
+             play={"drop": "1111111100001111", "break": "000000001", "drop2": "11111111000000001"}, say="lead"),
         Part("arp", 'n("[0 2 4 7]*4").scale("@KEY@4:minor").s("square").decay(0.08).sustain(0).lpf(3000)'
              '.delay(0.3).delaytime(0.1875).gain(0.2).pan(sine.slow(4)).o(5)',
              play="build drop2 build2", say="arp"),
@@ -450,7 +458,7 @@ BERLINSCHOOL = Track(
     blurb="berlin school: interlocking sequencers under slow filter sweeps, a pad, a pulse",
     form=[(name, bars * 2) for name, bars in DRIFT], labels=DRIFT_LABELS,
     parts=[
-        Part("seq", 'n("0 7 12 7 3 7 12 15").fast(2).scale("@KEY@2:minor").s("sawtooth").lpq(8).decay(0.12)'
+        Part("seq", 'n("<[0 4 7 4 2 4 7 9] [0 4 7 4 2 4 6 7] [-2 2 5 2 0 2 5 7] [-2 2 5 2 0 2 4 5]>").fast(2).scale("@KEY@2:minor").s("sawtooth").lpq(8).decay(0.12)'
              '.sustain(0).delay(0.35).delaytime(0.1875).delayfeedback(0.45).gain(0.4).o(3)',
              play="all", auto={"lpf": {"bed": (400, 900), "bloom": (900, 3000), "deep": 700, "glow": (700, 2500),
                                        "bloom2": (1500, 4000), "fade": (2000, 400)}}, say="sequencer"),
@@ -468,7 +476,7 @@ BERLINSCHOOL = Track(
 AMBIENT = Track(
     name="ambient", bpm=64, keys=("d", "e", "g", "a", "c"),
     blurb="ambient: drones and bowed pads, glass and bells drifting, wind, a few piano notes",
-    form=DRIFT, labels=DRIFT_LABELS,
+    form=DRIFT, labels=DRIFT_LABELS, energy=DRIFT_ENERGY,
     parts=[
         Part("drone", 'n("<[0,4] [0,4] [0,4] [0,4] [-2,2] [-2,2] [-3,2] [-3,2]>").scale("@KEY@2:major").s("gm_pad_bowed:2").attack(3).release(6)'
              '.room(0.9).roomsize(8).gain(0.5).o(3)', play="all", say="drone"),

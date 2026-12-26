@@ -69,7 +69,7 @@
     "bass": 0.806,
     "hats": 5.284,
     "kick": 2.329,
-    "melodica": 1.012,
+    "melodica": 0.767,
     "siren": 0.427,
     "skank": 3.041,
     "snare": 7.318,
@@ -89,12 +89,12 @@
     "top": 8.0
   },
   "lofi": {
-    "bass": 1.439,
+    "bass": 1.883,
     "crackle": 5.949,
-    "hats": 3.617,
+    "hats": 4.654,
     "keys": 0.87,
     "kick": 2.543,
-    "melody": 2.633,
+    "melody": 2.022,
     "snare": 0.69
   },
   "psytrance": {
@@ -145,7 +145,7 @@
     "gate": 4.096,
     "hats": 1.399,
     "kick": 0.554,
-    "lead": 3.414,
+    "lead": 3.925,
     "pad": 0.976,
     "riser": 2.919,
     "roll": 0.558
