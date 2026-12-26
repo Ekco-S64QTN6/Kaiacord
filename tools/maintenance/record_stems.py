@@ -256,6 +256,8 @@ def main() -> int:
     for i, path in enumerate(todo, 1):
         quiet = lambda: wait_until_quiet(say)
         quiet()
+        if stems.audio(path) is not None:       # another run finished it since the list was made
+            continue
         start = time.time()
         try:
             seconds = _seconds(path)

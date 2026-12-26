@@ -67,3 +67,37 @@ def test_a_clip_too_short_to_be_the_record_is_left_alone_and_named(monkeypatch, 
     out = capsys.readouterr().out.splitlines()
     assert any("clip" in line and "too short" in line for line in out)
     assert out[-1] == "separated 0, failed 0, left alone 2, of 2"
+
+
+def test_a_record_another_run_finished_meanwhile_is_not_separated_again(monkeypatch, tmp_path, capsys):
+    """The list is made at the start of a run that takes days."""
+    import json
+    import sys
+    pipelines = pytest.importorskip("torchaudio.pipelines")
+    from utils.audio import stems
+
+    class Model:
+        def get_model(self):
+            return self
+
+        def eval(self):
+            return self
+
+    there, separated = set(), []
+
+    def one(model, path, quiet):
+        separated.append(path)
+        there.update((path, "/m/b.mp3"))                        # the other run finishes b while this one does a
+        return {"seconds": 300.0, "sung": 0.0, "bytes": 1}
+
+    monkeypatch.setattr(pipelines, "HDEMUCS_HIGH_MUSDB_PLUS", Model())
+    monkeypatch.setattr(stems, "audio", lambda p: p if p in there else None)
+    monkeypatch.setattr(tool, "sets_first", lambda paths: paths)
+    monkeypatch.setattr(tool, "_seconds", lambda p: 300.0)
+    monkeypatch.setattr(tool, "wait_until_quiet", lambda say: None)
+    monkeypatch.setattr(tool, "one", one)
+    crate = tmp_path / "crate.json"
+    crate.write_text(json.dumps([{"path": f"/m/{n}.mp3"} for n in "abc"]))
+    monkeypatch.setattr(sys, "argv", ["record_stems", "--apply", "--quiet", "--crate", str(crate)])
+    assert tool.main() == 0
+    assert separated == ["/m/a.mp3", "/m/c.mp3"]
