@@ -185,7 +185,7 @@ async def post(ctx, channel, manual: bool = False, now: Optional[float] = None) 
     letters = list(state.get("letters") or [])
     text = await write(ctx, week, letters)
     if not text:
-        log_warning("[letter] every draft invented something; no letter this week")
+        log_warning("[letter] no draft was fit to post; no letter this time")
         return None
     # Kept when it is in the channel: a letter lost while it waited is due again.
     spoken = await unprompted.speak(ctx, channel, "letter", text, manual=manual, on_sent=lambda: write_cache(

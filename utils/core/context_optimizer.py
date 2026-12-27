@@ -214,12 +214,11 @@ class ContextOptimizer:
                     original_fragment = RE_SOURCE_HEADER_STRIP.sub("", original_fragment).strip()
                 
                 # Add Original Fragment as RECORDED KNOWLEDGE
-                wrapped_orig = f"<recorded_knowledge source=\"{file_origin}\">\n{original_fragment}\n</recorded_knowledge>"
-                reference_nodes.append(wrapped_orig)
+                reference_nodes.append((original_fragment, path_raw, file_origin))
                 
                 # Add Kaia's Reflection as LIVED EXPERIENCE
                 kaia_reflection = RE_KAIA_REFLECTION_HEADER.sub("", kaia_reflection).strip()
-                history_nodes.append(f"[INTERNAL REFLECTION (DREAM)]\n{kaia_reflection}")
+                history_nodes.append((f"[INTERNAL REFLECTION (DREAM)]\n{kaia_reflection}", path_raw, None))
                 continue
 
             # A dream chunk holding only part of the composite, or a

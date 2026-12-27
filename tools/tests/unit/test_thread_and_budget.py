@@ -76,3 +76,25 @@ def test_a_cut_text_keeps_its_order_and_its_limit():
         assert 0 < fitter._estimate_tokens(cut) <= 500
     assert fitter._estimate_tokens(fitter.trim_to_tokens("### " + "word " * 1000, 256)) <= 256
     assert fitter._estimate_tokens("x" * 10000) >= 1000, "a wall of letters is not one token"
+
+
+READ, THOUGHT = "Moss grows on the north side.", "I kept thinking about that wall."
+
+
+@pytest.mark.parametrize("kind, path, text, wanted", [
+    ("dream", "kaia_dreams/dream_1.md", f"## Original Fragment\n**Source**: Moss.md\n{READ}\n\n## Kaia's Reflection\n{THOUGHT}", (READ, THOUGHT)),
+    ("dream", "kaia_dreams/dream_2.md", f"## Original Fragment\n{READ}", (READ,)),
+    ("dream", "kaia_dreams/dream_3.md", f"## Kaia's Reflection\n{THOUGHT}", (THOUGHT,)),
+    ("missing_document", "notes on cats.md", "not in your knowledge base", ("DOCUMENT NOT FOUND",)),
+    ("user_logs", "user_logs/ada/interactions_20260101.md", "ada: hello", ("ada: hello",)),
+    ("persona", "kaia_persona.md", "She keeps a plant.", ("She keeps a plant.",)),
+    ("snapshot", "runtime/snapshots/s_20260101.md", "bea: hi", ("bea: hi",)),
+    ("kaia_note", "kaia_notes/moss.md", READ, ("YOUR OWN NOTE", READ)),
+    ("news", "news/2026-01-01.md", "A bridge opened.", ("A bridge opened.",)),
+    ("general_knowledge", "books/Moss.md", READ, ('source="Moss.md"', READ)),
+])
+def test_every_kind_of_passage_reaches_the_prompt(kind, path, text, wanted):
+    """A dream found whole, what she read and what she thought, stopped the reply."""
+    out = _fit([{"content": text, "metadata": {"source_type": kind, "file_path": f"/kb/{path}"}}], strategy=None)
+    assert all(w in out["rag"] for w in wanted)
+    assert kind == "missing_document" or out["sources"] == {f"/kb/{path}"}
