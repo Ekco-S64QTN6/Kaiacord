@@ -37,6 +37,24 @@ def test_nothing_near_the_question_is_nothing_quoted():
     assert _pick("what did i tell you?") == [], "every word of it only asks"
 
 
+def test_of_two_answers_the_latest_is_read_last():
+    """She sold the car in November and was told of the one she drove in September."""
+    old = "[2026-09-14 20:02:00] Cara: i drive the civic to work every day now"
+    new = "[2026-11-18 20:00:00] Cara: sold the civic on tuesday. i drive a red pickup truck now"
+    tokens = SimpleBM25Retriever([])._tokenize
+    for pages in ([old, new], [new, old]):
+        got = t.pick(pages, "what do i drive these days?", tokens, lambda w: 1.0)
+        assert [month for _, month in got] == ["september", "november"], "days is not what was asked about"
+    assert "the last one is how it is now" in t.note({"about": "", "lines": got})
+    assert "the last one" not in t.note({"about": "", "lines": got[:1]})
+
+
+def test_no_line_found_does_not_say_she_was_never_told():
+    """"dog" finds no "greyhound", which was in the passage right in front of her."""
+    nothing = t.note({"about": "", "lines": []})
+    assert "in the conversation history you have here" in nothing and "if it isn't there" in nothing
+
+
 def test_only_a_question_after_a_fact_is_answered_from_what_was_said():
     """"who is cara?" with a note saying to admit she does not remember was worse than none."""
     words = SimpleBM25Retriever([])._tokenize
