@@ -188,11 +188,13 @@ def prefill(model, context_ids, chunk: int = 2048):
     return cache, last
 
 
-def reply_loss(model, context_ids, target_ids, *, chunk: int = 2048, checkpoint: bool = True):
+def reply_loss(model, context_ids, target_ids, *, chunk: int = 2048, checkpoint: bool = True, suffix: int = 0):
     """Mean cross-entropy of her reply's tokens, with the prompt before them.
 
     The value equals the loss of the whole sequence with the prompt's labels
-    masked; the gradient reaches the weights through the reply's tokens only.
+    masked; the gradient reaches the weights through the reply's tokens and the
+    prompt's last `suffix`. At 0 the reply's first token is scored and never
+    learned: the position that predicts it is in the part run without gradient.
     """
     import torch
     import torch.nn.functional as F
@@ -200,21 +202,29 @@ def reply_loss(model, context_ids, target_ids, *, chunk: int = 2048, checkpoint:
     if _uses_hf_checkpointing(model):
         raise RuntimeError("transformers' gradient checkpointing drops the prompt's cache in training; "
                            "disable it, reply_loss checkpoints the reply itself")
-    cache, last = prefill(model, context_ids, chunk)
+    suffix = min(suffix, len(context_ids) - 1)
+    n = len(context_ids) - suffix
+    cache, last = prefill(model, context_ids[:n], chunk)
     cache = _frozen(cache)
-    n = len(context_ids)
     target = torch.as_tensor(target_ids, dtype=torch.long).view(1, -1).to(model.device)
-    position = torch.arange(n, n + target.shape[1], device=target.device)
+    if suffix:
+        head = torch.as_tensor(context_ids[n:], dtype=torch.long).view(1, -1).to(model.device)
+        fed = torch.cat([head, target[:, :-1]], dim=1)
+    else:
+        fed = target
+    position = torch.arange(n, n + fed.shape[1], device=target.device)
     with checkpointed(model) if checkpoint else contextlib.nullcontext():
-        out = model(input_ids=target, past_key_values=cache, use_cache=True, cache_position=position,
-                    **_text_only(model, target))
+        out = model(input_ids=fed, past_key_values=cache, use_cache=True, cache_position=position,
+                    **_text_only(model, fed), **({"logits_to_keep": target.shape[1]} if suffix else {}))
     # The first reply token is predicted by the prompt's last position, each later
     # one by the reply token before it. Summed in slices so no float copy of a
     # 262k-wide row per reply token is held at once.
     labels = target.reshape(-1)
-    total = F.cross_entropy(last.reshape(-1, last.shape[-1]), labels[:1], reduction="sum")
-    rest = out.logits[0, :-1]
+    total, rest = 0.0, out.logits[0]
+    if not suffix:
+        total, rest = F.cross_entropy(last.reshape(-1, last.shape[-1]), labels[:1], reduction="sum"), rest[:-1]
+    learned = labels[labels.numel() - rest.shape[0]:]
     for start in range(0, rest.shape[0], LOSS_SLICE):
         piece = rest[start:start + LOSS_SLICE].float()
-        total = total + F.cross_entropy(piece, labels[1 + start:1 + start + piece.shape[0]], reduction="sum")
+        total = total + F.cross_entropy(piece, learned[start:start + piece.shape[0]], reduction="sum")
     return total / labels.numel()

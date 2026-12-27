@@ -43,7 +43,7 @@ checkpoints and exports are local.
 | Review | `01g_review.py` | Keep, drop or rewrite each target by hand. A person's decision replaces a model's reading |
 | Serving prompts | `01h_serving_prompts.py` | Rebuilds each reply's prompt the way her pipeline serves it: persona, retrieval, notes and up to 14 turns of history. It reads live state only. A training reply over 25 words under the passing-remark note is dropped; the eval split is kept whole, so eval loss compares across runs. Dry run by default |
 | Hardware | `02_check_hardware.py` | Free VRAM (not total), the pinned toolchain, and the dataset |
-| Train (serving) | `03b_train_serving.py` | HF + PEFT, each reply trained after its real prompt. `--probe` times the longest prompts first |
+| Train (serving) | `03b_train_serving.py` | HF + PEFT, each reply trained after its real prompt. `--probe` times the longest prompts first; `--prompt-suffix N` lets the last N tokens of the prompt learn with the reply |
 | Train (short) | `03_train.py` | Unsloth + TRL under a short system prompt. Kept for comparison |
 | Merge | `04_merge_export.py` | Merges an adapter (`--adapter`) into the base model and exports a Q4_K_M GGUF plus the vision projector. `--strength 0.5` merges it at half its trained effect |
 | Smoke test | `05b_test_ollama.py` | Seven prompts printed for reading |
@@ -233,9 +233,22 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 - **Check free memory, not total,** and never replace the served model from a training run: a failed `ollama create` once left no
   model at all.
 
+- **A rebuilt prompt must live at the turn's own time.** In run 10's data 462 of 471 logged turns told her nobody had spoken for
+  hundreds or thousands of hours, because the rebuild measured the silence up to the day it ran; the real pause was mostly under
+  two minutes. She was taught to ignore that line. It goes by the message's own time now, and so does the note of what somebody
+  told her, which could quote a day still to come.
+- **A written conversation has one host.** The host was drawn again for each turn, so in most of them she was talking to somebody
+  else by the second line.
+- **The first word of a reply was scored and never learned.** The whole prompt runs without gradient, and its last position is what
+  predicts that word: "i" or "you", the choice behind who is who. `--prompt-suffix 1` gives it back; 128 covers the whole last
+  message in nine turns of ten. No run has used it yet.
+
 ## What to try next
 
 In this order, cheapest first.
+
+0. **Build the data again before any run** (`01h_serving_prompts.py --apply --fresh`): the three faults above are in every set so far.
+   Then compare `--prompt-suffix` 0, 1 and 128 from the same start over 50 steps each, and finish only the one that reads better.
 
 1. **Let her talk, then read.** Real replies from run 10 with the new paragraph, and the owner's word on them. Collect the
    mix-ups that really happen, with their prompts: the next change is judged on those, not on messages made up at a desk.

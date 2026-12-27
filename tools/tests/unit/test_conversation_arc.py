@@ -60,3 +60,16 @@ def test_the_prompt_keeps_the_talk_and_only_her_latest_posts():
     post = lambda i: {"role": "assistant", "content": f"post {i}", "unprompted": True}
     history = talk + [post(1), {"role": "user", "content": "Ada: ha"}, post(2), post(3), post(4)]
     assert [t["content"] for t in fewer_posts(history)] == ["Ada: hi", "hey.", "post 1", "Ada: ha", "post 3", "post 4"]
+
+
+def test_a_turn_replayed_later_is_where_it_was_then():
+    """Rebuilt weeks after, every logged turn was "a fresh start" after thousands of hours."""
+    import datetime
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from utils.core.message_processor import sent_at
+    then = datetime.datetime.fromtimestamp(NOW, datetime.timezone.utc)
+    msg = SimpleNamespace(created_at=then)
+    assert arc.note_for(_turns(114), "and then?", sent_at(msg)) == ""
+    assert "nobody has spoken here for 5 hours" in arc.note_for(_turns(5 * 3600), "hey", sent_at(msg))
+    assert sent_at(SimpleNamespace()) is None and sent_at(MagicMock()) is None      # a post: the clock's own time

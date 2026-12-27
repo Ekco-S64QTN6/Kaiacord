@@ -138,6 +138,12 @@ def message_instant(msg) -> Optional["datetime"]:
         return None
 
 
+def sent_at(msg) -> Optional[float]:
+    """`message_instant` as a timestamp, to measure how long ago something was said."""
+    sent = message_instant(msg)
+    return sent.timestamp() if sent else None
+
+
 def _get_user_time_info(username: Optional[str] = None, now_utc=None):
     try:
         from utils.core.timezone_helper import calculate_location_time
@@ -1261,7 +1267,8 @@ class MessageProcessor:
             if not ctx.is_social and self.bot_state:
                 from utils.core import conversation_arc
                 _turns = list(self.bot_state.channel_memory.get(ctx.channel_id, []) or [])
-                _arc = conversation_arc.note_for(_turns, ctx.own_words)
+                # By the message's own clock: a turn replayed later is not "a fresh start".
+                _arc = conversation_arc.note_for(_turns, ctx.own_words, sent_at(ctx.message))
                 if _arc:
                     ctx.system_prompt = ctx.system_prompt + f"\n\n{_arc}"
         except Exception as _lost:

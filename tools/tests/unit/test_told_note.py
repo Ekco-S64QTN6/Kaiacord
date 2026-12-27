@@ -237,3 +237,17 @@ def test_what_they_quoted_keeps_its_speaker_and_a_question_after_it_hides_nothin
     import re
     picked = t.pick([f"[2026-10-02 10:00:00] Ada: {said}"], asked, lambda w: re.findall(_PLAIN, w.lower()), lambda w: 1.0)
     assert [t.said_to_them(words) for words, _month in picked] == [told]
+
+
+def test_a_thing_said_again_holds_from_the_last_time():
+    """Alma, June, Alma: read in the other order, the last answer was June."""
+    pages = [f"[2026-{month}-02 10:00:00] Cara: my sister is called {name}." for month, name in
+             (("08", "alma"), ("09", "june"), ("10", "alma"))]
+    wanted = [("my sister is called june.", "september"), ("my sister is called alma.", "october")]
+    assert _pick("what's my sister called", *pages) == wanted == _pick("what's my sister called", *pages[::-1])
+
+
+def test_the_newest_of_equal_answers_is_not_the_one_left_out():
+    pages = [f"[2026-0{month}-02 10:00:00] Cara: my favorite food is dish{month}." for month in range(1, 5)]
+    for order in (pages, pages[::-1]):
+        assert [m for _, m in _pick("what's my favorite food", *order)] == ["february", "march", "april"]

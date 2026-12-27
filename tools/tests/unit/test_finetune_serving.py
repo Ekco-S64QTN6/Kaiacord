@@ -375,3 +375,42 @@ def test_an_adapter_can_be_merged_at_part_strength(tmp_path):
     (trained / "adapter_config.json").write_text(json.dumps({"lora_alpha": 32, "r": 16, "use_rslora": True}))
     with pytest.raises(ValueError):
         merge.at_strength(str(trained), 0.5, str(out))
+
+
+# ── what the opening word learns from ─────────────────────────────────
+
+@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+@pytest.mark.parametrize("suffix", [1, 8, 32, 500])
+@pytest.mark.parametrize("checkpoint", [False, True])
+def test_a_prompts_end_that_learns_changes_no_loss(kind, suffix, checkpoint):
+    torch, model, context, target = _tiny(kind)
+    whole = _whole_sequence_loss(torch, model, context, target).item()
+    loss = serving.reply_loss(model, context, target, chunk=7, checkpoint=checkpoint, suffix=suffix)
+    assert loss.item() == pytest.approx(whole, abs=1e-5)
+
+
+@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+def test_the_first_word_of_a_reply_can_be_learned(kind):
+    """With no gradient at the prompt's end, a one-token reply taught nothing."""
+    torch, model, context, target = _tiny(kind)
+
+    def grads(loss):
+        model.zero_grad()
+        loss.backward()
+        return torch.cat([p.grad.flatten() for p in model.parameters() if p.requires_grad and p.grad is not None])
+    assert not serving.reply_loss(model, context, target[:1], chunk=7).requires_grad
+    whole = grads(_whole_sequence_loss(torch, model, context, target[:1]))
+    near = [torch.cosine_similarity(grads(serving.reply_loss(model, context, target[:1], chunk=7, suffix=k)), whole, dim=0).item()
+            for k in (1, 40)]
+    assert near[0] > 0 and near[1] > 0.99
+
+
+def test_a_written_conversation_has_one_host_and_an_edit_builds_it_again():
+    sp = _load("ft_serving_prompts_test9", "01h_serving_prompts.py")
+    people = [(f"p{i}_{i}", f"p{i}") for i in range(5)]
+    for n in range(20):
+        assert len({sp.host_for(people, {"crafted": n, "turn": t}) for t in range(4)}) == 1
+    assert len({sp.host_for(people, {"crafted": n, "turn": 0}) for n in range(40)}) == 5
+    one = sp.key({"crafted": 1, "turn": 0}, "asleep.", "train", "how's pixel?", [])
+    assert one != sp.key({"crafted": 1, "turn": 0}, "asleep.", "train", "where's pixel?", [])
+    assert one != sp.key({"crafted": 1, "turn": 0}, "asleep.", "eval", "how's pixel?", [])

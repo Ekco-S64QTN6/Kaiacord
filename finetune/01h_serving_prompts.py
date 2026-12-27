@@ -68,9 +68,16 @@ def _replay():
     return module
 
 
-def key(source: dict | None, target: str) -> str:
-    """A reply's identity across rebuilds: where it came from and what it says."""
-    return hashlib.sha256(json.dumps([source, target], sort_keys=True).encode()).hexdigest()[:16]
+def key(source: dict | None, target: str, split: str, user: str, earlier: list) -> str:
+    """A reply's identity across rebuilds: where it came from, what it says and what it answers.
+    Any of them edited, its prompt is built again."""
+    return hashlib.sha256(json.dumps([source, target, split, user, earlier], sort_keys=True).encode()).hexdigest()[:16]
+
+
+def host_for(host_list: list, source: dict) -> tuple[str, str]:
+    """Who puts a written conversation to her: one person for the whole of it."""
+    written = {k: v for k, v in source.items() if k != "turn"}
+    return host_list[zlib.crc32(json.dumps(written, sort_keys=True).encode()) % len(host_list)]
 
 
 def replies(dataset: Path):
@@ -190,7 +197,7 @@ async def build(args) -> int:
     lengths = {split: [] for split in SPLITS}
     with open(partial, "a", encoding="utf-8") if args.apply else open(os.devnull, "w") as log:
         for n, (split, source, user, target, earlier) in enumerate(items, 1):
-            k = key(source, target)
+            k = key(source, target, split, user, earlier)
             if k in done:
                 row = done[k]
                 stats["reused"] += 1
@@ -204,9 +211,7 @@ async def build(args) -> int:
                     replay_row = logged_row(rt, logs, source)
                     kind = "logged"
                 elif source and ("crafted" in source or "identity" in source):
-                    seed = f"{source}:{earlier[0][0] if earlier else user}"
-                    host = host_list[zlib.crc32(seed.encode()) % len(host_list)]
-                    replay_row = written_row(rt, host, user, earlier, when)
+                    replay_row = written_row(rt, host_for(host_list, source), user, earlier, when)
                     kind = "written"
                 else:
                     replay_row, kind = None, "unknown"

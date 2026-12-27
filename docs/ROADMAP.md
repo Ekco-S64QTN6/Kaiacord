@@ -29,6 +29,7 @@ on what is hers (her avatar, webcam, pictures and sets). Everything else she wri
 | Item | What | Call |
 |:--|:--|:--|
 | **Who is who** | She takes something said about somebody else as being about her, or the other way round. Two runs trained on 203 conversations about it did not move it; the persona paragraph took the mix-ups on 28 test messages from 28 to 17 in 168 replies. The webcam line with two "you"s was tried the other way on 25 December and is better as it is. Next: read her real replies, of which there are about two dozen so far. The order is in [What to try next](03-architecture/fine-tuning.md#what-to-try-next). | Yes, waits for more talk |
+| **Run 11** | Run 10 learned from prompts with the wrong clock (462 of 471 logged turns said the room had been silent for days), hosts that changed in mid-conversation, and no way to learn a reply's first word. All three are fixed in the tools (27 December); no run has used them. Build the data again, then three short trials (about 3.5 hours of the graphics card, Kaia off) before a full one. [What to try next](03-architecture/fine-tuning.md#what-to-try-next). | Owner's call: when the card is free for a night |
 | **Right reply beside wrong reply** | A run only ever shows right replies. The replies marked wrong in judging, each with a right one to the same prompt, could make pairs for preference training. Memory is the doubt: one reply at a time already peaks at 10.4 GB of 12. | Yes, after the one above; probe the memory first |
 | **False corrections** | Told "Lucky is a calico", she apologises and agrees. No prompt wording fixed it, and no run holds the fact more often than not (the best, Serving 8, 4 times in 8; stock never). | Open: only training data is left to try |
 | **Her own posts in her voice** | Quips, openers, the letter and dreams are stock. Training on posts the owner has kept would give them her voice. | Later: after the owner's review of the existing targets, so it is one retrain |
@@ -64,6 +65,7 @@ of KAIA // OPS shows her nights once there are any.
 | 5. **A few websites** | Web text is written by strangers and could steer what she types, so it needs a short list of sites and comes after the shell. | Yes in principle (the owner), last |
 | 6. **The sheep farm** | The other three nodes draw frames of `!art loop` and `!art morph` beside the desktop. Written and tried with stand-ins on the desktop, off (`art.farm.hosts` is empty). Follow [`tools/farm/README.md`](../tools/farm/README.md); its check says how long a frame takes a Pi. | Yes, after step 1 |
 | 7. **A long loop overnight** | A Pi 3B is slow, so the farm may gain little on a loop somebody is waiting for. Its better job could be one long, fine loop of her own flock, drawn while everybody sleeps and posted in the morning. | Owner's call, once the check has a real number |
+| 8. **A floppy for the 486** | Something small she made on her Pi turns up on the old computer in KAIA // AQUARIUM a week later: at most eight frames of four lines, plain text, copied by hand at first. | Suggested, after step 3 |
 
 ## Records (`!music records`)
 
@@ -101,7 +103,7 @@ Seen, and not worth acting on unless it comes back.
 | Item | What |
 |:--|:--|
 | **What she opens with** | Until 23 December about half her openers were musings of her own, and people answered 2 of 127 of those against 18 of 133 about something shared. At most three of the last ten are musings now. Compare the answers after two weeks. |
-| **Two answers from her memory** | Asked about a fact told two ways, she states one of them; asked about a dog she knows nothing of, she names a cat she does know. Both only in tests. |
+| **Two answers from her memory** | Asked about a fact told two ways, she states one of them; asked about a dog she knows nothing of, she names a cat she does know. Both only in tests. To try, no training needed: the recall note says the latest of two answers holds even when nothing replaced the first, and every prompt names Lucky, whoever is asking. |
 | **Private talk, asked about in public** | Asked what somebody "said in DMs", she has summed up their public talk as if it had been private, or made something up. Only in tests, and what she repeated was public. |
 | **Invented facts about real works** | Song titles and word meanings, defended when corrected. A fix needs a source to check against. |
 | **A line she never said** | Run 10 claimed an invented quote as her own 3 times in 8 before her persona named her own things, and in none of 16 replies since. Nothing in the prompt invites it. |

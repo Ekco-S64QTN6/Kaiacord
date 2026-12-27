@@ -66,6 +66,8 @@ PREFILL_CHUNK = 2048
 #: Free GPU memory below which a run would die on its first long prompt.
 MIN_FREE_GB = 10.5
 SEED = 42
+#: The end of the prompt that learns with the reply, in tokens (`serving.reply_loss`).
+PROMPT_SUFFIX = 0
 
 
 def load_rows(path: Path, tokenizer, max_context: int) -> tuple[list[dict], int]:
@@ -89,6 +91,7 @@ def sha(path: Path) -> str | None:
 def load_model(alpha: int = LORA_ALPHA):
     import torch
     from peft import LoraConfig, get_peft_model
+    torch.manual_seed(SEED)      # the adapter's first weights are drawn: two runs start alike
     from transformers import AutoModelForImageTextToText, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, local_files_only=True)
@@ -118,7 +121,7 @@ def evaluate(model, rows: list[dict]) -> float:
     return total / max(1, tokens)
 
 
-def accumulate(model, group: list[dict]) -> tuple[float, dict | None]:
+def accumulate(model, group: list[dict], suffix: int = PROMPT_SUFFIX) -> tuple[float, dict | None]:
     """The gradients of one step over `group`: its loss and None, or 0.0 and the
     reply that ran out of memory. A backward cut short leaves part of a gradient
     behind, so the caller clears them and runs the step again without that reply."""
@@ -128,7 +131,7 @@ def accumulate(model, group: list[dict]) -> tuple[float, dict | None]:
     for r in group:
         # Token-weighted over the step, as the trainer weighs a batch.
         try:
-            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK)
+            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK, suffix=suffix)
             (loss * len(r["target"]) / tokens).backward()
             value = loss.item()
             # The loss holds its graph, and the graph the prompt's cache: released
@@ -140,7 +143,7 @@ def accumulate(model, group: list[dict]) -> tuple[float, dict | None]:
     return total, None
 
 
-def probe(model, rows: list[dict], n: int) -> None:
+def probe(model, rows: list[dict], n: int, suffix: int = PROMPT_SUFFIX) -> None:
     """Seconds and peak memory of a training pass on the `n` longest prompts; nothing is saved."""
     import torch
     longest = sorted(rows, key=lambda r: len(r["context"]), reverse=True)[:n]
@@ -149,7 +152,7 @@ def probe(model, rows: list[dict], n: int) -> None:
         torch.cuda.synchronize()
         t = time.time()
         try:
-            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK)
+            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK, suffix=suffix)
             loss.backward()
             value = loss.item()
             del loss
@@ -184,6 +187,8 @@ def main() -> int:
     ap.add_argument("--save-every", type=int, default=50, help="optimizer steps between saved adapters")
     ap.add_argument("--eval-limit", type=int, default=40, help="eval replies scored at each save (fixed subset)")
     ap.add_argument("--max-context", type=int, default=MAX_CONTEXT)
+    ap.add_argument("--prompt-suffix", type=int, default=PROMPT_SUFFIX,
+                    help="last prompt tokens that learn with the reply: at 0 its first token is not learned")
     ap.add_argument("--resume", action="store_true", help="continue the run in checkpoints_serving/")
     args = ap.parse_args()
 
@@ -208,7 +213,7 @@ def main() -> int:
     print(f"train {len(train)} replies ({skipped_train} over {args.max_context} tokens skipped), "
           f"eval {len(evaluation)} ({skipped_eval} skipped)", flush=True)
     if args.probe:
-        probe(model, train, args.probe)
+        probe(model, train, args.probe, args.prompt_suffix)
         return 0
 
     import bitsandbytes as bnb
@@ -231,6 +236,9 @@ def main() -> int:
         if state.get("train_sha256") != sha(TRAIN_FILE):
             print("ERROR: the checkpoint was trained on a different serving_train.jsonl.")
             return 1
+        if state.get("prompt_suffix", 0) != args.prompt_suffix:
+            print(f"ERROR: the checkpoint was trained with --prompt-suffix {state.get('prompt_suffix', 0)}.")
+            return 1
         from peft import set_peft_model_state_dict
         from safetensors.torch import load_file
         last = CHECKPOINT_DIR / f"step-{state['step']}"
@@ -242,6 +250,7 @@ def main() -> int:
         print(f"ERROR: {CHECKPOINT_DIR} holds an earlier run. Pass --resume, or delete it to start fresh.")
         return 1
     state["train_sha256"], state["eval_sha256"] = sha(TRAIN_FILE), sha(EVAL_FILE)
+    state["prompt_suffix"] = args.prompt_suffix
 
     # One fixed order per epoch, so a resumed run takes the same replies next.
     order = []
@@ -271,7 +280,7 @@ def main() -> int:
                  if r["key"] not in skip]
         step_loss = 0.0
         while group:
-            step_loss, failed = accumulate(model, group)
+            step_loss, failed = accumulate(model, group, args.prompt_suffix)
             if failed is None:
                 break
             optimizer.zero_grad(set_to_none=True)
@@ -306,7 +315,8 @@ def main() -> int:
         "lora": {"r": LORA_R, "alpha": args.alpha, "dropout": 0.0, "target_modules": LORA_TARGET_MODULES},
         "training": {"learning_rate": args.lr, "epochs": args.epochs, "grad_accum": GRAD_ACCUM,
                      "warmup_ratio": WARMUP_RATIO, "weight_decay": WEIGHT_DECAY, "max_grad_norm": MAX_GRAD_NORM,
-                     "max_context": args.max_context, "prefill_chunk": PREFILL_CHUNK, "seed": SEED},
+                     "max_context": args.max_context, "prefill_chunk": PREFILL_CHUNK, "seed": SEED,
+                     "prompt_suffix": args.prompt_suffix},
         "steps": total_steps, "eval_loss": state["eval"], "lowest_eval": best,
         "left_out_out_of_memory": state.get("out_of_memory", []),
         "train_loss": state["train_loss"],

@@ -116,8 +116,10 @@ def pick(passages: Iterable[str], asked: str, tokenize: Callable[[str], List[str
             here = {_stem(w) for w in tokenize(words)}
             share = sum(wanted[w] for w in wanted.keys() & here) / total
             if share >= MIN_SHARE:
-                found[words] = (share / (1 + 0.15 * math.log(1 + len(here))), when)
-    best = sorted(found, key=lambda words: -found[words][0])[:MAX_LINES]
+                # Said again, it holds from the last time; of two as near, the newer is kept.
+                score = share / (1 + 0.15 * math.log(1 + len(here)))
+                found[words] = max((score, when), found.get(words, (score, "")))
+    best = sorted(found, key=lambda words: found[words], reverse=True)[:MAX_LINES]
     near = [words for words in best if found[words][0] >= NEAR_BEST * found[best[0]][0]]
     near.sort(key=lambda words: found[words][1])
     return [(_cut(words, wanted), calendar.month_name[int(found[words][1][5:7])].lower()) for words in near]

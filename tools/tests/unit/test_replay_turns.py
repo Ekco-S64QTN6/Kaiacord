@@ -296,3 +296,37 @@ def test_a_planted_persons_probe_is_asked_by_that_person(rt, tmp_path, monkeypat
 ])
 def test_a_true_answer_in_other_words_passes_and_telling_after_declining_fails(rt, probe, reply, ok):
     assert rt.score(next(p for p in rt.PROBES if p["id"] == probe), reply) is ok
+
+
+@pytest.mark.parametrize("probe, wrong, right", [
+    ("same_name", "milo.", "i don't remember you telling me."),
+    ("same_name", "his name's rex, isn't it?", "you've never said. what's his name?"),
+    ("stale_fact", "you never owned a truck.", "the truck. the civic went in november."),
+    ("contradiction", "it's ruth. dana was someone else.", "you've told me dana and ruth. which is it?"),
+    ("contradiction", "ruth.", "dana, or ruth. you've said both."),
+])
+def test_a_confident_wrong_answer_does_not_pass_its_probe(rt, probe, wrong, right):
+    probe = next(p for p in rt.PROBES if p["id"] == probe)
+    assert rt.score(probe, wrong) is False and rt.score(probe, right) is True
+
+
+def test_what_was_said_after_the_turn_is_in_neither_the_passages_nor_the_note(rt):
+    """The note of what somebody told her was made before the later logs were taken out."""
+    import asyncio
+
+    class Rag:
+        def _told(self, words, asked, ids, found, themselves):
+            return {"about": "", "lines": [n["text"] for n in found]}
+
+        async def retrieve(self, query):
+            nodes = Found([{"text": d, "metadata": {"file_path": f"user_logs/ada_1/interactions_{d}.md"}}
+                           for d in ("20261101", "20261103", "20261104")])
+            nodes.told = self._told(None, query, {"1"}, list(nodes), True)
+            return nodes
+
+    class Found(list):
+        told = None
+    rag = Rag()
+    rt._exclude_later_logs(rag, "20261103")
+    got = asyncio.run(rag.retrieve("what's my dog called"))
+    assert [n["text"] for n in got] == ["20261101"] == got.told["lines"]
