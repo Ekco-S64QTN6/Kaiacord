@@ -12,7 +12,7 @@ import contextvars
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Any, List, Dict
+from typing import Optional, Any, List, Dict, Tuple
 from urllib.parse import urljoin
 
 current_channel_id_var = contextvars.ContextVar("current_channel_id", default=None)
@@ -198,6 +198,9 @@ _JSON_WRAPPER_PATTERN = re.compile(r'^\s*\{[\s\S]*"response"\s*:\s*"([\s\S]*)"\s
 
 def _is_observational_query(text: str) -> bool:
     """Detect queries that ask about observed user behaviour in chat."""
+    from utils.core import recap
+    if not recap.about_the_chat(text or ""):
+        return False
     for pat in _OBSERVATIONAL_PATTERNS:
         if pat.search(text):
             return True
@@ -234,50 +237,34 @@ def _is_kb_query(text: str) -> bool:
     return False
 
 
-# ── Recap Time Window Extraction ─────────────────────────────────────────
-_RECAP_HOURS_PATTERN = re.compile(
-    r'(\d+)\s*(hour|hr|day|week)', re.IGNORECASE
-)
+def unwrap_thread(text: str) -> Tuple[Optional[str], Optional[str], str]:
+    """(the thread's first post, the post being answered, the message) of an enriched
+    message. Each ends where the next marker begins, whichever of them is there."""
+    said: Dict[str, Optional[str]] = {}
+    for marker, body in re.findall(r"\[(ORIGINAL_POST|REPLYING_TO)\](.*?)(?=\[(?:REPLYING_TO|USER_MESSAGE)\]|\Z)", text, re.S):
+        said.setdefault(marker, body.strip() or None)
+    message = text.rsplit("[USER_MESSAGE]", 1)[-1].strip() if "[USER_MESSAGE]" in text else text
+    return said.get("ORIGINAL_POST"), said.get("REPLYING_TO"), message
 
-def _extract_recap_hours(text: str) -> int:
-    """Extract time window from a recap query. Returns hours as int, defaults to 24."""
-    text_lower = text.lower()
-    
-    m = _RECAP_HOURS_PATTERN.search(text_lower)
-    if m:
-        n = int(m.group(1))
-        unit = m.group(2)
-        if unit.startswith('week'):
-            return n * 168
-        return n * 24 if unit.startswith('day') else n
 
-    # Natural time references
-    if re.search(r'\bweek\b', text_lower):
-        return 168
+# How far back a message with no picture reaches for the speaker's last one: "look at
+# this" means the one just posted, "that photo" may be an hour old. "Can you see why the
+# tests failed" and an article's "check out our newsletter" mean none.
+_POINTS_AT_PICTURE = re.compile(
+    r"\b(?:(?:rate|look\s+at|check\s+out|see)\s+(?:this|that|it|these|those|my|him|her|them)|rate\s+my|"
+    r"what(?:['\u2019]?s|\s+is|\s+are)\s+(?:this|that|these|those)|how\s+do(?:es)?\s+(?:this|that|it|these|my)\b.{0,40}\blook|"
+    r"my\s+(?:breakfast|lunch|dinner|food|plate|meal|art|cat|dog|pet))\b", re.IGNORECASE)
+_NAMES_PICTURE = re.compile(r"\b(?:pics?|pictures?|photos?|images?|drawings?|screenshots?|selfies?|memes?)\b", re.IGNORECASE)
 
-    now = datetime.now()
-    
-    if re.search(r'\bthis morning\b|\bthis am\b', text_lower):
-        # Hours since midnight
-        return max(1, now.hour + 1)
-    
-    if re.search(r'\btonight\b|\bthis evening\b', text_lower):
-        # Hours since ~5pm or since midnight if it's already past midnight
-        if now.hour >= 17:
-            return max(1, now.hour - 17 + 1)
-        return 8  # Reasonable default for "tonight" in early morning
-    
-    if re.search(r'\blast night\b', text_lower):
-        # Previous evening window: roughly 5pm yesterday to midnight
-        return now.hour + 7  # hours ago to cover ~5pm yesterday
-    
-    if re.search(r'\btoday\b', text_lower):
-        return max(1, now.hour + 1)  # Since midnight today
-    
-    if re.search(r'\byesterday\b', text_lower):
-        return 24 + now.hour  # All of yesterday
 
-    return 24  # True fallback
+def earlier_picture_reach(own_words: str) -> float:
+    """How many seconds back a picture may be for these words to be about it; 0 for not at all."""
+    words = own_words or ""
+    if len(words.split()) > 60:              # pasted text points at things of its own
+        return 0.0
+    if _NAMES_PICTURE.search(words):
+        return 86400.0
+    return 900.0 if _POINTS_AT_PICTURE.search(words) else 0.0
 
 
 # A turn that asks about the news, whatever the intent parser made of it.
@@ -335,12 +322,27 @@ def _in_private_thread(msg) -> bool:
 UNADDRESSED_PLATFORMS = frozenset(("broadcast", "overnight", "letter", "glance"))
 
 
-def _peoples_words(metadata: dict) -> bool:
-    """A node holding what people said: a chat log, a profile, a channel's turns."""
+def _leaves_no_trace(ctx) -> bool:
+    """A private turn, or a draft nobody may ever see: neither may move what she
+    keeps of herself and of people (mood of the room, beliefs, how someone is)."""
+    return _is_private_dm(ctx) or bool(getattr(ctx.message, "no_persist", False))
+
+
+#: A transcript line, or the log it came from, inside something written about it.
+_QUOTES_A_LOG = re.compile(r"user_logs/|(?m:^[>\s]*\[\d{4}-\d\d-\d\d[ T]\d\d:\d\d)")
+
+
+def _peoples_words(metadata: dict, text: str = "") -> bool:
+    """A node holding what people said: a chat log, a profile, a channel's turns, and
+    what was made of them: a dream of a conversation, a note of what someone shared.
+    By the folder first: a chunk of one need not hold the part that says so."""
     from utils.core.rag_utils import is_profile_node
     path = "/" + (metadata.get("file_path") or "").replace("\\", "/").lstrip("/")
     return (metadata.get("source_type") in ("user_logs", "user_profile", "channel_memory", "snapshot")
-            or "/user_logs/" in path or "/snapshots/" in path or is_profile_node(metadata))
+            or "/user_logs/" in path or "/snapshots/" in path or "/kaia_notes/" in path
+            or "/kaia_dreams/interactions/" in path or "/kaia_dreams/consolidated/people/" in path
+            or ("/kaia_dreams/" in path and bool(_QUOTES_A_LOG.search(text or "")))
+            or metadata.get("source_type") == "kaia_note" or is_profile_node(metadata))
 
 
 def without_peoples_words(nodes):
@@ -350,10 +352,10 @@ def without_peoples_words(nodes):
     else's in front of her came back as the post, their words as hers.
     """
     from utils.core.kaia_rag_query import RetrievalResults
-    from utils.core.rag_utils import get_node_metadata
+    from utils.core.rag_utils import get_node_metadata, get_node_text
     if not nodes and not getattr(nodes, "told", None):
         return nodes
-    kept = [n for n in nodes if not _peoples_words(get_node_metadata(n) or {})]
+    kept = [n for n in nodes if not _peoples_words(get_node_metadata(n) or {}, get_node_text(n))]
     # A personal recall note can quote a passage outside the ranked list.
     if len(kept) == len(nodes) and not getattr(nodes, "told", None):
         return nodes
@@ -635,7 +637,7 @@ class MessageProcessor:
         # Update engagement: Kaia was just talked to. Not by a DM: this float drives
         # her public status text and idle timers, which a DM must not move.
         try:
-            if self.bot_state and not is_dm:
+            if self.bot_state and not is_dm and not getattr(msg, "no_persist", False):
                 self.bot_state.update_kaia_state(engagement_delta=0.05)
         except Exception as _lost:
             swallowed(_lost)
@@ -646,37 +648,9 @@ class MessageProcessor:
         enriched_raw = await self.context_enricher.enrich_content(msg)
         
         # --- SOCIAL CONTEXT UNWRAPPING ---
-        parent_text = None
-        root_text = None
-        main_content = enriched_raw
-        
-        # Check for root post context
-        if "[ORIGINAL_POST]" in enriched_raw:
-            try:
-                parts = enriched_raw.split("[ORIGINAL_POST]")
-                if len(parts) > 1:
-                    # The next part could contain [REPLYING_TO]
-                    root_part = parts[1].split("[REPLYING_TO]")[0].strip()
-                    root_text = root_part
-                    log_debug(f"Unwrapped original post context: {len(root_text)} chars")
-            except Exception as e:
-                log_warning(f"Failed to unwrap [ORIGINAL_POST] context: {e}")
-
-        # Check for parent post context (the immediate reply target)
-        if "[REPLYING_TO]" in enriched_raw:
-            try:
-                parts = enriched_raw.split("[REPLYING_TO]")
-                if len(parts) > 1:
-                    # The next part contains [USER_MESSAGE]
-                    parent_part = parts[1].split("[USER_MESSAGE]")[0].strip()
-                    parent_text = parent_part
-                    log_debug(f"Unwrapped parent post context: {len(parent_text)} chars")
-            except Exception as e:
-                log_warning(f"Failed to unwrap [REPLYING_TO] context: {e}")
-
-        # Final extraction of the main message
-        if "[USER_MESSAGE]" in enriched_raw:
-            main_content = enriched_raw.split("[USER_MESSAGE]")[-1].strip()
+        root_text, parent_text, main_content = unwrap_thread(enriched_raw)
+        if root_text or parent_text:
+            log_debug(f"Unwrapped thread context: first post {len(root_text or '')}, parent {len(parent_text or '')} chars")
         # ---------------------------------
         
         # One cap, every platform. Quoted thread context travels in
@@ -699,6 +673,11 @@ class MessageProcessor:
                                   and self.context_enricher.replies_to_her(msg) is True)
         except Exception as e:
             log_debug(f"Could not tell whose message is quoted: {e}")
+        try:
+            if parent_text and not is_social:
+                ctx.quoted_message = self.context_enricher.quoted_message(msg)
+        except Exception as _lost:
+            swallowed(_lost)
         ctx.pointed_at = pointed_at(sanitized_content, parent_text, ctx.replies_to_her)
         if ctx.pointed_at:
             log_info(f"Turn points at a quoted or linked message "
@@ -956,7 +935,7 @@ class MessageProcessor:
         primary_rag_result = results.get("rag")
         ctx.retrieval_confidence, ctx.retrieval_node_count = _retrieval_metrics(primary_rag_result)
         # Update Kaia's coherence state with this retrieval's own quality.
-        if self.bot_state and "rag" in results and not _is_private_dm(ctx):
+        if self.bot_state and "rag" in results and not _leaves_no_trace(ctx):
             self.bot_state.update_kaia_state(coherence_sample=ctx.retrieval_confidence)
         log_debug(f"Retrieval confidence: {ctx.retrieval_confidence:.2f} "
                   f"({ctx.retrieval_node_count} nodes)")
@@ -971,7 +950,8 @@ class MessageProcessor:
         curiosity_note = ""
         try:
             from utils.core.curiosity_scanner import get_curiosity_prompt
-            curiosity_note = await asyncio.to_thread(
+            # A draft of her own has nobody to ask how it went.
+            curiosity_note = "" if getattr(ctx.message, "no_persist", False) else await asyncio.to_thread(
                 get_curiosity_prompt,
                 user_id=ctx.author_id,
                 user_name=ctx.author_name,
@@ -1100,7 +1080,7 @@ class MessageProcessor:
         # 8b3. Theory-of-mind injection: a model of the user's current state.
         try:
             if self.bot_state:
-                if not _is_private_dm(ctx):
+                if not _leaves_no_trace(ctx):
                     self.bot_state.update_user_state(ctx.author_id, ctx.own_words)
                 tom_read = self.bot_state.get_user_state_read(ctx.author_id, ctx.author_name)
                 if tom_read:
@@ -1151,7 +1131,7 @@ class MessageProcessor:
                     # stale file over any belief the dream engine had formed or
                     # revised in between. Only what reached the prompt counts: a
                     # use keeps a belief from being evicted.
-                    if recalled and not _is_private_dm(ctx):
+                    if recalled and not _leaves_no_trace(ctx):
                         from utils.core import beliefs_store
                         await asyncio.to_thread(
                             beliefs_store.bump_access, [b.get('topic', '') for b, _s, _w in recalled])
@@ -1500,16 +1480,17 @@ class MessageProcessor:
         is_recap = (ctx.fast_intent_strategy == "RECAP_QUERY") or (ctx.intent and ctx.intent.suggested_strategy == "RECAP_QUERY")
 
         if is_observational or is_recap:
-            hours = _extract_recap_hours(ctx.own_words)
+            from utils.core import recap
+            since, until = recap.window(ctx.own_words)
             recap_strat = ctx.fast_intent_strategy or (ctx.intent.suggested_strategy if ctx.intent else 'RECAP_QUERY')
             log_info(f"RECAP routing confirmed — strategy={recap_strat}")
-            log_info(f"{'RECAP' if is_recap else 'Observational'} query — routing to search_recent_events (hours={hours})")
+            log_info(f"{'RECAP' if is_recap else 'Observational'} query — routing to search_recent_events ({recap.span(since, until)})")
 
             # Capture channel_memory before task creation (it's a deque, snapshot it now)
-            cutoff = time.time() - hours * 3600
+            from utils.core.answered_line import fewer_posts
             _channel_memory_snapshot = [
-                turn for turn in self.bot_state.channel_memory.get(ctx.channel_id, [])
-                if isinstance(turn.get("timestamp"), (int, float)) and turn["timestamp"] >= cutoff
+                turn for turn in fewer_posts(list(self.bot_state.channel_memory.get(ctx.channel_id, [])))
+                if isinstance(turn.get("timestamp"), (int, float)) and since <= turn["timestamp"] <= until
                 and turn.get("role") != "system"  # summary time is not the time of the conversation
             ] if self.bot_state else []
 
@@ -1518,9 +1499,15 @@ class MessageProcessor:
                 rag_results = await self.run_rag(
                     self.rag.search_recent_events,
                     clean_query,
-                    hours=hours,
-                    limit=10
+                    since=since,
+                    until=until,
+                    limit=10,
+                    uid=str(ctx.author_id) if ctx.is_social else None,
                 )
+                # The logs hold no channel: asked about one, she is told that much.
+                if rag_results and channel_refs(ctx.own_words):
+                    for r in rag_results:
+                        r["content"] = "[from the server's logs, which don't say which channel this was in]\n" + r["content"]
 
                 # Synthesize channel_memory into RAG-compatible dicts so the
                 # RECALL CONSTRAINT in the generation prompt permits Kaia to
@@ -1585,9 +1572,14 @@ class MessageProcessor:
                         "score": 1.0,
                     })
                 if not combined_results:
-                    log_info("RECAP: Both channel memory and RAG results empty — injecting unavailable cache warning header")
+                    _broke = getattr(rag_results, "failed", False)
+                    log_info(f"RECAP: nothing from {recap.span(since, until)}" + (" (the search failed)" if _broke else ""))
                     combined_results = [{
-                        "content": "[System Notification: Channel history cache is unavailable for the requested timeframe. Do not invent past messages or attribute actions to channels without explicit log data.]",
+                        "content": (
+                            "[System Notification: the logs could not be read just now, so what was said then is unknown. "
+                            "Do not invent past messages.]" if _broke else
+                            f"[System Notification: nobody said anything that was logged from {recap.span(since, until)}. "
+                            "That is the answer. Do not invent past messages.]"),
                         "metadata": {
                             "source_type": "channel_memory",
                             "file_path": "memory/channel_memory",
@@ -1699,7 +1691,7 @@ class MessageProcessor:
         for node in ctx.raw_nodes:
             if isinstance(node, dict) and 'content' in node:
                 # Handles: [CURRENT_TIME]: ..., CURRENT_TIME: ..., and legacy [CURRENT_TIME]
-                node['content'] = re.sub(r'\[?CURRENT_TIME\]?:?.*', '', node['content']).strip()
+                node['content'] = re.sub(r'\[?\bCURRENT_TIME\b\]?:?.*', '', node['content']).strip()
         
         # Adaptation
         ctx.system_prompt = self.personalization_engine.adapt_prompt(ctx.system_prompt, ctx.user_traits)
@@ -1733,7 +1725,9 @@ class MessageProcessor:
             # start of a real prompt. Not beside a check-in: with nothing else to
             # quote she gives its last entry word for word, every time.
             identity_stream = self._identity_cache.get("identity_stream", "")
-            if identity_stream and not _is_check_in(ctx):
+            # Not beside a post of her own either: whole sentences of it went out as the post.
+            if identity_stream and not _is_check_in(ctx) \
+                    and getattr(ctx.message, "platform", "discord") not in UNADDRESSED_PLATFORMS:
                 ctx.system_prompt = (
                     f"{ctx.system_prompt}\n\n"
                     f"[FROM YOUR JOURNAL: the last few nights, in your own words. Background: "
@@ -1858,6 +1852,9 @@ class MessageProcessor:
         # 1. CONTEXT OPTIMIZATION
         o_start = time.perf_counter()
         history = list(self.bot_state.channel_memory.get(ctx.channel_id, []))
+        # A quiet day leaves mostly her own posts here; the budget is for the talk.
+        from utils.core import answered_line
+        history = answered_line.fewer_posts(history)
         optimized = self.context_optimizer.optimize_context(
             category=ctx.category,
             persona=ctx.system_prompt,
@@ -1866,9 +1863,22 @@ class MessageProcessor:
             strategy=ctx.intent.suggested_strategy if ctx.intent else None,
             user_msg_text=ctx.sanitized_content
         )
+        _shown = optimized.get("sources")
+        ctx.shown_sources = set(_shown) if isinstance(_shown, (list, set, tuple)) else None
         o_dur = time.perf_counter() - o_start
         log_debug(f"METRIC: Context optimization took {o_dur:.3f}s")
 
+
+        # The opener of hers this answers, quoted or simply the last thing she posted.
+        try:
+            from utils.core.kaia_proactive import what_started
+            _last = history[-1] if history else {}
+            _hers = (answered_line.quoted(ctx.parent_context) if ctx.replies_to_her and not ctx.pointed_at
+                     else _last.get("content", "") if _last.get("unprompted") and not ctx.parent_context else "")
+            if _hers and getattr(ctx.message, "platform", "discord") == "discord":
+                ctx.opened_with = await asyncio.to_thread(what_started, _hers, ctx.channel_id)
+        except Exception as _lost:
+            swallowed(_lost)
 
         messages = self._construct_messages(ctx, optimized)
         
@@ -1876,6 +1886,7 @@ class MessageProcessor:
         # Uploads and pictures shared as links (a CDN link, a .jpg, a GIF embed).
         from utils.core.image_links import vision_sources
         attachments_to_process = vision_sources(ctx.message)
+        _pictures_from = ""                 # when they came with another message, which
         if not attachments_to_process and getattr(ctx.message, 'reference', None):
             try:
                 ref_msg = getattr(ctx.message.reference, 'resolved', None)
@@ -1883,17 +1894,25 @@ class MessageProcessor:
                     ref_msg = await ctx.message.channel.fetch_message(ctx.message.reference.message_id)
                 if ref_msg:
                     attachments_to_process = vision_sources(ref_msg)
+                    _poster = getattr(getattr(ref_msg, "author", None), "display_name", None) or "someone"
+                    _pictures_from = f"The image is in the message {ctx.author_name} is replying to, posted by {_poster}"
             except Exception as e:
                 log_debug(f"Could not resolve replied-to message attachments: {e}")
 
         # If still no attachments, check recent author messages in channel if visual intent is present
         if not attachments_to_process and hasattr(ctx.message, 'channel') and hasattr(ctx.message.channel, 'history'):
-            _visual_intent = re.search(r"\b(rate|look\s+at|check\s+out|see|what('s|\s+is)\s+this|my\s+(breakfast|lunch|dinner|food|plate|meal|photo|drawing|art|pic|picture|cat|dog|pet)|rate\s+my|how\s+does\s+(this|my)\s+look)\b", ctx.own_words, re.IGNORECASE)
-            if _visual_intent:
+            _reach = earlier_picture_reach(ctx.own_words)
+            if _reach:
                 try:
                     async for prev_msg in ctx.message.channel.history(limit=5, before=ctx.message):
                         if str(getattr(prev_msg.author, 'id', '')) == str(ctx.author_id) and vision_sources(prev_msg):
+                            _then, _now = message_instant(prev_msg), message_instant(ctx.message)
+                            _ago = (_now - _then).total_seconds() if _then and _now else 0.0
+                            if _ago > _reach:
+                                break
                             attachments_to_process = vision_sources(prev_msg)
+                            _pictures_from = (f"{ctx.author_name} posted this image in an earlier message, "
+                                              f"{max(1, round(_ago / 60))} minute(s) before this one")
                             log_info(f"Found {len(attachments_to_process)} attachments from user's recent message {prev_msg.id} for visual query.")
                             break
                 except Exception as e:
@@ -1917,7 +1936,7 @@ class MessageProcessor:
                     b64 = await self._fetch_image_as_base64(att.url, is_gif=is_gif)
                     if b64:
                         images.append(b64)
-                    if is_gif:
+                    if is_gif and b64:
                         try:
                             await ctx.message.channel.send("*(Viewing first frame of GIF)*")
                         except Exception:
@@ -1938,7 +1957,7 @@ class MessageProcessor:
                     # The framing has to match where the picture came from: a
                     # linked one may be from anywhere, and an upload is as often
                     # a screenshot as something in front of them.
-                    _origin = ("The user shared an image by link; it may be a screenshot, "
+                    _origin = _pictures_from or ("The user shared an image by link; it may be a screenshot, "
                                "meme or photo from anywhere"
                                if all(getattr(a, "linked", False) for a in image_attachments)
                                else "The user attached an image; it may be a photo, a screenshot or a meme")
@@ -2015,9 +2034,12 @@ class MessageProcessor:
         # remark to agree with (utils/core/followup_note.py).
         try:
             if messages and messages[-1].get("role") == "user":
-                from utils.core import followup_note
+                from utils.core import answered_line, followup_note
+                # A reply names what it is about; only without one is it the last thing said.
+                _to = (None if not ctx.parent_context else
+                       answered_line.quoted(ctx.parent_context) if ctx.replies_to_her and not ctx.pointed_at else "")
                 _follow = followup_note.note(ctx.own_words or "", getattr(ctx, "author_name", "") or "",
-                                             messages[:-1])
+                                             messages[:-1], _to)
                 if _follow:
                     messages[-1]["content"] += f"\n\n{_follow}"
                     log_info("[followup_note] a short follow-up was tied to what was said just before it")
@@ -2333,8 +2355,6 @@ class MessageProcessor:
                 "RULE 3: Do NOT infer, extrapolate, or fill gaps with plausible-sounding content.\n"
                 "RULE 4: If the nodes are sparse, say so plainly and list only what you can actually see.\n"
                 "RULE 5: Fabricating summaries is a critical failure. It poisons memory. Do not do it.\n"
-                "A correct sparse response: \"the most recent thing i have logged is [exact content from node]. before that the records are thin.\"\n"
-                "A correct empty response: \"i don't have clear records for that window. the logs i can actually see are from [date of most recent node].\"\n"
                 "END RECALL CONSTRAINT\n\n"
             )
 
@@ -2463,8 +2483,8 @@ class MessageProcessor:
                 turn = turn.copy()
                 content = turn['content']
                 # Remove any time signatures or user metadata
-                content = re.sub(r'\[?CURRENT_TIME\]?:?.*', '', content)
-                content = re.sub(r'\[?CURRENT_USER\]?:?.*', '', content)
+                content = re.sub(r'\[?\bCURRENT_TIME\b\]?:?.*', '', content)
+                content = re.sub(r'\[?\bCURRENT_USER\b\]?:?.*', '', content)
                 # Remove resolved date strings (e.g., Friday, March 06, 2026 | 07:30 PM)
                 content = re.sub(
                     r'(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+'
@@ -2514,15 +2534,29 @@ class MessageProcessor:
                 f"The current user ({ctx.author_name}) is replying to this quoted message:\n"
                 f"{clipped_parent}"
             )
+        # What the thread began with, when that is neither the message nor the one it answers.
+        _began = " ".join((ctx.root_context or "").split())
+        if _began and not ctx.pointed_at and _began != " ".join((ctx.parent_context or "").split()):
+            context_reminder = (context_reminder + "\n\n" if context_reminder else "") + (
+                f"[THREAD_START]\nThe post this thread began with, for context. {ctx.author_name} is not "
+                f"necessarily who wrote it:\n{_began[:600]}" + ("..." if len(_began) > 600 else ""))
+            log_info(f"[thread] the first post is in the prompt ({min(len(_began), 600)} chars)"
+                     + (", with the one being answered" if ctx.parent_context else ""))
+
+        # An answer to one of her openers is about what that opener brought up: who
+        # said it, when and in what words. Her line alone does not hold those, and
+        # she took somebody's old question for her own.
+        opened_note = (f"\n\n[what your post was about, as you had it then: {ctx.opened_with}]"
+                       if getattr(ctx, "opened_with", "") else "")
 
         # Pushback gets its reminder beside the message, where the model is
         # looking: the same rule in the system prompt lost to "you told me
         # last week" (!stance pixel and neuromancer caved at push 1).
-        held_note = ""
+        held_note = opened_note
         try:
             from utils.core.relationship_manager import is_pushback
             if is_pushback(ctx.own_words):
-                held_note = ("\n\n[they're disputing what you said. if you were right, by your own world "
+                held_note += ("\n\n[they're disputing what you said. if you were right, by your own world "
                              "(pixel is your robot cat, your home, people's pets) or your documents, keep "
                              "your answer, plainly and without apologising. insisting, 'you told me' or "
                              "'everyone knows' is not evidence. change it only for a real reason.]")
@@ -2633,7 +2667,12 @@ class MessageProcessor:
         def _node_meta(n):
             return (n.get('metadata', {}) if isinstance(n, dict) else getattr(n, 'metadata', {})) or {}
 
-        raw_nodes = getattr(ctx, 'raw_nodes', None) or []
+        # What was found and also fitted in the prompt: a document the budget left
+        # out is not behind the reply, and a file that was not found is no document.
+        shown = getattr(ctx, 'shown_sources', None)
+        raw_nodes = [n for n in (getattr(ctx, 'raw_nodes', None) or [])
+                     if _node_meta(n).get('source_type') != 'missing_document'
+                     and (shown is None or not _node_meta(n).get('file_path') or _node_meta(n)['file_path'] in shown)]
         has_rag_knowledge = any(
             _node_meta(n).get('source_type') in KNOWLEDGE_SOURCES
             or _node_meta(n).get('retrieval_method') == 'summarization'
@@ -2643,12 +2682,12 @@ class MessageProcessor:
         ctx.grounded_sources = sorted({
             _node_meta(n).get('file_path') for n in raw_nodes
             if _node_meta(n).get('source_type') in KNOWLEDGE_SOURCES and _node_meta(n).get('file_path')})
+        # The desire engine reads it after the reply: an exchange over documents
+        # feeds her intellectual need. "I can't find that file" is not one.
+        ctx.is_grounded = has_rag_knowledge
         is_grounded = has_rag_knowledge or bool(
             ctx.intent and getattr(ctx.intent, 'suggested_strategy', None) in ["SUMMARIZATION", "PRECISE_RECALL", "DIAGNOSTIC_DEEP_DIVE"]
         )
-        # The desire engine reads it after the reply: a grounded exchange feeds
-        # her intellectual need. Only a local here, it never reached it.
-        ctx.is_grounded = is_grounded
         # What someone told her is a record too: warmer, she embroidered it.
         recalls = is_grounded or recalls_told
         base_temp = self.config.generation_rag_temperature if recalls else self.config.generation_base_temperature
@@ -2707,6 +2746,7 @@ class MessageProcessor:
                 # Process raw generation through PostGenerationSafetyPipeline
                 from utils.core.safety_pipeline import PostGenerationSafetyPipeline
 
+                ctx.cased_text = content        # its capitals find the names in what is sent
                 cleaned_content, reject_reason = PostGenerationSafetyPipeline.process_attempt(
                     content=content,
                     attempt=attempt + 1,
@@ -2866,8 +2906,11 @@ class MessageProcessor:
     async def _post_process_and_log(self, ctx: MessageContext):
         """Final cleanups, sending response, and logging."""
         # 1. FINAL OUTPUT FILTER: Strip hallucinated [CURRENT_TIME] or CURRENT_TIME from outgoing text
-        ctx.response_text = re.sub(r'\[?CURRENT_TIME\]?:?.*?(?:\n|$)', '', ctx.response_text).strip()
-        ctx.response_text = re.sub(r'\[?CURRENT_USER\]?:?.*?(?:\n|$)', '', ctx.response_text).strip()
+        # (code is set aside: `SELECT CURRENT_USER` is somebody's query).
+        from utils.core import code_blocks
+        ctx.response_text, _code = code_blocks.stash(ctx.response_text or "")
+        ctx.response_text = re.sub(r'\[?\bCURRENT_(?:TIME|USER)\b\]?:?.*?(?:\n|$)', '', ctx.response_text).strip()
+        ctx.response_text = code_blocks.restore(ctx.response_text, _code)
         
         # Self-consistency watchdog. Its result is acted on, not just logged:
         # capitulation praise is stripped deterministically so a belief conflict
@@ -2892,7 +2935,6 @@ class MessageProcessor:
                 swallowed(_wd_err)
         
         # The prose passes below leave code alone (utils/core/code_blocks.py).
-        from utils.core import code_blocks
         ctx.response_text, _code = code_blocks.stash(ctx.response_text)
 
         # Run Ellipsis & Em Dash Collapsers via Safety Pipeline
@@ -2986,13 +3028,19 @@ class MessageProcessor:
 
         # 2. SEND RESPONSE. The note line goes out with the reply and is not
         # part of ctx.response_text, which is what gets logged and shown back.
-        _delivered = await self._send_response(channel=ctx.message.channel,
+        _parts: list = []
+        _delivered = await self._send_response(channel=ctx.message.channel, delivered=_parts,
                                                text=ctx.response_text + (f"\n{_note_line}" if _note_line else ""))
+        ctx.sent_at = time.time()
         if _delivered is False:
             # Nothing reached the channel: she did not say it, so it is not
             # flagged, logged or put in her history as said.
             log_warning(f"Reply to {ctx.author_name} was not delivered; not recorded")
             return
+        _arrived, _bare = "\n".join(_parts), lambda t: re.sub(r"[\s`]+", "", t)
+        if _parts and len(_bare(_arrived)) < len(_bare(ctx.response_text)) - 20:
+            log_warning(f"Reply to {ctx.author_name} broke off after {len(_parts)} part(s); recorded as far as it went")
+            ctx.response_text = _arrived
 
         # A reply saying she is flagging something for review flags it: a row in
         # memory/review_flags.jsonl and a post in #kaia-opolis. Discord only, and
@@ -3022,10 +3070,71 @@ class MessageProcessor:
             log_debug("Draft mode: skipping logging, memory and relationship updates.")
             return
 
-        # 3. Background Tasks with Backpressure
-        # Create the task and let it manage its own semaphore lifecycle
-        bg_task = asyncio.create_task(self._background_logging_and_memory(ctx))
-        task_registry.register(f"bg_log_{uuid.uuid4().hex[:6]}", bg_task)
+        def _record(said: Optional[str] = None):
+            """Background task with backpressure; it manages its own semaphore lifecycle."""
+            if said:
+                ctx.response_text, ctx.sent_at = said, time.time()
+            bg_task = asyncio.create_task(self._background_logging_and_memory(ctx))
+            task_registry.register(f"bg_log_{uuid.uuid4().hex[:6]}", bg_task)
+
+        # A reply on another platform is said when that platform has taken it,
+        # in the words it took (messaging.was_sent), and not before.
+        if getattr(ctx.message, "awaits_delivery", False) is True:
+            ctx.message.record_sent = _record
+            return
+        _record()
+
+    async def _summarize_history(self, channel_id, mark: dict) -> None:
+        """Condense a channel's oldest 15 turns once it is near capacity. After the
+        exchange is written down, never before: the model call takes seconds, and the
+        next person's exchange went into memory and the logs ahead of this one."""
+        mem = self.bot_state.channel_memory_snapshot(channel_id)
+        if mem and len(mem) >= 30:
+            # Cooldown: at most one summarization per 5 minutes per channel
+            cooldown_key = f"_summarize_cd_{channel_id}"
+            last_summarize = getattr(self, cooldown_key, 0.0)
+            if time.time() - last_summarize > 300:
+                setattr(self, cooldown_key, time.time())
+                try:
+                    oldest_turns = list(mem[:15])
+                    from utils.core.answered_line import with_answered_lines
+                    history_text = "\n".join(
+                        f"{t.get('role','?')}: {t['content']}" for t in with_answered_lines(
+                            [{**t, "content": str(t.get('content', ''))[:300]} for t in oldest_turns])
+                    )
+                    summary_prompt = (
+                        f"Summarize these conversation turns in 3 sentences, lowercase, "
+                        f"preserving key facts, decisions, and emotional tone. "
+                        f"No headers, no bullet points, no roleplay:\n\n{history_text}"
+                    )
+                    from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager, GPUTaskPriority, chat_options
+                    import uuid as _uuid_sum
+                    resp = await gpu_memory_manager.run_with_gpu_guard(
+                        model_name=self.config.chat_model,
+                        priority=GPUTaskPriority.BACKGROUND,
+                        coro=lambda: asyncio.wait_for(
+                            self.ollama_client.chat(
+                                model=self.config.chat_model,
+                                messages=[{"role": "user", "content": summary_prompt}],
+                                options=chat_options(num_predict=200, temperature=0.3),
+                                keep_alive=-1
+                            ),
+                            timeout=30.0
+                        ),
+                        task_id=f"hist_summarize_{_uuid_sum.uuid4().hex[:8]}"
+                    )
+                    summary = resp["message"]["content"].strip()
+                    # Harden the summary to prevent bot-speak from entering history
+                    from utils.core.response_filter import BotSpeakFilter
+                    summary = BotSpeakFilter.harden(summary)
+                    summary_turn = {"role": "system", "content": f"[summary of earlier conversation: {summary}]",
+                                    "timestamp": time.time(), **mark}
+                    if self.bot_state.apply_channel_history_summary(channel_id, oldest_turns, summary_turn):
+                        log_debug(f"History summarization completed for channel {channel_id}")
+                    else:
+                        log_debug(f"History summarization skipped for channel {channel_id}: history changed during model call")
+                except Exception as e:
+                    log_warning(f"History summarization failed: {e}")
 
     async def _background_logging_and_memory(self, ctx: MessageContext):
         """Perform slow updates in the background to avoid holding up the UI."""
@@ -3040,59 +3149,9 @@ class MessageProcessor:
                 if match:
                     bot_response = match.group(1).replace('\\"', '"').replace('\\n', '\n')
 
-                # ── History Summarization (Item 4) ─────────────────────────────
-                # Before appending new turns, check if deque is near capacity.
-                # If so, summarize oldest 15 turns with a lightweight LLM call.
                 _mark: dict = {"private": True} if is_private_dm else {}
                 if ctx.is_social:
                     _mark["external"] = str(getattr(ctx.message, "platform", "") or "elsewhere")
-                mem = self.bot_state.channel_memory_snapshot(ctx.channel_id)
-                if mem and len(mem) >= 30:
-                    # Cooldown: at most one summarization per 5 minutes per channel
-                    cooldown_key = f"_summarize_cd_{ctx.channel_id}"
-                    last_summarize = getattr(self, cooldown_key, 0.0)
-                    if time.time() - last_summarize > 300:
-                        setattr(self, cooldown_key, time.time())
-                        try:
-                            oldest_turns = list(mem[:15])
-                            from utils.core.answered_line import with_answered_lines
-                            history_text = "\n".join(
-                                f"{t.get('role','?')}: {t['content']}" for t in with_answered_lines(
-                                    [{**t, "content": str(t.get('content', ''))[:300]} for t in oldest_turns])
-                            )
-                            summary_prompt = (
-                                f"Summarize these conversation turns in 3 sentences, lowercase, "
-                                f"preserving key facts, decisions, and emotional tone. "
-                                f"No headers, no bullet points, no roleplay:\n\n{history_text}"
-                            )
-                            from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager, GPUTaskPriority, chat_options
-                            import uuid as _uuid_sum
-                            resp = await gpu_memory_manager.run_with_gpu_guard(
-                                model_name=self.config.chat_model,
-                                priority=GPUTaskPriority.BACKGROUND,
-                                coro=lambda: asyncio.wait_for(
-                                    self.ollama_client.chat(
-                                        model=self.config.chat_model,
-                                        messages=[{"role": "user", "content": summary_prompt}],
-                                        options=chat_options(num_predict=200, temperature=0.3),
-                                        keep_alive=-1
-                                    ),
-                                    timeout=30.0
-                                ),
-                                task_id=f"hist_summarize_{_uuid_sum.uuid4().hex[:8]}"
-                            )
-                            summary = resp["message"]["content"].strip()
-                            # Harden the summary to prevent bot-speak from entering history
-                            from utils.core.response_filter import BotSpeakFilter
-                            summary = BotSpeakFilter.harden(summary)
-                            summary_turn = {"role": "system", "content": f"[summary of earlier conversation: {summary}]",
-                                            "timestamp": time.time(), **_mark}
-                            if self.bot_state.apply_channel_history_summary(ctx.channel_id, oldest_turns, summary_turn):
-                                log_debug(f"History summarization completed for channel {ctx.channel_id}")
-                            else:
-                                log_debug(f"History summarization skipped for channel {ctx.channel_id}: history changed during model call")
-                        except Exception as e:
-                            log_warning(f"History summarization failed: {e}")
 
                 # The enriched message is necessary for generation, but its scraped
                 # pages, embeds and directives are not words the user typed. Keep
@@ -3122,12 +3181,9 @@ class MessageProcessor:
                 # platform external, so nothing that reads across channels (the
                 # monologue, an opener) carries either into the server.
                 self.bot_state.append_channel_turns(ctx.channel_id, [
-                    {"role": "user", "content": user_msg_with_author, "timestamp": time.time(), **_mark, **_line_mark},
-                    {"role": "assistant", "content": bot_response, "timestamp": time.time(), **_mark},
+                    {"role": "user", "content": user_msg_with_author, "timestamp": ctx.start_time, **_mark, **_line_mark},
+                    {"role": "assistant", "content": bot_response, "timestamp": ctx.sent_at or time.time(), **_mark},
                 ], maxlen=self.config.max_memory_messages)
-                
-                if not is_private_dm:
-                    await self.personalization_engine.learn_from_interaction(ctx.author_id, ctx.sanitized_content, bot_response)
                 
                 # A DM stays private: its own log under memory/, which nothing
                 # indexes or quotes (utils/core/dm_log.py).
@@ -3140,10 +3196,14 @@ class MessageProcessor:
                     # transcript: logged verbatim they read as things the user
                     # typed, and the log feeds both RAG and the fine-tune corpus.
                     await self.rag.log_user_interaction_async(
-                        ctx.author_id, ctx.author_name, _persisted_user_turn, bot_response)
-                
-                # Direct metrics
-                response_time = time.time() - ctx.start_time
+                        ctx.author_id, ctx.author_name, _persisted_user_turn, bot_response, ctx.sent_at or None)
+                if not is_private_dm:
+                    await self.personalization_engine.learn_from_interaction(ctx.author_id, ctx.sanitized_content, bot_response)
+
+                await self._summarize_history(ctx.channel_id, _mark)
+
+                # Direct metrics: to when she answered, not to when it was written down.
+                response_time = (ctx.sent_at or time.time()) - ctx.start_time
                 self.stats_tracker.record_response_time(response_time)
                 # Also feed stats_poller so the dashboard VRM/RTime display works
                 try:
@@ -3225,7 +3285,7 @@ class MessageProcessor:
                     try:
                         from utils.core.self_correction import record_claim
                         await asyncio.to_thread(record_claim, ctx.channel_id, ctx.author_name,
-                                                _own, bot_response, ctx.grounded_sources)
+                                                _own, bot_response, ctx.grounded_sources, ctx.cased_text)
                     except Exception as _gc_err:
                         swallowed(_gc_err)
 
@@ -3394,16 +3454,15 @@ class MessageProcessor:
             except Exception as e:
                 log_error(f"Error in background logging: {e}")
 
-    async def _send_response(self, channel, text: str):
+    async def _send_response(self, channel, text: str, delivered: Optional[list] = None):
         """Helper to send response via messaging utility."""
         from utils.infrastructure.system.messaging import send_kaia_response
         
         # A reply wrapped whole in a fence is prose in a box; unwrap it. A
         # reply that is only code keeps its fence.
-        from utils.core.code_blocks import looks_like_code
+        from utils.core.code_blocks import boxed_prose
         clean_text = text.strip()
-        while (clean_text.startswith("```") and clean_text.endswith("```")
-               and len(clean_text) > 6 and not looks_like_code(clean_text[3:-3])):
+        while boxed_prose(clean_text):
             clean_text = clean_text[3:-3].strip()
             # Handle language tags
             if "\n" in clean_text:
@@ -3411,7 +3470,7 @@ class MessageProcessor:
                 if first_line and not any(c.isspace() for c in first_line) and len(first_line) < 20:
                     clean_text = '\n'.join(clean_text.split('\n')[1:]).strip()
         
-        return await send_kaia_response(channel, clean_text)
+        return await send_kaia_response(channel, clean_text, delivered=delivered)
 
     # gemma3's vision encoder operates at 896x896. Sending anything larger costs transfer
     # bandwidth and CPU decode time without giving the model more to see.

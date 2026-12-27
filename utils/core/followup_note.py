@@ -56,12 +56,14 @@ _LOST = re.compile(
 )
 
 
-def lost_note(own_words: str, speaker: str, history) -> str:
-    """The note for a message that only says they did not follow her last line, or ""."""
+def lost_note(own_words: str, speaker: str, history, answers=None) -> str:
+    """The note for a message that only says they did not follow her last line, or "".
+    `answers` is the line of hers it replies to, "" when it replies to somebody else's."""
     text = _LEADING_NAME.sub("", own_words or "").strip().strip(".!?… ").strip()
     if not text or not _LOST.match(" ".join(text.split())):
         return ""
-    before = next((t for t in reversed(list(history or [])) if t.get("role") != "system"), None)
+    before = ({"role": "assistant", "content": answers} if answers is not None else
+              next((t for t in reversed(list(history or [])) if t.get("role") != "system"), None))
     if before is None or before.get("role") != "assistant":
         return ""                                  # somebody else's line came between
     line = " ".join(str(before.get("content", "")).split())
@@ -100,15 +102,20 @@ def last_question(history, speaker: str) -> str:
     return ""
 
 
-def note(own_words: str, speaker: str, history) -> str:
-    """The note for this turn, or an empty string."""
+def note(own_words: str, speaker: str, history, answers=None) -> str:
+    """The note for this turn, or an empty string. A Discord reply says what it is
+    about (`answers`): what was said last in the room may be something else."""
     if not speaker:
         return ""
-    lost = lost_note(own_words, speaker, history)
+    lost = lost_note(own_words, speaker, history, answers)
     if lost:
         return lost
     if not hands_over(own_words):
         return ""
+    if answers is not None:
+        from utils.core.answered_line import place
+        at = place(list(history or []), answers) if answers else None
+        history = list(history)[:at] if at is not None else []
     question = last_question(history, speaker)
     if not question:
         return ""

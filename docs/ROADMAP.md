@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 25 December 2026. Closed work is in `git log`, and how a
+What is open, and the call on each. Updated 27 December 2026. Closed work is in `git log`, and how a
 finished thing works is in the [docs](README.md).
 
 | Call | Means |
@@ -84,6 +84,7 @@ The full bar is in [records-and-booth.md](03-architecture/records-and-booth.md).
 
 | Item | What | Call |
 |:--|:--|:--|
+| **Warming her up for nothing** | After a thought or a quip on the other model, hers is loaded back so a reply does not wait. In 202 of 242 times another job took the card first, at about 13 seconds each. Measure how long to wait before loading it back. | Suggested |
 | **Reading the whole code** | [`repository-review-ledger.csv`](audits/repository-review-ledger.csv) lists every file, its version and whether anybody has read that version. It is a list, not a finished audit: do not call the project audited. | Ongoing |
 
 ## Aethelgard

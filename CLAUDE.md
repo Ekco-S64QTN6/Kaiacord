@@ -12,7 +12,7 @@ If this file and the code disagree, the code wins: fix this file in the same cha
 ## 1. Project overview
 
 **Kaiacord** is a self-hosted Discord bot: discord.py 2.7.1, Python 3.12, Ollama on one RTX 3060
-(12 GB). Versions live in `requirements.txt`, not here.
+(12 GB).
 
 | Subsystem | Where | Summary |
 |:--|:--|:--|
@@ -137,6 +137,8 @@ it before touching combat.
 - **Appends to a user log** take the sidecar `flock` (`.<log>.append.lock`, never unlinked); "first
   write, add the header" is decided inside the lock. A tool that rewrites a log the bot appends to
   uses `atomic_write.rewrite_if_unchanged` and skips a file that moved.
+- **Chat logs have one reader,** `chat_turns.py`: talk is dated by its stamps, never by a file's
+  mtime. Whose a log folder is comes from `rag_utils.log_owner`.
 - **Shared JSON state has one read-modify-write path, under a lock** (`beliefs_store.update()`).
   Snapshot live state under the lock on the caller's thread and hand only the snapshot to a writer.
 
@@ -177,7 +179,7 @@ it before touching combat.
 
 - Every injection in `message_processor.py` is a **pure-Python heuristic** wrapped in `try` /
   `swallowed` (§2), so a feature can never break the reply. Pre-initialise variables before a `try`.
-  Don't state a count of injections or guards anywhere; none has stayed true.
+  Don't state a count of injections or guards anywhere.
 - **Trace the real call path before editing** (§6): social, dream and monologue paths do not all
   run through `MessageProcessor`.
 - **Read the user's words, not the turn.** `ctx.sanitized_content` is enriched (quoted reply,
@@ -188,6 +190,9 @@ it before touching combat.
 - **What she says she did, she did:** "adding this to my notes" writes the note
   (`kaia_notes.py`); "flagging this for review" records and posts a flag (`review_flags.py`). Only
   her own first-person act counts. Her commands come from the registry.
+- **What came of people talking is marked `from_talk`** (anchors, beliefs, growth events, openers)
+  and never reaches a public feed; unmarked counts as talk.
+- **A reply names its subject:** nothing infers it from the last line in the room.
 - **Her own life is recorded, never invented.** What she does records an experience where it
   happens (`kaia_day.record`); whatever tells of her day reads that record.
 - **Guidance about the current turn goes beside the user message**, where she reads it, not into
@@ -255,8 +260,6 @@ she says none is visible; a quote without a verified source is unverified.
 
 ## 6. LLM call paths
 
-Check it against the real `ollama_client` calls before editing.
-
 | Path | Entry point | Pipeline |
 |:--|:--|:--|
 | Discord chat | `MessageProcessor.process()` | Full pipeline: RAG, intent, injections, guards |
@@ -316,6 +319,8 @@ Sources decide what to say and when to try; `unprompted.gate` decides whether it
 - Call `gate` **before generating** (a closed gate costs no model call) and log the reason it gives;
   `speak` checks again. A post with an hour of its own (`SCHEDULED`: the overnight log, the letter) is
   not held by the day's pace, only by the daily limit.
+- **Said is when sent:** what a post changes (a topic used, a note kept) is written in `on_sent`,
+  a platform reply's record after `was_sent`.
 - **A reader has none of what prompted the post:** a quip's seed stands alone; an opener to a person
   names them. Descriptive labels are worn only when earned.
 - Her own posts have nobody to echo: `UNADDRESSED_PLATFORMS` skip the echo and addressee guards.
@@ -450,7 +455,6 @@ changed blob returns to `not_reviewed`; a file is never marked reviewed for havi
 | `memory/` | Live state: change it with the bot stopped, or via its owning module |
 | `Kaiacord.py` | The orchestrator: read it whole before changing it |
 | `knowledge_base/kaia_persona.md` | Her baseline, read every turn: replay real turns before and after a change |
-| `config/` | The owner's settings (§1) |
 | `knowledge_base/user_logs/` | Real messages. Corrections go to Kaia's turns; a person's words stay as written |
 
 `.claude/settings.json` has no permission rules. `user_profile.md` has one writer, `generate_user_profiles.py`.
@@ -467,8 +471,7 @@ changed blob returns to `not_reviewed`; a file is never marked reviewed for havi
 
 ## 14. Why one file
 
-Parallel agent files drifted apart and from the code. **Don't create
-`AGENTS.md`, `GEMINI.md` or a `.agents/` rules tree:** put it here, and keep this file under
+**Don't create `AGENTS.md`, `GEMINI.md` or a `.agents/` rules tree:** put it here, and keep this file under
 34,000 characters (`test_docs_current.py` checks): a rule belongs here, how something works belongs
 in the docs.
 

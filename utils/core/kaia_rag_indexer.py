@@ -27,6 +27,7 @@ import docx2txt
 from llama_index.core import (
     VectorStoreIndex, StorageContext, load_index_from_storage, Document,
 )
+from utils.core.rag_utils import log_owner
 from utils.infrastructure.logging.swallowed import swallowed
 from llama_index.core.node_parser import SentenceSplitter
 
@@ -575,7 +576,7 @@ class RAGIndexerMixin:
                 ul_idx = parts.index("user_logs")
                 user_folder = parts[ul_idx + 1]
                 if "_" in user_folder:
-                    u_name, u_id = user_folder.rsplit("_", 1)
+                    u_id, u_name = log_owner(user_folder)
                     doc.metadata['user_id'] = u_id
                     doc.metadata['user_name'] = u_name
             except Exception as _lost:
@@ -586,7 +587,10 @@ class RAGIndexerMixin:
                 # Extract from content header: Source: user_logs/Name_ID/interactions_YYYYMMDD.txt
                 # Look for the last set of digits in the user_logs path fragment
                 # Example: user_logs/Ekco_177011971818782721/interactions...
-                match = re.search(r'user_logs/[^/]+?_(\d{15,20})', doc.text[:500])
+                account = re.search(r'user_logs/(social_[^/\s]+)/', doc.text[:500])
+                if account:
+                    doc.metadata['user_id'], doc.metadata['user_name'] = log_owner(account.group(1))
+                match = None if account else re.search(r'user_logs/[^/]+?_(\d{15,20})', doc.text[:500])
                 if match:
                     doc.metadata['user_id'] = match.group(1)
                     # Also try to get the name

@@ -21,6 +21,23 @@ def whole_sentences(text: str, limit: int) -> str:
     return text[:ends[-1]].strip() if ends else text[:limit].rsplit(" ", 1)[0].strip()
 
 
+#: Words a sentence goes on after.
+_GOES_ON = frozenset("the a an and or but nor of because if its my your their our".split())
+
+
+def breaks_off(text: str) -> bool:
+    """Whether `text` stops inside a sentence: on a letter that is no word, or on a
+    word that needs another ("a low-level hum of awareness that t")."""
+    last = re.search(r"([^\W_]+)\s*\Z", text or "")
+    if not last:
+        return False
+    word = last[1]
+    before = (text or "")[:last.start()]
+    if len(word) == 1 and word.isalpha():
+        return word.lower() != "i" and bool(re.search(r"\s\Z", before)) and word.islower()
+    return word.lower() in _GOES_ON and word.islower() and bool(before.strip())
+
+
 def sanitize_style_artifacts(text: str) -> str:
     """Dashes, ellipses and single-asterisk emphasis out; sentences and paragraphs kept."""
     if not text:

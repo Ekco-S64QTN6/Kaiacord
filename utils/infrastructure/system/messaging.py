@@ -1,5 +1,5 @@
 import asyncio
-from typing import List
+from typing import List, Optional
 from utils.infrastructure.logging.kaia_logger import log_warning, log_error
 
 
@@ -84,12 +84,15 @@ def _close_split_fences(chunks: List[str]) -> List[str]:
     return out
 
 
-async def send_kaia_response(channel, text, use_code_block=False) -> bool:
+async def send_kaia_response(channel, text, use_code_block=False, delivered: Optional[list] = None) -> bool:
     """Split a long message and send it, optionally in Kaia's code-block style.
 
     True when at least one part reached Discord. A failed send is logged and
     not raised, so a caller that records what she said checks this first:
-    otherwise a refused message went into her history as said."""
+    otherwise a refused message went into her history as said. The parts after
+    one that failed are not sent, a reply with a hole in it being worse than one
+    cut short, and `delivered` collects those that arrived: on a long reply that
+    broke off, they are what she said."""
     if not text or not str(text).strip():
         log_warning("send_kaia_response called with empty text. Skipping.")
         return False
@@ -121,8 +124,11 @@ async def send_kaia_response(channel, text, use_code_block=False) -> bool:
             else:
                 await channel.send(chunk[:1990])
             sent += 1
+            if delivered is not None:
+                delivered.append(chunk)
         except Exception as e:
-            log_error(f"Failed to send Discord message payload (len={len(chunk)}): {e}")
+            log_error(f"Failed to send Discord message payload (part {n + 1} of {len(chunks)}, len={len(chunk)}): {e}")
+            break
     return sent > 0
 
 #: Discord's ids are timestamps shifted 22 bits, so every real one is above this.
@@ -169,10 +175,38 @@ class MockChannel:
             yield
         return _typing
 
+class Drafted(str):
+    """A reply for somewhere that is not Discord, drafted and not yet sent. Its sender
+    calls `was_sent` once the platform has taken it: only then did she say it."""
+    record = None
+
+    @classmethod
+    def of(cls, text: str, message) -> "Drafted":
+        draft = cls(text)
+        draft.record = getattr(message, "record_sent", None)
+        return draft
+
+    def reworded(self, text: str) -> "Drafted":
+        draft = type(self)(text)
+        draft.record = self.record
+        return draft
+
+
+def was_sent(draft, text: Optional[str] = None) -> None:
+    """`draft` reached the people it was for, as `text` when it was trimmed on the way."""
+    record = getattr(draft, "record", None)
+    if callable(record):
+        record(str(text if text is not None else draft))
+
+
 class MockMessage:
     def __init__(self, content: str, author: MockUser, channel: MockChannel,
                  platform: str = "discord", no_persist: bool = False,
-                 attachments=None, camera_frames=None):
+                 attachments=None, camera_frames=None, awaits_delivery: bool = False):
+        # awaits_delivery: the reply still has to be sent by whoever built this.
+        # The pipeline leaves `record_sent` here instead of writing it down.
+        self.awaits_delivery = awaits_delivery
+        self.record_sent = None
         # no_persist: run the pipeline for its output only. Used when drafting
         # a post of her own or a board reply, where nobody is in conversation
         # with her, so writing interaction logs, relationships and open loops

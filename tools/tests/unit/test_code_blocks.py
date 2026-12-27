@@ -1,4 +1,6 @@
 """Code she writes reaches Discord as code."""
+import pytest
+
 from utils.core import code_blocks
 from utils.core.safety_pipeline import PostGenerationSafetyPipeline as P
 
@@ -40,3 +42,19 @@ def test_a_long_code_reply_splits_into_closed_blocks():
     assert len(parts) > 1 and all(p.count("```") % 2 == 0 for p in parts)
     assert parts[1].startswith("```python\n    x")      # reopened, indentation kept
     assert max(map(len, parts)) <= 1990
+
+
+@pytest.mark.parametrize("block", [
+    "```sql\nSELECT CURRENT_TIMESTAMP AS created_at\nFROM Tasks\n```",
+    "```sql\nSELECT CURRENT_USER\n```",
+    "```bash\npython -m pytest Tests/Case.py\n```",
+    "```bash\nls -l\npwd\n```",
+])
+def test_a_named_language_is_code_from_the_draft_to_the_message(block):
+    """`CURRENT_TIMESTAMP` was read as her own clock tag and cut to the end of the line, a
+    path was lowercased, and a two-line example lost its fence on the way out."""
+    cleaned, _why = P.process_attempt(content=f"Try this:\n\n{block}\n\nthat's all.", attempt=1, query="how?")
+    assert block in cleaned
+    assert not code_blocks.boxed_prose(block)
+    assert code_blocks.boxed_prose("```\nhey, just a thought about the night.\n```")
+    assert code_blocks.boxed_prose("```text\nhey, just a thought about the night.\n```")

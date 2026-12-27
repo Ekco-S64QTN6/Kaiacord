@@ -313,13 +313,15 @@ class Chat:
         name = str(event.get("chatter_user_name") or who)
         text = without_address(str(event["message"].get("text") or ""), self.twitch.login)
         self.pace.spoke(who)               # held before generating: two quick lines get one reply
-        said = await self.reply(text, name, who)
-        said = one_line(said or "")
+        draft = await self.reply(text, name, who)
+        said = one_line(draft or "")
         if not said:
             log_warning(f"[twitch] nothing to say to {who}")
             return False
         sent = await self.twitch.send(self.broadcaster_id, said, reply_to=str(event.get("message_id") or ""))
         if sent:
+            from utils.infrastructure.system.messaging import was_sent
+            was_sent(draft, said)
             log_action(f"[twitch] answered {who} in #{self.channel} ({len(said)} chars)")
         return sent
 
@@ -406,7 +408,7 @@ def pipeline_reply(app_ctx: Any, channel: str) -> Reply:
     channel's chat as one conversation."""
     async def reply(text: str, name: str, login: str) -> Optional[str]:
         from utils.infrastructure.system.external_mention import conversation_channel_id
-        from utils.infrastructure.system.messaging import MockChannel, MockMessage, MockUser
+        from utils.infrastructure.system.messaging import Drafted, MockChannel, MockMessage, MockUser
         if not getattr(app_ctx, "message_processor", None):
             return None
         # Keyed like her other platforms' people (social_<platform>_<name>), so
@@ -414,9 +416,21 @@ def pipeline_reply(app_ctx: Any, channel: str) -> Reply:
         uid: Any = f"social_twitch_{login}"
         author = MockUser(id=uid, name=name, display_name=name)
         room = MockChannel(id=conversation_channel_id(PLATFORM, channel), name=f"twitch_{channel}")
-        await app_ctx.message_processor.process(
-            MockMessage(content=text, author=author, channel=room, platform=PLATFORM))
-        return "\n".join(m for m in room.sent_messages if m).strip() or None
+        message = MockMessage(content=text, author=author, channel=room, platform=PLATFORM, awaits_delivery=True)
+        await app_ctx.message_processor.process(message)
+        said = "\n".join(m for m in room.sent_messages if m).strip()
+        if not said:
+            return None
+        # A stranger is not told about the people she talks to elsewhere.
+        from utils.core import unprompted
+        try:
+            settled = await asyncio.to_thread(unprompted.without_server_names, said, f"{name} {login} {channel} {text}")
+        except Exception as e:
+            log_warning(f"[twitch] reply to {login} held: the check for server names failed ({type(e).__name__}).")
+            return None
+        if settled != said:
+            log_info(f"[twitch] someone from the server left out of the reply to {login}.")
+        return Drafted.of(settled, message) if settled else None
     return reply
 
 

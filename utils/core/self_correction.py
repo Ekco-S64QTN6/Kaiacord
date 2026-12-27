@@ -5,8 +5,8 @@ repaired a claim once it was out. This does, under rules that keep it honest:
 
 - Only claims that were grounded in the first place: a reply whose retrieval
   held reference material (books, documents, knowledge) is recorded with its
-  source files, one sentence per checkable fact. Replies reach this lowercased,
-  so in practice that means a sentence with a number in it.
+  source files, one sentence per checkable fact: one with a number, or with a name,
+  which is read off the draft before it was lowercased.
 - The contradiction comes from a document. The model is shown the claim and
   the source passage that best matches it and asked whether the passage
   contradicts it — never "were you wrong?". A verdict counts only when it
@@ -55,17 +55,23 @@ def _id(text: str) -> str:
 def fact_sentences(response: str, original: str = "") -> List[str]:
     """Sentences of the reply that state a checkable fact.
 
-    `response` has been lowercased by the filters; `original` casing, when
-    available, is what finds proper names.
+    `response` is what was sent, lowercased by the filters; `original` is the draft
+    it came from, whose capitals find proper names in the same sentence.
     """
-    text = original or response
-    return [s.strip() for s in _SENTENCE.split(text)
-            if 20 <= len(s.strip()) <= 300 and _FACT.search(s)][:4]
+    cased = " ".join((original or "").split())
+    low = cased.lower() if len(cased.lower()) == len(cased) else ""
+
+    def states_a_fact(s: str) -> bool:
+        at = low.find(" ".join(s.split()).lower()) if low else -1
+        return bool(_FACT.search(s) or (at >= 0 and _FACT.search(cased[at:at + len(" ".join(s.split()))])))
+    return [s.strip() for s in _SENTENCE.split(response or original)
+            if 20 <= len(s.strip()) <= 300 and states_a_fact(s.strip())][:4]
 
 
-def record_claim(channel_id, author: str, question: str, response: str, sources: List[str]) -> None:
+def record_claim(channel_id, author: str, question: str, response: str, sources: List[str],
+                 original: str = "") -> None:
     """Keep a grounded reply's factual sentences and where they came from."""
-    facts = fact_sentences(response)
+    facts = fact_sentences(response, original)
     sources = sorted({s for s in sources if s and os.path.isfile(s)})
     if not facts or not sources:
         return
@@ -108,6 +114,11 @@ def best_passage(claim: str, sources: List[str]) -> Optional[tuple]:
             if score > best_score:
                 best, best_score = (src, para), score
     return best
+
+
+def _as_of(sources: List[str]) -> float:
+    """When the newest of the files was last changed."""
+    return max((os.path.getmtime(s) for s in sources if os.path.isfile(s)), default=0.0)
 
 
 def accept(claim: str, passage: str, verdict: dict) -> Optional[str]:
@@ -225,7 +236,9 @@ async def check(ctx, now: Optional[float] = None) -> int:
             return kept
     claims = await asyncio.to_thread(_prune)
     done = await asyncio.to_thread(_read_jsonl, CORRECTIONS)
-    seen = {d["id"] for d in done}
+    # Settled, but for one its sources had nothing on: they may have been mended since.
+    seen = {d["id"] for d in done if d.get("verdict") != "no_passage"}
+    lacking = {d["id"]: d.get("sources_as_of", float("inf")) for d in done if d.get("verdict") == "no_passage"}
     today = time.strftime("%Y-%m-%d", time.localtime(now))
     made_today = sum(1 for d in done if d.get("date") == today and d.get("verdict") == "contradicted")
     if made_today >= MAX_PER_DAY:
@@ -236,12 +249,15 @@ async def check(ctx, now: Optional[float] = None) -> int:
     for c in claims:
         if c["id"] in seen or now - c["ts"] < MIN_AGE_SECONDS or checked >= MAX_CHECKS_PER_RUN:
             continue
+        as_of = await asyncio.to_thread(_as_of, c["sources"])
+        if as_of <= lacking.get(c["id"], -1.0):
+            continue
         seen.add(c["id"])
         found = await asyncio.to_thread(best_passage, c["claim"], c["sources"])
         entry = {"id": c["id"], "date": today, "ts": now, "claim": c["claim"],
                  "channel_id": c["channel_id"], "author": c.get("author", "")}
         if not found:
-            entry["verdict"] = "no_passage"
+            entry.update(verdict="no_passage", sources_as_of=as_of)
         else:
             checked += 1
             source, passage = found
@@ -253,11 +269,14 @@ async def check(ctx, now: Optional[float] = None) -> int:
                         options=chat_options(temperature=0.0, num_predict=160), format="json",
                         keep_alive=-1), timeout=120),
                     task_id=f"selfcheck_{uuid.uuid4().hex[:8]}")
-                quote = accept(c["claim"], passage, json.loads(resp["message"]["content"]))
+                verdict = json.loads(resp["message"]["content"])
+                quote = accept(c["claim"], passage, verdict)
             except Exception as e:
                 swallowed(e)
                 continue
-            entry.update(source=source, verdict="contradicted" if quote else "consistent",
+            # Called a contradiction and not able to show it is not the same as agreeing.
+            unproven = not isinstance(verdict, dict) or verdict.get("contradicts") is not False
+            entry.update(source=source, verdict="contradicted" if quote else "unproven" if unproven else "consistent",
                          quote=quote or "")
         await asyncio.to_thread(_append_jsonl, CORRECTIONS, entry)
         if entry["verdict"] != "contradicted":

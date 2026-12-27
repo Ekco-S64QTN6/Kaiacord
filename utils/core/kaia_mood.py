@@ -161,6 +161,13 @@ class EmotionalArc:
             self._mood.last_updated = now
             return
 
+        # Before the short-interval return: midnight in a busy hour is still a new day.
+        from datetime import date
+        today = date.today().isoformat()
+        if self._mood.last_reset_date != today:
+            self._mood.interaction_count_today = 0
+            self._mood.last_reset_date = today
+
         elapsed = now - self._mood.last_updated
         if elapsed < 60:  # Don't decay for tiny intervals
             return
@@ -186,13 +193,6 @@ class EmotionalArc:
         # update() itself — decayed and regenerated over the same span again,
         # so mood depended on how often it was asked about rather than on time.
         self._mood.last_updated = now
-
-        # Daily counter reset
-        from datetime import date
-        today = date.today().isoformat()
-        if self._mood.last_reset_date != today:
-            self._mood.interaction_count_today = 0
-            self._mood.last_reset_date = today
 
     def update(self, sentiment_score: float, message_length: int = 0):
         """Update the emotional state after an interaction.

@@ -62,18 +62,27 @@ def is_older(history: list, line: str) -> bool:
     return any(_hers(t) for t in (history or [])[0 if at is None else at + 1:])
 
 
+def _unanswered(history: list, i: int) -> bool:
+    """`history[i]` is a post of her own that nobody spoke after."""
+    after = history[i + 1] if i + 1 < len(history) else None
+    return bool(_hers(history[i]) and history[i].get("unprompted")
+                and not (isinstance(after, dict) and after.get("role") == "user"))
+
+
+def fewer_posts(history: list, keep: int = 2) -> list:
+    """`history` with only the last `keep` of her own posts that nobody answered."""
+    alone = [i for i in range(len(history or [])) if _unanswered(history, i)]
+    drop = set(alone[:-keep] if keep else alone)
+    return [t for i, t in enumerate(history or []) if i not in drop]
+
+
 def up_to_the_line(history: list, line: str) -> list:
     """`history` without her other unprompted posts that nobody spoke after: they
     are lines on their own, and any of them can be taken for the one answered."""
     if not is_older(history, line):
         return history
     at = place(history, line)
-
-    def unanswered(i: int) -> bool:
-        after = history[i + 1] if i + 1 < len(history) else None
-        return bool(_hers(history[i]) and history[i].get("unprompted")
-                    and not (isinstance(after, dict) and after.get("role") == "user"))
-    return [t for i, t in enumerate(history) if i == at or not unanswered(i)]
+    return [t for i, t in enumerate(history) if i == at or not _unanswered(history, i)]
 
 
 def mark(history: list, line: str) -> dict:

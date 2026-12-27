@@ -123,7 +123,8 @@ def _wonderings(now: float, people: set[str]) -> list[tuple[float, str]]:
                     out.append((when, t.strip()))
     except OSError:
         pass
-    for f in (KB / "kaia_dreams").glob("*/dream_*.md"):
+    # Wherever the night's file is now: consolidating moves it to the archive.
+    for f in [*(KB / "kaia_dreams").glob("*/dream_*.md"), *(KB / ".dream_archive").glob("*/dream_*.md")]:
         try:
             # A dream is dated by its name: maintenance that rewrites the file
             # moves its mtime, and a months-old question read as this week's.

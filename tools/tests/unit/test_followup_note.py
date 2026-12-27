@@ -116,7 +116,8 @@ def _run_stage(own_words, history, speaker="Cara"):
                                 channel=types.SimpleNamespace(), platform="discord")
     ctx = types.SimpleNamespace(message=msg, own_words=own_words, channel_id=1, category="GENERAL", system_prompt="",
                                 context_nodes=[], raw_nodes=[], intent=None, sanitized_content=own_words, author_id=1,
-                                author_name=speaker)
+                                author_name=speaker,
+                                replies_to_her=False, pointed_at=None, parent_context=None)
     with pytest.raises(_Stop):
         asyncio.run(p._generate_response_stage(ctx))
     return seen["messages"]
@@ -138,3 +139,19 @@ def test_the_generation_stage_gives_her_own_line_back_to_explain():
 def test_the_generation_stage_leaves_an_ordinary_message_alone():
     messages = _run_stage("tell me more", HISTORY)
     assert "not you.]" not in messages[-1]["content"]
+
+
+def test_a_reply_is_about_the_line_it_answers_not_the_last_one_said():
+    """Replying to one answer with "what do you mean?", she was told to explain another."""
+    history = [{"role": "user", "content": "Ada: when does the glass roof open?"},
+               {"role": "assistant", "content": "the roof opens at noon."},
+               {"role": "user", "content": "Bea: where are tomato seeds sold?"},
+               {"role": "assistant", "content": "the garden shop on fifth has them."}]
+    roof = "the roof opens at noon."
+    told = f.note("What do you mean?", "Ada", history, roof)
+    assert "roof" in told and "garden" not in told
+    assert "garden" in f.note("What do you mean?", "Ada", history), "with no reply it is the last line"
+    assert f.note("What do you mean?", "Ada", history, "") == "", "a reply to somebody else's line"
+    assert "roof" in f.note("what do you mean?", "Ada", [], roof), "older than what is kept"
+    assert "glass roof" in f.note("what about me?", "Ada", history, roof)
+    assert f.note("what about me?", "Ada", history[2:], roof) == ""

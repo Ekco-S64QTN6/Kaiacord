@@ -78,7 +78,8 @@ def _run_stage(words, attachments=()):
     msg = types.SimpleNamespace(attachments=list(attachments), embeds=[], reference=None, content=words,
                                 channel=types.SimpleNamespace(), platform="discord")
     ctx = types.SimpleNamespace(message=msg, own_words=words, channel_id=1, category="GENERAL", system_prompt="",
-                                context_nodes=[], raw_nodes=[], intent=None, sanitized_content=words, author_id=1)
+                                context_nodes=[], raw_nodes=[], intent=None, sanitized_content=words, author_id=1,
+                                replies_to_her=False, pointed_at=None, parent_context=None)
     with pytest.raises(_Stop):
         asyncio.run(p._generate_response_stage(ctx))
     return seen["messages"]

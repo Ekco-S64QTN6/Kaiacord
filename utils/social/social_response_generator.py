@@ -443,6 +443,8 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         if not ok:
             log_debug(f"Quip held: {why}.")
             return
+        if unprompted.waiting("quip"):
+            return                           # one is written and waiting its turn
 
         # Check if we need to FORCE a post due to time elapsed
         last_quip = bot_state.last_quip_time
@@ -457,7 +459,9 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         
         if not force_post:
             # Normal idle check
-            idle_duration = time.time() - bot_state.last_interaction_time
+            # Quiet from both sides. Her own posts have a clock of their own: on the
+            # people's, a quip made the room look like somebody was talking in it.
+            idle_duration = time.time() - max(bot_state.last_interaction_time, bot_state.last_quip_time)
             timeout = config.idle_quip_timeout_minutes
             
             if idle_duration < timeout * 60:
@@ -543,6 +547,15 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
             elif "news" in ctx_lower or "politics" in ctx_lower or "technology" in ctx_lower or "business" in ctx_lower:
                 thread_chance = 0.10
                 
+        async def _said(text: str) -> None:
+            """One of hers is out: in her log, among the ones not to repeat, and on her own clock."""
+            await _log_post(rag_instance, channel, text)
+            bot_state.add_quip(text, _seed_id(reflection_target))
+            if not is_manual:
+                bot_state.consecutive_quips += 1
+                bot_state.last_quip_time = time.time()
+            bot_state.save()
+
         should_make_thread = random.random() < thread_chance
         
         if should_make_thread:
@@ -555,7 +568,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
                 from utils.core import unprompted
                 spoken = await unprompted.speak(
                     ctx, channel, "quip", post, kind="thread",
-                    brief=context_type or "", manual=is_manual)
+                    brief=context_type or "", manual=is_manual, on_sent=lambda: _said(post))
                 if not (spoken.posted or spoken.queued):
                     log_info(f"Quip thread not posted: {spoken.reason}.")
                     return False
@@ -563,14 +576,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
                     await target_channel.send(
                         "skeet thread sent ✓" if spoken.bluesky else "skeet thread failed ✗")
 
-                await _log_post(rag_instance, channel, post)
-                bot_state.add_quip(post, _seed_id(reflection_target))
-                if not is_manual:
-                    bot_state.consecutive_quips += 1
-                    bot_state.last_quip_time = time.time()
-                    bot_state.last_interaction_time = time.time()
-                bot_state.save()
-                log_success(f"Long post sent ({len(post)} characters).")
+                log_success(f"Long post {'sent' if spoken.posted else 'waiting its turn'} ({len(post)} characters).")
                 return True
 
         # 4. SINGLE POST FALLBACK (or design choice)
@@ -666,20 +672,11 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         # unprompted system.
         from utils.core import unprompted
         spoken = await unprompted.speak(
-            ctx, channel, "quip", quip, brief=context_type or "", manual=is_manual)
+            ctx, channel, "quip", quip, brief=context_type or "", manual=is_manual, on_sent=lambda: _said(quip))
         if not (spoken.posted or spoken.queued):
             log_info(f"Quip not posted: {spoken.reason}.")
             return False
 
-        await _log_post(rag_instance, channel, quip)
-
-        # 8. UPDATE state
-        bot_state.add_quip(quip, _seed_id(reflection_target))
-        if not is_manual:
-            bot_state.consecutive_quips += 1
-            bot_state.last_quip_time = time.time()
-            bot_state.last_interaction_time = time.time()
-        bot_state.save()
         if spoken.queued:
             log_info(f"Quip {spoken.reason}: {quip[:80]}")
         else:

@@ -36,6 +36,8 @@ from utils.infrastructure.logging.kaia_logger import (
     log_debug, log_info, log_warning, log_success,
 )
 from utils.infrastructure.logging.swallowed import swallowed
+from utils.core import chat_turns
+from utils.core.kaia_day import when
 from utils.core.sanitizer import excerpt, user_authored_text
 from utils.infrastructure.system.messaging import is_discord_channel_id
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
@@ -49,6 +51,27 @@ AROUND_DAYS = 14
 
 # ── Diversity Constants ─────────────────────────────────────────────
 DIVERSITY_LOG_PATH = os.path.join("memory", "proactive_topics.json")
+#: What people said longer ago than this is not what the channel is talking about.
+LATELY_S = 12 * 3600
+
+
+def what_started(line: str, channel_id=None) -> str:
+    """What one of her openers was about, for the turn that answers it: who said the
+    thing she brought up, when, and in what words. "" when `line` is none of them."""
+    want = " ".join((line or "").lower().split())
+    if len(want) < 12:
+        return ""
+    try:
+        with open(DIVERSITY_LOG_PATH, encoding="utf-8") as f:
+            history = json.load(f).get("history", [])
+    except (OSError, ValueError, AttributeError):
+        return ""
+    for entry in reversed(history):
+        said = " ".join(str(entry.get("summary") or "").lower().split())
+        if entry.get("started_from") and said and (want in said or said in want) \
+                and (channel_id is None or str(entry.get("channel_id")) == str(channel_id)):
+            return str(entry["started_from"])
+    return ""
 MAX_DIVERSITY_HISTORY = 10
 MAX_SAME_SOURCE_IN_WINDOW = 3  # No source type more than 3× in last 10
 MAX_OWN_IN_WINDOW = 3          # Nor her own musings together (OWN_SOURCES)
@@ -209,6 +232,8 @@ class ProactiveTrigger:
     target_user: Optional[str] = None  # Display name, if user-specific
     source_category: str = ""  # For diversity tracking
     content_id: str = ""  # Specific content identifier for dedup (e.g. filename)
+    #: It came of what people said to her, so it is for the server and not her public feeds.
+    from_talk: bool = False
 
 
 _SAYS_YOU = re.compile(r"\b(?:you|your|yours|you['\u2019](?:re|ve|d|ll))\b", re.IGNORECASE)
@@ -403,6 +428,8 @@ class ProactiveEngine:
                 return None
 
             for user_id, rel in bot_state.relationships.items():
+                if str(user_id).startswith('social_'):
+                    continue                      # somebody on another platform is not here to be missed
                 count = rel.get('interaction_count', 0)
                 # Posting where she can see it is being around, spoken to or not.
                 last_seen = max(rel.get('last_seen') or 0, rel.get('last_posted') or 0)
@@ -433,8 +460,8 @@ class ProactiveEngine:
         return None
 
     def _get_personal_memory(self, bot_state=None) -> Optional[Tuple[str, str]]:
-        """Pull a snippet from a recent user interaction log, biased toward
-        more recent files.
+        """Something a person who is around said in the last thirty days, by the
+        time on the turn, the nearer the likelier.
 
         Returns (context_string, source_category) or None.
         """
@@ -443,10 +470,9 @@ class ProactiveEngine:
             if not user_logs_dir.exists():
                 return None
 
-            # Collect all interaction files from last 30 days
             now = time.time()
-            cutoff = now - (30 * 86400)
-            candidates = []
+            told = self._broadcast_ids()
+            said = []
             for user_dir in user_logs_dir.iterdir():
                 if not user_dir.is_dir() or user_dir.name.startswith('.'):
                     continue
@@ -456,69 +482,29 @@ class ProactiveEngine:
                     continue
                 if not is_around(bot_state, user_id=user_dir.name.rsplit('_', 1)[-1], now=now):
                     continue
-                for log_file in user_dir.glob("interactions_*.md"):
-                    try:
-                        mtime = log_file.stat().st_mtime
-                        if mtime > cutoff:
-                            candidates.append((log_file, user_dir.name, mtime))
-                    except Exception:
-                        continue
-
-            if not candidates:
+                for turn in chat_turns.recent(user_dir, now - 30 * 86400, now):
+                    # The words, without links: something said, not a pasted one.
+                    words = re.sub(r'https?://\S+', '', turn.line).strip()
+                    if (not turn.hers and len(words) > 30 and '[REMEMBER_COMMAND]' not in turn.text
+                            and _content_id("said", words) not in told):
+                        said.append((turn, words, user_dir))
+            if not said:
                 return None
 
-            # Recency-weighted selection: newer files get higher weight
-            # Weight = days_fresh (1-30), so a file from today gets ~30x
-            # the weight of one from 30 days ago
-            weights = []
-            for _, _, mtime in candidates:
-                days_old = max(0.5, (now - mtime) / 86400)
-                weights.append(31.0 - min(30.0, days_old))
-
-            # Weighted random pick
-            total_w = sum(weights)
-            pick = secrets.randbelow(int(total_w * 100)) / 100.0
-            cumulative = 0.0
-            chosen_idx = len(candidates) - 1
-            for i, w in enumerate(weights):
-                cumulative += w
-                if pick < cumulative:
-                    chosen_idx = i
+            # The nearer it is, the likelier: a day old is thirty times a month.
+            weights = [int(100 * max(1.0, 31.0 - (now - t.ts) / 86400)) for t, _, _ in said]
+            pick = secrets.randbelow(sum(weights))
+            for weight, (turn, content, user_dir) in zip(weights, said):
+                pick -= weight
+                if pick < 0:
                     break
-
-            log_file = candidates[chosen_idx][0]
             from utils.core.rag_utils import name_now
-            display_name = name_now(log_file.parent)
-
-            # Read and find a substantive exchange
-            text = log_file.read_text(encoding='utf-8', errors='ignore')
-            def _said(ln):
-                # The words after "[timestamp] Name: ", without links.
-                body = ln.split('] ', 1)[1] if '] ' in ln else ln
-                body = body.split(': ', 1)[1] if ': ' in body else body
-                return re.sub(r'https?://\S+', '', body).strip()
-
-            lines = [
-                ln for ln in text.splitlines()
-                if ln.startswith('[') and '] ' in ln
-                and 'Kaia:' not in ln[:60]  # User lines, not Kaia's
-                and '[REMEMBER_COMMAND]' not in ln
-                and len(_said(ln)) > 30      # something said, not a pasted link
-            ]
-
-            if not lines:
-                return None
-
-            told = self._broadcast_ids()
-            fresh = [ln for ln in lines if _content_id("said", _said(ln)) not in told]
-            if not fresh:
-                return None
-            content = _said(secrets.choice(fresh))
+            display_name = name_now(user_dir)
 
             context = (
                 f"You're thinking about a past conversation with {display_name}. "
-                f"They said: \"{excerpt(content, 500)}\". "
-                f"Mention it casually."
+                f"{when(turn.ts).capitalize()} they said: \"{excerpt(content, 500)}\"."
+                f"\nMention it casually."
             )
             return (context, "personal_memory", _content_id("said", content), display_name)
         except Exception as e:
@@ -539,8 +525,8 @@ class ProactiveEngine:
 
             context = (
                 f"You've been thinking about your stance on '{topic}'. "
-                f"Your current take: \"{position[:200]}\". "
-                f"Share a thought about it like you've been mulling it over."
+                f"Your current take: \"{position[:200]}\"."
+                f"\nShare a thought about it like you've been mulling it over."
             )
             return (context, "belief_musing", _content_id("belief", position))
         except Exception as e:
@@ -759,7 +745,8 @@ class ProactiveEngine:
                 anchors = json.load(f)
 
             from utils.core.beliefs_store import names_nothing
-            anchors = [a for a in anchors or [] if isinstance(a, dict)]
+            from utils.core.written_style import breaks_off
+            anchors = [a for a in anchors or [] if isinstance(a, dict) and not breaks_off(a.get('anchor_text', ''))]
             happened = [a for a in anchors if a.get('kind') == 'episode' and a.get('user_name')
                         and is_around(bot_state, a['user_name'], a.get('user_id'))]
             thoughts = [a for a in anchors if not a.get('user_name')
@@ -780,21 +767,45 @@ class ProactiveEngine:
                 return None
 
             if user_name:
-                from utils.core.kaia_day import when
                 at = anchor.get('happened_at') or anchor.get('created_at') or time.time()
                 context = (
                     f"Something from {when(float(at))} with {user_name} came back to you. You wrote it down then, "
-                    f"as yourself: \"{excerpt(text, 500)}\". Bring it up naturally."
+                    f"as yourself: \"{excerpt(text, 500)}\".\nBring it up naturally."
                 )
             else:
                 context = (
-                    f"You once thought this about '{theme}': \"{excerpt(text, 500)}\". "
-                    f"Say the thought again in other words, like it just came back to you."
+                    f"You once thought this about '{theme}': \"{excerpt(text, 500)}\"."
+                    f"\nSay the thought again in other words, like it just came back to you."
                 )
             return (context, "anchor_callback", content_id, user_name)
         except Exception as e:
             swallowed(e)
         return None
+
+    @staticmethod
+    def _from_talk(source: str, content_id: str) -> bool:
+        """Whether an opener started from what people said to her: a memory or a view
+        that came of a conversation reads as her own, and is still about them. One that
+        doesn't say where it came from is taken to be."""
+        from utils.core.unprompted import FROM_THE_SERVER
+        if source in FROM_THE_SERVER:
+            return True
+        if source not in ("anchor_callback", "belief_musing", "dream_echo") or content_id.startswith("shift:"):
+            return False
+        try:
+            from utils.core import beliefs_store
+            if content_id.startswith("anchor:"):
+                with open(Path("memory") / "anchors.json", encoding="utf-8") as f:
+                    held = [(a.get("anchor_text"), a) for a in json.load(f) if isinstance(a, dict)]
+            else:
+                held = [(b.get("position"), b) for b in beliefs_store.load()]
+            kind = content_id.partition(":")[0]
+            # The growth log keeps the first 200 characters of a view, and names it by those.
+            return not any(content_id in (_content_id(kind, text), _content_id(kind, (text or "")[:200]))
+                           and it.get("from_talk") is False for text, it in held)
+        except Exception as e:
+            swallowed(e)
+            return True
 
     def _get_own_experience(self) -> Optional[Tuple[str, str, str]]:
         """Something from her own last day she hasn't brought up yet (`kaia_day`):
@@ -942,10 +953,11 @@ class ProactiveEngine:
             content_snippet = chosen['content'][:200]
 
             # Build a context that grounds the proactive post in real conversation
+            self._said_in = {chosen['content_id']: chosen['channel_id']}
             context = (
                 f"You've been thinking about something {author} said recently: "
-                f"\"{content_snippet}\". "
-                f"You want to add a thought, a question, or a follow-up "
+                f"\"{content_snippet}\"."
+                f"\nYou want to add a thought, a question, or a follow-up "
                 f"observation about it. Don't repeat what they said — "
                 f"build on it or take it somewhere new."
             )
@@ -1220,10 +1232,14 @@ class ProactiveEngine:
             return None
 
         source_type, context, content_id, target_user = selection
+        if source_type == "conversation_followup":
+            # To the room it was said in, which need not be the one that is busiest now.
+            channel_id = getattr(self, "_said_in", {}).get(content_id, channel_id)
 
         return ProactiveTrigger(
             trigger_type=source_type,
             channel_id=channel_id,
+            from_talk=await asyncio.to_thread(self._from_talk, source_type, content_id),
             context=context,
             source_category=source_type,
             content_id=content_id,
@@ -1256,16 +1272,20 @@ class ProactiveEngine:
         except Exception as _lost:
             swallowed(_lost)
 
-        # 2. What people said in the channel lately. Only theirs: shown her own
-        # lines (her posts, her replies, a summary of both), an opener retold
-        # one of them, its activity, opening and subject, whatever its own
-        # source was.
+        # 2. What people said in the channel lately, for an opener to one of them.
+        # A book, a dream or a view of hers starts from itself: with the room's
+        # talk beside it she tied the two together, credited people with things
+        # nobody said, and took what was said here to her public feeds. Only
+        # their lines: shown her own, an opener retold one of them.
         try:
-            if bot_state and trigger.channel_id:
+            if bot_state and trigger.channel_id and trigger.target_user:
                 channel_mem = bot_state.channel_memory.get(trigger.channel_id)
                 if channel_mem:
+                    from utils.core.answered_line import with_answered_lines
                     lines = []
-                    for msg in [m for m in channel_mem if m.get('role') == 'user'][-6:]:
+                    since = time.time() - LATELY_S
+                    theirs = [m for m in channel_mem if m.get('role') == 'user' and (m.get('timestamp') or 0) >= since]
+                    for msg in with_answered_lines(theirs[-6:]):
                         # "Author: <enriched>": their words, not the quote or page.
                         author, _, said = msg.get('content', '').partition(': ')
                         said = excerpt(user_authored_text(said), 500)
@@ -1573,7 +1593,7 @@ class ProactiveEngine:
     def record_broadcast_sent(
         self, message: str, channel_id: int, source: str,
         now: Optional[float] = None, content_id: str = "", proactive: bool = False,
-        to: Optional[str] = None,
+        to: Optional[str] = None, started_from: str = "",
     ) -> None:
         """Record a successfully delivered automated broadcast for cross-source dedupe.
 
@@ -1593,6 +1613,8 @@ class ProactiveEngine:
                 entry["content_id"] = content_id
             if to:
                 entry["to"] = to
+            if started_from:
+                entry["started_from"] = started_from
             history = self._load_diversity_log()
             history.append(entry)
             self._save_diversity_log(history)
@@ -1638,4 +1660,6 @@ class ProactiveEngine:
             content_id=content_id,
             proactive=True,
             to=target_user,
+            # The facts of it, without how to say it: an answer to the post is about these.
+            started_from=excerpt((getattr(trigger, "context", "") or "").split("\n", 1)[0], 600),
         )

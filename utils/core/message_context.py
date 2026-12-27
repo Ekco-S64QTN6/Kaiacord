@@ -20,6 +20,8 @@ class MessageContext:
     pointed_at: Optional[str] = None
     # The turn is a reply to something she said (not to a card of hers).
     replies_to_her: bool = False
+    #: What the opener of hers they are answering was about (kaia_proactive.what_started).
+    opened_with: str = ""
     intent: Optional[Intent] = None
     fast_intent_strategy: Optional[str] = None  # Stashed from fast-path, immune to async overwrite
     history: List[Dict[str, str]] = field(default_factory=list)
@@ -37,6 +39,9 @@ class MessageContext:
     prompt_messages: List[Dict[str, str]] = field(default_factory=list)
     from_told: bool = False        # the reply is from what someone told her (told_note)
     is_grounded: bool = False      # the reply was drafted from reference documents
+    shown_sources: Optional[set] = None    # files of the passages that fitted in the prompt; None when not known
+    quoted_message: Any = None             # the Discord message this one replies to
+    cased_text: str = ""                   # the accepted draft before it was lowercased
     grounded_sources: List[str] = field(default_factory=list)   # reference files behind the reply   # exactly what Ollama was sent
     user_traits: Dict[str, Any] = field(default_factory=dict)
     classification_task: Optional[Any] = None
@@ -45,6 +50,7 @@ class MessageContext:
     
     # Timing & Performance
     start_time: float = field(default_factory=time.time)
+    sent_at: float = 0.0           # when the reply reached the person
     # Timings dict is unused in core flow, kept for telemetry if needed but removed logic from processor
     
     # Result
@@ -63,7 +69,8 @@ class MessageContext:
     @property
     def shows_picture(self) -> bool:
         """The message carries a picture of its own: a frame she took through
-        the webcam, or an image the speaker attached or linked.
+        the webcam, an image the speaker attached or linked, or the one in the
+        message they are replying to.
 
         Such a turn is about the picture, so "what's going on in the room" or
         "what's happening in this pic" is a question about what it shows, never
@@ -76,8 +83,8 @@ class MessageContext:
             return True
         try:
             from utils.core.image_links import IMAGE_SUFFIXES, vision_sources
-            return any(str(getattr(a, "filename", "") or "").lower().endswith(IMAGE_SUFFIXES)
-                       for a in vision_sources(msg))
+            pictures = vision_sources(msg) or (vision_sources(self.quoted_message) if self.quoted_message else [])
+            return any(str(getattr(a, "filename", "") or "").lower().endswith(IMAGE_SUFFIXES) for a in pictures)
         except Exception as _lost:
             swallowed(_lost)
             return False

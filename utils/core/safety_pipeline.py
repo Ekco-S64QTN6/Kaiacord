@@ -288,8 +288,8 @@ class PostGenerationSafetyPipeline:
         # 1. Backtick Stripping
         text = text.replace("```", "").replace("``", "")
         # 3. Tracer & Time Signature Stripping
-        text = re.sub(r'\[?CURRENT_TIME\]?:?.*', '', text).strip()
-        text = re.sub(r'\[?CURRENT_USER\]?:?.*', '', text).strip()
+        text = re.sub(r'\[?\bCURRENT_TIME\b\]?:?.*', '', text).strip()
+        text = re.sub(r'\[?\bCURRENT_USER\b\]?:?.*', '', text).strip()
         text = re.sub(
             r'(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+'
             r'(January|February|March|April|May|June|July|August|September|October|November|December)'

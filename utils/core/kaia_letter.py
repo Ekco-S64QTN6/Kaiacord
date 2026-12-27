@@ -174,6 +174,8 @@ async def post(ctx, channel, manual: bool = False, now: Optional[float] = None) 
     if len(week) < MIN_FACTS:
         log_info(f"[letter] only {len(week)} thing(s) this week; no letter")
         return None
+    if not manual and unprompted.waiting("letter"):
+        return None                      # written, and waiting its turn in the queue
     if not manual:
         ok, why = unprompted.gate(getattr(ctx, "bot_state", None), "letter", waiting_ok=True)
         if not ok:
@@ -185,10 +187,10 @@ async def post(ctx, channel, manual: bool = False, now: Optional[float] = None) 
     if not text:
         log_warning("[letter] every draft invented something; no letter this week")
         return None
-    spoken = await unprompted.speak(ctx, channel, "letter", text, manual=manual)
+    # Kept when it is in the channel: a letter lost while it waited is due again.
+    spoken = await unprompted.speak(ctx, channel, "letter", text, manual=manual, on_sent=lambda: write_cache(
+        STATE, {"last_posted": time.time(), "facts": week, "letters": (letters + [text])[-KEEP_LETTERS:]}))
     if spoken.posted or spoken.queued:
-        write_cache(STATE, {"last_posted": time.time(), "facts": week,
-                            "letters": (letters + [text])[-KEEP_LETTERS:]})
         log_info(f"✉️ Sunday letter {'posted' if spoken.posted else 'queued'} ({len(week)} facts)")
         return text
     log_warning(f"[letter] written but not posted: {spoken.reason}")

@@ -182,3 +182,13 @@ def test_a_number_written_without_its_trailing_zeros_is_not_invented():
              "the busiest channel was 460.5750 MHz"]
     assert overnight.invented_numbers("kp 2 all night, and 460.575 kept busy", facts) == set()
     assert overnight.invented_numbers("kp 3 by morning", facts) == {"3"}
+
+
+def test_numbers_that_changed_places_are_wrong_too():
+    """Every number was in the facts, and the count was still made up."""
+    from utils.radio import overnight
+    facts = ["the local scanner caught 623 transmissions (43 voice, 20 data, 560 carrier)", "you heard 3 long broadcasts"]
+    assert overnight.invented_numbers("623 transmissions, 43 voice and 20 data, 3 broadcasts", facts) == set()
+    assert overnight.invented_numbers("43 transmissions tonight", facts) == {"43"}
+    assert overnight.invented_numbers("20 voice, 43 data", facts) == {"20", "43"}
+    assert overnight.invented_numbers("up at 3, asleep by 20", facts) == set()

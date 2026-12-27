@@ -135,7 +135,7 @@ def _stage(told):
                                 channel=types.SimpleNamespace(), platform="discord")
     ctx = types.SimpleNamespace(message=msg, own_words=asked, channel_id=1, category="GENERAL", system_prompt="",
                                 context_nodes=[], raw_nodes=nodes, intent=None, sanitized_content=asked, author_id=1,
-                                author_name="Cara")
+                                author_name="Cara", replies_to_her=False, pointed_at=None, parent_context=None)
     with pytest.raises(_Stop):
         asyncio.run(p._generate_response_stage(ctx))
     return seen["messages"], ctx
@@ -198,3 +198,24 @@ def test_one_persons_words_are_never_attributed_to_two_people():
     index = SimpleBM25Retriever(nodes)
     asyncio.run(index.initialize_async())
     assert rag._told(index, "what are cara and dana's favorite foods?", {"7", "8"}, nodes, False) is None
+
+
+_PLAIN = r"[a-z']+"
+
+
+@pytest.mark.parametrize("said, asked, told", [
+    ('My brother said "I won the tournament."', "what did i tell you about my brother?",
+     "your brother said \u201cI won the tournament.\u201d"),
+    ("My favorite fruit is pear. What about you?", "what is my favorite fruit?", "your favorite fruit is pear."),
+    ("My favorite fruit is pear. https://example.com/pears", "what is my favorite fruit?", "your favorite fruit is pear."),
+    ("My favorite fruit is pear. Sam's favorite fruit is plum.", "what is my favorite fruit?",
+     "your favorite fruit is pear. Sam's favorite fruit is plum."),
+    ('My brother told me "she said \'I won\' and left"', "what about my brother?",
+     "your brother told you \u201cshe said 'I won' and left\u201d"),
+])
+def test_what_they_quoted_keeps_its_speaker_and_a_question_after_it_hides_nothing(said, asked, told):
+    """The brother's "I won" was told back as the asker having won, and a line with a
+    question or a link after it as never having been said."""
+    import re
+    picked = t.pick([f"[2026-10-02 10:00:00] Ada: {said}"], asked, lambda w: re.findall(_PLAIN, w.lower()), lambda w: 1.0)
+    assert [t.said_to_them(words) for words, _month in picked] == [told]

@@ -49,9 +49,11 @@ def test_summary_path_scope_matches_normal_identity_policy():
     assert RAGQueryMixin._summary_path_allowed(
         "/kb/documents/public.md", True, allowed
     )
-    assert RAGQueryMixin._summary_path_allowed(
+    # Asked for as a document, nobody's: four people have a file of that name.
+    assert not RAGQueryMixin._summary_path_allowed(
         "/kb/user_logs/Bob_333/interactions_20261104.md", False, set()
     )
+    assert RAGQueryMixin._summary_path_allowed("/kb/documents/public.md", False, set())
     assert not RAGQueryMixin._summary_path_allowed(
         "/kb/user_logs/malformed/interactions_20261104.md", True, allowed
     )
@@ -101,7 +103,7 @@ def test_summary_target_path_cannot_bypass_identity_scope(tmp_path):
 
     assert denied == []
     assert allowed_named_person and allowed_named_person[0]["metadata"]["file_path"] == bob_path
-    assert general and general[0]["metadata"]["file_path"] == bob_path
+    assert general == []
 
 
 @pytest.mark.asyncio
@@ -208,7 +210,7 @@ def test_unindexed_disk_fallback_obeys_identity_scope(tmp_path):
 
     assert scoped_to_alice == str(alice.resolve())
     assert scoped_to_bob == str(bob.resolve())
-    assert general in {str(alice.resolve()), str(bob.resolve())}
+    assert general is None
 
     # With no copy owned by the requester, the other user's file is not a
     # fallback candidate at all.
@@ -243,3 +245,24 @@ def test_manifest_node_ids_cannot_cross_file_or_user_boundaries(tmp_path):
     )
 
     assert results == []
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_log_named_as_a_document_is_nobodys_in_any_manifest_order(tmp_path, order):
+    """Asked for `interactions_20261104.md`, whose conversation came back was up to
+    the order the manifest was saved in, at full confidence."""
+    paths = [str(tmp_path / "user_logs" / who / "interactions_20261104.md") for who in ("Alice_111", "Bob_222")][::order]
+    nodes = {p: _Node(p, "somebody's private conversation") for p in paths}
+    rag = _SummaryRAG({p: {"itype": "logs", "nodes": [p]} for p in paths}, nodes)
+    rag.knowledge_base_dir = str(tmp_path)
+    [told] = rag._get_summarization_nodes("summarize interactions_20261104.md")
+    assert told["metadata"]["source_type"] == "missing_document" and "private" not in told["content"]
+
+
+def test_a_file_that_is_not_there_is_no_evidence():
+    """"I can't find it" was a retrieval at confidence 1.00 with a passage behind it."""
+    from utils.core.kaia_rag_query import _document_results, _missing_document_node
+    missing = _document_results([_missing_document_node("ghost.md")])
+    assert (missing.retrieval_confidence, missing.retrieval_node_count, len(missing)) == (0.5, 0, 1)
+    real = _document_results([{"content": "x", "metadata": {"source_type": "general_knowledge"}}])
+    assert (real.retrieval_confidence, real.retrieval_node_count) == (1.0, 1)

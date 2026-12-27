@@ -1246,7 +1246,7 @@ def _post_process(platform, typed, reply):
     proc = MessageProcessor.__new__(MessageProcessor)
     proc._run_consistency_watchdog = AsyncMock(return_value=[])
 
-    async def send(channel, text):
+    async def send(channel, text, delivered=None):
         raise _Sent(text)
     proc._send_response = send
     message = SimpleNamespace(platform=platform, no_persist=True, attachments=[], stickers=[], channel=SimpleNamespace(id=1),

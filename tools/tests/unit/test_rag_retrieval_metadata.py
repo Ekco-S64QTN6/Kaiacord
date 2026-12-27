@@ -66,14 +66,14 @@ def test_plain_list_result_does_not_inherit_another_requests_metrics():
     assert _retrieval_metrics([{"content": "legacy result"}]) == (0.0, 1)
 
 
-def test_empty_observational_retrieval_cannot_reuse_a_stale_node_count():
+def test_empty_observational_retrieval_cannot_reuse_a_stale_node_count(tmp_path):
     class EmptyRAG(RAGQueryMixin):
         def __init__(self):
-            self.indices = {}
+            self.knowledge_base_dir = str(tmp_path)
             self._last_retrieval_confidence = 0.0
             self._last_retrieval_node_count = 99
 
-    result = EmptyRAG().search_recent_events("anything", hours=24, limit=5)
+    result = EmptyRAG().search_recent_events("anything", since=0, until=86400, limit=5)
 
     assert isinstance(result, RetrievalResults)
     assert _retrieval_metrics(result) == (0.5, 0)

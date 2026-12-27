@@ -6,6 +6,7 @@ command, recall, diagnostic, summary…) before retrieval. No model is called.
 import re
 from typing import Optional
 
+from utils.core.recap import about_the_chat
 from utils.infrastructure.logging.kaia_logger import log_success, log_debug
 from utils.core.context_optimizer import Intent
 
@@ -170,6 +171,8 @@ class IntentParser:
                     # Guard: SUMMARIZATION triggered by incidental phrases in long
                     # conversational messages (e.g. "overview of phylogenetics").
                     # Real summarization requests are short and directive.
+                    if strategy == "RECAP_QUERY" and not about_the_chat(query_lower):
+                        continue
                     if strategy == "SUMMARIZATION" and len(query_lower.split()) > 25:
                         log_debug(f"SUMMARIZATION trigger suppressed: message too long ({len(query_lower.split())} words)")
                         continue

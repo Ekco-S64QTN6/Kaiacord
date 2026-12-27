@@ -110,12 +110,33 @@ def log_speakers(user_dir) -> dict:
     return heads
 
 
+#: Accounts elsewhere that are someone on the server: written to and read from one folder.
+LINKED_ACCOUNTS = {"social_bluesky_michaelschellhorn.link": "177011971818782721"}
+
+
+def log_owner(folder: str) -> tuple:
+    """(id, name) of whose log a user_logs folder is. An account on another platform is
+    its whole folder, `social_twitch_some_login`: a login can hold underscores and dots,
+    and the part after the last one is nobody's id. ("", folder) for a folder with none."""
+    folder = os.path.basename(str(folder).rstrip("/"))
+    if folder.startswith("social_"):
+        return folder, folder.split("_", 2)[-1] or folder
+    name, _, uid = folder.rpartition("_")
+    return (uid, name) if name else ("", folder)
+
+
+def owner_of_path(path: str) -> str:
+    """The id of whose log or profile `path` is, or "" when it is under no one's folder."""
+    head, mark, rest = ("/" + str(path or "").replace("\\", "/").lstrip("/")).partition("/user_logs/")
+    return log_owner(rest.split("/", 1)[0])[0] if mark and "/" in rest else ""
+
+
 def name_now(user_dir) -> str:
     """The name the owner of a user_logs folder goes by now, as their newest logs write
     it. The folder keeps the name they first had: naming someone to her from it makes
     one person two. A folder that is not a person's, or holds no lines, gives its own."""
     folder = os.path.basename(str(user_dir).rstrip("/"))
-    stem, _, uid = folder.rpartition("_")
+    uid, stem = log_owner(folder)
     if uid.isdigit() and not folder.startswith(("Kaia-", "social_")):
         heads = log_speakers(user_dir)
         if heads:

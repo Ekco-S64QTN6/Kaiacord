@@ -17,10 +17,11 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
+from utils.core import chat_turns
 from utils.core.atomic_write import write_atomic
 from utils.infrastructure.logging.kaia_logger import log_info, log_warning
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
@@ -34,7 +35,6 @@ REVIEW_PER_NIGHT = 6
 UP, DOWN = 0.05, 0.12
 RETIRE_BELOW = 0.25
 
-_KAIA_TURN = re.compile(r"^\[(\d{4}-\d\d-\d\d [\d:]{8})\] Kaia: (.+)$")
 ABOUT_HER = re.compile(
     r"\b(what are you like|are you (?:always|usually|ever)|you (?:always|never|tend to|usually)|"
     r"do you (?:usually|ever|always)|how would you describe yourself|what kind of person)\b", re.I)
@@ -45,23 +45,14 @@ def her_turns(days: int, now: Optional[datetime] = None, limit: int = 80) -> Lis
 
     By the clock and not the date: this is asked in the small hours, when today has
     hardly begun and the day she is looking back on is yesterday."""
-    now = now or datetime.now()
-    since = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-    wanted = {(now - timedelta(days=d)).strftime("%Y%m%d") for d in range(days + 1)}
-    lines = []
+    until = (now or datetime.now()).timestamp()
     if not LOGS.is_dir():
-        return lines
+        return []
+    lines = []
     for folder in LOGS.iterdir():
-        if not folder.is_dir() or folder.name.startswith(("Kaia-", ".", "_")):
-            continue
-        for day in wanted:
-            f = folder / f"interactions_{day}.md"
-            if not f.exists():
-                continue
-            for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
-                m = _KAIA_TURN.match(line.strip())
-                if m and m.group(1) >= since and len(m.group(2)) > 30:
-                    lines.append((m.group(1), m.group(2)[:400]))
+        if folder.is_dir() and not folder.name.startswith(("Kaia-", ".", "_")):
+            lines += [(t.ts, t.line[:400]) for t in chat_turns.recent(folder, until - days * 86400, until)
+                      if t.hers and len(t.line) > 30]
     lines.sort()
     return [text for _, text in lines[-limit:]]
 

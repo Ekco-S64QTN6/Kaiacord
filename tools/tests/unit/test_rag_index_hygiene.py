@@ -873,7 +873,7 @@ def test_summarization_docstore_fallback_never_returns_stale_only_nodes(indexer)
     assert rag._get_summarization_nodes("stale-only.md", target_path=path) == []
 
 
-def test_recent_event_and_highlight_docstore_scans_skip_stale_log_nodes(indexer):
+def test_the_highlight_docstore_scan_skips_stale_log_nodes(indexer):
     import time
 
     ix, kb = indexer
@@ -892,8 +892,6 @@ def test_recent_event_and_highlight_docstore_scans_skip_stale_log_nodes(indexer)
     rag.indices = {"logs": ix.indices["logs"]}
     highlights = rag.get_recent_highlights(hours=24, limit=20)
     assert all("unique_stale_marker" not in text for text in highlights)
-    searched = rag.search_recent_events("unique_stale_marker", hours=24, limit=20)
-    assert not any("unique_stale_marker" in item["content"] for item in searched)
 
 
 @pytest.mark.asyncio

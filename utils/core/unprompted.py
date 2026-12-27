@@ -42,6 +42,7 @@ label, the first in its list below.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import random
 import re
 import time
@@ -562,6 +563,11 @@ def _serving(source: str) -> bool:
     return source in _serving_now or bool(_queue and _queue[0]["source"] == source)
 
 
+def waiting(source: str) -> bool:
+    """Whether a post from `source` is in the queue or being sent: written, and not yet said."""
+    return source in _serving_now or any(q["source"] == source for q in _queue)
+
+
 def _waitable(reason: str) -> bool:
     return reason.startswith("queued behind") or "between any two posts" in reason
 
@@ -634,13 +640,16 @@ async def speak(ctx, channel, source: str, text: str = "", *,
                 posts: Optional[List[str]] = None, kind: Optional[str] = None,
                 trigger: str = "", brief: str = "", manual: bool = False,
                 cross_post: bool = True, embed=None, send_guard=None,
-                image: Optional[tuple] = None) -> Spoken:
+                image: Optional[tuple] = None, on_sent=None) -> Spoken:
     """Gate, label, send, remember and cross-post one unprompted post.
 
     With `embed`, the box is what goes to Discord (it carries its own title,
     so no label line); `text` is still what is logged and cross-posted.
     `image` is (filename, bytes) sent with the box; the file is made at
-    sending time, because a Discord file can be sent only once."""
+    sending time, because a Discord file can be sent only once.
+    `on_sent` is called once the post is in the channel, at once or when its turn
+    in the queue comes: whatever a source keeps about having posted goes there. A
+    queued post can still be dropped, or lost to a restart."""
     from utils.infrastructure.logging.kaia_logger import log_debug, log_success, log_warning
 
     bot_state = getattr(ctx, "bot_state", None)
@@ -657,7 +666,7 @@ async def speak(ctx, channel, source: str, text: str = "", *,
             if not ok and _waitable(why):
                 place = _enqueue({"source": source, "ctx": ctx, "channel": channel, "kwargs": dict(
                     text=text, posts=posts, kind=kind, trigger=trigger, brief=brief,
-                    cross_post=cross_post, embed=embed, send_guard=send_guard, image=image)})
+                    cross_post=cross_post, embed=embed, send_guard=send_guard, image=image, on_sent=on_sent)})
                 _start_drainer()
                 log_debug(f"[unprompted] {source} queued ({why}); place {place}")
                 return Spoken(False, reason=f"queued, place {place}", queued=True)
@@ -697,6 +706,14 @@ async def speak(ctx, channel, source: str, text: str = "", *,
         said(bot_state, body)
         if not manual and bot_state is not None:
             record(bot_state, source=source)
+
+    if on_sent is not None:
+        try:
+            result = on_sent()
+            if inspect.isawaitable(result):
+                await result
+        except Exception as e:
+            log_warning(f"[unprompted] {source} went out, and what it keeps of that was not saved: {type(e).__name__}: {e}")
 
     # Whether anyone answers it is recorded when they reply (post_answers).
     try:

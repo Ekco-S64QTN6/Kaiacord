@@ -106,7 +106,10 @@ def source_title(path: str) -> tuple:
     if "user_logs/" in rel:
         from utils.core.rag_utils import name_now
         head, _, tail = rel.partition("user_logs/")
-        name = name_now(f"{head}user_logs/{tail.split('/', 1)[0]}")
+        folder = tail.split("/", 1)[0]
+        if folder.startswith("social_"):                 # an account elsewhere: nobody by name
+            return f"a conversation on {folder.split('_')[1].capitalize()}", ()
+        name = name_now(f"{head}user_logs/{folder}")
         return "old conversations", ((name,) if name else ())
     if stem.startswith("interactions_"):
         return "old conversations", ()
@@ -334,7 +337,9 @@ def left_with(e: Experience, limit: int = 420, kb: str = "knowledge_base") -> st
     from utils.core.self_model import reflection_of
     for offset in (0, -1, 1, -2, 2):
         stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(e.ts + offset))
-        for f in Path(kb, "kaia_dreams").glob(f"*/dream_{stamp}_*.md"):
+        # Consolidating moves a reflection to the archive; she wrote it all the same.
+        for f in [*Path(kb, "kaia_dreams").glob(f"*/dream_{stamp}_*.md"),
+                  *Path(kb, ".dream_archive").glob(f"*/dream_{stamp}_*.md")]:
             flat = " ".join(reflection_of(f.read_text(encoding="utf-8", errors="ignore")).split())
             ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", flat[:limit])]
             return flat[:ends[-1]] if ends else ""

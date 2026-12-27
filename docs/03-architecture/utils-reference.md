@@ -101,6 +101,8 @@ shows how they fit together.
 | `told_note.py` | Asked about the speaker's own life, or somebody else's, the lines that person said nearest it are put beside the question, turned round to speak to them ("your uncle"); with none, she is told to say she does not remember |
 | `belief_recall.py` | Which of her beliefs a message actually touches |
 | `self_model.py`, `written_style.py` | What her self-model is written from; the cleaning for everything she writes to herself |
+| `chat_turns.py` | The one reader of the chat logs: each turn with its time, its speaker and whether it was said to her |
+| `recap.py` | What a request to be caught up covers: whether it is about the chat, which hours, whose logs, and the talk itself |
 | `rag_persistence_lock.py` | The thread- and process-safe lock every writer of one `persist_dir` shares |
 
 ## Infrastructure (`utils/infrastructure/`)

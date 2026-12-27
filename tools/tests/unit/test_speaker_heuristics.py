@@ -38,5 +38,5 @@ def test_speaker_heuristics_read_own_words():
     missing = [why for frag, why in MUST_READ_OWN if frag not in src]
     assert not missing, missing
     for fn in ("estimate_sentiment", "_CLAIM_PATTERNS.search", "_SD_PATTERNS.search",
-               "_is_observational_query", "_extract_recap_hours", "_is_kb_query"):
+               "_is_observational_query", "recap.window", "_is_kb_query"):
         assert not re.search(rf"{re.escape(fn)}\(ctx\.sanitized_content", src), fn

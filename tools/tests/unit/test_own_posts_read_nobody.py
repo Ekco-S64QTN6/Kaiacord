@@ -1,5 +1,6 @@
 """Her own posts are hers: nobody's words in front of her, and not her last posts either."""
 import asyncio
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -76,7 +77,8 @@ def test_nothing_left_means_no_confidence():
     assert without_peoples_words([]) == []
 
 
-def test_an_opener_is_shown_what_people_said_not_her_own_lines(tmp_path, monkeypatch):
+def test_an_opener_to_someone_is_shown_what_people_said_not_her_own_lines(tmp_path, monkeypatch):
+    now = time.time()
     from utils.core.kaia_proactive import ProactiveEngine, ProactiveTrigger
     monkeypatch.chdir(tmp_path)                       # no beliefs file here
     # Her journal is told as a subject of its own, not laid beside every other one.
@@ -85,18 +87,25 @@ def test_an_opener_is_shown_what_people_said_not_her_own_lines(tmp_path, monkeyp
         "**2026-12-25**\nthe cuttlefish were a bit much, though.\n", encoding="utf-8")
     memory = [
         {"role": "system", "content": "[summary of earlier conversation: kaia found comfort in old notes on pgbackrest]"},
-        {"role": "user", "content": "Ekco: the factory just makes furries now, deal with it old man"},
+        {"role": "user", "content": "Ekco: last week's news", "timestamp": now - 7 * 86400},
+        {"role": "user", "content": "Ekco: the factory just makes furries now, deal with it old man", "timestamp": now},
         {"role": "assistant", "content": "i was just reading through some old notes on pgbackrest, actually."},
         {"role": "assistant", "content": "it's funny, the more you try to control a star system...",
          "unprompted": True},
-        {"role": "user", "content": "Starkind: (replying to Kaia) aawww"},
+        {"role": "user", "content": "Starkind: that's the older one", "timestamp": now, "answers": "the cabin line"},
     ]
     state = SimpleNamespace(channel_memory={7: memory}, relationships={})
-    trigger = ProactiveTrigger(trigger_type="belief_musing", channel_id=7, context="remote work")
-    got = ProactiveEngine()._gather_cognitive_injections(trigger, state)
+    gather = ProactiveEngine()._gather_cognitive_injections
+    got = gather(ProactiveTrigger(trigger_type="conversation_followup", channel_id=7, context="remote work",
+                                  target_user="Ekco"), state)
     assert "Ekco: the factory just makes furries now, deal with it old man" in got
     assert "pgbackrest" not in got and "star system" not in got and "Kaia:" not in got
-    assert "cuttlefish" not in got
+    assert "cuttlefish" not in got and "last week" not in got
+    assert 'Starkind: [answering your earlier line "the cabin line"] that\'s the older one' in got
+    # A book, a dream or a view of hers starts from itself, and can go to her public feeds.
+    for source in ("belief_musing", "own_experience", "anchor_callback", "dream_echo"):
+        own = gather(ProactiveTrigger(trigger_type=source, channel_id=7, context="remote work"), state)
+        assert "furries" not in own and "Starkind" not in own
 
 
 @pytest.mark.parametrize("post, recent, worn", [

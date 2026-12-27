@@ -51,28 +51,36 @@ def test_a_recap_node_without_user_name_is_still_attributed():
     assert "EKCO" not in line, "attributed to the person merely mentioned in the text"
 
 
-@pytest.mark.parametrize("query,method", [("router", "search"), ("something unrelated", "fallback")])
-def test_the_recap_path_carries_the_speaker_forward(monkeypatch, query, method):
-    """Both routes must attribute the newest matching entry to its author."""
-    from types import SimpleNamespace
-    from llama_index.core.schema import TextNode
-    from utils.core.kaia_rag_query import RAGQueryMixin
-    import time
+NOW = 1_800_000_000.0
 
-    now = 1_800_000_000.0
-    monkeypatch.setattr(time, "time", lambda: now)
-    docs = {}
-    for key, age in (("older", 300), ("newest", 100), ("superseded", 50)):
-        docs[key] = TextNode(id_=key, text=f"router update from {key} mentioning Ekco",
-                             metadata={"file_path": STARKIND_LOG, "timestamp": now - age})
+
+def _logs(root, folder, said):
+    """`said` is (seconds before NOW, speaker, words); one file a day, as the bot keeps them."""
+    from datetime import datetime
+    home = root / "user_logs" / folder
+    home.mkdir(parents=True, exist_ok=True)
+    for age, who, words in said:
+        at = datetime.fromtimestamp(NOW - age)
+        with open(home / f"interactions_{at:%Y%m%d}.md", "a", encoding="utf-8") as f:
+            f.write(f"[{at:%Y-%m-%d %H:%M:%S}] {who}: {words}\n\n")
+
+
+def _recap_rag(root):
+    from utils.core.kaia_rag_query import RAGQueryMixin
     rag = RAGQueryMixin()
-    rag.indices = {"logs": SimpleNamespace(storage_context=SimpleNamespace(docstore=SimpleNamespace(docs=docs)))}
-    rag.indexed_files = {STARKIND_LOG: {"stale_nodes": ["superseded"]}}
-    [entry] = rag.search_recent_events(query, hours=1, limit=1)
+    rag.knowledge_base_dir = str(root)
+    return rag
+
+
+@pytest.mark.parametrize("query,method", [("router", "search"), ("something unrelated", "fallback")])
+def test_the_recap_path_carries_the_speaker_forward(tmp_path, query, method):
+    """Both routes must attribute the newest matching entry to its author."""
+    _logs(tmp_path, "Starkind_42", [(9000, "Starkind", "router update from older mentioning Ekco"),
+                                    (100, "Starkind", "router update from newest mentioning Ekco")])
+    [entry] = _recap_rag(tmp_path).search_recent_events(query, NOW - 10000, NOW, limit=1)
     assert entry["metadata"]["retrieval_method"] == method
     assert entry["metadata"]["user_name"] == "Starkind" and "Starkind" in entry["label"]
     assert "newest" in entry["content"]
-    assert all("superseded" not in s for s in rag.get_recent_highlights(hours=1))
 
 
 # ── What a recap is of ────────────────────────────────────────────────
@@ -87,43 +95,56 @@ def test_the_recap_path_carries_the_speaker_forward(monkeypatch, query, method):
     ("what did starkind say yesterday", ["starkind"]),
 ])
 def test_the_words_of_asking_for_a_recap_are_not_its_topic(asked, topic):
-    from utils.core.kaia_rag_query import recap_topic
-    assert recap_topic(asked) == topic
+    from utils.core import recap
+    assert recap.topic(asked) == topic
 
 
-def _recap_rag(monkeypatch, texts):
-    """`texts` an hour apart, the last of them the newest."""
-    from types import SimpleNamespace
-    from llama_index.core.schema import TextNode
-    from utils.core.kaia_rag_query import RAGQueryMixin
-    import time
-    now = 1_800_000_000.0
-    monkeypatch.setattr(time, "time", lambda: now)
-    docs = {str(i): TextNode(id_=str(i), text=t, metadata={"file_path": STARKIND_LOG,
-                                                           "timestamp": now - 60 - 3600 * (len(texts) - 1 - i)})
-            for i, t in enumerate(texts)}
-    rag = RAGQueryMixin()
-    rag.indices = {"logs": SimpleNamespace(storage_context=SimpleNamespace(docstore=SimpleNamespace(docs=docs)))}
-    rag.indexed_files = {}
-    return rag
-
-
-def test_a_recap_of_everything_is_the_window_not_the_lines_holding_get_and_past(monkeypatch):
+def test_a_recap_of_everything_is_the_window_not_the_lines_holding_get_and_past(tmp_path):
     """Of eight conversations in a day, the recap was handed the one with "get"
     and "hours" in it, and she reported a quiet day."""
-    texts = [f"conversation number {i} about something" for i in range(23)] + ["get past the hours, it was late"]
-    rag = _recap_rag(monkeypatch, texts)
-    got = [r["content"] for r in rag.search_recent_events("can i get a recap of the past 24 hours", hours=24, limit=10)]
+    texts = [f"conversation number {i} about something" for i in range(12)] + ["get past the hours, it was late"]
+    _logs(tmp_path, "Starkind_42", [(60 + 6000 * (len(texts) - 1 - i), "Starkind", t) for i, t in enumerate(texts)])
+    asked = "can i get a recap of the past 24 hours"
+    got = [r["content"] for r in _recap_rag(tmp_path).search_recent_events(asked, NOW - 86400, NOW, limit=10)]
     assert len(got) == 10 == len(set(got))
-    assert got[0] == texts[-1] and got[-1] == texts[0], "newest first, and as far back as was asked"
-    few = _recap_rag(monkeypatch, texts[:4])
-    assert len(few.search_recent_events("recap the last 24 hours", hours=24, limit=10)) == 4
+    assert texts[-1] in got[0] and texts[0] in got[-1], "newest first, and as far back as was asked"
+    assert len(_recap_rag(tmp_path).search_recent_events(asked, NOW - 20000, NOW, limit=10)) == 4
 
 
-def test_a_recap_about_something_finds_it_as_a_word(monkeypatch):
-    rag = _recap_rag(monkeypatch, ["a new radio arrived", "the restart went fine", "some art was posted"])
-    [hit] = rag.search_recent_events("recap what was said about art today", hours=24, limit=10)
+def test_a_recap_about_something_finds_it_as_a_word(tmp_path):
+    _logs(tmp_path, "Starkind_42", [(15000, "Starkind", "a new radio arrived"), (9000, "Starkind", "the restart went fine"),
+                                    (100, "Starkind", "some art was posted")])
+    [hit] = _recap_rag(tmp_path).search_recent_events("recap what was said about art today", NOW - 86400, NOW, limit=10)
     assert "art was posted" in hit["content"] and hit["metadata"]["retrieval_method"] == "search"
+
+
+def test_a_recap_holds_what_was_said_in_the_window_and_nothing_else(tmp_path):
+    """An index chunk carries the time of its first turn, so an evening's lines filed under
+    the afternoon they began in were left out of "the last five hours"; and a file's
+    generated summary was quoted as something said."""
+    _logs(tmp_path, "Starkind_42", [(7 * 3600, "Starkind", "said in the afternoon"), (4 * 3600, "Starkind", "said in the evening"),
+                                    (4 * 3600 - 5, "Kaia", "answered in the evening"), (-60, "Starkind", "said after it was asked")])
+    for log in (tmp_path / "user_logs" / "Starkind_42").glob("*.md"):
+        log.write_text("---\nsummary: they discussed quantum plumbing\n---\n" + log.read_text())
+    [entry] = _recap_rag(tmp_path).search_recent_events("recap the last 5 hours", NOW - 5 * 3600, NOW, limit=10)
+    assert "said in the evening" in entry["content"] and "Kaia: answered in the evening" in entry["content"]
+    assert not any(w in entry["content"] for w in ("afternoon", "after it was asked", "plumbing"))
+    nothing = _recap_rag(tmp_path).search_recent_events("recap the last hour", NOW - 3600, NOW - 30, limit=10)
+    assert list(nothing) == [] and nothing.failed is False
+
+
+def test_a_recap_reads_the_room_it_was_asked_in(tmp_path):
+    """Strangers on Twitch are not the server's day, and a viewer is not told the server's."""
+    _logs(tmp_path, "Starkind_42", [(900, "Starkind", "said on the server")])
+    _logs(tmp_path, "social_twitch_passerby", [(800, "passerby", "said on the stream")])
+    _logs(tmp_path, "social_twitch_someone", [(700, "someone", "somebody else on the stream")])
+
+    def said(query, uid=None):
+        return "\n".join(r["content"] for r in _recap_rag(tmp_path).search_recent_events(query, NOW - 3600, NOW, 10, uid))
+    assert "on the server" in said("what did i miss") and "stream" not in said("what did i miss")
+    assert "on the stream" in said("recap the twitch chat") and "server" not in said("recap the twitch chat")
+    viewer = said("what did i miss", uid="social_twitch_passerby")
+    assert "said on the stream" in viewer and "server" not in viewer and "somebody else" not in viewer
 
 
 # ── Date provenance ───────────────────────────────────────────────────

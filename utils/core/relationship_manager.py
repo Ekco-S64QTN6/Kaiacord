@@ -239,9 +239,13 @@ _NEGATIVE_WORDS = frozenset([
 
 def estimate_sentiment(text: str) -> float:
     """Return a 0.0–1.0 sentiment score from message text. 0.5 = neutral."""
-    words = set(text.lower().split())
-    pos = len(words & _POSITIVE_WORDS)
-    neg = len(words & _NEGATIVE_WORDS)
+    said = re.sub(r"['\u2019]", "'", text.lower())
+    # "not bad" is praise and "not a good idea" is not.
+    turned = {m[1] for m in re.finditer(r"\b(?:not|isn't|wasn't|aren't|never)\s+(?:(?:a|that|so|too|very|really|all|even)\s+)*"
+                                        r"([a-z]+)", said)}
+    words = set(re.findall(r"[a-z]+(?:'[a-z]+)?", said))
+    pos = len((words & _POSITIVE_WORDS) - turned) + len(turned & _NEGATIVE_WORDS)
+    neg = len((words & _NEGATIVE_WORDS) - turned) + len(turned & _POSITIVE_WORDS)
     total = pos + neg
     if total == 0:
         return 0.5  # Neutral

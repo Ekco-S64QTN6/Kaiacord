@@ -434,6 +434,14 @@ class ContextEnricher:
             
         return ""
 
+    def quoted_message(self, msg):
+        """The message this one replies to, as `resolve_replies` found it, or None."""
+        ref = getattr(msg, "reference", None)
+        target = getattr(ref, "resolved", None)
+        if not isinstance(target, discord.Message):
+            target = self._message_cache.get(getattr(ref, "message_id", None), (0, None))[1] if ref else None
+        return target
+
     def replies_to_her(self, msg) -> bool:
         """Whether this is a Discord reply to something she said.
 
@@ -445,9 +453,7 @@ class ContextEnricher:
         me = getattr(getattr(self.bot, "user", None), "id", None)
         if ref is None or me is None:
             return False
-        target = getattr(ref, "resolved", None)
-        if not isinstance(target, discord.Message):
-            target = self._message_cache.get(getattr(ref, "message_id", None), (0, None))[1]
+        target = self.quoted_message(msg)
         if target is None or getattr(getattr(target, "author", None), "id", None) != me:
             return False
         return bool((getattr(target, "content", "") or "").strip())

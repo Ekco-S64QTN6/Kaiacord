@@ -53,6 +53,9 @@ def ratio_model(name):
     name = (name or "").removesuffix(":latest")
     return "gemma3:12b" if name.split(":")[0] == "kaia-lora" else name
 
+#: Text with few spaces (a link, a table, code) still costs about a token in this many letters.
+DENSE_CHARS_PER_TOKEN = 5
+
 
 @dataclass
 class Intent:
@@ -231,14 +234,14 @@ class ContextOptimizer:
                         file_origin = os.path.basename(source_match.group(1).strip())
                         fragment = RE_SOURCE_HEADER_STRIP.sub("", fragment)
                     fragment = RE_LEADING_FRONTMATTER.sub("", fragment).strip()
-                    reference_nodes.append(f"<recorded_knowledge source=\"{file_origin}\">\n{fragment}\n</recorded_knowledge>")
+                    reference_nodes.append((fragment, path_raw, file_origin))
                 else:
                     reflection = RE_LEADING_FRONTMATTER.sub("", RE_KAIA_REFLECTION_HEADER.sub("", content_raw)).strip()
-                    history_nodes.append(f"[INTERNAL REFLECTION (DREAM)]\n{reflection}")
+                    history_nodes.append((f"[INTERNAL REFLECTION (DREAM)]\n{reflection}", path_raw, None))
                 continue
 
             if source_type == 'missing_document':
-                reference_nodes.insert(0, f"[DOCUMENT NOT FOUND: {path_raw}]\n{content_raw}")
+                reference_nodes.insert(0, (f"[DOCUMENT NOT FOUND: {path_raw}]\n{content_raw}", "", None))
                 continue
 
             # Standard Logic for non-composite nodes
@@ -260,20 +263,20 @@ class ContextOptimizer:
                     date_str = self._extract_date_from_path(path)
                     if date_str: provenance.append(date_str)
                     if provenance: type_label += f": {' | '.join(provenance)}"
-                history_nodes.append(f"[{type_label}]\n{content_raw}")
+                history_nodes.append((f"[{type_label}]\n{content_raw}", path_raw, None))
             elif source_type == 'snapshot' or "runtime/snapshots" in path:
                 # A saved conversation (!snapshot): what was said, not something
                 # she read.
                 label = "CONVERSATION SNAPSHOT"
                 date_str = self._extract_date_from_path(path)
                 if date_str: label += f": {date_str}"
-                history_nodes.append(f"[{label}]\n{content_raw}")
+                history_nodes.append((f"[{label}]\n{content_raw}", path_raw, None))
             elif source_type == 'kaia_note' or "kaia_notes" in path:
                 # Something she wrote down herself, not something she read.
                 note = os.path.basename(path_raw or 'note')
-                history_nodes.append(f"[YOUR OWN NOTE: {note}]\n{content_raw}")
+                history_nodes.append((f"[YOUR OWN NOTE: {note}]\n{content_raw}", path_raw, None))
             elif is_news_node(metadata):
-                news_nodes.append(f"{content_raw}")
+                news_nodes.append((f"{content_raw}", path_raw, None))
             else:
                 # Learned Knowledge - Isolated Records (Books, Injected Dream Sources, etc)
                 file_name = os.path.basename(path_raw or 'Library')
@@ -285,30 +288,52 @@ class ContextOptimizer:
                 if "aethelgard" in path:
                     source_label += " (Aethelgard: the RPG game played on this Discord server, not a book or show)"
 
-                # Structural isolation wrapping with semantic tagging
-                wrapped_content = f"<recorded_knowledge source=\"{source_label}\">\n{content_raw}\n</recorded_knowledge>"
-                reference_nodes.append(wrapped_content)
-                
+                if metadata.get("parts"):      # some of a long document: say which
+                    source_label += f", part {metadata['part']} of {metadata['parts']}"
+                reference_nodes.append((content_raw, path_raw, source_label))
+
+        # Said, not silently left out: nothing below may claim a passage that is not here.
+        sources = set()
 
         # Construct final RAG text with structural grouping
         rag_str = ""
         rag_current = 0
         
-        def _fit_nodes(nodes, budget_remaining):
-            """Fit as many nodes as possible within the token budget."""
-            fitted = []
-            used = 0
-            for text in nodes:
-                if not text: continue
-                t_count = self._estimate_tokens(text)
-                if used + t_count <= budget_remaining:
-                    fitted.append(text)
-                    used += t_count
+        def _wrapped(text, source):
+            """Tagged after it is cut to size: trimmed in its tags, a passage lost its
+            opening one and with it the name of the file."""
+            return text if source is None else f"<recorded_knowledge source=\"{source}\">\n{text}\n</recorded_knowledge>"
+
+        def _fit_nodes(nodes, budget_remaining, ending=False):
+            """Fit as many (text, path, source) as the token budget takes. `ending` keeps
+            room for the last one: a document's conclusion was picked on purpose."""
+            fitted, used = [], 0
+            nodes = [n for n in nodes if n[0]]
+            last = None
+            if ending and len(nodes) > 1:
+                cost = self._estimate_tokens(_wrapped(nodes[-1][0], nodes[-1][2]))
+                if cost <= budget_remaining // 3:
+                    last, nodes, budget_remaining = nodes[-1], nodes[:-1], budget_remaining - cost
+            for text, path, source in nodes:
+                wrapped = _wrapped(text, source)
+                t_count = self._estimate_tokens(wrapped)
+                if used + t_count > budget_remaining:
+                    room = budget_remaining - used - (t_count - self._estimate_tokens(text))
+                    if room <= 200:
+                        break
+                    # Talk is cut at its older end; a document reads from its start.
+                    wrapped = _wrapped(self.trim_to_tokens(text, room, from_start=source is not None), source)
+                    used = budget_remaining
                 else:
-                    if budget_remaining - used > 200:
-                        fitted.append(self.trim_to_tokens(text, budget_remaining - used))
-                        used = budget_remaining
+                    used += t_count
+                fitted.append(wrapped)
+                sources.add(path)
+                if used >= budget_remaining:
                     break
+            if last is not None:
+                fitted.append(_wrapped(last[0], last[2]))
+                sources.add(last[1])
+                used += cost
             return fitted, used
         
         sections = []
@@ -320,7 +345,7 @@ class ContextOptimizer:
                 rag_current += used
         
         if reference_nodes:
-            fitted, used = _fit_nodes(reference_nodes, rag_budget - rag_current)
+            fitted, used = _fit_nodes(reference_nodes, rag_budget - rag_current, ending=strategy == "SUMMARIZATION")
             if fitted:
                 sections.append("[REFERENCE KNOWLEDGE]\n" + "\n---\n".join(fitted))
                 rag_current += used
@@ -360,7 +385,8 @@ class ContextOptimizer:
         return {
             'persona': persona,
             'rag': rag_str,
-            'history': optimized_history
+            'history': optimized_history,
+            'sources': sources - {""},
         }
         
     def _estimate_tokens(self, text) -> int:
@@ -378,57 +404,49 @@ class ContextOptimizer:
             self._token_cache.move_to_end(h)
             return self._token_cache[h]
             
-        # Approx 4 chars per token or split variant
-        count = int(len(text.split()) * self.token_multiplier)
+        # By words; by length when there are few for it (a long link, a table, code).
+        count = max(int(len(text.split()) * self.token_multiplier), len(text) // DENSE_CHARS_PER_TOKEN)
         
         self._token_cache[h] = count
         if len(self._token_cache) > self._max_cache_size:
             self._token_cache.popitem(last=False) # Evict oldest
         return count
 
-    def trim_to_tokens(self, text, max_tokens):
-        if not text: return ""
-        text_tokens = self._estimate_tokens(text)
-        if text_tokens <= max_tokens: return text
-            
-        lines = text.split('\n')
-        # Precompute line tokens once
-        line_data = [] # (line, tokens, is_important)
-        important_tokens = 0
-        important_set = set()
-        
-        for l in lines:
-            l_lower = l.lower()
-            is_imp = '###' in l_lower or 'important:' in l_lower or 'core:' in l_lower or 'rule:' in l_lower
-            t_count = self._estimate_tokens(l)
-            line_data.append((l, t_count, is_imp))
-            if is_imp:
-                important_tokens += t_count
-                important_set.add(l)
+    def _clip(self, line, tokens):
+        """`line` cut to `tokens`, by words and by length."""
+        if self._estimate_tokens(line) <= tokens:
+            return line
+        words = ' '.join(line.split()[:max(1, int(tokens / self.token_multiplier))])
+        return words[:max(1, tokens * DENSE_CHARS_PER_TOKEN)]
 
-        remaining_tokens = max_tokens - important_tokens
-        
-        if remaining_tokens <= 0: 
-            # Fallback to just the most critical lines or character truncation
-            critical = [d[0] for d in line_data if d[2]]
-            return '\n'.join(critical[:5]) if critical else text[:int(max_tokens * 3)]
-            
-        regular_lines = []
-        for line, t_count, is_imp in reversed(line_data):
-            if not is_imp:
-                if t_count <= remaining_tokens:
-                    regular_lines.insert(0, line)
-                    remaining_tokens -= t_count
-                else: 
-                    # Last chunk if room
-                    if remaining_tokens > 150:
-                        words = line.split()
-                        chunk = ' '.join(words[:int(remaining_tokens/self.token_multiplier)])
-                        regular_lines.insert(0, chunk)
+    def trim_to_tokens(self, text, max_tokens, from_start=False):
+        """`text` cut to `max_tokens`, its lines still in their order. Headings and rules
+        are kept first, then lines from the end, or from the start of a document."""
+        if not text: return ""
+        if self._estimate_tokens(text) <= max_tokens: return text
+
+        lines = text.split('\n')
+        left, kept = max_tokens, {}
+
+        def _take(order, budget):
+            for i in order:
+                cost = self._estimate_tokens(lines[i])
+                if cost > budget:
+                    if budget > 150 or not kept:
+                        kept[i] = self._clip(lines[i], budget)
+                        budget -= self._estimate_tokens(kept[i])
                     break
-        
-        important_lines = [d[0] for d in line_data if d[2]]
-        return '\n'.join(important_lines + regular_lines)
+                kept[i] = lines[i]
+                budget -= cost
+            return budget
+
+        marks = ('###', 'important:', 'core:', 'rule:')
+        first = [i for i, l in enumerate(lines) if any(m in l.lower() for m in marks)]
+        half = max_tokens // 2
+        left -= half - _take(first, half)
+        rest = [i for i in range(len(lines)) if i not in kept]
+        _take(rest if from_start else reversed(rest), left)
+        return '\n'.join(kept[i] for i in sorted(kept))
 
     @staticmethod
     def _extract_date_from_path(path: str) -> str:
@@ -493,9 +511,7 @@ class PersonalizationEngine:
     def adapt_prompt(self, system_prompt, traits):
         """Inject lightweight behavioral hints based on learned user traits."""
         hints = []
-        if traits.get('technicality', 0.5) < 0.35:
-            hints.append("Use plain language. Avoid jargon.")
-        elif traits.get('technicality', 0.5) > 0.70:
+        if traits.get('technicality', 0.5) > 0.70:
             hints.append("Technical depth is welcome. Be precise.")
         # No length hint here: how long a reply should be is read from the turn in
         # one place (utils/core/turn_shape.py), and a second voice on it came back

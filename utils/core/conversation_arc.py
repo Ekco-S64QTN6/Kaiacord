@@ -70,9 +70,12 @@ def _minutes(seconds: float) -> str:
 def note_for(turns: Iterable[dict], own_words: str, now: Optional[float] = None) -> str:
     """One line for the prompt about where this conversation is, or ''.
 
-    `turns` is the channel's memory before this message.
+    `turns` is the channel's memory before this message. Her posts that nobody
+    answered, and the summary of older talk, are not somebody speaking.
     """
+    from utils.core.answered_line import fewer_posts
     now = now or time.time()
+    turns = [t for t in fewer_posts(list(turns), keep=0) if isinstance(t, dict) and t.get("role") != "system"]
     if is_signoff(own_words):
         return ("[CONVERSATION: they're signing off. Answer briefly and warmly; "
                 "don't open a new topic or ask a question.]")

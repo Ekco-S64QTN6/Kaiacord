@@ -45,6 +45,13 @@ def remember(kind: str, line: str, *, channel_id: Optional[int] = None,
     except Exception as e:
         swallowed(e)
 
+    # Made is felt, once, by the name her day calls it: a set of music is a "set".
+    try:
+        from utils.core import kaia_feelings
+        kaia_feelings.felt({"music": "set"}.get(kind, kind), detail or {})
+    except Exception as e:
+        swallowed(e)
+
     try:
         event = {"type": "creation", "kind": kind, "title": title,
                  "summary": line[:300], "ts": time.time()}

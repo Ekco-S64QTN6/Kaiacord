@@ -19,7 +19,7 @@ from utils.infrastructure.logging.swallowed import swallowed
 from utils.core.atomic_write import append_lock, write_atomic
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 from utils.infrastructure.gpu.gpu_manager import voice_sampling
-from utils.core import self_model
+from utils.core import chat_turns, self_model
 from utils.core.written_style import (sanitize_repetitive_starts as _sanitize_repetitive_starts,
                                       sanitize_style_artifacts as _sanitize_style_artifacts,
                                       whole_sentences as _whole_sentences)
@@ -395,7 +395,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
 
     async def scan_knowledge_base_fast(self, min_days: int = 2) -> Dict[str, List[Path]]:
         """Scan KB using RAG manifest (O(k)) instead of recursive walk."""
-        target_folders = ["books", "news", "user_logs", "documents"]
+        target_folders = ["books", "news", "user_logs", "documents", "kaia_dreams"]
         categorized_files = {k: [] for k in target_folders}
         cutoff_time = time.time() - (min_days * 86400)
         
@@ -408,16 +408,10 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         
         for path_str, meta in manifest.items():
             path = Path(path_str)
-            parts = path.parts
-            
-            # Identify category from path parts
-            category = None
-            for target in target_folders:
-                if target in parts:
-                    category = target
-                    break
-            
-            if not category:
+            # By the folder it is filed under: a reflection on a book lives in
+            # kaia_dreams/books, and it is not the book.
+            category = self._shown_path(path).split("/", 1)[0]
+            if category not in categorized_files:
                 continue
                 
             fname = path.name
@@ -433,13 +427,29 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     continue
                     
             all_eligible_files[category].append(path)
-            if meta.get("mtime", 0) < cutoff_time:
+            if (chat_turns.last_day(fname) or meta.get("mtime", 0)) < cutoff_time:
                 categorized_files[category].append(path)
                 
         total_found = sum(len(f) for f in categorized_files.values())
         if total_found == 0:
             return all_eligible_files
         return categorized_files
+
+    def _shown_path(self, path: Path) -> str:
+        """`path` as it stands in the knowledge base ("user_logs/Cara_7/interactions_20261223.md"),
+        however it was written down. A file's name alone says neither whose log it is nor where
+        it was said: every person has one of that name."""
+        for root, inside in ((self.kb_dir, path), (Path(self.kb_dir).resolve(), Path(path).resolve())):
+            try:
+                return inside.relative_to(root).as_posix()
+            except ValueError:
+                continue
+        return Path(path).name
+
+    @staticmethod
+    def _from_talk(source: str) -> bool:
+        """Whether what she reflected on was people talking to her."""
+        return "user_logs" in source or "interactions" in source
 
     def _load_history(self) -> Dict[str, str]:
         if self.history_file.exists():
@@ -525,6 +535,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         for kind in ("books", "documents"):
             piles.append([(f, 0.5) for f in categorized.get(kind, [])])
         piles.append([(f, 0.5) for f in categorized.get("news", []) if self._recent_news(f)])
+        # One of her own reflections, come back to. No more: they are on the same books.
+        piles.append([(f, 0.5) for f in random.sample(back, 1)] if (back := categorized.get("kaia_dreams", [])) else [])
         for pile in piles:
             random.shuffle(pile)
         random.shuffle(piles)
@@ -535,8 +547,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     drawn.append(pile.pop())
         return drawn
 
-    async def nightly_dream_processing(self, persona_content: str):
-        """Perform the nightly dream generation cycle"""
+    async def nightly_dream_processing(self, persona_content: str) -> Optional[int]:
+        """Perform the nightly dream generation cycle. Returns how many dreams were
+        written; None when there was nothing to dream on, which is not a failure."""
         log_info("Starting nightly dream processing...")
         
         # Through config.get. `getattr(self.config, 'dream_mode', {})` always
@@ -551,7 +564,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         
         if total_files == 0:
             log_warning("No suitable files found for dreaming.")
-            return
+            return None
 
         # 2. Select samples with Smart Triage (weight toward recent user logs + emotional salience)
         sample_files_with_salience = []
@@ -565,10 +578,10 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         older_logs = []
         for f in user_logs:
             try:
-                mtime = f.stat().st_mtime
-            except Exception:
-                mtime = 0.0
-            if mtime > cutoff_recent:
+                said = chat_turns.last_day(f.name) or f.stat().st_mtime
+            except OSError:
+                said = 0.0
+            if said > cutoff_recent:
                 recent_logs.append(f)
             else:
                 older_logs.append(f)
@@ -673,18 +686,17 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                 swallowed(e)
 
         # 4. Generation, sequential behind the GPU guard.
+        reading_stopped = False
         for idx, (file_path, snippet, salience) in enumerate(work_items_sorted):
             # A set started mid-dream: the dream waits for it, not the music.
             if not await voice_busy.wait_until_quiet("Dream cycle", max_wait_s=6 * 3600):
                 break
+            if snippet in reading and reading_stopped:
+                continue                         # the bookmark can't pass what she did not read
             phase = 'nrem' if idx < n_nrem else 'rem'
+            dreamt = False
             try:
-                # Get a relative path for the source display
-                try:
-                    display_path = str(file_path.relative_to(self.kb_dir))
-                except Exception:
-                    display_path = file_path.name
-                    
+                display_path = self._shown_path(file_path)
                 # Detect source type for tiered prompting
                 path_str_lower = str(file_path).lower()
                 if snippet in reading:
@@ -693,12 +705,12 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     dream_source_type = 'curiosity'
                 elif own and snippet == own:
                     dream_source_type = 'own_days'
+                elif display_path.startswith('kaia_dreams/') or 'reflections' in path_str_lower:
+                    dream_source_type = 'prior_dream'
                 elif 'user_logs' in path_str_lower:
                     dream_source_type = 'conversation'
                 elif any(k in path_str_lower for k in ['news', 'daily']):
                     dream_source_type = 'news'
-                elif any(k in path_str_lower for k in ['kaia_dreams', 'reflections']):
-                    dream_source_type = 'prior_dream'
                 else:
                     dream_source_type = 'document'
 
@@ -718,7 +730,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         subfolder = "injected"
                     elif "interactions" in file_path.name.lower() or "user_logs" in str(file_path):
                         subfolder = "interactions"
-                    elif "books" in str(file_path).lower() or self._classify_source(file_path) == "book":
+                    elif dream_source_type != 'prior_dream' and (
+                            "books" in str(file_path).lower() or self._classify_source(file_path) == "book"):
                         subfolder = "books"
                     
                     target_dir = self.dreams_kb_dir / subfolder
@@ -752,6 +765,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     
                     await asyncio.to_thread(self._save_history)
                     new_dreams_count += 1
+                    dreamt = True
                     log_success(f"Generated in-depth dream: {dream_filename}")
                     try:
                         if snippet in reading:
@@ -778,6 +792,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     await self._extract_dream_insights(reflection, display_path, salience)
             except Exception as e:
                 log_error(f"Failed to process dream for {file_path.name}: {e}")
+            if snippet in reading and not dreamt:
+                reading_stopped = True
+                log_warning("📖 Tonight's reading stops here: this passage was not reflected on, and is read again next time.")
 
         # Item 5: Update identity stream after all dreams are processed
         if new_dreams_count > 0:
@@ -792,6 +809,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             await self._maybe_refresh_user_profiles()
 
         log_info(f"Nightly dreaming complete. Added {new_dreams_count} new thoughts.")
+        return new_dreams_count
 
     def _journal_subjects(self, n: int = 30) -> list:
         """What her last `n` journal entries were about (`Experience.key`), oldest first."""
@@ -904,6 +922,10 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         - identity_shift: one sentence or null
         - relationship_insight: {user_name, summary} or null
         """
+        # What a dream of a conversation leaves is still what people said to her: it is
+        # marked so, and stays where they said it. A stranger's account elsewhere is
+        # nobody she keeps a record of, whatever name the reflection gives them.
+        from_talk, stranger = self._from_talk(source_path), "/social_" in source_path
         try:
             from utils.core import pronouns
             extraction_prompt = (
@@ -971,7 +993,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             # Process belief update (Item 9)
             belief = insights.get('belief_update')
             if belief and isinstance(belief, dict) and belief.get('topic'):
-                await asyncio.to_thread(self._update_beliefs, belief)
+                await asyncio.to_thread(self._update_beliefs, dict(belief, from_talk=from_talk))
 
             # Process identity shift (feeds into identity_stream)
             identity_shift = insights.get('identity_shift')
@@ -996,7 +1018,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     # write-only files, and — because reflections also name
                     # characters from ingested books — 90 of them were for
                     # people who do not exist. An unresolvable name is dropped.
-                    rel_user_id = resolve_user_id(rel_insight.get('user_name'))
+                    rel_user_id = None if stranger else resolve_user_id(rel_insight.get('user_name'))
                     _summary = rel_insight.get('summary', '') or ''
                     if rel_user_id and (self.REPORTED_INSIGHT.match(_summary) or self.DIAGNOSIS.search(_summary)):
                         # A note on a real person read back into every reply to them:
@@ -1042,8 +1064,10 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     # boost in retrieve_anchors, so an unresolved name is
                     # stored as a global anchor (user_id=None) instead — still
                     # retrievable, just not user-boosted.
-                    anchor_user_id = resolve_user_id(anchor_user)
-                    if not anchor_user_id:
+                    anchor_user_id = None if stranger else resolve_user_id(anchor_user)
+                    if stranger:
+                        anchor_user = None
+                    elif not anchor_user_id:
                         # A book character or a stranger: not someone she
                         # "remembers talking about" anything — unless the
                         # text itself names someone she knows.
@@ -1074,12 +1098,14 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     outcome = save_anchor(
                         user_id=anchor_user_id,
                         theme=anchor['theme'],
-                        anchor_text=anchor.get('anchor_text', '')[:200],
+                        anchor_text=anchor.get('anchor_text', ''),
                         weight=init_weight,
                         user_name=anchor_user,
                         salience=salience,
+                        from_talk=from_talk,
                     )
-                    log_info(f"⚓ Memory Anchor {outcome}: theme='{anchor['theme']}' ({anchor_user or 'global'})")
+                    if outcome:
+                        log_info(f"⚓ Memory Anchor {outcome}: theme='{anchor['theme']}' ({anchor_user or 'global'})")
                 except Exception as _lost:
                     swallowed(_lost)
 
@@ -1108,11 +1134,28 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         r"rejects?|sees|hopes?|worries|appears|is|was|has)\b",
         re.IGNORECASE)
 
-    @staticmethod
-    def _same_position(a: str, b: str) -> bool:
-        wa = set(re.findall(r"[a-z']{4,}", (a or "").lower()))
-        wb = set(re.findall(r"[a-z']{4,}", (b or "").lower()))
-        return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.5
+    #: Words that turn a view round, and words that point it one way.
+    _TURNS = re.compile(r"\b(?:not|never|no|none|nothing|nobody|neither|nor|without|cannot|hardly|rarely|\w+n't)\b")
+    _POINTS = re.compile(r"\b(?:more|less|fewer|better|worse|best|worst|always|sometimes|only|all|every|few|most|some|many|"
+                         r"before|after|over|under|increas\w*|decreas\w*|\d+(?:[.,]\d+)?)\b")
+
+    @classmethod
+    def _same_position(cls, a: str, b: str) -> bool:
+        """The same view in other words, for a belief to firm up on. Shared words are
+        not enough: "should share" and "should not share" have all but one in common,
+        and "a is kinder than b" has every word of "b is kinder than a"."""
+        a, b = ((t or "").lower().replace("\u2019", "'") for t in (a, b))
+        sa, sb = (re.findall(r"[a-z']{4,}", t) for t in (a, b))
+        wa, wb = set(sa), set(sb)
+        if not (wa and wb) or len(wa & wb) / len(wa | wb) < 0.5:
+            return False
+        if len(cls._TURNS.findall(a)) % 2 != len(cls._TURNS.findall(b)) % 2:
+            return False
+        if set(cls._POINTS.findall(a)) != set(cls._POINTS.findall(b)):
+            return False
+        # What each says of what: a comparison keeps its two sides in place.
+        than = [re.search(r"([a-z']{4,})\W+(?:\w+\W+){0,6}than\W+(?:\w+\W+){0,3}?([a-z']{4,})", t) for t in (a, b)]
+        return not (than[0] and than[1] and than[0][1] != than[0][2] and than[0].groups() == than[1].groups()[::-1])
 
     def _update_beliefs(self, belief: dict):
         """Item 9: Update or insert a belief in memory/beliefs.json.
@@ -1140,6 +1183,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             return
         # Aliases: related search terms for smarter matching at inference time
         aliases = [a.lower().strip() for a in belief.get('aliases', []) if isinstance(a, str) and a.strip()]
+        from_talk = belief.get('from_talk') is True
+        held_at: Dict[str, float] = {}                          # what was stored, which is not what the model proposed
 
         if not topic or not position:
             return
@@ -1158,11 +1203,14 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         # The same view, reached again: it firms up a step.
                         b['confidence'] = round(min(self.MAX_CONFIDENCE, held + self.REINFORCE_STEP), 3)
                         b['last_updated'] = time.time()
+                        held_at.update(before=held, now=b['confidence'])
                         return True, None
                     b['position'] = position
                     b['confidence'] = min(confidence, self.NEW_BELIEF_CONFIDENCE)
                     b['last_updated'] = time.time()
                     b['source'] = 'dream'
+                    b['from_talk'] = from_talk
+                    held_at.update(before=held, now=b['confidence'])
                     if aliases:
                         b['aliases'] = aliases
                     return True, old
@@ -1172,8 +1220,10 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                 'position': position,
                 'confidence': min(confidence, self.NEW_BELIEF_CONFIDENCE),
                 'last_updated': time.time(),
-                'source': 'dream'
+                'source': 'dream',
+                'from_talk': from_talk,
             }
+            held_at.update(now=new_belief['confidence'])
             if aliases:
                 new_belief['aliases'] = aliases
             beliefs.append(new_belief)
@@ -1194,15 +1244,21 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                 "topic": topic,
                 "old_position": old_position[:200],
                 "new_position": position[:200],
-                "confidence": confidence
+                "confidence": held_at['now'],
+                "proposed": confidence,
+                "from_talk": from_talk,
             })
+        elif updated:
+            log_info(f"🧠 Belief Firmed Up: '{topic}', {held_at['before']:.2f} to {held_at['now']:.2f}")
         elif not updated:
             log_info(f"🧠 New Belief Formed: '{topic}' is '{position[:60]}...'")
             self._log_growth_event({
                 "type": "belief_formed",
                 "topic": topic,
                 "position": position[:200],
-                "confidence": confidence
+                "confidence": held_at['now'],
+                "proposed": confidence,
+                "from_talk": from_talk,
             })
 
     async def _maybe_refresh_user_profiles(self):  # noqa: C901
@@ -1348,50 +1404,27 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
         """Lightweight nightly journal pass to close the 2-day lag loop."""
         log_action("Starting evening reflection pass...")
         
-        # 1. Gather recent interactions
-        def _recent_logs():
-            found = []
-            user_logs_dir = self.kb_dir / 'user_logs'
-            if not user_logs_dir.exists():
-                return found
-            cutoff_12h = time.time() - (12 * 3600)
-            for user_dir in user_logs_dir.iterdir():
-                if not user_dir.is_dir() or user_dir.name.startswith('.'):
-                    continue
-                for p in user_dir.glob('interactions_*.md'):
-                    try:
-                        if p.stat().st_mtime > cutoff_12h:
-                            found.append(p)
-                    except OSError:
-                        pass
+        # 1. What was said today, by the time on each turn: maintenance rewrites months-old
+        #    archives of an evening, and by the file's date their talk was today's.
+        def _todays_talk():
+            found, now = [], time.time()
+            logs = self.kb_dir / 'user_logs'
+            for person in logs.iterdir() if logs.is_dir() else ():
+                if person.is_dir() and not person.name.startswith('.'):
+                    turns = chat_turns.recent(person, now - 12 * 3600, now)
+                    if turns:
+                        found.append("\n".join(f"[{t.stamp}] {t.who}: {t.line}" for t in turns[-20:]))
             return found
 
-        recent_log_files = await asyncio.to_thread(_recent_logs)
-        
-        if not recent_log_files:
-            log_info("Evening reflection: No recent interactions found to reflect on.")
+        try:
+            snippets = await asyncio.to_thread(_todays_talk)
+        except OSError as e:
+            log_warning(f"Evening reflection could not read the logs: {type(e).__name__}: {e}")
+            return
+        if not snippets:
+            log_info("Evening reflection: nobody has talked in the last twelve hours.")
             return
 
-        # 2. Extract snippets
-        snippets = []
-        for file_path in recent_log_files:
-            try:
-                content = await asyncio.to_thread(file_path.read_text, encoding='utf-8', errors='replace')
-                # Grab just the last few entries (bottom of the file)
-                entries = content.split('[Post ID:')
-                if len(entries) > 1:
-                    last_entries = ['[Post ID:' + e for e in entries[-3:]]
-                    snippets.append("".join(last_entries))
-                else:
-                    # Generic split if there are no post IDs (e.g. Discord logs)
-                    lines = content.strip().split('\n')
-                    snippets.append("\n".join(lines[-20:]))
-            except Exception as _lost:
-                swallowed(_lost)
-        
-        if not snippets:
-            return
-            
         # Joined and then cut, whoever came late in the folder's order was not in her day.
         combined_snippets = "\n\n".join(fair_shares(snippets, 4000))
 
@@ -1477,7 +1510,7 @@ TODAY'S CONVERSATIONS:
                         all_eligible_files[folder].append(path)
                         
                         # Add to categorized list if it meets the cutoff
-                        if stat.st_mtime < cutoff_time:
+                        if (chat_turns.last_day(path.name) or stat.st_mtime) < cutoff_time:
                             categorized_files[folder].append(path)
                     except Exception: continue
         

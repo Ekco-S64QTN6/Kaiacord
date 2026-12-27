@@ -53,6 +53,24 @@ def _lines(passage: str) -> Iterable[Tuple[str, str, str]]:
             yield calendar.month_name[month].lower(), head[2].strip(), " ".join(words.split())
 
 
+_SAYS = re.compile(r"\b(?:is|was|are|were|am|be|been|have|has|had|love[ds]?|like[ds]?|hate[ds]?|got|get|went|lives?|lived|"
+                   r"works?|worked|moved|bought|made|play(?:s|ed)?|used)\b|['\u2019](?:m|s|re|ve|d)\b", re.I)
+_LINK = re.compile(r"<?https?://\S+")
+
+
+def _stated(words: str) -> str:
+    """What a turn states: without its links and the questions in it. "My favorite fruit
+    is pear. What about you?" says as much as the same line alone."""
+    said = []
+    for sentence in re.split(r"(?<=[.!?])\s+", words.strip()):
+        bare = _LINK.sub("", sentence)
+        # "my favorite food blog <link>" is the link's caption, not something said of them.
+        if (re.search(r"\w", bare) and not bare.rstrip(" \"')\u201d").endswith("?") and not _ASKS.match(bare)
+                and (bare == sentence or _SAYS.search(bare))):
+            said.append(bare)
+    return " ".join(" ".join(said).split())
+
+
 def _stem(word: str) -> str:
     """"moving" and "move", "lives" and "living": one word to look for."""
     for end in ("ing", "ies", "ied", "ed", "es", "s", "e", "y"):
@@ -63,7 +81,7 @@ def _stem(word: str) -> str:
 
 def _cut(line: str, wanted: Iterable[str]) -> str:
     """`line`, or the part of a long one around the first of the `wanted` stems in it."""
-    line = line.replace('"', "'").replace("[", "(").replace("]", ")")
+    line = re.sub(r'"([^"]*)"', "\u201c\\1\u201d", line).replace('"', "'").replace("[", "(").replace("]", ")")
     if len(line) <= MAX_CHARS:
         return line
     first = re.search(r"\b(?:" + "|".join(map(re.escape, wanted)) + ")", line, re.I)
@@ -90,7 +108,8 @@ def pick(passages: Iterable[str], asked: str, tokenize: Callable[[str], List[str
     found: dict = {}
     for passage in passages:
         for month, speaker, words in _lines(passage):
-            if not words or speaker.lower() == "kaia" or words.endswith("?") or _ASKS.match(words) or "http" in words:
+            words = "" if speaker.lower() == "kaia" else _stated(words)
+            if not words:
                 continue
             here = {_stem(w) for w in tokenize(words)}
             share = sum(wanted[w] for w in wanted.keys() & here) / total
@@ -109,10 +128,13 @@ _TURNS = [(re.compile(rf"\b(?:{was})\b", re.I), now) for was, now in (
 
 
 def said_to_them(line: str) -> str:
-    """A line somebody said of themselves, as it is said to them."""
-    for was, now in _TURNS:
-        line = was.sub(now, line)
-    return line
+    """A line somebody said of themselves, as it is said to them. What it quotes stays
+    as it is: the "I" in it is whoever said that."""
+    parts = re.split(r"(\A[^\u201c]*\u201d|\u201c[^\u201d]*(?:\u201d|\Z))", line)
+    for i in range(0, len(parts), 2):
+        for was, now in _TURNS:
+            parts[i] = was.sub(now, parts[i])
+    return "".join(parts)
 
 
 def note(told) -> str:

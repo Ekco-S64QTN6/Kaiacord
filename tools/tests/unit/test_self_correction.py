@@ -86,3 +86,40 @@ def test_a_version_given_wrong_is_still_a_contradiction():
     passage = "Claude Opus 4.6 is a frontier model released in February."
     assert sc.accept("opus 4.8 is kind of an asshole model.", passage,
                      {"contradicts": True, "quote": "Claude Opus 4.6 is a frontier model"})
+
+
+def test_a_name_is_found_by_the_drafts_capitals_and_kept_as_it_was_sent():
+    sent = "the author was virginia woolf. it rained."
+    assert sc.fact_sentences(sent) == []
+    assert sc.fact_sentences(sent, "The author was Virginia Woolf. It rained.") == ["the author was virginia woolf."]
+
+
+def test_a_claim_its_source_had_nothing_on_is_tried_again_once_the_source_changes(tmp_path, monkeypatch):
+    """One missing passage settled a claim for good, and a contradiction the model called
+    and could not show was filed as agreement."""
+    import os
+    book = tmp_path / "Book - Neuromancer by William Gibson.md"
+    book.write_text("Nothing here is about the thing at all, only a long line on cats and dogs.\n")
+    monkeypatch.setattr(sc, "CLAIMS", str(tmp_path / "claims.jsonl"))
+    monkeypatch.setattr(sc, "CORRECTIONS", str(tmp_path / "corrections.jsonl"))
+    sc.record_claim(5, "Ekco", "?", "neuromancer, the science fiction novel, came out in 1986.", [str(book)])
+    rows = [dict(json.loads(l), ts=time.time() - 3600) for l in open(sc.CLAIMS)]
+    open(sc.CLAIMS, "w").write("".join(json.dumps(r) + "\n" for r in rows))
+
+    async def chat(**kw):
+        return {"message": {"content": json.dumps({"contradicts": True, "quote": "words the passage does not hold"})}}
+
+    async def guard(model_name, priority, coro, task_id):
+        return await coro()
+    from utils.infrastructure.gpu import gpu_manager
+    monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
+    ctx = SimpleNamespace(config=SimpleNamespace(chat_model="m", get=lambda k, d=None: d),
+                          ollama_client=SimpleNamespace(chat=chat), bot=None)
+
+    def verdicts():
+        asyncio.run(sc.check(ctx))
+        return [json.loads(l)["verdict"] for l in open(sc.CORRECTIONS)]
+    assert verdicts() == ["no_passage"] == verdicts(), "nothing changed, so not asked again"
+    book.write_text("# Neuromancer\n\n" + PASSAGE + "\n")
+    os.utime(book, (time.time() + 60, time.time() + 60))
+    assert verdicts() == ["no_passage", "unproven"] == verdicts()

@@ -249,8 +249,10 @@ async def test_a_dream_is_posted_about_once(monkeypatch):
     monkeypatch.setattr(g, "get_random_memories", AsyncMock(return_value=[]))
     monkeypatch.setattr(g.random, "random", lambda: 0.5)                    # a dream, and not a thread
     monkeypatch.setattr(g.random, "choice", lambda items: items[0])
-    monkeypatch.setattr(unprompted, "speak", AsyncMock(return_value=SimpleNamespace(
-        posted=True, queued=False, bluesky=None, reason="")))
+    async def speak(*args, on_sent, **kwargs):
+        await on_sent()
+        return SimpleNamespace(posted=True, queued=False, bluesky=None, reason="")
+    monkeypatch.setattr(unprompted, "speak", speak)
     monkeypatch.setattr("utils.infrastructure.system.external_mention.process_external_mention", drafted)
     ctx = MagicMock(bot_state=state, rag=MagicMock())
     for _ in range(3):

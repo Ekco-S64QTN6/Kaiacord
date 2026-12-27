@@ -19,11 +19,12 @@ import os
 import re
 import threading
 import time
-from typing import Optional, List, Dict
+from typing import Any, Optional, List, Dict
 
 from utils.core import private_turn
 from utils.core.atomic_write import write_atomic
-from utils.infrastructure.logging.kaia_logger import log_debug, log_warning
+from utils.core.written_style import breaks_off, whole_sentences
+from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
 from utils.infrastructure.logging.swallowed import swallowed
 
 ANCHORS_PATH = os.path.join("memory", "anchors.json")
@@ -75,12 +76,14 @@ def _load_anchors(strict: bool = False) -> List[Dict]:
     return []
 
 
-def _save_anchors(anchors: List[Dict]) -> None:
-    """Atomically save anchors to disk."""
+def _save_anchors(anchors: List[Dict]) -> bool:
+    """Atomically save anchors to disk. False when they were not."""
     try:
         write_atomic(ANCHORS_PATH, json.dumps(anchors, indent=2))
+        return True
     except Exception as e:
         log_warning(f"Failed to save anchors: {e}")
+        return False
 
 
 _WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
@@ -111,7 +114,8 @@ def _apply_decay(anchors: List[Dict]) -> List[Dict]:
     now = time.time()
     live = []
     for a in anchors:
-        created = a.get('created_at', now)
+        # An old theme that says something new is as old as what it says now.
+        created = a.get('reworded_at') or a.get('created_at', now)
         age_periods = (now - created) / DECAY_PERIOD
         
         # Access count reinforcement: each access boosts weight by +0.05 (capped at 1.0)
@@ -145,10 +149,13 @@ def save_anchor(
     salience: float = 0.5,
     kind: Optional[str] = None,
     happened_at: Optional[float] = None,
+    said: Optional[Dict] = None,
+    from_talk: bool = False,
 ) -> Optional[str]:
     """Save a new thematic anchor extracted from dream processing. Returns
     "formed", "updated" (same theme and person: the anchor there now says this)
-    or None if there was nothing to save.
+    or None if nothing was kept: no text, a text that breaks off, or a save that
+    failed (which warns).
 
     Args:
         user_id: The user this anchor is associated with (or None for general).
@@ -160,6 +167,8 @@ def save_anchor(
         kind: "episode" for something that happened with the person
             (`kaia_episodes`); None for a dream's thematic anchor.
         happened_at: When an episode happened, for how she places it in time.
+        said: The line an episode rests on, {"who", "at", "quote"}.
+        from_talk: It came of people talking to her, and stays where they did.
     """
     if not theme or not anchor_text:
         return None
@@ -168,7 +177,10 @@ def save_anchor(
     # reading, 1.0 and up for user logs); decay wants 0–1.
     salience = max(0.0, min(1.0, float(salience)))
     theme = theme.lower().strip()
-    anchor_text = anchor_text.strip()[:200]
+    anchor_text = whole_sentences(anchor_text, 200)
+    if breaks_off(anchor_text):
+        log_info(f"⚓ Anchor not kept: it breaks off ({anchor_text[-40:]!r})")
+        return None
 
     with _lock:
         anchors = _load_anchors(strict=True)
@@ -177,8 +189,12 @@ def save_anchor(
         # same theme. Only an episode can supply the facts and time of one.
         for existing in anchors:
             if (existing.get('theme', '').lower() == theme
-                    and existing.get('user_id') == user_id and existing.get('kind') == kind):
+                    and existing.get('user_id') == user_id and existing.get('kind') == kind
+                    and _same_event(existing, happened_at)):
+                if existing.get('anchor_text') != anchor_text:
+                    existing['reworded_at'], existing['access_count'] = time.time(), 0
                 existing['anchor_text'] = anchor_text
+                existing['from_talk'] = from_talk or kind == "episode"
                 existing['weight'] = weight
                 existing['salience'] = salience
                 existing['updated_at'] = time.time()
@@ -189,12 +205,15 @@ def save_anchor(
                     existing['kind'] = kind
                 if happened_at:
                     existing['happened_at'] = float(happened_at)
-                _save_anchors(anchors)
+                if said:
+                    existing['said'] = said
+                if not _save_anchors(anchors):
+                    return None
                 log_debug(f"Updated existing anchor: {theme} for user {user_name or user_id}")
                 return "updated"
 
         now = time.time()
-        written = {
+        written: Dict[str, Any] = {
             'theme': theme,
             'anchor_text': anchor_text,
             'user_id': user_id,
@@ -204,19 +223,30 @@ def save_anchor(
             'created_at': now,
             'updated_at': now,
             'keywords': sorted(_tokenize(f"{theme} {anchor_text}")),
+            'from_talk': from_talk or kind == "episode",
         }
         if kind:
             written['kind'] = kind
         if happened_at:
             written['happened_at'] = float(happened_at)
+        if said:
+            written['said'] = said
         anchors.append(written)
 
         if len(anchors) > MAX_ANCHORS:
             anchors = _evict(_apply_decay(anchors), now, keep=written)
 
-        _save_anchors(anchors)
+        if not _save_anchors(anchors):
+            return None
     log_debug(f"Saved new anchor: {theme} for user {user_name or user_id}")
     return "formed"
+
+
+def _same_event(anchor: Dict, happened_at: Optional[float]) -> bool:
+    """Two dated episodes on one theme are one event only within a day of each
+    other: talking about books again a month later is another evening."""
+    before = anchor.get('happened_at')
+    return not (before and happened_at) or abs(float(before) - float(happened_at)) < 86400
 
 
 def _evict(anchors: List[Dict], now: float, keep: Optional[Dict] = None) -> List[Dict]:

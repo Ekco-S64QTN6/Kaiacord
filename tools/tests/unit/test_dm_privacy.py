@@ -92,10 +92,13 @@ def test_private_dm_does_not_update_cross_channel_memory():
 
 
 def test_private_dm_does_not_change_the_cross_channel_user_state():
-    from utils.core.message_processor import MessageProcessor
+    from utils.core.message_processor import MessageProcessor, _leaves_no_trace
 
     source = inspect.getsource(MessageProcessor._retrieve_and_generate)
-    assert "if not _is_private_dm(ctx):\n                    self.bot_state.update_user_state" in source
+    assert "if not _leaves_no_trace(ctx):\n                    self.bot_state.update_user_state" in source
+    turn = lambda **k: SimpleNamespace(is_dm=k.pop("is_dm", False), message=SimpleNamespace(**k))
+    assert _leaves_no_trace(turn(is_dm=True)) and _leaves_no_trace(turn(no_persist=True))
+    assert not _leaves_no_trace(turn(no_persist=False)) and not _leaves_no_trace(turn())
 
 
 def test_private_dm_predicate_is_explicit():

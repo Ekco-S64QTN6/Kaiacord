@@ -3,6 +3,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from utils.core import image_links
 from utils.core.image_links import image_link_urls, is_image_link, linked_images, vision_sources
 
@@ -75,3 +77,25 @@ def test_the_vision_path_selects_linked_pictures():
     selected, skipped = processor._select_vision_image_attachments(vision_sources(msg))
     assert [a.url for a in selected] == [CDN] and skipped == 0
     assert image_links.IMAGE_SUFFIXES == (".png", ".jpg", ".jpeg", ".gif", ".webp")
+
+
+@pytest.mark.parametrize("words, reach", [
+    ("Can you see why the unit tests failed?", 0), ("explain why the tests failed", 0),
+    ("check out our newsletter for more", 0), ("look at this", 900), ("rate my lunch", 900), ("what's this?", 900),
+    ("what do you think of that photo?", 86400), ("an article. " * 40 + "check out this picture", 0),
+])
+def test_how_far_back_words_reach_for_a_picture(words, reach):
+    """A pasted article's "check out" brought in the speaker's earlier photographs."""
+    from utils.core.message_processor import earlier_picture_reach
+    assert earlier_picture_reach(words) == reach
+
+
+def test_a_reply_to_a_picture_is_about_the_picture():
+    from utils.core.message_context import MessageContext
+    from utils.core.message_processor import _asks_what_was_seen
+    shown = SimpleNamespace(attachments=[SimpleNamespace(filename="cat.png", url="https://cdn.example/cat.png")], embeds=[], content="")
+    plain = SimpleNamespace(attachments=[], embeds=[], content="what is happening in this chat?")
+    ctx = MessageContext(message=plain, sanitized_content=plain.content, is_social=False, is_mention=True)
+    assert _asks_what_was_seen(ctx)
+    ctx.quoted_message = shown
+    assert ctx.shows_picture and not _asks_what_was_seen(ctx)

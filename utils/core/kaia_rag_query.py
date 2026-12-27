@@ -24,6 +24,7 @@ import math
 import random
 import traceback
 from datetime import datetime
+from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple, Set
 
 from llama_index.core.schema import NodeWithScore
@@ -38,7 +39,7 @@ from utils.core.kaia_rag_retriever import (
     thread_safe_rag_operation,
 )
 from utils.core.context_optimizer import Intent
-from utils.core.rag_utils import log_speakers, name_now
+from utils.core.rag_utils import LINKED_ACCOUNTS, log_owner, log_speakers, name_now
 from utils.core.private_turn import diagnostic_detail
 
 
@@ -55,6 +56,8 @@ class RetrievalResults(list):
         self.retrieval_node_count = int(len(self) if node_count is None else node_count)
         #: On a question about somebody's life: whose, and their own lines near it (`told_note`).
         self.told: Optional[Dict[str, Any]] = None
+        #: The search itself broke: nothing found is then not nothing there.
+        self.failed = False
 # The newest briefs offered to a news turn regardless of similarity.
 LATEST_NEWS_FILES = 3
 # A news turn asking for what is current, not for a period it names.
@@ -84,7 +87,7 @@ out there's stuff things much really world
 """.split())
 
 
-def _trace_whole_document(query: str, results, channel=None) -> None:
+def _trace_whole_document(query: str, results: "RetrievalResults", channel=None) -> None:
     """Record a whole-document retrieval in the !explain trace.
 
     These paths return before the ordinary record, so `!explain` showed the
@@ -92,7 +95,7 @@ def _trace_whole_document(query: str, results, channel=None) -> None:
     """
     try:
         from utils.infrastructure.monitoring.retrieval_trace import record
-        record(query, 1.0, results, channel=channel)
+        record(query, results.retrieval_confidence, results, channel=channel)
     except Exception as _lost:
         swallowed(_lost)
 
@@ -187,35 +190,6 @@ def names_people_go_by(logs_dir: str, folders: List[str]) -> Dict[str, Set[str]]
     return names
 
 
-#: The words of asking for a recap, which say how much is wanted and not what of.
-#: Searched for, "can i get a recap of the past 72 hours" brought back whatever
-#: held "get", "past" and "hours" in place of the last three days.
-_RECAP_FILLER = frozenset("""
-i me my we us you your can could would will please get got give gimme want need like hey hi ok
-recap recaps summary summaries summarise summarize summarised summarized overview rundown digest report status
-update updates verbose detailed detail full short brief quick complete catch caught fill
-what whats what's who anything something everything any all some much many more most far back as well
-happened happening happen happens been being going went goes doing done did does do was were is are has have had
-said say talked talking talk discussed discussing discussion discussions chat chats chatter chatting conversation
-conversations message messages interaction interactions user users people everyone everybody anyone folks server
-discord channel channels here there while away gone missed miss since until between during
-past last previous prior recent recently latest lately today yesterday tonight morning afternoon evening night
-hour hours minute minutes day days week weeks weekend month months timeframe window period time
-remember recall see seen saw notice noticed observe observed watch watched tell show know
-the a an of in on at for to and or but with from by about up out over this that these those it its so just
-""".split())
-
-
-def recap_topic(query: str) -> List[str]:
-    """What a recap request asks *about*, or [] when it asks for everything.
-    Channel tags are not a topic: a log line does not say which channel it was in."""
-    words = re.findall(r"[a-z0-9_'\u2019-]+", re.sub(r"#[\w-]+", " ", query.lower()))
-    from utils.core.kaia_rag_retriever import SimpleBM25Retriever
-    return [w for w in dict.fromkeys(words)
-            if len(w) > 2 and not w.isdigit() and w not in _RECAP_FILLER
-            and w not in SimpleBM25Retriever.CONVERSATIONAL_STOPWORDS]
-
-
 def _across(items: list, limit: int) -> list:
     """`limit` of `items` spread evenly from the first to the last: a week's
     recap covers the week, not its last evening."""
@@ -259,9 +233,20 @@ def _whole_document(chunks, query_words, path) -> List[Dict[str, Any]]:
             picked = middle[:4]
         keep = {id(c) for c in head + picked + tail}
         selected = [c for c in chunks if id(c) in keep]
-    return [{"content": text, "metadata": meta,
-             "label": f"Full Content: {os.path.basename(path)}", "score": 1.0}
-            for text, meta in selected]
+    if len(selected) < len(chunks):
+        at = {id(c): i for i, c in enumerate(chunks, 1)}
+        selected = [(c[0], dict(c[1], part=at[id(c)], parts=len(chunks))) for c in selected]
+        label = f"{len(selected)} of {len(chunks)} parts: {os.path.basename(path)}"
+    else:
+        label = f"Full Content: {os.path.basename(path)}"
+    return [{"content": text, "metadata": meta, "label": label, "score": 1.0} for text, meta in selected]
+
+
+def _document_results(nodes: List[Dict[str, Any]]) -> "RetrievalResults":
+    """A whole document as a retrieval result. That a file is not there is an answer
+    with nothing behind it: no passages, and no confidence in a match."""
+    found = sum((n.get("metadata") or {}).get("source_type") != "missing_document" for n in nodes)
+    return RetrievalResults(nodes, confidence=1.0 if found else 0.5, node_count=found)
 
 
 #: Every chunk scores 0.8 or better on cosine alone, and the best keyword hit ranks first
@@ -354,6 +339,7 @@ class RAGQueryMixin:
     """Mixin class providing retrieval and query methods for KaiaRAG."""
 
     embed_model: Any    # set by KaiaRAG
+    knowledge_base_dir: str
 
     #: One llama_index index per type; built by KaiaRAG.
     indices: Dict[str, Any]
@@ -548,20 +534,21 @@ class RAGQueryMixin:
         These shortcuts return before scoring, so they must enforce the same
         rule themselves. Non-log knowledge documents remain available.
         """
-        if not strict_identity:
-            return True
         normalized = os.path.realpath((path or "").replace("\\", "/")).replace("\\", "/")
         marker = "/user_logs/"
         normalized = "/" + normalized.lstrip("/")
         if marker not in normalized:
             return True
+        # Four people have an `interactions_20261226.md`, and everybody a profile: asked
+        # for as documents, whose came back was up to the order of the manifest.
+        if not strict_identity:
+            return False
         remainder = normalized.split(marker, 1)[1]
         owner_folder = remainder.split("/", 1)[0]
         if not owner_folder:
             return False
-        owner_id = owner_folder.rpartition("_")[2]
         allowed = {str(uid) for uid in (allowed_user_ids or ()) if uid is not None}
-        return owner_folder in allowed or (owner_id.isdigit() and owner_id in allowed)
+        return log_owner(owner_folder)[0] in allowed
 
     def _get_summarization_nodes(
         self, query_lower: str, target_path: Optional[str] = None,
@@ -634,7 +621,7 @@ class RAGQueryMixin:
             # Snapshot: background indexing mutates this dict concurrently, which
             # raised "dictionary changed size during iteration" and aborted the
             # whole retrieval (kaiacord.log, 00:34:54).
-            for path, meta in list(self.indexed_files.items()):
+            for path, meta in sorted(self.indexed_files.items()):
                 if not self._summary_path_allowed(path, strict_identity, allowed_user_ids):
                     continue
                 fname = os.path.basename(path).lower()
@@ -1078,13 +1065,14 @@ class RAGQueryMixin:
 
         self._known_user_folders, self._known_user_names, self._names_now = await asyncio.to_thread(_scan)
         self._known_users_cache = [
-            f.rsplit("_", 1)[0].replace("_", " ") for f in self._known_user_folders
+            log_owner(f)[1].replace("_", " ") for f in self._known_user_folders
         ]
         self._last_user_scan = time.time()
 
     def _resolve_identity_mappings(self, user_id: Any) -> Set[str]:
-        """The ids a user's records are filed under: their own."""
-        return {str(user_id)} if user_id else set()
+        """The ids a user's records are filed under: their own, and the server account
+        an account elsewhere is known to be."""
+        return {str(user_id), LINKED_ACCOUNTS.get(str(user_id), str(user_id))} if user_id else set()
 
     def _named_user_ids(self, own_lower: str) -> Set[str]:
         """Every id of each person the user's words name, from the log folders."""
@@ -1275,7 +1263,7 @@ class RAGQueryMixin:
                     if '/user_logs/' in path_normalized:
                         user_dir = path_normalized.split('/user_logs/')[1].split('/')[0]
                         # The folder's id exactly: "197" is inside other ids.
-                        if user_dir.rpartition('_')[2] not in people:
+                        if log_owner(user_dir)[0] not in people:
                             log_debug(f"RAG isolation: skipping foreign user logs path (Identity-Scoped): {diagnostic_detail(file_path)}")
                             continue
                 except Exception as e:
@@ -1555,11 +1543,12 @@ class RAGQueryMixin:
                     allowed_user_ids=allowed_summary_ids,
                 )
                 if results:
+                    results = _document_results(results)
                     self._last_retrieval_results = results
-                    self._last_retrieval_confidence = 1.0
-                    self._last_retrieval_node_count = len(results)
+                    self._last_retrieval_confidence = results.retrieval_confidence
+                    self._last_retrieval_node_count = results.retrieval_node_count
                     _trace_whole_document(query, results, self._get_channel_key())
-                    return RetrievalResults(results, confidence=1.0, node_count=len(results))
+                    return results
             
             # Manifest title fast path: match query words against indexed
             # filenames directly. It bypasses scoring, so it is deliberately hard
@@ -1607,13 +1596,13 @@ class RAGQueryMixin:
                         asked=own_lower,
                     )
                     if _fname_results:
+                        _fname_results = _document_results(_fname_results)
                         self._last_retrieval_results = _fname_results
-                        self._last_retrieval_confidence = 1.0
-                        self._last_retrieval_node_count = len(_fname_results)
+                        self._last_retrieval_confidence = _fname_results.retrieval_confidence
+                        self._last_retrieval_node_count = _fname_results.retrieval_node_count
                         log_success(f"Manifest title fast path resolved {len(_fname_results)} nodes")
                         _trace_whole_document(query, _fname_results, self._get_channel_key())
-                        return RetrievalResults(_fname_results, confidence=1.0,
-                                                node_count=len(_fname_results))
+                        return _fname_results
 
             # Filename-reference fast path — runs regardless of routing strategy, but skipped on raw logs/code.
             # Catches: "check the file called X", "the file named X", "look at X.md",
@@ -1630,13 +1619,13 @@ class RAGQueryMixin:
                                 allowed_user_ids=allowed_summary_ids,
                             )
                             if _fname_results:
+                                _fname_results = _document_results(_fname_results)
                                 self._last_retrieval_results = _fname_results
-                                self._last_retrieval_confidence = 1.0
-                                self._last_retrieval_node_count = len(_fname_results)
+                                self._last_retrieval_confidence = _fname_results.retrieval_confidence
+                                self._last_retrieval_node_count = _fname_results.retrieval_node_count
                                 log_success(f"Filename fast path resolved {len(_fname_results)} nodes for '{diagnostic_detail(_hint)}'")
                                 _trace_whole_document(query, _fname_results, self._get_channel_key())
-                                return RetrievalResults(_fname_results, confidence=1.0,
-                                                        node_count=len(_fname_results))
+                                return _fname_results
                         break
             
             # Update user cache
@@ -1856,107 +1845,44 @@ class RAGQueryMixin:
             log_error(f"Failed to get highlights: {type(e).__name__}: {diagnostic_detail(e)}")
             return []
 
-    def search_recent_events(self, query: str, hours: int = 24, limit: int = 5) -> List[Dict[str, Any]]:
-        """
-        Search for specific recent events in the logs.
-        Similar to get_recent_highlights but targeted with a query.
-        """
+    def search_recent_events(self, query: str, since: float, until: float, limit: int = 5,
+                             uid: Optional[str] = None) -> List[Dict[str, Any]]:
+        """What was said from `since` until `until`, as it was said, for a request to be
+        caught up (utils/core/recap.py). `uid` keeps it to one person's own talk with her."""
+        from utils.core import recap
         self._last_retrieval_confidence = 0.5 # Neutral sample for observational queries.
-        if not self.indices or 'logs' not in self.indices:
-            self._last_retrieval_node_count = 0
-            return RetrievalResults([], confidence=0.5, node_count=0)
-            
+        self._last_retrieval_node_count = 0
         try:
-            recent_nodes = self._recent_log_nodes(hours)
-            if not recent_nodes:
-                self._last_retrieval_node_count = 0
-                return RetrievalResults([], confidence=0.5, node_count=0)
+            found = []
+            for folder in recap.whose(Path(self.knowledge_base_dir, "user_logs"), query, uid):
+                owner, name = log_owner(folder.name)
+                for ended, text, log in recap.passages(folder, since, until):
+                    meta = {"file_path": str(log), "user_id": owner, "user_name": name.replace("_", " ")}
+                    found.append((ended, *self._named_now(text, meta)))
+            found.sort(key=lambda f: f[0], reverse=True)
 
-            from utils.core.rag_utils import get_node_text, speaker_from_log_path
-
-            # What is asked about, if anything, searched for by word.
-            scored_events = []
-            topic = [re.compile(rf"(?<!\w){re.escape(w)}") for w in recap_topic(query)]
-            if topic:
-                for node in recent_nodes:
-                    c_text = get_node_text(node)
-                    content = c_text.lower()
-                    matches = sum(1 for word in topic if word.search(content))
-                    if matches > 0:
-                        scored_events.append((matches, *self._named_now(c_text.strip(), node.metadata)))
-            
-            if not scored_events:
-                # Everything is wanted, or nothing matched: the window itself.
-                fallback = []
-                for node in recent_nodes:
-                    c_text = get_node_text(node).strip()
-                    if len(c_text) < 10:
-                        continue
-                    fallback.append(self._named_now(c_text, node.metadata))
-
-                top_fallback = [
-                    {
-                        "content": text,
-                        "metadata": {
-                            "source_type": "user_logs",
-                            "file_path": meta.get("file_path", "") or meta.get("doc_id", "unknown"),
-                            # Carry the speaker through. Rebuilding metadata from
-                            # scratch dropped the `user_name` the indexer set, and
-                            # that field is what context_optimizer turns into the
-                            # "CONVERSATION HISTORY: <who>" attribution line — so
-                            # every node a recap injected arrived anonymous.
-                            "user_name": (meta.get("user_name")
-                                          or speaker_from_log_path(meta.get("file_path", ""))),
-                            "retrieval_method": "fallback"
-                        },
-                        "label": ("Recent Log: "
-                                  + (meta.get("user_name") or speaker_from_log_path(meta.get("file_path", "")) or "unknown")
-                                  + f" ({os.path.basename(meta.get('file_path') or 'unknown')})"),
-                        "score": 0.3,
-                    }
-                    for text, meta in _across(fallback, limit)
-                ]
-                self._last_retrieval_results = top_fallback
-                self._last_retrieval_confidence = 0.3
-                self._last_retrieval_node_count = len(fallback)
-                return RetrievalResults(top_fallback, confidence=0.3,
-                                        node_count=len(fallback))
-
-            # Set retrieval confidence for observational queries (Bug fix: neutral 0.5 floor)
-            self._last_retrieval_confidence = 0.5
-            self._last_retrieval_node_count = len(scored_events)
-
-            scored_events.sort(key=lambda x: x[0], reverse=True)
-
-            max_matches = scored_events[0][0] if scored_events else 1
-
-            # Keep the structured format for both internal caching and returning, mirroring `retrieve()`
-            top_results = [
-                {
-                    "content": text,
-                    "metadata": {
-                        "source_type": "user_logs",
-                        "file_path": meta.get("file_path", "") or meta.get("doc_id", "unknown"),
-                        "user_name": (meta.get("user_name")
-                                      or speaker_from_log_path(meta.get("file_path", ""))),
-                        "retrieval_method": "search"
-                    },
-                    "label": ("Recent Log: "
-                              + (meta.get("user_name") or speaker_from_log_path(meta.get("file_path", "")) or "unknown")
-                              + f" ({os.path.basename(meta.get('file_path') or 'unknown')})"),
-                    "score": round(0.3 + (0.5 * (matches / max(max_matches, 1))), 3),
-                }
-                for matches, text, meta in scored_events[:limit]
-            ]
-            self._last_retrieval_results = top_results
-            self._last_retrieval_confidence = 0.5
-            self._last_retrieval_node_count = len(scored_events)
-
-            return RetrievalResults(top_results, confidence=0.5,
-                                    node_count=len(scored_events))
-            
+            # What is asked about, if anything, searched for by word; otherwise, or
+            # when nobody said the word, the window itself.
+            topic = [re.compile(rf"(?<!\w){re.escape(w)}") for w in recap.topic(query)]
+            scored = [(sum(1 for word in topic if word.search(text.lower())), ended, text, meta)
+                      for ended, text, meta in found]
+            hits = sorted((f for f in scored if f[0]), key=lambda f: f[0], reverse=True)[:limit]
+            most = hits[0][0] if hits else 1
+            shown = hits or _across(scored, limit)
+            rows = [{
+                "content": text,
+                "metadata": {"source_type": "user_logs", "file_path": meta["file_path"], "user_name": meta["user_name"],
+                             "user_id": meta["user_id"], "retrieval_method": "search" if hits else "fallback"},
+                "label": f"Recent Log: {meta['user_name']} ({os.path.basename(meta['file_path'])})",
+                "score": round(0.3 + 0.5 * matches / most, 3) if hits else 0.3,
+            } for matches, _ended, text, meta in shown]
+            count, confidence = (sum(1 for f in scored if f[0]), 0.5) if hits else (len(found), 0.3 if found else 0.5)
+            results = RetrievalResults(rows, confidence=confidence, node_count=count)
+            self._last_retrieval_results = results
+            self._last_retrieval_confidence, self._last_retrieval_node_count = confidence, count
+            return results
         except Exception as e:
             log_error(f"Failed to search recent events: {type(e).__name__}: {diagnostic_detail(e)}")
-            return RetrievalResults([], confidence=0.5, node_count=0)
-
-
+            failed = RetrievalResults([], confidence=0.5, node_count=0)
+            failed.failed = True
+            return failed

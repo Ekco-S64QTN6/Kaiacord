@@ -13,9 +13,10 @@ Usage:
 
 import os
 import re
-import glob
 import time
 from typing import Optional
+from utils.core import chat_turns
+from utils.core.rag_utils import LINKED_ACCOUNTS, log_owner
 from utils.infrastructure.logging.kaia_logger import log_info
 
 # Something the speaker said *they* would do. The subject has to be them:
@@ -42,7 +43,6 @@ _RESOLVED_PATTERNS = [
 ]
 
 _COOLDOWN_SECONDS = 48 * 3600  # 48 hours minimum between curiosity prompts per user
-_MAX_LOG_CHARS = 8000           # How much of the log to scan
 
 
 def get_curiosity_prompt(user_id: str, user_name: str, knowledge_base_dir: str,
@@ -71,8 +71,10 @@ def get_curiosity_prompt(user_id: str, user_name: str, knowledge_base_dir: str,
         return None
 
     # Adaptive lookback: frequent users get 3 days, infrequent get 14
-    last_file_mtime = _get_latest_log_mtime(user_log_dir)
-    days_since_last = (time.time() - last_file_mtime) / 86400 if last_file_mtime else 999
+    now = time.time()
+    turns = chat_turns.recent(user_log_dir, now - 31 * 86400, now)
+    last_said = max((t.ts for t in turns if not t.hers), default=0.0)
+    days_since_last = (now - last_said) / 86400 if last_said else 999
     
     if days_since_last > 30:
         return None  # Too stale for curiosity
@@ -81,13 +83,8 @@ def get_curiosity_prompt(user_id: str, user_name: str, knowledge_base_dir: str,
     else:
         lookback_days = 3
 
-    # Get recent log files
-    recent_content = _get_recent_log_content(user_log_dir, days=lookback_days)
-    if not recent_content:
-        return None
-
     # Look for unresolved mentions
-    unresolved = _find_unresolved_mentions(recent_content)
+    unresolved = _find_unresolved_mentions([t for t in turns if t.ts >= now - lookback_days * 86400])
     if not unresolved:
         return None
 
@@ -103,10 +100,11 @@ def get_curiosity_prompt(user_id: str, user_name: str, knowledge_base_dir: str,
 
 
 def _find_user_log_dir(user_id: str, user_name: str, knowledge_base_dir: str) -> Optional[str]:
-    """The user's Discord log folder, `<Name>_<id>` under knowledge_base/user_logs/.
+    """The user's log folder under knowledge_base/user_logs/: `<Name>_<id>`, or the
+    account's own name for one on another platform.
 
-    By id first: a name match won on directory order, and another account with
-    the same name is somebody else's history.
+    By id: another account with the same name is somebody else's history. By name
+    only for someone with no real id to look for.
     """
     user_logs_root = os.path.join(knowledge_base_dir, 'user_logs')
     if not os.path.isdir(user_logs_root):
@@ -117,8 +115,10 @@ def _find_user_log_dir(user_id: str, user_name: str, knowledge_base_dir: str) ->
                and os.path.isdir(os.path.join(user_logs_root, f))]
     uid = str(user_id)
     for folder in folders:
-        if folder.endswith(f"_{uid}"):
+        if log_owner(folder)[0] == LINKED_ACCOUNTS.get(uid, uid):
             return os.path.join(user_logs_root, folder)
+    if uid.startswith("social_") or re.fullmatch(r"\d{15,20}", uid):
+        return None
     # The whole name, not its first word: `Tenno_Henka_<id>` is not "Tenno"'s, and
     # a prefix match put one person's plan in front of another.
     if user_name:
@@ -130,95 +130,19 @@ def _find_user_log_dir(user_id: str, user_name: str, knowledge_base_dir: str) ->
     return None
 
 
-def _get_latest_log_mtime(user_log_dir: str) -> Optional[float]:
-    """Get the mtime of the most recent log file."""
-    log_files = glob.glob(os.path.join(user_log_dir, 'interactions_*.md'))
-    if not log_files:
-        return None
-    try:
-        return max(os.path.getmtime(f) for f in log_files)
-    except Exception:
-        return None
-
-
-def _get_recent_log_content(user_log_dir: str, days: int = 3) -> str:
-    """The most recent `_MAX_LOG_CHARS` of the interaction logs, oldest first.
-
-    Reads from the end of each day's file: the head of the newest file is the
-    start of today, which is the part least likely to still be open.
-    """
-    cutoff = time.time() - (days * 86400)
-    log_files = sorted(glob.glob(os.path.join(user_log_dir, 'interactions_*.md')), reverse=True)
-
-    content_parts = []
-    total_chars = 0
-
-    for log_file in log_files[:7]:  # Check up to 7 recent files
-        try:
-            if os.path.getmtime(log_file) < cutoff:
-                break  # Files are sorted by name (date), so we can stop here
-            with open(log_file, 'r', encoding='utf-8', errors='ignore') as f:
-                text = f.read()
-        except OSError:
-            continue
-        chunk = text[-(_MAX_LOG_CHARS - total_chars):]
-        content_parts.append(chunk)
-        total_chars += len(chunk)
-        if total_chars >= _MAX_LOG_CHARS:
-            break
-
-    return '\n'.join(reversed(content_parts))
-
-
-# "[2026-09-22 03:09:07] Ekco: text" — a line without this prefix continues the
-# previous speaker's turn. Older logs also put a reply on the same line as the
-# message it answered, so every such marker starts a new segment.
-_TURN = re.compile(r"^\[[^\]]+\]\s+([^:]{1,60}):\s*(.*)$", re.S)
-_INLINE_TURN = re.compile(r"(?=\[\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?\] )")
-
-
-def _segments(content: str) -> list:
-    """Log lines, split so that each turn marker starts its own segment."""
-    out = []
-    for line in content.split('\n'):
-        out.extend(p for p in _INLINE_TURN.split(line) if p != '' or not line)
-    return out
-
-
-def _user_lines(segments: list):
-    """(index, text) of every segment the user wrote; Kaia's turns are skipped."""
-    speaker = None
-    in_frontmatter = False
-    for i, seg in enumerate(segments):
-        stripped = seg.strip()
-        if stripped == '---':
-            in_frontmatter = not in_frontmatter
-            continue
-        if in_frontmatter:
-            continue
-        m = _TURN.match(stripped)
-        if m:
-            speaker, stripped = m.group(1).strip().lower(), m.group(2).strip()
-        if speaker and speaker != 'kaia':
-            yield i, stripped
-
-
-def _find_unresolved_mentions(content: str) -> list:
-    """The user's own lines with unresolved intent and no resolution soon after."""
-    segments = _segments(content)
+def _find_unresolved_mentions(turns: list) -> list:
+    """What the person said they would do, with no word soon after of it being done:
+    `turns` as `chat_turns` reads them, in order. The latest first."""
     candidates = []
-
-    for i, line in _user_lines(segments):
-        if len(line) < 15:
+    for i, turn in enumerate(turns):
+        if turn.hers:
             continue
-        if not any(p.search(line) for p in _UNRESOLVED_PATTERNS):
+        after = "\n".join(t.text for t in turns[i:i + 6])
+        if any(p.search(after) for p in _RESOLVED_PATTERNS):
             continue
-
-        # Check if a resolution appears nearby (within 10 segments after)
-        context_after = '\n'.join(segments[i:i+10])
-        if any(p.search(context_after) for p in _RESOLVED_PATTERNS):
-            continue
-        candidates.append(line)
-
+        for line in turn.text.split("\n"):
+            line = line.strip()
+            if len(line) >= 15 and any(p.search(line) for p in _UNRESOLVED_PATTERNS):
+                candidates.append(line)
     # Most recent first: the prompt takes the first one.
     return candidates[::-1][:3]

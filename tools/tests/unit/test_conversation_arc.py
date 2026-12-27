@@ -39,3 +39,24 @@ def test_short_replies_and_pauses_never_read_as_winding_down():
 def test_a_run_breaks_at_a_long_pause():
     turns = _turns(3 * 3600, *range(30 * 60, 0, -2 * 60))  # old, then 30 min of chat
     assert arc.note_for(turns, "and then?", NOW) == ""
+
+
+def test_her_own_posts_are_not_somebody_speaking():
+    """Thirty-two posts of hers through a quiet night, and she was mid-conversation with
+    whoever came back in the morning."""
+    now = 1_800_000_000.0
+    talk = [{"role": "user", "content": "Ada: night", "timestamp": now - 36000},
+            {"role": "assistant", "content": "night.", "timestamp": now - 35990}]
+    posts = [{"role": "assistant", "content": f"post {i}", "unprompted": True, "timestamp": now - 30000 + i * 900} for i in range(32)]
+    summary = {"role": "system", "content": "summary of older talk", "timestamp": now - 60}
+    assert "fresh start" in arc.note_for(talk + posts + [summary], "status kaia", now)
+    answered = posts + [{"role": "user", "content": "Ada: ha", "timestamp": now - 100}]
+    assert "fresh start" not in arc.note_for(talk + answered, "status kaia", now)
+
+
+def test_the_prompt_keeps_the_talk_and_only_her_latest_posts():
+    from utils.core.answered_line import fewer_posts
+    talk = [{"role": "user", "content": "Ada: hi"}, {"role": "assistant", "content": "hey."}]
+    post = lambda i: {"role": "assistant", "content": f"post {i}", "unprompted": True}
+    history = talk + [post(1), {"role": "user", "content": "Ada: ha"}, post(2), post(3), post(4)]
+    assert [t["content"] for t in fewer_posts(history)] == ["Ada: hi", "hey.", "post 1", "Ada: ha", "post 3", "post 4"]

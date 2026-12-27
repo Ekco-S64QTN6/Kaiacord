@@ -25,10 +25,10 @@ import json
 import re
 import time
 import uuid
-from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
+from utils.core import chat_turns
 from utils.infrastructure.logging.kaia_logger import log_info, log_warning
 from utils.infrastructure.logging.swallowed import swallowed
 
@@ -39,7 +39,6 @@ MIN_THEIR_TURNS = 3
 MAX_PROMPT_LINES = 60
 MAX_PARTS = 4
 _FOLDER = re.compile(r"^(?P<name>.+)_(?P<id>\d{15,20})$")
-_TURN = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] ([^:\n]{1,64}): (.+)$")
 _NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
 _QUOTED = re.compile(r"\"([^\"]{4,})\"|“([^”]{4,})”")
 _WORD = re.compile(r"[a-z0-9]+")
@@ -47,6 +46,9 @@ _CAPITAL = re.compile(r"\b[A-Z][\w'-]*")
 _SHOUTED = re.compile(r"\b[A-Z]{3,}\b")
 _POSSESSIVE = re.compile(r"['’]s\b|['’]$")
 _TYPED = str.maketrans("‘’“”", "''\"\"")
+#: What someone is said to have asked for, up to where it is described further.
+_ASKED_FOR = re.compile(r"\b(?:asked|requested|wanted|begged|pressed)(?: (?:me|us|kaia))?(?: (?:for|to have))? "
+                        r"((?:(?!for\b|about\b|on\b|from\b|with\b|to\b|if\b|whether\b|what\b|how\b|why\b|who\b|when\b|where\b)[\w'-]+ ?)+)", re.I)
 #: Words that say a thing was passed over or asked for, and not what it was.
 _HOLLOW = frozenset("""
 i me my mine we us our you your they them their he him his she her it its a an the this that these those some something
@@ -72,22 +74,8 @@ def _folders() -> list:
 
 
 def file_turns(path: Path) -> list:
-    """[(ts, speaker, text)] in one public log, as written."""
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    turns = []
-    for line in lines:
-        m = _TURN.match(line.strip())
-        if not m:
-            continue
-        try:
-            ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
-        except ValueError:
-            continue
-        turns.append((ts, m.group(2).strip(), m.group(3).strip()))
-    return turns
+    """[(ts, speaker, text)] in one public log, each turn whole."""
+    return [(t.ts, t.who, t.line) for t in chat_turns.read(path) if t.text]
 
 
 def last_turns(user_id: str, n: int) -> list:
@@ -106,14 +94,8 @@ def last_turns(user_id: str, n: int) -> list:
 
 
 def day_turns(folder: Path, now: float, hours: float = 24.0) -> list:
-    """[(ts, speaker, text)] from `folder`'s day logs over the last `hours`."""
-    since = now - hours * 3600
-    days = {datetime.fromtimestamp(now - d * 86400).strftime("%Y%m%d") for d in range(int(hours // 24) + 2)}
-    turns = []
-    for day in sorted(days):
-        turns += [t for t in file_turns(folder / f"interactions_{day}.md") if t[0] >= since]
-    turns.sort(key=lambda t: t[0])
-    return turns
+    """[(ts, speaker, text)] said in the `hours` up to `now`."""
+    return [(t.ts, t.who, t.line) for t in chat_turns.recent(folder, now - hours * 3600, now) if t.text]
 
 
 def people_today(now: float) -> list:
@@ -141,6 +123,28 @@ def says_something(text: str, people) -> bool:
     who it was and the handing over are taken out."""
     who = set(_WORD.findall(" ".join(people).lower())) | {"kaia"}
     return any(w not in _HOLLOW and w not in who for w in _WORD.findall(_POSSESSIVE.sub("", text.translate(_TYPED)).lower()))
+
+
+def supported_by(text: str, quote: str, turns: list) -> Optional[tuple]:
+    """The turn (ts, speaker, text) that shows `text` happened, or None.
+
+    Who did it has to be who said the line: "Ada asked for book recommendations"
+    does not rest on her own "try this book about astronomy". And a thing asked
+    for has to be named in that person's words, not only in the answer they got."""
+    first = _flat(text)
+    people = {who for _, who, _ in turns}
+    doer = "Kaia" if re.match(r"i(?:'\w+)?\b", first) else next(
+        (p for p in people if p != "Kaia" and re.match(rf"{re.escape(_flat(p))}(?!\w)", first)), None)
+    lines = [t for t in turns if _flat(quote) in _flat(f"{t[1]}: {t[2]}") and doer in (None, t[1])]
+    if not lines:
+        return None
+    asked = _ASKED_FOR.search(first) if doer not in (None, "Kaia") else None
+    if asked:
+        wanted = [w for w in _WORD.findall(asked[1]) if w not in _HOLLOW]
+        theirs = {w[:6] for _, who, t in turns if who == doer for w in _WORD.findall(_flat(t))}
+        if wanted and wanted[-1][:6] not in theirs:
+            return None
+    return max(lines, key=lambda t: t[0])
 
 
 def as_written(text: str, turns: list) -> str:
@@ -188,7 +192,7 @@ def prompt_for(name: str, turns: list) -> str:
         f"PEOPLE: {people_line}\n\n"
         "Answer in JSON: {\"episodes\": [{\"theme\": two to four words naming what it was about, "
         "\"text\": the sentence, \"quote\": a line copied exactly from the messages above that "
-        "shows it happened, \"names\": every person, place or thing the sentence names}]}"
+        "shows it happened, written by whoever the sentence says did it, \"names\": every person, place or thing the sentence names}]}"
     )
 
 
@@ -215,7 +219,8 @@ def check(episode, turns: list, known: set) -> Optional[dict]:
     if not text or not theme or len(text) > 240 or len(quote) < 12:
         return None
     said = "\n".join(_flat(f"{who}: {t}") for _, who, t in turns)
-    if _flat(quote) not in said:
+    rests_on = supported_by(text, quote, turns)
+    if rests_on is None:
         return None
     for m in _QUOTED.finditer(text):
         if _flat(m.group(1) or m.group(2)) not in said:
@@ -240,7 +245,8 @@ def check(episode, turns: list, known: set) -> Optional[dict]:
     from utils.core.kaia_dream import DreamEngine
     if DreamEngine.DIAGNOSIS.search(text) or not says_something(text, {who for _, who, _ in turns}):
         return None
-    return {"theme": theme, "text": as_written(text, turns), "quote": quote}
+    return {"theme": theme, "text": as_written(text, turns), "quote": quote,
+            "at": rests_on[0], "who": rests_on[1]}
 
 
 async def _ask(ctx, prompt: str) -> list:
@@ -258,12 +264,13 @@ async def _ask(ctx, prompt: str) -> list:
     return episodes if isinstance(episodes, list) else []
 
 
-def keep(uid: str, name: str, episode: dict, happened_at: float) -> Optional[str]:
+def keep(uid: str, name: str, episode: dict) -> Optional[str]:
     from utils.core import memory_anchors, pronouns
     from utils.core.safety_pipeline import PostGenerationSafetyPipeline
     text = PostGenerationSafetyPipeline.undash(pronouns.settle(episode["text"], {name}))
     return memory_anchors.save_anchor(uid, episode["theme"], text, weight=0.8, user_name=name,
-                                      salience=0.7, kind="episode", happened_at=happened_at)
+                                      salience=0.7, kind="episode", happened_at=episode["at"],
+                                      said={"who": episode["who"], "at": episode["at"], "quote": episode["quote"][:200]})
 
 
 async def nightly(ctx, now: Optional[float] = None) -> int:
@@ -277,7 +284,7 @@ async def nightly(ctx, now: Optional[float] = None) -> int:
         return 0
     kept_total = 0
     for uid, name, turns in people:
-        kept = offered = 0
+        kept = offered = unsaved = 0
         for part in parts(turns):
             # Asked twice: a run stopped part-way ("token repeat limit reached") or
             # broken JSON is that draw's, and the day is not looked at again.
@@ -294,10 +301,11 @@ async def nightly(ctx, now: Optional[float] = None) -> int:
                 ep = check(raw, part, known)
                 if ep is None:
                     continue
-                last = max((ts for ts, who, t in part if _flat(ep["quote"]) in _flat(f"{who}: {t}")),
-                           default=part[-1][0])
-                if await asyncio.to_thread(keep, uid, name, ep, last):
+                if await asyncio.to_thread(keep, uid, name, ep):
                     kept += 1
+                else:
+                    unsaved += 1
         kept_total += kept
-        log_info(f"📌 Episodes for {name}: {kept} kept, {offered - kept} dropped by the fact check")
+        log_info(f"📌 Episodes for {name}: {kept} kept, {offered - kept - unsaved} dropped by the fact check"
+                 + (f", {unsaved} not saved" if unsaved else ""))
     return kept_total

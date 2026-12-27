@@ -26,6 +26,7 @@ from utils.infrastructure.logging.kaia_logger import (
 )
 from utils.infrastructure.system.yaml_config import config
 from utils.core.hallucination_detector import HallucinationDetector
+from utils.core.rag_utils import LINKED_ACCOUNTS
 from utils.core.kaia_rag_retriever import sanitize_log_content, thread_safe_rag_operation
 
 
@@ -91,16 +92,19 @@ class RAGPersistenceMixin:
             log_error(f"Error adding memory: {type(e).__name__}: {e}")
             return False
 
-    async def log_user_interaction_async(self, user_id: int, user_name: str, message_content: str, bot_response: str) -> bool:
+    async def log_user_interaction_async(self, user_id: int, user_name: str, message_content: str, bot_response: str,
+                                         at: Optional[float] = None) -> bool:
         """Async wrapper that drains the interaction append on cancellation."""
         from utils.core.rag_executor import run_in_default_executor_and_drain
         return await run_in_default_executor_and_drain(
-            self.log_user_interaction, user_id, user_name, message_content, bot_response
+            self.log_user_interaction, user_id, user_name, message_content, bot_response, at
         )
 
     # Removed @thread_safe_rag_operation to ensure file writing always happens
-    def log_user_interaction(self, user_id: int, user_name: str, message_content: str, bot_response: str) -> bool:
-        """Log user interaction to a single file per user, rotating at 100MB."""
+    def log_user_interaction(self, user_id: int, user_name: str, message_content: str, bot_response: str,
+                             at: Optional[float] = None) -> bool:
+        """Log user interaction to a single file per user, rotating at 100MB. `at` is when
+        it was said, which is not when it comes to be written down."""
         # GUARD: Bot identity not yet initialized (on_ready hasn't fired)
         if self._bot_user_id is None:
             log_info(f"Skipping log_user_interaction: bot_user_id not yet initialized")
@@ -124,7 +128,7 @@ class RAGPersistenceMixin:
             try:
                 log_path = self._resolve_log_path(user_name, user_id)
                 file_io_args = self._sanitize_and_prepare(
-                    log_path, message_content, bot_response, user_name, user_id
+                    log_path, message_content, bot_response, user_name, user_id, at
                 )
             except Exception as e:
                 log_error(f"Error preparing interaction log state: {type(e).__name__}: {e}")
@@ -159,8 +163,9 @@ class RAGPersistenceMixin:
             [c for c in user_name if c.isalnum() or c in (' ', '-', '_')]
         ).strip().replace(' ', '_')
 
-        if u_id_str == "social_bluesky_michaelschellhorn.link":
-            user_dir_name = "Ekco_177011971818782721"
+        if u_id_str in LINKED_ACCOUNTS:
+            u_id_str = LINKED_ACCOUNTS[u_id_str]
+            user_dir_name = f"{safe_user_name}_{u_id_str}"
         elif u_id_str.startswith("social_"):
             user_dir_name = u_id_str
         else:
@@ -201,7 +206,7 @@ class RAGPersistenceMixin:
 
     def _sanitize_and_prepare(self, interaction_log_path: str,
                                message_content: str, bot_response: str,
-                               user_name: str, user_id: int) -> dict:
+                               user_name: str, user_id: int, at: Optional[float] = None) -> dict:
         """Clean content and build the file I/O arguments dict."""
         # CLEAN HALLUCINATIONS FROM RESPONSE BEFORE LOGGING (Skip for Owners)
         if HallucinationDetector.contains_hallucination(bot_response):
@@ -232,7 +237,7 @@ class RAGPersistenceMixin:
         message_content = _defuse_turn_stamps(message_content)
         bot_response = _defuse_turn_stamps(bot_response)
 
-        timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        timestamp_str = (datetime.fromtimestamp(at) if at else datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
         # Skip empty Kaia responses (passive observation / reaction-only)
         if not bot_response.strip():
             interaction_text = f"[{timestamp_str}] {user_name}: {message_content}\n\n"

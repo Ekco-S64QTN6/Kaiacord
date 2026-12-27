@@ -167,6 +167,7 @@ async def _generate_response(mention_text: str, author_name: str, platform: str,
             root_text=root_text
         )
         
+        draft = response
         if not response:
             log_warning(f"Main engine returned empty response for social mention from @{author_name}.")
             return None
@@ -207,7 +208,7 @@ async def _generate_response(mention_text: str, author_name: str, platform: str,
                 # Absolute fallback: hard truncation
                 response = response[:char_limit-3].strip() + "..."
             
-        return response
+        return draft.reworded(response) if hasattr(draft, "reworded") else response
         
     except Exception as e:
         log_error(f"Failed to generate social response via main engine: {e}")
@@ -274,6 +275,8 @@ async def check_and_reply_mentions(on_message_func):
     total_replies = 0
     
     # helper for generating response that uses the passed on_message_func
+    from utils.infrastructure.system.messaging import was_sent
+
     async def generate_response_with_callback(text, author, platform, parent_text=None, root_text=None):
         return await _generate_response(text, author, platform, on_message_func, parent_text=parent_text, root_text=root_text)
     
@@ -312,6 +315,7 @@ async def check_and_reply_mentions(on_message_func):
             if response:
                 success = await _reply_to_bluesky(mention, response)
                 if success:
+                    was_sent(response)
                     root_uri = _get_root_uri(mention)
                     await social_tracker.mark_replied(mention['id'], "bluesky", root_uri, author)
                     _silenced_replied_ids.add(mention['id'])
@@ -369,6 +373,7 @@ async def check_and_reply_mentions(on_message_func):
             if response:
                 success = await _reply_to_x(mention, response)
                 if success:
+                    was_sent(response)
                     await social_tracker.mark_replied(mention_id, "x", root_id, author)
                     _silenced_replied_ids.add(mention_id)
                         
@@ -391,7 +396,7 @@ def mention_channel_id(platform: str, author_id: Any) -> int:
 
 async def mock_external_mention(on_message_func, content: str, author_name: str, author_id: Any, platform: str, parent_text: Optional[str] = None, root_text: Optional[str] = None):
     import uuid
-    from utils.infrastructure.system.messaging import MockMessage, MockUser, MockChannel
+    from utils.infrastructure.system.messaging import Drafted, MockMessage, MockUser, MockChannel
 
     log_info(f"Mocking {platform} message from {author_name}...")
 
@@ -412,14 +417,14 @@ async def mock_external_mention(on_message_func, content: str, author_name: str,
     channel_id = mention_channel_id(platform, author_id)
     mock_channel = MockChannel(id=channel_id, name=f"{platform}_mentions")
     
-    msg = MockMessage(content=content, author=mock_author, channel=mock_channel, platform=platform)
+    msg = MockMessage(content=content, author=mock_author, channel=mock_channel, platform=platform, awaits_delivery=True)
     
     # Process the message
     await on_message_func(msg)
     
     if msg.channel.sent_messages:
         full_response = "\n".join(msg.channel.sent_messages)
-        return full_response.replace("```\n", "").replace("```", "").strip()
+        return Drafted.of(full_response.replace("```\n", "").replace("```", "").strip(), msg)
     return None
 
 

@@ -79,6 +79,9 @@ flowchart TD
   the turn names is kept either way: two words of its title, or one that few documents hold.
 - **A filename match is on the words that name something**: the question's and the title's common
   words (`_FILENAME_NOISE`), bare numbers and the speaker's own names do not count.
+- **Whose a folder is** comes from `rag_utils.log_owner` alone: `<name>_<id>` for a server account, the
+  whole name for an account elsewhere (`social_twitch_<login>`), and `LINKED_ACCOUNTS` for the two
+  that are one person.
 - **Whose logs**: a question about "me" or about her is scoped to the asker. A question naming
   someone ("who is starkind") also reaches that person's logs and profile, found by any name they go
   by: their `user_logs/` folder's, the display names heading their newest logs, and the first word
@@ -97,7 +100,14 @@ flowchart TD
   that hold it: the speaker's names are left out of the search of the knowledge index.
 - **News** is left out unless the turn is about news; a turn asking for what is current is also
   offered the newest briefs on its topic.
-- **"Summarise <file>"** reads that whole file, not a search over it: the name is matched against
+- **A recap** ("what did i miss", "recap yesterday") does not use the index. It reads the logs
+  themselves through `chat_turns`, for exactly the time asked about (`recap.window`), in passages with
+  a new one after an hour's pause. An index chunk has one time for six turns, so it cannot say what
+  was said since five. On the server it reads the server's logs, a platform's when the question names
+  it; asked from a platform, only the asker's own. When nothing was said, that is the answer.
+- **"Summarise <file>"** reads that whole file, not a search over it. People's logs and profiles are
+  not documents and never match. Of a file longer than 16 passages it takes the opening, the middle
+  most like the request and the end, each labelled with which part it is: the name is matched against
   the manifest, a file named outright that the index has not reached yet is read from disk, and a
   named file that does not exist reaches her as `DOCUMENT NOT FOUND`, never the nearest title by
   word overlap.

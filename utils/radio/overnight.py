@@ -193,6 +193,7 @@ PLATFORM = "overnight"
 KEEP_NOTES = 6
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+_COUNTED = re.compile(r"(?<![\d.,:/-])(\d+(?:[.,]\d+)?) ((?:[a-z]+ ?){1,4})")
 
 
 def invented_numbers(text: str, facts: list[str]) -> set[str]:
@@ -202,7 +203,16 @@ def invented_numbers(text: str, facts: list[str]) -> set[str]:
         frac = frac.rstrip("0")
         return (whole.lstrip("0") or "0") + ("." + frac if frac else "")
     have = {norm(n) for n in _NUMBER.findall(" ".join(facts))}
-    return {n for n in _NUMBER.findall(text) if norm(n) not in have}
+    # What each number counts, by the words right after it: "12 ships, 3 bursts" for
+    # three ships and twelve bursts holds no number the facts don't.
+    counts: dict[str, set[str]] = {}
+    for fact in facts:
+        for m in _COUNTED.finditer(fact.lower()):
+            for word in m[2].split():
+                counts.setdefault(word.rstrip("s"), set()).add(norm(m[1]))
+    swapped = {m[1] for m in _COUNTED.finditer(text.lower())
+               if len(word := m[2].split()[0].rstrip("s")) > 3 and word in counts and norm(m[1]) not in counts[word]}
+    return {n for n in _NUMBER.findall(text) if norm(n) not in have} | swapped
 
 
 async def write(ctx, facts: list[Fact], recent: Optional[list[str]] = None) -> str:
@@ -240,6 +250,8 @@ async def write(ctx, facts: list[Fact], recent: Optional[list[str]] = None) -> s
 async def post(ctx, channel, manual: bool = False) -> Optional[str]:
     """Gather, write, speak. Returns what was posted, or None and why is logged."""
     from utils.core import unprompted
+    if not manual and unprompted.waiting("overnight"):
+        return None                      # written, and waiting its turn in the queue
     facts = await gather()
     if len(facts) < MIN_FACTS:
         log_debug(f"[overnight] only {len(facts)} fact(s) tonight; no log")
@@ -255,10 +267,12 @@ async def post(ctx, channel, manual: bool = False) -> Optional[str]:
     if not note:
         log_warning("[overnight] no usable note; posting the readings alone")
     text = "\n".join([note] * bool(note) + [f.text for f in facts])
-    spoken = await unprompted.speak(ctx, channel, "overnight", text, manual=manual, embed=embed(facts, note))
+    # Kept when it is in the channel: one lost while it waited is due again.
+    spoken = await unprompted.speak(
+        ctx, channel, "overnight", text, manual=manual, embed=embed(facts, note), on_sent=lambda: write_cache(
+            STATE, {"last_posted": time.time(), "facts": [f.text for f in facts],
+                    "notes": (notes + [note] * bool(note))[-KEEP_NOTES:]}))
     if spoken.posted or spoken.queued:           # queued: it goes out in turn
-        write_cache(STATE, {"last_posted": time.time(), "facts": [f.text for f in facts],
-                            "notes": (notes + [note] * bool(note))[-KEEP_NOTES:]})
         return text
     log_warning(f"[overnight] written but not posted: {spoken.reason}")
     return None

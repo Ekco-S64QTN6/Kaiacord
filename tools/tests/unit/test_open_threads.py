@@ -64,3 +64,15 @@ def test_only_something_to_find_out_is_a_wondering():
                   "i wonder if i need a day just to feel like myself again.", "i wonder if i can see it from the east window.",
                   "The stock market hitting a new high while tech giants tank in Asia?", "Someone trademarking cyberspace?"):
         assert not ot._a_question(other), other
+
+
+def test_a_wondering_outlives_the_nights_filing(setup):
+    import time
+    now = time.time()
+    name = time.strftime("dream_%Y%m%d_%H%M%S_x.md", time.localtime(now - 3600))
+    for folder in ("kaia_dreams", ".dream_archive"):
+        page = ot.KB / folder / "books" / name
+        page.parent.mkdir(parents=True)
+        page.write_text("## Kaia's Reflection\nI wonder what a lighthouse keeper does with all that silence?\n")
+        assert any("lighthouse" in q for _when, q in ot._wonderings(now, set())), folder
+        page.unlink()

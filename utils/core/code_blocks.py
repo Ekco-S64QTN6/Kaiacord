@@ -25,8 +25,18 @@ _CODE_LINE = re.compile(
     r"|\s*[$#>] )")
 
 
-def looks_like_code(body: str) -> bool:
-    """At least half of the block's non-blank lines read as code."""
+#: A fence that names one of these holds code, however it reads: "pwd" and
+#: "python -m pytest Tests/Case.py" carry no punctuation to tell them by.
+_LANGUAGES = frozenset("""bash sh shell zsh fish console powershell ps1 bat cmd python py python3 javascript js jsx
+    typescript ts tsx json yaml yml toml ini sql html css xml c cpp c++ h hpp cs csharp c# java kotlin go rust rs ruby rb
+    php perl lua r swift scala haskell hs lisp clojure elixir erlang dart asm makefile make cmake dockerfile docker
+    diff patch regex vim nginx graphql strudel tidal""".split())
+
+
+def looks_like_code(body: str, language: str = "") -> bool:
+    """The fence names a language, or at least half of its non-blank lines read as code."""
+    if language.lower() in _LANGUAGES and body.strip():
+        return True
     lines = [l for l in body.splitlines() if l.strip()]
     return bool(lines) and sum(bool(_CODE_LINE.match(l)) for l in lines) * 2 >= len(lines)
 
@@ -36,12 +46,20 @@ def stash(text: str) -> Tuple[str, List[str]]:
     blocks: List[str] = []
 
     def _swap(m):
-        if not looks_like_code(m.group(2)):
+        if not looks_like_code(m.group(2), m.group(1)):
             return m.group(0)
         blocks.append(m.group(0))
         return f"\n\n{_PLACEHOLDER.format(len(blocks) - 1)}\n\n"
 
     return (_FENCE.sub(_swap, text) if "```" in text else text), blocks
+
+
+def boxed_prose(text: str) -> bool:
+    """The whole text is one fence, and what is in it is not code."""
+    m = _FENCE.fullmatch(text)
+    if m and "```" not in m.group(2):
+        return not looks_like_code(m.group(2), m.group(1))
+    return text.startswith("```") and text.endswith("```") and len(text) > 6 and not looks_like_code(text[3:-3])
 
 
 def restore(text: str, blocks: List[str]) -> str:

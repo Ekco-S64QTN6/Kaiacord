@@ -14,6 +14,9 @@ def engine():
 
 def test_everyone_she_talked_with_is_in_the_evening(tmp_path, monkeypatch):
     from utils.infrastructure.gpu import gpu_manager
+    from datetime import datetime
+    from utils.core import kaia_dream
+    monkeypatch.setattr(kaia_dream.time, "time", lambda: datetime(2026, 12, 18, 22, 10).timestamp())
     people = ["Ekco", "Starkind", "Lune", "Cecily", "Jimjam"]
     for n, name in enumerate(people):
         folder = tmp_path / "user_logs" / f"{name}_{n}"
@@ -21,6 +24,9 @@ def test_everyone_she_talked_with_is_in_the_evening(tmp_path, monkeypatch):
         (folder / "interactions_20261218.md").write_text("\n".join(
             [f"[2026-12-18 20:{m:02d}:00] {name}: {'a long story ' * 20}" for m in range(20)]
             + [f"[2026-12-18 21:00:00] {name}: last word from {name}"]), encoding="utf-8")
+    # Maintenance rolled an old month up this evening: a file changed now, about June.
+    (tmp_path / "user_logs" / "Ekco_0" / "interactions_202606_archive.md").write_text(
+        "[2026-06-02 10:00:00] Ekco: an old summer\n", encoding="utf-8")
     sent = []
 
     class Client:
@@ -41,6 +47,7 @@ def test_everyone_she_talked_with_is_in_the_evening(tmp_path, monkeypatch):
     asyncio.run(engine.evening_reflection("persona"))
     told = sent[0].split("TODAY'S CONVERSATIONS:")[1]
     assert all(f"last word from {name}" in told for name in people)
+    assert "an old summer" not in told
     assert len(told) < 4100
 
 

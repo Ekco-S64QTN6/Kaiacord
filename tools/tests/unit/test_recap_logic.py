@@ -7,19 +7,49 @@ from unittest.mock import AsyncMock, MagicMock, patch
 # Ensure project root is on sys.path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 
-from utils.core.message_processor import _extract_recap_hours, _is_observational_query
+from utils.core.message_processor import _is_observational_query
+from utils.core import recap
 
-def test_extract_recap_hours():
-    assert _extract_recap_hours("last 3 hours") == 3
-    assert _extract_recap_hours("last 2 days") == 48
-    assert _extract_recap_hours("past 6 hours") == 6
-    assert _extract_recap_hours("recap of the day") == 24
-    assert _extract_recap_hours("3 hr recap") == 3
-    assert _extract_recap_hours("no time mentioned") == 24
-    assert _extract_recap_hours("last 1 day") == 24
-    assert _extract_recap_hours("Kaia can I get a summary of the past 24 hours of <#1462239450691145924> and <#1013809281994338398> chatter") == 24
-    assert _extract_recap_hours("Kaia can you give me a summary of user interactions over the past 12 hours") == 12
-    assert _extract_recap_hours("past 18 hrs of chatter") == 18
+HALF_PAST_ONE = "2026-12-27 01:43"
+
+
+@pytest.mark.parametrize("asked, since, until", [
+    ("Recap the last 15 minutes", "2026-12-27 01:28", HALF_PAST_ONE),
+    ("last 3 hours", "2026-12-26 22:43", HALF_PAST_ONE),
+    ("3 hr recap", "2026-12-26 22:43", HALF_PAST_ONE),
+    ("past hour", "2026-12-27 00:43", HALF_PAST_ONE),
+    ("last 2 days", "2026-12-25 01:43", HALF_PAST_ONE),
+    ("recap the past couple of days", "2026-12-25 01:43", HALF_PAST_ONE),
+    ("summary of <#1462239450691145924> over the past 24 hours", "2026-12-26 01:43", HALF_PAST_ONE),
+    ("this week", "2026-12-20 01:43", HALF_PAST_ONE),
+    ("what happened today", "2026-12-26 05:00", HALF_PAST_ONE),
+    ("what happened yesterday", "2026-12-26 00:00", "2026-12-27 00:00"),
+    ("recap last night", "2026-12-26 17:00", HALF_PAST_ONE),
+    ("no time mentioned", "2026-12-26 01:43", HALF_PAST_ONE),
+])
+def test_the_time_a_recap_names(asked, since, until):
+    """"15 minutes" was a day, and "yesterday" ran on into today."""
+    from datetime import datetime
+    now = datetime(2026, 12, 27, 1, 43, 29).timestamp()
+    assert recap.span(*recap.window(asked, now)) == f"{since} to {until}"
+
+
+@pytest.mark.parametrize("asked, strategy", [
+    ("Can you give me a summary of MyFile.pdf?", "SUMMARIZATION"),
+    ("can you give me a summary of the article i sent", None),
+    ("give me an update on linux", None),
+    ("can i get a rundown of the iran war", None),
+    ("can you give me a recap", "RECAP_QUERY"),
+    ("what did i miss", "RECAP_QUERY"),
+    ("what's going on in general", "RECAP_QUERY"),
+])
+def test_a_summary_of_something_else_is_not_a_recap_of_the_chat(asked, strategy):
+    from utils.core.intent_classifier import IntentParser
+    intent = IntentParser().fast_parse(asked)
+    assert (intent and intent.suggested_strategy) == strategy or (strategy is None and intent.suggested_strategy != "RECAP_QUERY")
+    if strategy != "RECAP_QUERY":
+        assert not _is_observational_query(asked)
+
 
 def test_is_observational_query_recap_match():
     # Verify that recap queries and user summary queries match observational patterns
@@ -157,14 +187,15 @@ def test_setup_retrieval_tasks_recap_routing(mock_load_persona, mock_log_info):
 
     with patch("time.time", return_value=now):
         result = asyncio.run(retrieve())
-    processor.rag.search_recent_events.assert_called_once_with("recap the last 5 hours", hours=5, limit=10)
+    processor.rag.search_recent_events.assert_called_once_with(
+        "recap the last 5 hours", since=now - 5 * 3600, until=now, limit=10, uid=None)
     shown = [n["content"] for n in result["rag"] if n["metadata"]["retrieval_method"] == "injection"]
     assert len(shown) == 1 and "recent" in shown[0]
     
     # Check log_info for correct routing and hour extraction
     log_calls = [call.args[0] for call in mock_log_info.call_args_list]
     assert any("RECAP routing confirmed — strategy=RECAP_QUERY" in s for s in log_calls)
-    assert any("RECAP query — routing to search_recent_events (hours=5)" in s for s in log_calls)
+    assert any("RECAP query — routing to search_recent_events (" in s for s in log_calls)
 
 
 def test_a_channel_name_used_as_a_word_is_not_a_channel_question(build_messages):

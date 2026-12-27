@@ -63,7 +63,33 @@ def _turns(logs):
 
 
 def test_an_episode_the_messages_show_is_kept(logs):
-    assert ep.check(GOOD, _turns(logs), {"starkind", "jimjam", "lune"}) == GOOD
+    kept = ep.check(GOOD, _turns(logs), {"starkind", "jimjam", "lune"})
+    assert {k: v for k, v in kept.items() if k not in ("at", "who")} == GOOD
+    assert (kept["who"], kept["at"]) == ("Starkind", at("2026-12-05 20:01"))
+
+
+ASTRONOMY = [(1.0, "Ada", "What are you reading?"), (2.0, "Kaia", "Try this book about astronomy.")]
+
+
+@pytest.mark.parametrize("text, quote, who", [
+    ("Ada asked for book recommendations.", "Try this book about astronomy.", None),    # her line, not Ada's
+    ("Ada asked for book recommendations.", "What are you reading?", None),            # nor what Ada asked for
+    ("Ada asked me what I was reading.", "What are you reading?", "Ada"),
+    ("I told Ada to try a book about astronomy.", "What are you reading?", None),
+    ("I told Ada to try a book about astronomy.", "Try this book about astronomy.", "Kaia"),
+])
+def test_who_did_it_is_who_said_the_line(text, quote, who):
+    kept = ep.check({"theme": "books", "text": text, "quote": quote, "names": ["Ada"]}, ASTRONOMY, set())
+    assert (kept and kept["who"]) == who
+
+
+def test_a_day_ends_at_now_and_a_message_is_read_whole(logs):
+    folder = logs / "Starkind_519557167779676160"
+    (folder / "interactions_20261206.md").write_text(
+        "[2026-12-06 02:00:00] Starkind: about the cabin.\n\nthe roof is done, by the way.\n"
+        "[2026-12-06 02:00:00] Kaia: good.\n\n[2026-12-06 14:00:00] Starkind: tomorrow's news\n", encoding="utf-8")
+    said = [t for _, _, t in ep.day_turns(folder, NOW)]
+    assert "about the cabin. the roof is done, by the way." in said and "tomorrow's news" not in said
 
 
 @pytest.mark.parametrize("change", [
@@ -198,7 +224,7 @@ def test_a_long_day_is_read_in_parts_and_its_start_is_not_lost(tmp_path, monkeyp
         return [{"theme": "the cabin roof", "text": "Starkind told me they finished the cabin roof.",
                  "quote": "i finally finished the cabin roof today", "names": ["Starkind"]}] if "cabin roof" in prompt else []
     monkeypatch.setattr(ep, "_ask", ask)
-    monkeypatch.setattr(ep, "keep", lambda uid, name, episode, at: kept.append((name, at)) or "id")
+    monkeypatch.setattr(ep, "keep", lambda uid, name, episode: kept.append((name, episode["at"])) or "id")
     assert asyncio.run(ep.nightly(None, now=now)) == 1
     assert kept == [("Starkind", now - 9000)]
     assert len(asked) == 4 and len(set(asked)) == 3, "the part that failed is asked once more"

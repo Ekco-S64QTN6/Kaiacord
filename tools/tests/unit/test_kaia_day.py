@@ -442,6 +442,12 @@ def test_what_she_wrote_about_a_reading_is_found_by_its_time(tmp_path):
     book = kaia_day.Experience(ts, "book", "read on in Postsingular")
     left = kaia_day.left_with(book, kb=str(tmp_path))
     assert left.startswith("The cuttlefish stayed with me.") and left.endswith("orphids.") and len(left) <= 420
+    # Consolidating files the night's reflections away; they were still hers.
+    page = next((tmp_path / "kaia_dreams").glob("*/dream_*.md"))
+    filed = tmp_path / ".dream_archive" / page.parent.name / page.name
+    filed.parent.mkdir(parents=True)
+    page.rename(filed)
+    assert kaia_day.left_with(book, kb=str(tmp_path)) == left
     assert kaia_day.left_with(kaia_day.Experience(ts + 60, "book", "read on"), kb=str(tmp_path)) == ""
     assert kaia_day.left_with(kaia_day.Experience(ts, "set", "played records"), kb=str(tmp_path)) == ""
 

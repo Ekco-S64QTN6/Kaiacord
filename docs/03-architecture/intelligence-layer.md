@@ -27,6 +27,10 @@ flowchart TD
 greeting, command, recap, diagnostic, dream recall. It returns an `Intent`
 (`context_optimizer.Intent`), or None, which steers the retrieval strategy and the prompt.
 
+"A summary", "an update" or "what's happening" is a recap only when it is about the chat
+(`recap.about_the_chat`): "a summary of report.pdf" asks for the document, and "an update on linux"
+for neither. How a recap is read is in [Retrieval](rag-system.md).
+
 There is no second pass and no auxiliary model. A high-confidence
 `SOCIAL_GREETING` or `COMMAND_EXECUTION` takes the **Adaptive Skip** path in
 `MessageProcessor.process`, which bypasses RAG entirely; everything else goes
@@ -65,6 +69,12 @@ words-to-tokens ratio is per turn and depends on the content, so every version o
 and cuts history that fits. The real count is logged as `[TOKEN_DEBUG]`; if replies hit the
 ceiling, the levers are `max_response_tokens` and the system prompt's size.
 
+Before the budget, all but the last two of her own posts that nobody answered are left out of the
+history (`answered_line.fewer_posts`): on a quiet day they are most of it. Lines are cut in place, so
+what is left keeps its order. The result names the files whose passages fitted (`sources`): only
+those count as behind the reply, for the temperature, the self-check and her need for a good
+subject. "I can't find that file" has nothing behind it.
+
 `KaiaRAG` keeps one retrieval per channel in `_last_retrieval_results`, overwritten by the next
 message. `utils/infrastructure/monitoring/retrieval_trace.py` keeps a short ring buffer beside it:
 `!explain back 3` reads the retrieval three before the latest, `!explain 3` opens the third source
@@ -99,14 +109,19 @@ dream; a chat link waits no more than one second for the slot, then extraction f
 Parser errors, timeouts, unsupported resource-limit platforms, and saturated queues
 return no PDF text; untrusted PDFs are never parsed in the bot process.
 
+**A thread's first post** is given as `[THREAD_START]` beside the post being answered, when the two
+differ (`message_processor.unwrap_thread`).
+
 **Attached text** reaches the prompt as an `[ATTACHED_FILE_CONTEXT]` block. It is scaffolding, never
 the user's words; nothing in the file can end or forge a block, and a file that could not be read
 says `Contents unknown`.
 
 **Pictures** go inline to the chat model on the user message, from the message's attachments and the
 images it links (`image_links.vision_sources`), scaled down off the event loop: at most four a turn,
-10 MiB and 20 megapixels each, with redirects off and every hop checked again. The text beside them
-says where they came from, and she is asked to name only what she can make out.
+10 MiB and 20 megapixels each, with redirects off and every hop checked again. With none of its own,
+a message gets the picture in the message it replies to, or the speaker's last one: up to fifteen
+minutes old for "look at this", a day for "that photo", never for "can you see why"
+(`earlier_picture_reach`). The text beside them says which of these it was, and she is asked to name only what she can make out.
 
 **What is kept is what the person typed** (`sanitizer.summarize_link_context`). In channel memory and
 the logs, an added block becomes a fixed citation (`[shared link: <host>]`, `[shared image]`), never a
@@ -125,8 +140,9 @@ own words, and is left out when it has nothing to report:
 | What she has nothing on | `unknown_subject.py` | Nothing she was given mentions what she is asked about |
 | Which line of hers they are answering | `answered_line.py` | A Discord reply to something she said. When it is an earlier line, her other posts nobody answered are left out of that turn's history, retrieval looks the line up too, and the turn is kept with the line it answered |
 | The picture is the subject | `grounding_notes.shown_picture_note` | A picture sent with nothing but "thoughts?" or her name; only the last exchange is shown above it |
-| A clipped follow-up | `followup_note.py` | "do me next", "huh?": tied to the line it follows |
-| What they told her | `told_note.py` | Asked about somebody's life, the lines that person said nearest the question |
+| What her post was about | `kaia_proactive.what_started` | An answer to one of her openers: the thing it started from, with who said it and when |
+| A clipped follow-up | `followup_note.py` | "do me next", "huh?": tied to the line it replies to, or with no reply to the last one said |
+| What they told her | `told_note.py` | Asked about somebody's life, the lines that person said nearest the question. Words they quoted keep their speaker |
 | A belief | `belief_recall.py` | Only when the message is about it; narrow on purpose |
 | Her apartment | `kaia_home.py` | A message that mentions the tank, Pixel, the sign, the coffee |
 | Her commands | `commands_note.py` | A turn that names one, from the command registry |
@@ -190,6 +206,9 @@ filters, in one order (`normalize_litany_paragraphs`). `tools/maintenance/clean_
 filters to her turns in the logs, so retrieval does not bring back what the history leaves out. It
 never touches a person's lines, and it refuses to run while the bot is up.
 
+**Code is left alone from the draft to the message** (`code_blocks.py`). A fence that names a language
+is code however little of it looks like it.
+
 **A guard's log line is private in a private turn.** The text it cut is wrapped in
 `private_turn.text(...)`, so a DM never reaches the log.
 
@@ -197,7 +216,18 @@ never touches a person's lines, and it refuses to run while the bot is up.
 are on purpose, and no guard may police them. A guard is added or widened only on a real user's
 report that the behaviour was wrong (`CLAUDE.md` §5).
 
-### 7. Logging and monitoring
+### 7. What is kept, and when
+
+**A thing is said when it is sent.** A reply in parts is recorded up to the part that failed. One for a
+platform is a draft until the platform took it (`messaging.was_sent`), and a post that waits in the
+queue changes nothing until it is out (`unprompted.speak(on_sent=…)`): a topic is not used up, and
+nobody is on record as answered, by something nobody saw.
+
+**What came of people talking stays where they talked.** An anchor, a belief, a growth event or an
+opener that began in a conversation carries `from_talk` and is kept out of public feeds. One with no
+mark is treated as if it had it.
+
+### 8. Logging and monitoring
 
 Every feature here is wrapped so that it can never break the reply. The handler calls
 `swallowed(exc)` (`utils/infrastructure/logging/swallowed.py`), which writes the first failure of each

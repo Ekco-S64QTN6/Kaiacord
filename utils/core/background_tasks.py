@@ -16,6 +16,7 @@ NEWS_FOLLOWUP_STATE_PATH = Path("memory/news_followup_retry.json")
 import discord
 from discord.ext import tasks
 from utils.infrastructure.logging.kaia_logger import log_action, log_success, log_error, log_info, log_warning, log_debug
+from utils.core import chat_turns
 from utils.infrastructure.logging.log_sanitize import summarize_payload
 from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.bot_state import bot_state
@@ -988,7 +989,7 @@ class CoreTaskManager:
             self.ctx, channel, "proactive", message,
             trigger=getattr(trigger, "trigger_type", ""),
             brief=getattr(trigger, "context", ""),
-            cross_post=not is_checkin and not getattr(trigger, "target_user", None),
+            cross_post=not (is_checkin or getattr(trigger, "target_user", None) or getattr(trigger, "from_talk", False)),
             send_guard=lambda body: self._guard_opener_broadcast(
                 body, trigger.channel_id, source,
                 on_success=_record_proactive_success,
@@ -1083,12 +1084,20 @@ class CoreTaskManager:
                     try:
                         from utils.social.kaia_social_responder import load_persona_async
                         persona_content = await load_persona_async()
-                        await self.ctx.dream_engine.nightly_dream_processing(persona_content)
-                        try:
-                            from utils.core.kaia_desires import desire_engine
-                            desire_engine.observe_creation()           # a dream is something made
-                        except Exception as _lost:
-                            swallowed(_lost)
+                        made = await self.ctx.dream_engine.nightly_dream_processing(persona_content)
+                        if made == 0:
+                            # There was something to dream on and nothing came of it.
+                            again = now.hour + 1 < end_hour
+                            log_warning("[Dream] No dream came of tonight's passages; "
+                                        + ("trying again in an hour." if again else "the night goes on without one."))
+                            if again:
+                                return
+                        if made:
+                            try:
+                                from utils.core.kaia_desires import desire_engine
+                                desire_engine.observe_creation()           # a dream is something made
+                            except Exception as _lost:
+                                swallowed(_lost)
                         try:
                             from utils.core import relationship_impressions
                             await relationship_impressions.refresh_all(self.ctx)
@@ -1139,7 +1148,7 @@ class CoreTaskManager:
                         self.ctx.bot_state.save()
                         
                         # Signal presence: post-dream
-                        if pm:
+                        if pm and made:
                             pm.set_override("just woke up. processing.", duration_seconds=1800)
                             await pm.update_presence()
                     except Exception as e:
@@ -1823,40 +1832,19 @@ class CoreTaskManager:
     #: How often staged !download submissions are cleaned and filed.
     INGRESS_POLL_MINUTES = 60
 
-    _TURN_LINE = re.compile(
-        r'^\[(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s+'
-        r'(?P<speaker>[^:]+):\s+(?P<msg>.*)$'
-    )
-
-    @classmethod
-    def _parse_passive_turns(cls, content: str):
-        """Extract timestamped non-Kaia turns from one interaction log.
-
-        A block containing any Kaia line was an active interaction, not
-        something overheard, so the whole block is skipped.
-        Returns a list of (timestamp_str, "speaker: message") tuples.
-        """
-        turns = []
-        for block in content.strip().split('\n\n'):
-            lines = [line.strip() for line in block.splitlines() if line.strip()]
-            if not lines:
-                continue
-            if any('] Kaia:' in line for line in lines):
-                continue
-            for line in lines:
-                m = cls._TURN_LINE.match(line)
-                if not m:
-                    continue
-                speaker = m.group('speaker').strip()
-                if speaker == 'Kaia':
-                    continue
-                turns.append((m.group('ts'), f"{speaker}: {m.group('msg')}"))
-        return turns
+    @staticmethod
+    def _parse_passive_turns(content: str):
+        """The turns of one log that nobody asked her about: (stamp, "speaker: message")."""
+        return [(t.stamp, f"{t.who}: {t.line}") for t in chat_turns.parse(content)
+                if not t.hers and not t.direct and t.text]
 
     @classmethod
     def _overheard(cls, user_logs_dir: Path, now: datetime | None = None) -> list:
-        """The overheard turns of the last `OBS_DIGEST_DAYS` days, oldest first."""
+        """The overheard turns of the last `OBS_DIGEST_DAYS` days, oldest first. The
+        second in progress is left for the next look: the watermark is a second, and
+        a turn written later in the one it stands on would never be counted."""
         today = now or datetime.now()
+        this_second = today.strftime("%Y-%m-%d %H:%M:%S")
         turns = []
         for back in range(cls.OBS_DIGEST_DAYS):
             day = (today - timedelta(days=back)).strftime("%Y%m%d")
@@ -1865,7 +1853,8 @@ class CoreTaskManager:
                     turns.extend(cls._parse_passive_turns(log_file.read_text(encoding="utf-8", errors="replace")))
                 except OSError as e:
                     log_warning(f"Observation digest could not read {log_file.name}: {type(e).__name__}")
-        return sorted(turns, key=lambda t: t[0])         # one file per person: file order is not time order
+        # One file per person: file order is not time order.
+        return sorted((t for t in turns if t[0] < this_second), key=lambda t: t[0])
 
     @staticmethod
     def _quoted_spans(text: str) -> list:
