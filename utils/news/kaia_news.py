@@ -13,13 +13,19 @@ from utils.core.frontmatter import parse_frontmatter
 from utils.infrastructure.logging.kaia_logger import log_info, log_warning, log_error, log_debug
 from utils.infrastructure.logging.swallowed import swallowed
 
+def _day(value) -> str:
+    """The YYYY-MM-DD in a file name or a date field, or ""."""
+    m = re.search(r"(?<!\d)(20\d{2})-?(\d{2})-?(\d{2})(?!\d)", str(value or ""))
+    return "-".join(m.groups()) if m else ""
+
+
 class NewsManager:
     """Unified news manager for scanning, parsing, and retrieving news (Consolidated)"""
     
     def __init__(self, base_path="./knowledge_base/news"):
         self.base_path = Path(base_path)
         self.news_cache = defaultdict(list)
-        self._filed = defaultdict(set)          # category -> the texts already in it
+        self._filed = defaultdict(dict)         # category -> its items by their text
         self.last_refresh = None
         self._lock = threading.Lock()
         self.categories = {
@@ -99,25 +105,20 @@ class NewsManager:
         doc_type = str(frontmatter.get('document_type') or '').lower()
         
         # Explicit skip for non-news types
-        if doc_type in ['ebook', 'document', 'report', 'transcript', 'paper', 'literature']:
+        if doc_type in ['ebook', 'document', 'report', 'reference', 'transcript', 'paper', 'literature']:
             log_debug(f"Skipping non-news document type '{doc_type}': {file_path.name}")
             return
             
         # If we have a frontmatter but it's not marked as news, we check other indicators
         # or just allow it if it's small enough and in the news dir.
         
-        # Extract date from filename or content
-        # Supports YYYY-MM-DD and YYYYMMDD
-        date_match = re.search(r'(\d{4}-\d{2}-\d{2})|(\d{8})', file_path.name)
-        if date_match:
-            date_str = date_match.group(0)
-            if len(date_str) == 8: # YYYYMMDD
-                date = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
-            else:
-                date = date_str
-        else:
-            date = datetime.now().strftime("%Y-%m-%d")
-        
+        # An edition says when it is from. Notes kept beside the news do not, and
+        # dated the day they were read they were the day's news, every day.
+        date = _day(file_path.name) or _day(frontmatter.get('date')) or _day(frontmatter.get('published'))
+        if not date:
+            log_debug(f"Skipping undated file: {file_path.name}")
+            return
+
         current_section = None
         current_items = []
         
@@ -167,22 +168,23 @@ class NewsManager:
     def _cache_structured_data(self, data: Dict, source: str):
         """Cache JSON/YAML news data"""
         if not isinstance(data, dict): return
+        dated = _day(data.get('date')) or _day(Path(source).name)
         
         # Handle different common structures
         if 'categories' in data:
             for cat, items in data['categories'].items():
-                self._add_to_cache(cat, items, data.get('date'), source)
+                self._add_to_cache(cat, items, dated, source)
         elif 'items' in data:
             for item in data['items']:
                 if isinstance(item, dict) and 'category' in item and 'items' in item:
-                    self._add_to_cache(item['category'], item['items'], data.get('date'), source)
+                    self._add_to_cache(item['category'], item['items'], dated, source)
                 else:
-                    self._add_to_cache('general', [item], data.get('date'), source)
+                    self._add_to_cache('general', [item], dated, source)
         else:
             # Direct category mapping
             for cat, items in data.items():
                 if isinstance(items, list):
-                    self._add_to_cache(cat, items, None, source)
+                    self._add_to_cache(cat, items, dated, source)
 
     def _add_to_cache(self, section: str, items: List, date: str = None, source: str = None):
         """Add items to cache with category mapping"""
@@ -197,21 +199,21 @@ class NewsManager:
             if isinstance(item, dict):
                 # Try to find content in common keys
                 text = item.get('text') or item.get('summary') or item.get('title') or item.get('content') or str(item)
-                item_date = item.get('date') or item_date
+                item_date = _day(item.get('date')) or item_date
             else:
                 text = str(item)
             
-            # Each story once per category
-            if text in self._filed[category]:
+            if not item_date:
                 continue
-            self._filed[category].add(text)
 
-            self.news_cache[category].append({
-                'text': text,
-                'date': item_date or datetime.now().strftime("%Y-%m-%d"),
-                'source': source or 'Unknown',
-                'original_section': section
-            })
+            # Each story once per category, under the latest edition that has it
+            filed = self._filed[category].get(text)
+            if filed is not None and filed['date'] >= item_date:
+                continue
+            if filed is None:
+                filed = self._filed[category][text] = {'text': text}
+                self.news_cache[category].append(filed)
+            filed.update(date=item_date, source=source or 'Unknown', original_section=section)
 
     def _map_to_category(self, section: str) -> str:
         """Map a section name or text to a known category"""
@@ -344,22 +346,9 @@ class NewsManager:
             if not items:
                 return []
 
-            # PRIORITIZE RECENCY: 
-            # 1. Get today's date
-            today_str = datetime.now().strftime("%Y-%m-%d")
-            
-            # 2. Separate today's news from older news
-            today_items = [i for i in items if i.get('date') == today_str]
-            older_items = [i for i in items if i.get('date') != today_str]
-            
-            # 3. Sort older items by date descending
-            older_items.sort(key=lambda x: x.get('date', ''), reverse=True)
-            
-            # 4. Build final list: today's news first, then fill with older news
-            all_prioritized = today_items + older_items
-            
-            # 5. Return latest items up to limit
-            return all_prioritized[:limit]
+            # The newest edition first, each in its own order. By source as well as by
+            # date, or which of a day's two editions led was up to the disk.
+            return sorted(items, key=lambda i: (i['date'], i['source']), reverse=True)[:limit]
 
 class NewsRetrievalEnhancer:
     """Advanced news retrieval system for Kaia"""

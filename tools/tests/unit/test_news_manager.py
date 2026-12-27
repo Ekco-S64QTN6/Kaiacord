@@ -43,7 +43,7 @@ def test_get_news_returns_items_for_a_populated_category(manager):
 def test_sync_get_news_does_not_call_refresh_under_the_cache_lock(tmp_path, monkeypatch):
     """The refresh owns the non-reentrant lock; get_news must not pre-acquire it."""
     manager = NewsManager(base_path=str(tmp_path))
-    (tmp_path / "news_brief.md").write_text(
+    (tmp_path / "news_brief_20261105.md").write_text(
         "## SUMMARY\n- A sufficiently long test news item.\n",
         encoding="utf-8",
     )
@@ -179,3 +179,18 @@ def test_a_day_with_no_feeds_is_not_a_digest_filed(tmp_path, monkeypatch):
     monkeypatch.setattr(scraper, "fetch_rss_feeds", lambda: [{"title": "A kernel release"}])
     monkeypatch.setattr(scraper, "generate_digest_markdown", lambda items: ("# digest\n", len(items)))
     assert scraper.run() is True and list(tmp_path.iterdir())
+
+
+def test_only_a_dated_edition_is_news_and_its_latest_date_counts(tmp_path):
+    """Notes on a framework, kept beside the news and dated the day they were read, filled
+    all six places of "!news technology" with September."""
+    story = "- A sufficiently long story about a thing that happened.\n"
+    (tmp_path / "history").mkdir()
+    (tmp_path / "history" / "framework.md").write_text("---\ndocument_type: reference\n---\n## TECHNOLOGY\n- Notes on a framework, long ago.\n")
+    (tmp_path / "history" / "loose_notes.md").write_text("## TECHNOLOGY\n- Undated notes on something else.\n")
+    (tmp_path / "tech_digest_20261220.md").write_text("## TECHNOLOGY\n" + story + "- Only in the older of the two editions.\n")
+    (tmp_path / "tech_digest_20261226.md").write_text("## TECHNOLOGY\n" + story)
+    manager = NewsManager(base_path=str(tmp_path))
+    items = manager.get_news("technology", limit=6)
+    assert [(i["date"], "older" in i["text"]) for i in items] == [("2026-12-26", False), ("2026-12-20", True)]
+    assert items[0]["source"].endswith("20261226.md")

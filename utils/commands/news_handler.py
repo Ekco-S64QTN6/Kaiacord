@@ -7,7 +7,7 @@ The headlines and the stories come from the latest filed news brief
 (`utils.news.brief`), so `!news 5` always opens what `!news` listed as 5.
 """
 import asyncio
-from datetime import datetime
+from datetime import date, datetime
 
 from utils.commands.embed_style import (
     COLOR_ERROR, COLOR_NEWS, add_field, box, clean)
@@ -96,6 +96,14 @@ def story_embed(brief, earlier, number: int):
     return embed
 
 
+def _short(day: str) -> str:
+    """"2026-12-26" as "26 Dec"."""
+    try:
+        return f"{date.fromisoformat(day):%d %b}".lstrip("0")
+    except ValueError:
+        return day
+
+
 async def handle_news_command(ctx, msg, send_kaia_response):
     """Handle the !news command."""
     try:
@@ -134,11 +142,12 @@ async def handle_news_command(ctx, msg, send_kaia_response):
             return
         log_action(f"News request from {msg.author} (Category: {category})")
         news_items = await ctx.news_manager.get_news_async(category, limit=6)
-        items = []
+        items, days = [], []
         for item in news_items or []:
             text = item.get('text', str(item)) if isinstance(item, dict) else str(item)
             if len(text.strip()) > 10:
                 items.append(text.strip())
+                days.append(str(item.get('date') or '') if isinstance(item, dict) else '')
 
         if not items:
             await msg.channel.send(embed=box(
@@ -148,8 +157,11 @@ async def handle_news_command(ctx, msg, send_kaia_response):
             log_warning(f"No {category} news available")
             return
 
+        # An item from an earlier edition says which: there may be none filed today yet.
+        today = date.today().isoformat()
         embed = box(f"📰  {category.title()} News",
-                    "\n\n".join(f"**{i}.** {clean(t, 400)}" for i, t in enumerate(items[:6], 1)),
+                    "\n\n".join(f"**{i}.** {clean(t, 400)}" + (f" ({_short(d)})" if d and d != today else "")
+                                for i, (t, d) in enumerate(zip(items[:6], days), 1)),
                     COLOR_NEWS, footer="!news for today's headlines")
         add_field(embed, "Other feeds",
                   " ".join(f"`!news {c}`" for c in CATEGORIES if c != category))
