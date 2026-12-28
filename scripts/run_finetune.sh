@@ -68,14 +68,11 @@ if ! $PYTHON finetune/01f_check_dataset.py; then
     exit 1
 fi
 if (( SERVING )); then
-    # Rebuilt from an older dataset, the serving rows train replies it no longer holds.
-    for f in serving_train serving_eval; do
-        if [[ ! finetune/dataset/$f.jsonl -nt finetune/dataset/train.jsonl ]]; then
-            echo "Aborting: finetune/dataset/$f.jsonl is missing or older than train.jsonl;" \
-                 "run python finetune/01h_serving_prompts.py --apply." >&2
-            exit 1
-        fi
-    done
+    # Rebuilt from another dataset, or only half replaced, the serving rows train replies it no longer holds.
+    if ! $PYTHON finetune/01h_serving_prompts.py --check; then
+        echo "Aborting: run python finetune/01h_serving_prompts.py --apply." >&2
+        exit 1
+    fi
 fi
 echo ""
 

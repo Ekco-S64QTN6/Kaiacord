@@ -242,10 +242,15 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
   it, nothing of hers dated later, and no line at all where nothing is on record (her needs, the weather, her place in a book).
   A file is known from the day it was made or taken in, not the day it is about; a note that is added to is cut off at the
   turn, and a recap covers what was said before it. Two things still come from the day of the build: a person's profile, and
-  documents without a date. What is left out leaves a gap, since nothing else is fetched in its place.
+  documents without a date. What is left out does not leave a gap: each search looks past the later files before it counts ranks,
+  so a turn from April gets the passages it would have got in April. Taken out after the ranking, they left a turn from August
+  with one file where it should have had two or three.
+- **A log's header is not talk.** The summary and keywords at the top of each file were indexed as its first turn, and stood under
+  "conversation history" in 74 of 1,035 training prompts.
 - **An answer in the test half must be nowhere in the training half,** the conversation above another turn included: the half
   was split by turn, and a reply held back for the test was still learned as the line before the next one. A row that shares
-  one is dropped from training (`shares_an_answer`), never from the test.
+  one is dropped from training (`shares_an_answer`), never from the test. A lightly edited copy counts: half of a reply's runs
+  of six words are enough.
 - **A written conversation has one host and one time.** The host was drawn again for each turn, so in most of them she was talking to
   somebody else by the second line, and all 590 replies shared the minute of the build. Each now starts at an hour she really was
   talking, so the mood and the journal differ from one to the next.
@@ -253,7 +258,7 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
   turn, 0.7 for 0.35 on a question about what somebody told her, so scores on those from before 27 December say little.
 - **The first word of a reply was scored and never learned.** The whole prompt runs without gradient, and its last position is what
   predicts that word: "i" or "you", the choice behind who is who. `--prompt-suffix 1` gives it back; 128 covers the whole last
-  message in nine turns of ten. No run has used it yet.
+  message in nine turns of ten. Three trials of 50 steps could not tell the three settings apart (see below).
 - **The shortest reply kept is 24 characters, and that is right for logs.** Of 278 dropped for it, 230 pass every other rule, and most are
   "hello." and "yes. proceed." A written conversation that turns on a short answer ("which one?") is dropped whole: lift the floor for
   those when there are any.
@@ -263,12 +268,9 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 
 In this order, cheapest first.
 
-0. **Three short trials,** on data built after the last change to the persona, the replies or the index:
-   `01h_serving_prompts.py --apply --fresh --fresh-state`. Compare `--prompt-suffix` 0, 1 and 128 from the same start, and finish
-   only the one that reads better: `run_finetune.sh --serving -- --prompt-suffix 1 --stop-at 50 --name suffix-1` keeps the schedule
-   of the whole run, stops after 50 steps, writes to its own folder and never merges; the same command with `--resume` and without
-   `--stop-at` finishes it. 128 fits: real steps on the longest prompts (about 17,000 tokens) peak at 10.4 GB, with nothing
-   else on the card.
+0. **A whole run on true prompts,** and nothing else changed: the data built anew (`01h_serving_prompts.py --apply --fresh
+   --fresh-state`, which `run_finetune.sh` checks before it starts), the prompt's end left out of the training as in run 10.
+   Judge it against run 10 on turns neither was shown.
 
 1. **Let her talk, then read.** Real replies from run 10 with the new paragraph, and the owner's word on them. Collect the
    mix-ups that really happen, with their prompts: the next change is judged on those, not on messages made up at a desk.
@@ -281,6 +283,20 @@ In this order, cheapest first.
 
 Tried and closed on 25 December: leaving the webcam line with two "you"s as typed (she spoke of herself as "she" in 8 of 10
 replies, and in none as it is now), and a note against claiming an invented quote (on the prompt as served she claims none in 16).
+
+Tried and closed on 28 December, training on the prompt's last tokens besides the reply (`--prompt-suffix` 0, 1 and 128, 50 steps
+each, `--stop-at 50 --name suffix-1`). Read blind on 22 turns that no run was shown, 44 replies each:
+
+| | 0 | 1 | 128 | run 10 |
+|:--|--:|--:|--:|--:|
+| Loss on the test half | 1.832 | 1.814 | 1.799 | |
+| Points of 88 | 47 | 42 | 47 | 53 |
+| Wrong, of 44 | 8 | 10 | 6 | 2 |
+| Who is who mixed up | 6 | 7 | 3 | 1 |
+
+The loss fell in order and the reading did not. No setting is better than another by more than chance, 128 hinted at private messages it
+had never been shown, and none is better than run 10. Of the 84 turns replayed, 23 had stood in one run's training as an answer or as
+the line before one, and 34 more in the passages she was shown: **count a turn as new only when no model compared has seen it.**
 
 Tried and closed on 27 December, eight seeds an arm on run 10, the note of what somebody told her (`told_note`):
 

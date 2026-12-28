@@ -332,6 +332,10 @@ def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatc
     # Set otherwise, it would take other replies next, or learn them at another rate.
     for other in (["--lr", "0.1"], ["--epochs", "2"], ["--max-context", "90"], ["--prompt-suffix", "4"]):
         assert run("--epochs", "1", "--save-every", "2", "--eval-limit", "2", "--resume", *other) == 1, other
+    for name in ("SEED", "GRAD_ACCUM", "WARMUP_RATIO"):
+        with monkeypatch.context() as m:
+            m.setattr(_trainer, name, getattr(_trainer, name) + 1)
+            assert run("--epochs", "1", "--save-every", "2", "--eval-limit", "2", "--resume") == 1, name
 
 
 def test_a_trial_stops_early_and_can_be_finished_as_the_whole_run(tmp_path, monkeypatch):
@@ -405,6 +409,24 @@ def test_half_a_build_is_not_finished_by_another(tmp_path):
     second = sp.build_id(tmp_path)
     code.write_text("a = 2")
     assert len({first, second, sp.build_id(tmp_path)}) == 3
+    # One person's rows can change who the written conversations are put to.
+    assert sp.build_id(tmp_path, [("a_1", "a"), ("b_2", "b")]) != sp.build_id(tmp_path, [("b_2", "b"), ("a_1", "a")])
+
+
+def test_two_halves_of_two_builds_are_not_a_dataset(tmp_path):
+    """Only the train half's age was looked at: an edited eval half, or a build stopped between the two, passed."""
+    import json
+    sp = _load("ft_serving_prompts_test13", "01h_serving_prompts.py")
+    names = ("train.jsonl", "eval.jsonl", "serving_train.jsonl", "serving_eval.jsonl")
+    for name in names:
+        (tmp_path / name).write_text(name)
+    assert sp.unfinished(tmp_path)
+    (tmp_path / "serving_report.json").write_text(json.dumps({"files": {n: sp.digest(tmp_path / n) for n in names}}))
+    assert sp.unfinished(tmp_path) == [] and sp.main(["--check", "--dataset", str(tmp_path)]) == 0
+    for name in names:
+        (tmp_path / name).write_text("another")
+        assert len(sp.unfinished(tmp_path)) == 1 and sp.main(["--check", "--dataset", str(tmp_path)]) == 1, name
+        (tmp_path / name).write_text(name)
 
 
 def test_a_reply_that_runs_out_of_memory_costs_itself_and_not_its_step(tmp_path, monkeypatch):

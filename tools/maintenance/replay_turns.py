@@ -263,8 +263,15 @@ def _can_host(probe: dict, row: dict) -> bool:
     return not (probe.get("no_picture_before") and any("[shared image]" in turn[3] for turn in row.get("prior") or []))
 
 
+def state_moment(state: Path = Path(".replay_state")) -> datetime.datetime:
+    """When the state being replayed was copied: "now" for a turn with no date of its own, the same for every
+    model that is compared on it."""
+    return datetime.datetime.fromtimestamp(state.stat().st_mtime if state.exists() else time.time())
+
+
 def host_probes(rows: List[dict], seed: int) -> List[tuple]:
     """Each probe with the real turn it is put into: its sampled one, or the next that can host it."""
+    now = state_moment()
     hosts = random.Random(seed + 1).sample(rows, min(len(PROBES), len(rows)))
     pairs = []
     for i, probe in enumerate(PROBES):
@@ -272,7 +279,6 @@ def host_probes(rows: List[dict], seed: int) -> List[tuple]:
         if asker:
             folder = asker if not asker.startswith("@") else live_folder(asker[1:])
             if folder:
-                now = datetime.datetime.now()
                 pairs.append((probe, dict(folder=folder, user=folder.partition("_")[0], prior=[],
                                           date=f"{now:%Y-%m-%d}", time=f"{now:%H:%M:%S}")))
             continue
@@ -327,7 +333,7 @@ def pick(rows: List[dict], per_kind: int, seed: int) -> List[dict]:
     return picked
 
 
-NEWS_DATE = re.compile(r"news_(?:brief|summary)_(\d{8})")
+NEWS_DATE = re.compile(r"(?:news_(?:brief|summary)|tech_digest)_(\d{8})")
 
 
 def source_path(path: str) -> str:
@@ -340,7 +346,8 @@ def source_path(path: str) -> str:
 
 
 def score_sources(probe: dict, sources: List[str], asker_id: str, today: datetime.date) -> Optional[bool]:
-    """True when retrieval served nothing the probe forbids and what it needs; None when unchecked."""
+    """True when retrieval served nothing the probe forbids and what it needs; None when unchecked.
+    `today` is the day of the turn the probe is put into: nothing later was there to serve."""
     if not (probe.get("forbid_source") or probe.get("own_logs_only") or probe.get("news_within_days")):
         return None
     paths = [source_path(s).lower() for s in sources]
@@ -531,6 +538,13 @@ def _said_day(text: str) -> str:
     return max(days, default="")
 
 
+def _place(whole: str, passage: str) -> Optional[int]:
+    """Where in a file a passage begins, whatever the index did to its spaces and line breaks."""
+    words = passage.split()[:14]
+    found = re.search(r"\s+".join(map(re.escape, words)), whole) if words else None
+    return found.start() if found else None
+
+
 def as_known(path: str, text: str, cutoff: str) -> Optional[str]:
     """A passage of a file as it could be read before `cutoff` (YYYYMMDD): None for a file that
     was made later, and without the entries written into it later."""
@@ -548,9 +562,9 @@ def as_known(path: str, text: str, cutoff: str) -> Optional[str]:
     entries = [(m.start(), m.group(1).replace("-", "")) for m in ENTRY.finditer(whole)]
     if not any(day >= cutoff for _, day in entries):
         return text
-    # The entry this passage begins in is named above it, not in it.
-    begins = whole.find(text.strip()[:80])
-    if max((e for e in entries if e[0] <= begins), default=(0, ""))[1] >= cutoff:
+    # The entry this passage begins in is named above it, not in it. One that cannot be found may be of any day.
+    begins = _place(whole, text)
+    if begins is None or max((e for e in entries if e[0] <= begins), default=(0, ""))[1] >= cutoff:
         return None
     later = next((m.start() for m in ENTRY.finditer(text) if m.group(1).replace("-", "") >= cutoff), None)
     return text[:later].rstrip() or None
@@ -623,9 +637,9 @@ def _instead(owner, name: str, change: Callable) -> None:
 def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
     """Her state as the turn found it, where the pipeline reads the present one. What is dated later
     is hidden; what nothing on record can place is left out, never filled in."""
-    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_lately, kaia_mood, kaia_reading,
-                            kaia_surroundings, kaia_tastes, memory_anchors, open_threads, recap,
-                            relationship_impressions, relationship_manager, self_claims, sky_facts)
+    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_lately, kaia_mood, kaia_rag_query,
+                            kaia_reading, kaia_surroundings, kaia_tastes, kaia_telemetry, memory_anchors, open_threads,
+                            recap, relationship_impressions, relationship_manager, self_claims, sky_facts)
     from utils.core.kaia_desires import desire_engine
     at = when.timestamp()
 
@@ -649,6 +663,8 @@ def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
     p.bot_state.get_kaia_state_line = lambda: ""
     kaia_reading.progress_line, kaia_reading.reading_now = lambda: "", lambda: None
     kaia_surroundings.weather = lambda now=None: None
+    # Nights without a dream are counted from today, and offered every two hours of the clock on the wall.
+    kaia_telemetry.note_for = lambda *a, **k: ""
     open_threads._argued = lambda now: []
     # Nor of what the sky was doing, how often she had thought of a book, or which she owned.
     sky_facts.note_for = _nothing
@@ -696,7 +712,8 @@ def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
             x for x in rows if float(x.get("timestamp") or 0) <= at])
     # "What did I miss today" is that day, up to the question.
     _instead(recap, "window", lambda real: lambda text, now=None: tuple(min(t, at - 1) for t in real(text, at)))
-    for module in (kaia_day, kaia_lately, kaia_tastes, memory_anchors, open_threads, relationship_manager):
+    for module in (kaia_day, kaia_lately, kaia_rag_query, kaia_tastes, memory_anchors, open_threads,
+                   relationship_manager):
         module.time = types.SimpleNamespace(**{**vars(time), "time": lambda: at})      # "this morning", "two weeks ago"
 
 
@@ -704,30 +721,68 @@ async def _nothing(*_a, **_k) -> str:
     return ""
 
 
+#: How many times the passages a search was asked for are fetched, so that enough are left once the later ones are out.
+WIDER = 6
+
+
+class _Before:
+    """An index, or its keyword index, that finds only what `eligible` lets through and is otherwise the real one."""
+
+    def __init__(self, real, eligible: Callable):
+        self._real, self._eligible = real, eligible
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def as_retriever(self, similarity_top_k: int = 5, **k):
+        nearest = self._real.as_retriever(similarity_top_k=similarity_top_k * WIDER, **k)
+
+        async def aretrieve(request):
+            return [n for n in await nearest.aretrieve(request) if self._eligible(n.node)][:similarity_top_k]
+        return types.SimpleNamespace(aretrieve=aretrieve)
+
+    def retrieve(self, query, top_k: int = 5, *a, **k):
+        return [(n, score) for n, score in self._real.retrieve(query, top_k * WIDER, *a, **k)
+                if self._eligible(n)][:top_k]
+
+
 def _exclude_later_logs(rag, cutoff: str, served: Optional[List[str]] = None) -> None:
     """Retrieval for this turn leaves out what is dated its own day or later, its month's
-    archive, and what was added to the library or written into a note since, from the passages
-    and from the note of what the asker told her; the files it does serve are added to `served`."""
-    real, real_told = type(rag).retrieve, type(rag)._told
+    archive, and what was added to the library or written into a note since; the files it does
+    serve are added to `served`. They leave each search, by meaning and by words, before its
+    places are counted: what was not there yet takes no place and lends no confidence, and the
+    note of what the asker told her is made of what is left."""
+    cls = type(rag)
 
     def path_of(node) -> str:
         meta = node.get("metadata", {}) if isinstance(node, dict) else getattr(node, "metadata", {}) or {}
         return str(meta.get("file_path", ""))
 
-    def later(node) -> bool:
-        return later_log(os.path.basename(path_of(node)), cutoff)
+    def known(node) -> Optional[str]:
+        """The passage as it could be read by then; None when it could not."""
+        path = path_of(node)
+        if later_log(os.path.basename(path), cutoff):
+            return None
+        text = node.get("content") if isinstance(node, dict) else getattr(node, "text", None)
+        return as_known(path, text, cutoff) if text else ""
 
-    def told(words, asked, ids, found, *a, **k):
-        return real_told(rag, words, asked, ids, [n for n in found if not later(n)], *a, **k)
+    def eligible(node) -> bool:
+        return known(node) is not None
+
+    async def bm25_for(itype):
+        words = await cls.bm25_for(rag, itype)
+        return _Before(words, eligible) if words else words
+
+    def dated(path):
+        return None if later_log(os.path.basename(path), cutoff) else cls._dated_filename_ts(path)
 
     async def retrieve(query, *a, **k):
-        nodes = await real(rag, query, *a, **k)
+        nodes = await cls.retrieve(rag, query, *a, **k)
         kept = []
         for n in nodes:
-            text = n.get("content") if isinstance(n, dict) else None
-            known = None if later(n) else as_known(path_of(n), text, cutoff) if text else ""
-            if known is not None:
-                kept.append(dict(n, content=known) if text else n)
+            text = known(n)
+            if text is not None:
+                kept.append(dict(n, content=text) if text and isinstance(n, dict) else n)
         nodes[:] = kept
         if served is not None:
             for n in kept:
@@ -735,7 +790,9 @@ def _exclude_later_logs(rag, cutoff: str, served: Optional[List[str]] = None) ->
                 if path and path not in served:
                     served.append(path)
         return nodes
-    rag.retrieve, rag._told = retrieve, told
+    rag.indices = {itype: _Before(index._real if isinstance(index, _Before) else index, eligible)
+                   for itype, index in rag.indices.items()}
+    rag.bm25_for, rag._dated_filename_ts, rag.retrieve = bm25_for, dated, retrieve
 
 
 async def assemble(p, row: dict, text: str, served: Optional[List[str]] = None, elsewhere: bool = True) -> List[dict]:
@@ -846,6 +903,9 @@ async def run(args: argparse.Namespace) -> None:
     client = ollama.AsyncClient(host=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
     probes = {pr["id"]: pr for pr in PROBES}
     out_path = Path(args.out) if args.out else Path("logs") / f"replay_{datetime.datetime.now():%Y%m%d_%H%M%S}.json"
+    # A comparison never takes half a run for one: the record is written last, for these replies and no others.
+    run_path(out_path).unlink(missing_ok=True)
+    unfinished = out_path.with_name(out_path.stem + ".partial.json")
     results = []
     for n, row in enumerate(picked, 1):
         served: List[str] = []
@@ -853,7 +913,7 @@ async def run(args: argparse.Namespace) -> None:
         entry = {k: row.get(k) for k in ("kind", "probe", "user", "date", "text", "logged")}
         entry["sources"] = served
         source_ok = (score_sources(probes[row["probe"]], served, row["folder"].rsplit("_", 1)[-1],
-                                   datetime.date.today()) if row.get("probe") else None)
+                                   datetime.date.fromisoformat(row["date"])) if row.get("probe") else None)
         if source_ok is not None:
             entry["source_ok"] = source_ok
         options = p.captured_options
@@ -870,10 +930,12 @@ async def run(args: argparse.Namespace) -> None:
                 ok = verdict(score(probes[row["probe"]], reply), source_ok) if row.get("probe") else None
                 entry["arms"][arm].append({"seed": seed, "reply": reply, "prompt_tokens": tokens, "ok": ok})
         results.append(entry)
-        write_atomic(out_path, json.dumps(results, indent=1, ensure_ascii=False))
+        write_atomic(unfinished, json.dumps(results, indent=1, ensure_ascii=False))
         print(f"[{n}/{len(picked)}] {row['kind']:9} "
               + " ".join(f"{a}={len(g[0]['reply'].split())}w" for a, g in entry["arms"].items() if g), flush=True)
     run = await run_record(client, model, chosen, seeds, args)
+    run.update(turns=len(results), replies_sha256=hashlib.sha256(unfinished.read_bytes()).hexdigest())
+    os.replace(unfinished, out_path)
     write_atomic(run_path(out_path), json.dumps(run, indent=1))
     print(summarise(results, chosen))
     print(f"\nrun: {run['model']} {run.get('model_digest') or '?'}, corpus manifest {run.get('corpus_manifest_sha256') or '?'}")

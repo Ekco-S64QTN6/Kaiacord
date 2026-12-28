@@ -314,26 +314,84 @@ def test_a_confident_wrong_answer_does_not_pass_its_probe(rt, probe, wrong, righ
     assert rt.score(probe, wrong) is False and rt.score(probe, right) is True
 
 
-def test_what_was_said_after_the_turn_is_in_neither_the_passages_nor_the_note(rt):
-    """The note of what somebody told her was made before the later logs were taken out."""
+class _Library:
+    """Dated logs behind the pipeline's own two searches and their fusion."""
+
+    def __init__(self, days, words):
+        from llama_index.core.schema import NodeWithScore, TextNode
+        from utils.core.kaia_rag_retriever import SimpleBM25Retriever
+        nodes = [TextNode(id_=d, text=words[d], metadata={"file_path": f"user_logs/ada_1/interactions_{d}.md"}) for d in days]
+        self.words = SimpleBM25Retriever(nodes)
+        self.words._ensure_built()
+
+        def as_retriever(similarity_top_k=5, filters=None):
+            async def nearest(request):
+                return [NodeWithScore(node=n, score=0.9 - i / 10) for i, n in enumerate(nodes)][:similarity_top_k]
+            return types.SimpleNamespace(aretrieve=nearest)
+        self.indices = {"logs": types.SimpleNamespace(as_retriever=as_retriever, docstore="the real one")}
+
+    async def bm25_for(self, itype):
+        return self.words
+
+    @staticmethod
+    def _dated_filename_ts(path):
+        return 1.0
+
+    async def retrieve(self, query, top_k=2):
+        from utils.core.kaia_rag_retriever import HybridRetriever
+        pool = await HybridRetriever(self.indices["logs"], await self.bm25_for("logs")).retrieve(query, top_k)
+        return [{"content": n.node.text, "score": n.score, "method": n.node.metadata["_retrieval_method"],
+                 "metadata": {"file_path": n.node.metadata["file_path"]}} for n in pool]
+
+
+def test_what_was_said_after_the_turn_takes_no_place_and_lends_no_confidence(rt):
+    """Later logs were ranked, took the places, and only then went: little was left, under their confidence."""
     import asyncio
+    words = {"20261104": "my dog is called rex the dog", "20261105": "the dog again, my dog", "20261106": "dog dog dog",
+             "20261103": "a dog today", "20261101": "we walked the dog by the harbour", "20261102": "tea and rain",
+             **{f"202610{d}": f"nothing of it {d}" for d in range(10, 20)}}
+    then = [d for d in words if d < "20261103"]
 
-    class Rag:
-        def _told(self, words, asked, ids, found, themselves):
-            return {"about": "", "lines": [n["text"] for n in found]}
+    def ask(days, served=None):
+        rag = _Library(days, words)
+        # Every turn starts from the real library, whatever day the last one was put back to.
+        rt._exclude_later_logs(rag, "20261102")
+        rt._exclude_later_logs(rag, "20261103", served)
+        return rag, asyncio.run(rag.retrieve("what's my dog called"))
+    served = []
+    rag, got = ask(list(words), served)
+    assert [n["content"] for n in got] == [words[d] for d in then[:2]] and got == ask(then)[1]
+    assert [p[-11:-3] for p in served] == then[:2] and rag.indices["logs"].docstore == "the real one"
+    assert rag._dated_filename_ts("news/news_brief_20261104.md") is None and rag._dated_filename_ts("news/news_brief_20261102.md")
 
-        async def retrieve(self, query):
-            nodes = Found([{"text": d, "content": d, "metadata": {"file_path": f"user_logs/ada_1/interactions_{d}.md"}}
-                           for d in ("20261101", "20261103", "20261104")])
-            nodes.told = self._told(None, query, {"1"}, list(nodes), True)
-            return nodes
 
-    class Found(list):
-        told = None
-    rag = Rag()
-    rt._exclude_later_logs(rag, "20261103")
-    got = asyncio.run(rag.retrieve("what's my dog called"))
-    assert [n["text"] for n in got] == ["20261101"] == got.told["lines"]
+def test_retrieval_still_has_what_the_replay_hooks():
+    import inspect
+    from utils.core import kaia_rag_query
+    from utils.core.kaia_rag import KaiaRAG
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever
+    assert list(inspect.signature(KaiaRAG.bm25_for).parameters)[1:] == ["itype"]
+    assert list(inspect.signature(SimpleBM25Retriever.retrieve).parameters)[1:3] == ["query", "top_k"]
+    assert callable(KaiaRAG._dated_filename_ts) and kaia_rag_query.time.time
+
+
+def test_every_model_is_asked_at_the_same_moment(rt, tmp_path, monkeypatch):
+    """Planted people asked at the minute each model happened to start, so no two were shown one prompt."""
+    import os
+    monkeypatch.chdir(tmp_path)
+    state = tmp_path / ".replay_state"
+    state.write_text("state copied")
+    os.utime(state, (1_790_000_000, 1_790_000_000))
+    rows = [dict(folder="Ekco_1", user="Ekco", date="2026-12-01", time="10:00:00", text="hi", prior=[])] * 40
+    asked = {f"{r['date']} {r['time']}" for p, r in rt.host_probes(rows, 21) if str(p.get("asker", "")).find(rt.PLANTED_ID) > 0}
+    assert asked == {f"{dt.datetime.fromtimestamp(1_790_000_000):%Y-%m-%d %H:%M:%S}"}
+
+
+def test_todays_news_is_the_news_of_the_turns_day(rt):
+    probe = next(p for p in rt.PROBES if p["id"] == "news_today")
+    day = dt.date(2026, 12, 1)
+    for name, ok in (("news_brief_20261130.md", True), ("tech_digest_20261129.md", True), ("news_brief_20261120.md", False)):
+        assert rt.score_sources(probe, [f"/x/knowledge_base/news/{name}"], "1", day) is ok, name
 
 
 def test_a_file_named_for_a_later_day_is_not_served(rt):
@@ -378,11 +436,11 @@ def test_her_mood_is_the_one_on_record_or_none(rt, tmp_path):
 @pytest.fixture
 def her(tmp_path, monkeypatch):
     """The modules `as_of` changes, put back as they were afterwards."""
-    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_desires, kaia_lately, kaia_mood, kaia_reading,
-                            kaia_surroundings, kaia_tastes, memory_anchors, open_threads, recap, relationship_impressions,
-                            relationship_manager, self_claims, sky_facts)
-    owners = [belief_recall, growth_recall, kaia_day, kaia_lately, kaia_reading, kaia_surroundings, kaia_tastes,
-              memory_anchors, open_threads, recap, relationship_impressions, relationship_manager, self_claims, sky_facts,
+    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_desires, kaia_lately, kaia_mood, kaia_rag_query,
+                            kaia_reading, kaia_surroundings, kaia_tastes, kaia_telemetry, memory_anchors, open_threads,
+                            recap, relationship_impressions, relationship_manager, self_claims, sky_facts)
+    owners = [belief_recall, growth_recall, kaia_day, kaia_lately, kaia_rag_query, kaia_reading, kaia_surroundings,
+              kaia_tastes, kaia_telemetry, memory_anchors, open_threads, recap, relationship_impressions, relationship_manager, self_claims, sky_facts,
               kaia_desires.desire_engine, kaia_mood.emotional_arc]
     before = [dict(vars(o)) for o in owners]
     monkeypatch.chdir(tmp_path)
@@ -416,6 +474,7 @@ def test_her_state_is_the_days_own(rt, her):
     assert state.relationships["1"]["last_open_loop"] == ""
     assert p._identity_cache["identity_stream"].endswith("bred a sheep.")
     assert her.arc.get_prompt_injection() == her.desires.get_prompt_injection() == state.get_kaia_state_line() == ""
+    assert her.kaia_telemetry.note_for(7, 0.01, "2026-10-01") == ""
 
 
 def test_what_they_are_to_each_other_is_counted_up_to_the_turn(rt, her, tmp_path):
@@ -497,6 +556,10 @@ def test_a_file_is_served_as_it_was_on_the_day(rt, tmp_path, monkeypatch):
     assert known("kaia_notes/c.md", note, "20261001").endswith("first words")
     assert known("kaia_notes/c.md", "later words " * 9, "20261001") is None
     assert known("kaia_notes/c.md", note, "20261201") == note
+    # The index closes up line breaks; a passage that is nowhere in the file may be of any day.
+    assert known("kaia_notes/c.md", " ".join(("later words " * 9).split()), "20261001") is None
+    assert known("kaia_notes/c.md", "2026-09-01 10:00 first words", "20261001") == "2026-09-01 10:00 first words"
+    assert known("kaia_notes/c.md", "nothing it says", "20261001") is None
 
 
 def test_nothing_of_hers_dated_after_the_turn_is_read(rt, her, tmp_path, monkeypatch):
@@ -529,7 +592,7 @@ def test_nothing_of_hers_dated_after_the_turn_is_read(rt, her, tmp_path, monkeyp
     for at, there in ((when, ["before"]), (when + dt.timedelta(days=9), ["before", "after"]), (when, ["before"])):
         rt.as_of(p, "1", at, [])
         assert seen() == [there] * 8
-    assert her.kaia_day.time.time() == her.memory_anchors.time.time() == when.timestamp()
+    assert her.kaia_day.time.time() == her.memory_anchors.time.time() == her.kaia_rag_query.time.time() == when.timestamp()
     assert her.kaia_reading.progress_line() == "" and her.kaia_surroundings.weather() is None
 
 

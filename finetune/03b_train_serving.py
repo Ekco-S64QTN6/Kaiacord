@@ -182,9 +182,9 @@ def probe(model, rows: list[dict], n: int, optimizer, suffix: int = PROMPT_SUFFI
 
 def differs(state: dict, settings: dict) -> list[str]:
     """How a run to be resumed was set otherwise than now: a changed setting changes the replies it
-    takes next or the rate they are learned at, without a word."""
-    return [f"{k} was {state['settings'][k]}, is now {v}" for k, v in settings.items()
-            if k in state.get("settings", {}) and state["settings"][k] != v]
+    takes next or the rate they are learned at, without a word. One it did not record may have changed."""
+    was = state.get("settings", {})
+    return [f"{k} was {was.get(k, 'not recorded')}, is now {v}" for k, v in settings.items() if was.get(k) != v]
 
 
 def folders(name: str = "") -> tuple[Path, Path]:
@@ -263,7 +263,8 @@ def main() -> int:
     state = {"step": 0, "eval": [], "train_loss": [], "out_of_memory": []}
     settings = {"model": MODEL_NAME, "train_sha256": sha(TRAIN_FILE), "eval_sha256": sha(EVAL_FILE),
                 "prompt_suffix": args.prompt_suffix, "max_context": args.max_context, "learning_rate": args.lr,
-                "epochs": args.epochs, "r": LORA_R, "alpha": args.alpha, "eval_limit": args.eval_limit}
+                "epochs": args.epochs, "r": LORA_R, "alpha": args.alpha, "eval_limit": args.eval_limit,
+                "seed": SEED, "grad_accum": GRAD_ACCUM, "warmup_ratio": WARMUP_RATIO}
     state_path = checkpoints / "state.json"
     if args.resume:
         if not state_path.exists():

@@ -4,7 +4,6 @@ import os
 import shutil
 import stat
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -30,10 +29,6 @@ def _tree(tmp_path: Path) -> tuple[Path, Path, dict]:
     dataset = tmp_path / "finetune" / "dataset"
     dataset.mkdir(parents=True)
     (dataset / "train.jsonl").write_text("")
-    later = time.time() + 60
-    for name in ("serving_train.jsonl", "serving_eval.jsonl"):
-        (dataset / name).write_text("")
-        os.utime(dataset / name, (later, later))
     merged = tmp_path / "finetune" / "output" / "kaia_merged"
     merged.mkdir(parents=True)
     (merged / "kaia_merged.Q4_K_M.gguf").write_text("")
@@ -95,3 +90,13 @@ def test_an_unknown_option_before_the_separator_is_refused(tmp_path):
     assert done.returncode == 2
     assert "unknown argument: --lr" in done.stderr
     assert not calls.exists()
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_prompts_that_are_not_one_finished_build_are_not_trained_on(tmp_path):
+    script, calls, env = _tree(tmp_path)
+    python = tmp_path / "venv" / "bin" / "python3"
+    python.write_text(python.read_text() + 'case "$*" in *01h_serving_prompts.py*--check*) exit 1 ;; esac\n')
+    done = _run(script, env, "--serving")
+    assert done.returncode == 1 and "01h_serving_prompts.py --apply" in done.stderr
+    assert "03b_train_serving" not in calls.read_text()

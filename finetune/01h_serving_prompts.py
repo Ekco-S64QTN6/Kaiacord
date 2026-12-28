@@ -208,15 +208,38 @@ def shares_an_answer(train: list[dict], evaluation: list[dict]) -> set[str]:
             | {k for r in evaluation for k in holding(ours, r["messages"][:-1])})
 
 
-def build_id(root: Path = Path(".")) -> str:
-    """What a rebuilt prompt depends on besides its own row: the code and the copied state."""
-    h = hashlib.sha256()
+def build_id(root: Path = Path("."), host_list: list = ()) -> str:
+    """What a rebuilt prompt depends on besides its own row: the code, the copied state, and who
+    the written conversations are put to (one person's rows can change who that is)."""
+    h = hashlib.sha256(repr(list(host_list)).encode())
     for path in sorted([*(root / "utils").rglob("*.py"), root / "tools/maintenance/replay_turns.py",
                         root / "finetune" / Path(__file__).name, *(root / "config").glob("*.yaml"),
                         root / "knowledge_base/kaia_persona.md", root / ".replay_state"]):
         if path.is_file():
             h.update(path.read_bytes())
     return h.hexdigest()[:16]
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def unfinished(dataset: Path) -> list[str]:
+    """Why the rebuilt prompts in `dataset` are not one finished build of the replies there; empty when they are.
+    The report is written last, with a digest of what went in and what came out."""
+    try:
+        report = json.loads((dataset / "serving_report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ["serving_report.json is missing or cannot be read"]
+    wrong = []
+    for name in [f"{s}.jsonl" for s in SPLITS] + [f"serving_{s}.jsonl" for s in SPLITS]:
+        path = dataset / name
+        if not path.exists():
+            wrong.append(f"{name} is missing")
+        elif (report.get("files") or {}).get(name) != digest(path):
+            wrong.append(f"{name} is not the one the build read" if not name.startswith("serving_")
+                         else f"{name} is not the one the build wrote")
+    return wrong
 
 
 #: A reply to a passing remark longer than this ignores the note beside it ("a
@@ -247,7 +270,11 @@ async def build(args) -> int:
     logs = Path("knowledge_base/user_logs")
     partial = dataset / "serving_partial.jsonl"
     done = {}
-    made_by = build_id()
+    host_list = hosts(dataset)
+    if not host_list:
+        raise SystemExit("no logged replies in train to choose hosts from")
+    made_by = build_id(host_list=host_list)
+    read = {f"{split}.jsonl": digest(dataset / f"{split}.jsonl") for split in SPLITS}
     if args.apply and args.fresh:
         partial.unlink(missing_ok=True)
     if args.apply and partial.exists():
@@ -256,9 +283,6 @@ async def build(args) -> int:
                 row = json.loads(line)
                 if row.get("build") == made_by:      # half of one build and half of another is neither
                     done[row["key"]] = row
-    host_list = hosts(dataset)
-    if not host_list:
-        raise SystemExit("no logged replies in train to choose hosts from")
     when = datetime.datetime.now().replace(microsecond=0)
     journal = Path("memory/identity_stream.md")
     starts = moments(rt.mood_readings(Path("memory/mood_history.jsonl")),
@@ -356,6 +380,7 @@ async def build(args) -> int:
         print(f"\n(sample only: nothing written to the dataset; the rebuilt prompts are in {sample.resolve()}."
               " Re-run with --apply.)")
         return 0
+    (dataset / "serving_report.json").unlink(missing_ok=True)      # until both halves are there, no build is
     for split in SPLITS:
         path = dataset / f"serving_{split}.jsonl"
         tmp = path.with_suffix(".tmp")
@@ -364,6 +389,7 @@ async def build(args) -> int:
                 f.write(json.dumps({k: row[k] for k in ("key", "kind", "source", "messages", "prompt_tokens")},
                                    ensure_ascii=False) + "\n")
         os.replace(tmp, path)
+    report["files"] = {**read, **{f"serving_{split}.jsonl": digest(dataset / f"serving_{split}.jsonl") for split in SPLITS}}
     (dataset / "serving_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     partial.unlink(missing_ok=True)
     print(f"\nwrote {dataset / 'serving_train.jsonl'} and serving_eval.jsonl; report in serving_report.json")
@@ -375,11 +401,16 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--apply", action="store_true", help="rebuild every reply's prompt and write serving_*.jsonl")
     ap.add_argument("--sample", type=int, default=8, help="replies a dry run rebuilds (default 8)")
+    ap.add_argument("--check", action="store_true", help="only say whether serving_*.jsonl is one finished build of these replies")
     ap.add_argument("--fresh", action="store_true", help="ignore the partial output of an interrupted --apply")
     ap.add_argument("--fresh-state", action="store_true", help="recopy memory/ and knowledge_base/ into the sandbox")
     ap.add_argument("--dataset", default=str(DATASET), help=argparse.SUPPRESS)
     ap.add_argument("--sandbox", default=None, help="where the code and state copy goes (the replay tool's)")
     args = ap.parse_args(argv)
+    if args.check:
+        wrong = unfinished(Path(args.dataset))
+        print("\n".join(wrong) or "serving_train.jsonl and serving_eval.jsonl are one finished build")
+        return 1 if wrong else 0
     rt = _replay()
     if os.environ.get("KAIACORD_REPLAY_SANDBOX") and (Path.cwd() / rt.MARKER).exists():
         return asyncio.run(build(args))
