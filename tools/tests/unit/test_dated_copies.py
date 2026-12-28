@@ -155,6 +155,29 @@ def test_the_same_day_twice_is_one_copy_and_the_newer(home):
     assert dc.copies(disk) == ["2026-12-01"] and (disk / "2026-12-01/memory/beliefs.json").read_text() == "[3, 3]"
 
 
+def test_a_replacement_that_fails_leaves_the_copy_it_was_to_replace(home, monkeypatch):
+    """The good copy was set aside, the new one failed to take its name, and the
+    next run cleared both away."""
+    root, disk = home
+    dc.run(str(disk), root=root, now=at(1))
+    rename = dc.Path.rename
+
+    def full(self, target):
+        if self.name == ".partial":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return rename(self, target)
+    monkeypatch.setattr(dc.Path, "rename", full)
+    with pytest.raises(dc.NotCopied):
+        dc.run(str(disk), root=root, now=at(1, 9))
+    assert dc.copies(disk) == ["2026-12-01"]
+    monkeypatch.undo()
+
+    (disk / "2026-12-01").rename(disk / ".replaced.2026-12-01")      # the power went at that moment
+    dc.run(str(disk), root=root, now=at(2))
+    assert dc.copies(disk) == ["2026-12-01", "2026-12-02"]
+    assert not list(disk.glob(".replaced*"))
+
+
 def test_what_is_not_a_copy_is_never_dropped(home):
     root, disk = home
     (disk / "photos").mkdir()

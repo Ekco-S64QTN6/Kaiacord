@@ -38,6 +38,7 @@ from typing import Iterable, Optional
 ROOT = Path(__file__).resolve().parents[2]
 STAMP = "memory/state/dated_copies.json"
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+ASIDE = ".replaced."                              # today's earlier copy, while a newer one takes its place
 
 #: What is copied, from the project folder. A glob may match nothing.
 WANTED = ("memory", "knowledge_base", "finetune/dataset", "finetune/output/kaia_lora*", "docs/reports", "config/kaia.yaml")
@@ -203,15 +204,21 @@ def run(where: str, daily: int = 7, weekly: int = 4, monthly: int = 6, root: Pat
 
 def _copy(folder: Path, keep: tuple, root: Path, now: Optional[float]) -> tuple[str, list]:
     today = datetime.fromtimestamp(time.time() if now is None else now).date().isoformat()
+    # One set aside for its replacement, and never replaced: it is that day's copy still.
+    for aside in folder.glob(f"{ASIDE}*"):
+        day = folder / aside.name.removeprefix(ASIDE)
+        if day.exists():
+            shutil.rmtree(aside)
+        else:
+            aside.rename(day)
     had = copies(folder)
     look: list = []
     if gone := sorted(set(stamp(root).get("copies") or []) - set(had)):
         look.append(f"{len(gone)} older copies are gone from {folder} ({gone[0]}…): does the full backup leave that folder out?")
     before = folder / had[-1] if had else None
-    partial, replaced = folder / ".partial", folder / ".replaced"
-    for left in (partial, replaced):
-        if left.exists():
-            shutil.rmtree(left)
+    partial, replaced = folder / ".partial", folder / f"{ASIDE}{today}"
+    if partial.exists():
+        shutil.rmtree(partial)
     partial.mkdir(mode=0o700)                     # one that failed stays until the next run, to be looked at
     _rsync(root, partial, before)
     _databases(root, partial)
@@ -222,7 +229,12 @@ def _copy(folder: Path, keep: tuple, root: Path, now: Optional[float]) -> tuple[
     target = folder / today
     if target.exists():                           # made again by hand today
         target.rename(replaced)
-    partial.rename(target)
+    try:
+        partial.rename(target)
+    except OSError:
+        if replaced.exists():
+            replaced.rename(target)
+        raise
     if replaced.exists():
         shutil.rmtree(replaced)
     for name in to_drop(copies(folder), *keep):
