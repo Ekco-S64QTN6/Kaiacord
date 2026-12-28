@@ -771,6 +771,8 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         if snippet in reading:
                             from utils.core import kaia_reading
                             await asyncio.to_thread(kaia_reading.advance, reading[snippet], reflection)
+                            from utils.core.kaia_desires import desire_engine
+                            desire_engine.observe_reading()
                         elif snippet in looking:
                             from utils.core import kaia_curiosity
                             await asyncio.to_thread(kaia_curiosity.looked_into, *looking[snippet])

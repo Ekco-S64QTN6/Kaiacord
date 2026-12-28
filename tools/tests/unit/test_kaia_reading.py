@@ -127,9 +127,12 @@ def test_recording_an_experience_is_felt(tmp_path, monkeypatch):
 # ── the dream cycle reads it ─────────────────────────────────────────
 
 def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
-    from utils.core import kaia_dream
+    from utils.core import kaia_desires, kaia_dream
     from utils.audio import voice_busy
     books, recorded, state = shelf
+    needs = kaia_desires.DesireEngine(path=str(tmp_path / "desires.json"))
+    needs.state.intellectual = 1.0
+    monkeypatch.setattr(kaia_desires, "desire_engine", needs)
     _book(books, "Neuromancer by William Gibson", 80)
     other = tmp_path / "kb" / "documents" / "AI - Something Else.md"
     other.parent.mkdir(parents=True)
@@ -176,6 +179,9 @@ def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
     assert len(seen) == 3                                   # the passages took two of the three places
     assert [k for k, _ in recorded].count("book") == 2 and [k for k, _ in recorded].count("dream") == 1
     assert json.loads(state.read_text())["offset"] > 0
+    # Both passages fed her mind, and the document she only dreamed on did not.
+    left = (1 - kaia_desires.SATISFACTION["intellectual"]) ** 2
+    assert json.loads((tmp_path / "desires.json").read_text())["intellectual"] == pytest.approx(left, abs=0.01)
 
 
 def test_the_same_thing_again_soon_moves_her_less(monkeypatch):

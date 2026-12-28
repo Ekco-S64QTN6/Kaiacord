@@ -9,7 +9,7 @@ she *wants* to speak, and what kind of contact she is short of.
 This supplies that. Four needs rise while unmet and fall when satisfied:
 
     social        contact with people
-    intellectual  something with substance in it
+    intellectual  something with substance in it: a real answer, a passage of her book
     creative      making something — art, a music set, a quip, a dream
     rest          accumulated fatigue; raised by activity, recovered by
                   silence — the one need that is met by doing nothing
@@ -184,6 +184,10 @@ class DesireEngine:
         self.satisfy("social", SATISFACTION["social"] * (0.5 if length < 80 else 1.0))
         if grounded or length > 400:
             self.satisfy("intellectual")
+
+    def observe_reading(self) -> None:
+        """A passage of her book, read and thought about."""
+        self.satisfy("intellectual")
 
     def observe_creation(self) -> None:
         """Art, a quip, a dream — something made rather than said."""
