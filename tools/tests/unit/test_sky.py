@@ -143,3 +143,12 @@ def test_space_weather_keeps_noaas_kp_when_the_solar_site_is_down():
          patch.object(feeds, "_text", AsyncMock(side_effect=FeedError("hamqsl answered HTTP 503"))):
         w = asyncio.run(feeds.space_weather())
     assert w["kp"] == 2.33 and w["solar_flux"] == "" and w["bands"] == {}
+
+
+def test_an_older_copy_of_the_days_quakes_ends_a_day_ago():
+    """The feed's day was the day of the copy, which may be six hours old."""
+    now = datetime.now(timezone.utc)
+    rows = [{"properties": {"mag": mag, "place": place, "time": (now - timedelta(hours=h)).timestamp() * 1000},
+             "geometry": {"coordinates": [0, 0, 10]}} for mag, place, h in ((7.1, "gone", 27), (5.0, "today", 20))]
+    fetch.write_cache("sky_quakes", {"data": rows})
+    assert [q["place"] for q in asyncio.run(feeds.quakes())] == ["today"]

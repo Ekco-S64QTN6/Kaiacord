@@ -668,3 +668,41 @@ def test_a_short_clip_in_the_list_is_not_zero_minutes():
     line = _entry_line(1, {"started": "2026-11-01T21:21:00+00:00", "khz": 8102.0, "station": "E11",
                            "kind": "numbers", "seconds": 13.1, "parsed": None, "transcript": ""})
     assert "13 seconds" in line and "0 min" not in line
+
+
+def test_a_listen_is_remembered_by_when_it_was_due(monkeypatch):
+    """The keys were kept in order of their names, so two hundred samples of the buzzer pushed out a listen
+    of anything named before them the moment it was made, and it counted as never heard."""
+    kept = {}
+    monkeypatch.setattr(watch, "read_cache", lambda name: kept)
+    monkeypatch.setattr(watch, "write_cache", lambda name, data: kept.update(data))
+    day = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    kept["done"] = ["num:V07:2026-01-04T20:00:6500"] + [
+        f"uvb76:{day - timedelta(hours=8 * i):%Y-%m-%dT%H:%M}" for i in range(watch.DONE_KEPT)]
+    for key in ("hfgcs:2026-12-03T01:00", "num:E07:2026-12-03T20:30:7437"):
+        watch._mark_done(key)
+        assert key in watch._done()
+    assert "num:V07:2026-01-04T20:00:6500" in watch._done()         # the last of a station long unheard: it is next
+    assert len(watch._done()) <= watch.DONE_KEPT + 4 and f"uvb76:{day:%Y-%m-%dT%H:%M}" in watch._done()
+    today, last = watch._numbers_done(watch._done(), datetime(2026, 12, 3, 23, tzinfo=timezone.utc))
+    assert today == {"E07": 1} and last["V07"] == "2026-01-04T20:00"
+
+
+def test_what_could_not_be_read_is_not_called_quiet(tmp_path, monkeypatch):
+    import numpy as np
+    noise = np.random.default_rng(1).normal(0, 0.05, 12000 * 40)
+    rec = MagicMock(host="h", location="l")
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(watch.transcribe, "available", lambda: False)
+    with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("ffprobe", 30)):
+        assert 39 < watch._seconds(_wav(tmp_path, "a.wav", noise)) < 41       # its own header says it
+        (tmp_path / "broken.wav").write_bytes(b"not a recording")
+        assert watch._seconds(tmp_path / "broken.wav") is None
+    for kind, station in (("numbers", "E11"), ("hfgcs", "HFGCS")):
+        job = {"kind": kind, "station": station, "khz": 6500.0, "mode": "usb"}
+        assert asyncio.run(watch.process(job, _wav(tmp_path, "b.wav", noise), rec, now)) is None
+        assert job["dropped"] == {"not transcribed": 1}, kind
+        (tmp_path / "broken.wav").write_bytes(b"not a recording")
+        job.pop("dropped")
+        assert asyncio.run(watch.process(job, tmp_path / "broken.wav", rec, now)) is None
+        assert job["dropped"] == {"not processed": 1}, kind

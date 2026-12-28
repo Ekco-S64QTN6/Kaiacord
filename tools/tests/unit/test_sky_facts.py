@@ -37,6 +37,17 @@ def test_no_feed_no_note():
     assert asyncio.run(sky_facts.note_for("hello there")) == ""
 
 
+def test_an_old_reading_is_not_the_current_one():
+    """The feed refused a copy past six hours, and the note then read the same file and called it live."""
+    import time
+    data = {"kp": 7.0, "flare": {}, "bands": {}}
+    for age, told in ((3600, True), (7 * 3600, False), (None, False)):
+        cache = {"data": data, **({"fetched_at": time.time() - age} if age else {})}
+        with patch("utils.sky.feeds.space_weather", AsyncMock(side_effect=RuntimeError)), \
+             patch("utils.radio.fetch.read_cache", return_value=cache):
+            assert ("Kp 7.0" in asyncio.run(sky_facts.note_for("space weather?"))) is told, age
+
+
 def test_everyday_words_are_not_sky_topics():
     """Real lines: the Matrix's Neo and launching an app are not the sky."""
     from utils.core.sky_facts import topics

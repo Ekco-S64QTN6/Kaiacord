@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import re
 import secrets
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -194,20 +195,43 @@ def _done() -> set[str]:
     return set(read_cache(STATE_CACHE).get("done") or [])
 
 
+#: Listens remembered, newest first by when they were due, besides each station's last.
+DONE_KEPT = 200
+
+
+def _due(key: str) -> str:
+    """When a listen was due, out of its key; "" for a key that says no time."""
+    found = re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d", key)
+    return found.group(0) if found else ""
+
+
 def _mark_done(key: str) -> None:
-    done = sorted(_done() | {key})[-200:]
-    write_cache(STATE_CACHE, {"done": done})
+    """Remember a listen. The oldest go first, whatever their kind: by name, the many
+    samples of one station pushed out a listen of another the moment it was made. The last
+    of each station stays, since the longest unheard is next."""
+    done = sorted(_done() | {key}, key=lambda k: (_due(k), k), reverse=True)
+    last: dict[str, str] = {}
+    for k in done:
+        last.setdefault(k[:k.find(_due(k))] if _due(k) else k, k)
+    write_cache(STATE_CACHE, {"done": sorted({*done[:DONE_KEPT], *last.values()})})
 
 
 # ── processing ──────────────────────────────────────────────────────────────
 
-def _seconds(path: Path) -> float:
+def _seconds(path: Path) -> Optional[float]:
+    """How long a recording is; None when that cannot be told, which is not short."""
     try:
         out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                               "-of", "default=nw=1:nk=1", str(path)], capture_output=True, text=True, timeout=30)
-        return float(out.stdout.strip() or 0)
-    except (subprocess.SubprocessError, ValueError):
-        return 0.0
+        return float(out.stdout.strip())
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    import wave
+    try:
+        with wave.open(str(path), "rb") as w:
+            return w.getnframes() / w.getframerate()
+    except (OSError, EOFError, wave.Error, ZeroDivisionError):
+        return None
 
 
 def _to_opus(wav: Path, dest: Path) -> Path:
@@ -284,9 +308,9 @@ def keyed_tone(wav: Path) -> dict:
 
 def numbers_signal(wav: Path) -> tuple[str, dict]:
     """Why a number-station recording is worth keeping — "tones" or "speech" —
-    or '' for static, with the measurements behind the verdict. A scheduled
-    station that doesn't show, or doesn't propagate, records seven minutes of
-    noise, and that was being posted."""
+    '' for static, or "unread" where nothing here can tell speech from it, with the
+    measurements behind the verdict. A scheduled station that doesn't show, or
+    doesn't propagate, records seven minutes of noise, and that was being posted."""
     tone = keyed_tone(wav)
     if tone["keyed"]:
         return "tones", tone
@@ -298,20 +322,26 @@ def numbers_signal(wav: Path) -> tuple[str, dict]:
             return "unchecked", tone
         if len(text.split()) >= 3 and len(set(text.lower().split())) / len(text.split()) >= 0.3:
             return "speech", {**tone, "words": len(text.split())}
-    return "", tone
+        return "", tone
+    return "unread", tone
 
 
 async def process(job: dict, wav: Path, receiver: kiwi.Receiver, started: datetime) -> Optional[dict]:
     """One recording → a log entry, or None if it was noise."""
     seconds = await asyncio.to_thread(_seconds, wav)
     why = job.setdefault("dropped", {})
+    if seconds is None:
+        why["not processed"] = why.get("not processed", 0) + 1
+        log_warning(f"[radio] {wav.name} cannot be read, not even how long it is")
+        wav.unlink(missing_ok=True)
+        return None
     if job["kind"] == "hfgcs" and seconds < MIN_TRANSMISSION_S:
         why["under 25 s"] = why.get("under 25 s", 0) + 1
         wav.unlink(missing_ok=True)
         return None
     entry_id = f"{started:%Y%m%dT%H%M%S}-{job['station'].lower()}-{secrets.token_hex(2)}"
-    transcript, unread = "", False
-    if job["kind"] == "hfgcs" and transcribe.available():
+    transcript, unread = "", not transcribe.available()
+    if job["kind"] == "hfgcs" and not unread:
         try:
             transcript = await transcribe.transcribe(wav, language="en")
         except Exception as e:
@@ -320,6 +350,10 @@ async def process(job: dict, wav: Path, receiver: kiwi.Receiver, started: dateti
     heard, measured = "", None
     if job["kind"] == "numbers":
         heard, measured = await asyncio.to_thread(numbers_signal, wav)
+        if heard == "unread":
+            why["not transcribed"] = why.get("not transcribed", 0) + 1
+            wav.unlink(missing_ok=True)
+            return None
         if not heard:
             log_info(f"[radio] {job['station']} on {job['khz']:g} kHz: nothing but static — not kept "
                      f"(tone {measured['prominence_db']:+.0f} dB, on {measured['on_share']:.0%}, "

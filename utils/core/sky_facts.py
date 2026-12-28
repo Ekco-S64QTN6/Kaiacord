@@ -5,7 +5,8 @@ hours while NOAA said Kp 4 and B-class flares: chat never saw the data the
 `!spaceweather`, `!launch`, `!rocks`, `!quake` and `!iss` commands read. When
 the speaker's own words name one of those topics, the numbers go into the
 prompt. Pure Python over the commands' own feeds and caches; a stale cache is
-refreshed with a short timeout and used as it is if that fails.
+refreshed with a short timeout and used, if that fails, no longer than the feed
+itself would.
 """
 from __future__ import annotations
 
@@ -36,22 +37,6 @@ def topics(own_words: str) -> list[str]:
     return [name for name, rx in TOPICS.items() if rx.search(own_words or "")]
 
 
-async def _fresh(fetch, cache_name: str):
-    """The feed's value, refreshed if stale; the cached copy if the refresh
-    fails or is slow. Returns (value, age in seconds) or (None, None)."""
-    from utils.radio.fetch import read_cache
-    try:
-        value = await asyncio.wait_for(fetch(), REFRESH_TIMEOUT_S)
-        cache = read_cache(cache_name)
-    except Exception:
-        cache = read_cache(cache_name)
-        if "data" not in cache:
-            return None, None
-        value = None
-    age = time.time() - float(cache.get("fetched_at") or time.time())
-    return value, age
-
-
 def _age(seconds: Optional[float]) -> str:
     if seconds is None:
         return ""
@@ -59,12 +44,18 @@ def _age(seconds: Optional[float]) -> str:
 
 
 async def _space_weather() -> Optional[str]:
-    from utils.radio.fetch import read_cache
+    from utils.radio.fetch import is_stale, read_cache
     from utils.sky import feeds
-    value, age = await _fresh(feeds.space_weather, "sky_swpc")
-    data = value or read_cache("sky_swpc").get("data")
+    data: Optional[dict]
+    try:
+        data = await asyncio.wait_for(feeds.space_weather(), REFRESH_TIMEOUT_S)
+        cache = await asyncio.to_thread(read_cache, "sky_swpc")
+    except Exception:                       # it failed or is slow: the last copy, where the feed itself would serve it
+        cache = await asyncio.to_thread(read_cache, "sky_swpc")
+        data = None if is_stale(cache, feeds.SPACE_WEATHER_SERVED_S) else cache.get("data")
     if not data:
         return None
+    age = time.time() - float(cache["fetched_at"]) if cache.get("fetched_at") else None
     parts = [f"Kp {data['kp']:.1f} ({feeds.kp_words(data['kp'])})"]
     flare = data.get("flare") or {}
     if flare.get("max_class"):
@@ -73,7 +64,7 @@ async def _space_weather() -> Optional[str]:
         parts.append(f"X-ray background {data['xray']}")
     if data.get("solar_flux"):
         parts.append(f"solar flux {data['solar_flux']}, sunspot number {data.get('sunspots', '?')}")
-    return f"Space weather (NOAA SWPC, {_age(age)}): " + "; ".join(parts) + "."
+    return f"Space weather (NOAA SWPC{', ' + _age(age) if age is not None else ''}): " + "; ".join(parts) + "."
 
 
 async def _launches() -> Optional[str]:

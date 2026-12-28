@@ -201,6 +201,10 @@ def epic_image_url(item: dict) -> str:
 
 # ── space weather ──────────────────────────────────────────────────────────
 
+#: A reading older than this is not today's space weather, on any path that shows it.
+SPACE_WEATHER_SERVED_S = 6 * 3600
+
+
 async def space_weather() -> dict:
     async def f():
         kp = await get_json("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")
@@ -224,7 +228,7 @@ async def space_weather() -> dict:
                 "flare": flares[0] if isinstance(flares, list) and flares else {},
                 "solar_flux": tag("solarflux"), "sunspots": tag("sunspots"), "xray": tag("xray"),
                 "noise": tag("signalnoise"), "bands": bands}
-    return (await _cached("sky_swpc", 3600, f, serve_until_s=6 * 3600))["data"]
+    return (await _cached("sky_swpc", 3600, f, serve_until_s=SPACE_WEATHER_SERVED_S))["data"]
 
 
 def kp_words(kp: float) -> str:
@@ -307,10 +311,11 @@ async def quakes(n: int = 8) -> list[dict]:
         _need(isinstance(d, dict) and isinstance(d.get("features"), list), "USGS")
         return d["features"]
     feats = (await _cached("sky_quakes", 1800, f, serve_until_s=6 * 3600))["data"]
-    out = []
+    out, day_ago = [], datetime.now(timezone.utc) - timedelta(days=1)       # the copy may be hours old
     for ft in feats:
         p, g = ft.get("properties") or {}, (ft.get("geometry") or {}).get("coordinates") or [None, None, None]
         out.append({"mag": p.get("mag"), "place": p.get("place", ""), "when": datetime.fromtimestamp(p["time"] / 1000, timezone.utc),
                     "depth_km": g[2], "tsunami": bool(p.get("tsunami")), "url": p.get("url", ""), "alert": p.get("alert")})
+    out = [q for q in out if q["when"] >= day_ago]
     out.sort(key=lambda q: q["mag"] or 0, reverse=True)
     return out[:n]
