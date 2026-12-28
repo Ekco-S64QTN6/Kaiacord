@@ -493,6 +493,25 @@ def test_her_sets_are_numbered_after_the_finished_mixes(monkeypatch, tmp_path):
     assert [(x["i"], x["n"]) for x in dj_dashboard.sets(booth)["sets"]] == [(0, 2), (1, 3)]
 
 
+def test_the_shows_of_a_series_are_one_line(monkeypatch, tmp_path):
+    async def succeed(_kwargs):
+        return object()
+
+    handler, msg, _calls, _ = _records_command_fixture(monkeypatch, succeed, tmp_path)
+    shows = [tmp_path / f"Kaia After Hours {n} - Show {n}.mp3" for n in range(1, 67)]
+    for path in shows[:1] + shows[2:]:
+        path.touch()
+    last = tmp_path / "Kaia Voices (Ghost in the Shell Mix).mp3"
+    last.touch()
+    _with_mixes(monkeypatch, *shows, last)
+    monkeypatch.setattr(R, "probe_seconds", lambda path: 3600.0 if path == str(last) else pytest.fail("66 files to open"))
+    asyncio.run(handler._records(None, msg, "list"))
+    lines = msg.channel.send.await_args.kwargs["embed"].description.splitlines()
+    assert lines[0] == ("**1–66.** Kaia After Hours · 66 shows · `!music records 1` through `66` plays one"
+                        " · file missing: 2")
+    assert lines[1].startswith("**67.** Kaia Voices") and lines[2].startswith("**68.**")
+
+
 def test_a_missing_mix_keeps_its_number_and_says_so(monkeypatch, tmp_path):
     async def succeed(_kwargs):
         return object()

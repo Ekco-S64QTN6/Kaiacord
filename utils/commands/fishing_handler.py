@@ -6,6 +6,8 @@ Location: tricklebrook_pond
 NPC: Old Gregor (sells bait/poles, buys fish)
 """
 import asyncio
+from typing import Optional
+
 import discord
 from utils.ttrpg import turn_buttons
 
@@ -258,7 +260,7 @@ class BiteView(StaleSafeView):
 
     def __init__(self, ctx, uid: str, uname: str, is_owner: bool,
                  fish_key: str, fish_weight: float, fish_value: int, reel_window: int, bait_key: str,
-                 pole_key: str = None):
+                 pole_key: Optional[str] = None):
         super().__init__(timeout=reel_window)
         self._ctx = ctx
         self._uid = uid

@@ -231,7 +231,7 @@ class ConversationTurnSplitter:
                 whole.append(turn[:cut])
                 turn = f"{said_by}… {turn[cut:].lstrip()}"
             whole.append(turn)
-        pieces = []
+        pieces: list[str] = []
         for turn in whole:
             if pieces and len(pieces[-1]) + 1 + len(turn) <= limit:
                 pieces[-1] += "\n" + turn

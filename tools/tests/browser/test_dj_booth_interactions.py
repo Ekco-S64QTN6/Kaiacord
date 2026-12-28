@@ -48,6 +48,7 @@ def booth(monkeypatch, tmp_path):
         guild=types.SimpleNamespace(id=guild_id),
         channel=types.SimpleNamespace(name="Browser Booth", members=[]),
     )
+    monkeypatch.setattr(R, "_measure_library", lambda *a, **k: None)     # it put the library's sets over a test's own
     session = R.RecordsSession(voice, [], "Playwright")
     source = R.CrossfadeSource(
         first,

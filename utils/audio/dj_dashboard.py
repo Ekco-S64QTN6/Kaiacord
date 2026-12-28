@@ -88,7 +88,7 @@ def row_of(rows: list, body: dict) -> Optional[int]:
     """Where in `rows` the set or mix a button was drawn for is now, or None when it is gone."""
     key = body.get("key")
     if key is None:
-        return int(body.get("i"))
+        return int(body["i"])                # none at all, or not a number, is a bad request
     return next((row["i"] for row in rows if row["key"] == key), None)
 
 
@@ -974,7 +974,7 @@ class _Handler(BaseHTTPRequestHandler):
             elif self.path == "/set":
                 try:
                     i = row_of(sets(s)["sets"], body)
-                except (TypeError, ValueError):
+                except (KeyError, TypeError, ValueError):
                     return self._send(400, b"", "text/plain")
                 if i is None:
                     return self._send(409, b"", "text/plain")
@@ -985,7 +985,7 @@ class _Handler(BaseHTTPRequestHandler):
             elif self.path == "/mix":
                 try:
                     i = row_of(finished(s), body)
-                except (TypeError, ValueError):
+                except (KeyError, TypeError, ValueError):
                     return self._send(400, b"", "text/plain")
                 if i is None:
                     return self._send(409, b"", "text/plain")

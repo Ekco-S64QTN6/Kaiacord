@@ -756,6 +756,7 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
             best = (weak, sets, g.get("set_plans"))
         if not weak:
             break
+    assert best is not None                      # there is always a first round
     weak, sets, plans = best
     g["sets"] = sets
     if plans is not None:
@@ -765,8 +766,9 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
     if weak:
         name = lambda p: live[p].name if p in live else os.path.basename(p)
         log_warning(f"[script] {len(weak)} blends in the sets are still not good after {ROUNDS} rounds")
-        for a, b in weak if progress else ():
-            progress(f"still not good: {name(a)} → {name(b)}")
+        if progress:
+            for a, b in weak:
+                progress(f"still not good: {name(a)} → {name(b)}")
     return sets, scripts
 
 

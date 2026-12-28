@@ -23,6 +23,7 @@ nothing with the inference path, so the chat model keeps its VRAM.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import traceback
 from pathlib import Path
@@ -362,7 +363,14 @@ async def _list_sets(msg) -> None:
     key_sync = bool(config.get("music.records_key_sync", True))
     nxt = setlist.peek_rotation(len(sets)) or 0
     lines = []
-    for n, mix in enumerate(mixes, 1):
+    for series, run in _series(mixes):
+        n = run[0][0]
+        if len(run) > 1:
+            gone = await asyncio.to_thread(lambda: [str(k) for k, m in run if not Path(m.path).is_file()])
+            lines.append(f"**{n}–{run[-1][0]}.** {clean(series, 70)} · {len(run)} shows · `!music records {n}` through "
+                         f"`{run[-1][0]}` plays one" + (f" · file missing: {', '.join(gone[:12])}" if gone else ""))
+            continue
+        mix = run[0][1]
         seconds = await asyncio.to_thread(records.probe_seconds, mix.path)
         lines.append(f"**{n}.** {clean(mix.name, 70)} · " + (
             f"one continuous mix · ~{round(seconds / 60)} min" if seconds else "its file is missing or unreadable"))
@@ -382,6 +390,20 @@ async def _list_sets(msg) -> None:
         await msg.channel.send(embed=box(
             "🎧  Her sets" + (f" ({i}/{len(pages)})" if len(pages) > 1 else ""), page, COLOR_MUSIC,
             footer="!music records <n> plays one · !music records plays the next" if i == len(pages) else ""))
+
+
+def _series(mixes: list) -> list:
+    """Finished mixes as listed: [(series, [(number, mix), …])], the numbered shows
+    of one name that follow each other ("Kaia After Hours 3 - Skylines") together."""
+    groups: list = []
+    for n, mix in enumerate(mixes, 1):
+        named = re.match(r"(.+?)\s+\d+\s+[-–—]\s+\S", mix.title)
+        series = named[1] if named else ""
+        if series and groups and groups[-1][0] == series:
+            groups[-1][1].append((n, mix))
+        else:
+            groups.append((series, [(n, mix)]))
+    return groups
 
 
 def _pages(lines: list, limit: int = 3800) -> list:
