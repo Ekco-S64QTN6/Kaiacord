@@ -559,6 +559,7 @@ _W: dict = {}
 def _plan_row(row: tuple) -> tuple:
     a_path, b_path, out_semis, in_semis, mix_beats = row
     from utils.audio import setlist
+    setlist.before_piece()
     try:
         a, b = setlist._Side(_W["live"][a_path]), setlist._Side(_W["live"][b_path])
         if not (a.ok and b.ok):
@@ -660,6 +661,9 @@ class StepJudge:
                      for rejected in _rejections(plans, self.mix_beats)):
                 self.seen[key] = False
             else:
+                if self.hear:
+                    from utils.audio import setlist
+                    setlist.before_piece()
                 try:
                     A, B = self._side(a), self._side(b)
                     plan = (plan_pair(A, B, self.mix_beats, shifts[0], shifts[1], render=self.hear)

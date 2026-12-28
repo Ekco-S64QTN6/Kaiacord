@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 
 _loading: dict[str, dict] = {}
 _loading_lock = threading.Lock()
@@ -79,6 +80,39 @@ def music() -> str:
     voice is that listening itself)."""
     busy = playing()
     return "" if busy.startswith("the radio") else busy
+
+
+def set_decoding() -> bool:
+    """A record being decoded for a set, seen from any process: an ffmpeg of the
+    bot's or KaiaBooth's, feeding a deck."""
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            args = (proc / "cmdline").read_bytes().split(b"\0")
+            if not args or not args[0].endswith(b"ffmpeg") or b"s16le" not in args or b"48000" not in args:
+                continue
+            parent = (proc / "stat").read_text().rsplit(")", 1)[1].split()[1]
+            player = (Path("/proc") / parent / "cmdline").read_bytes()
+            if b"Kaiacord.py" in player or b"kaiabooth.py" in player:
+                return True
+        except (OSError, IndexError):
+            continue
+    return False
+
+
+_looked = 0.0
+
+
+def hold_for_music(every_s: float = 5.0) -> None:
+    """For work in a process of its own, called before each piece of it: comes
+    back at once while nothing plays, else when the set is over."""
+    global _looked
+    if time.monotonic() - _looked < every_s:
+        return
+    while set_decoding():
+        time.sleep(every_s)
+    _looked = time.monotonic()
 
 
 async def wait_until_quiet(what: str, max_wait_s: float, poll_s: float = 120.0) -> bool:

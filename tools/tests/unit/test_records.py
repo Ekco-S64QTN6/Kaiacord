@@ -2367,6 +2367,34 @@ def test_records_session_checks_audio_graph_identity_off_event_loop(monkeypatch)
 
 
 
+@pytest.mark.parametrize("sets, under", [([["a"]], False), ([], False), ([["a"]], True)])
+def test_the_library_is_looked_at_when_the_music_stops(monkeypatch, sets, under):
+    """The look read for eleven seconds as a set opened, and the build it started was read back
+    under the music: a dropout at the start of every set."""
+    import threading
+    from utils.audio import set_script, setlist, voice_busy
+    on, looked, done = [True], [], threading.Event()
+    monkeypatch.setattr(voice_busy, "playing", lambda: "records in General" if on[0] else "")
+    monkeypatch.setattr(R, "QUIET_POLL_S", 0.01)
+    monkeypatch.setattr(R, "MEASURE_UNDER_MUSIC", under)
+    monkeypatch.setattr(setlist, "live_sets", lambda g, crate: sets)
+    monkeypatch.setattr(setlist, "needs_build", lambda *a: False)
+    monkeypatch.setattr(set_script, "needs_build", lambda *a, **k: True)
+    monkeypatch.setattr(setlist, "build_in_background",
+                        lambda crate, on_done=None, under_music=False, **k: looked.append((on[0], under_music, on_done is None, k))
+                        or done.set())
+    vc = types.SimpleNamespace(guild=types.SimpleNamespace(id=1), channel=types.SimpleNamespace(name="General", members=[]))
+    R.RecordsSession(vc, [], "Ekco")
+    if sets and not under:
+        assert not done.wait(0.2)
+        on[0] = False
+        assert done.wait(2.0)
+        assert looked == [(False, False, True, {"scripts_only": True})]     # and it is not read back into this set
+    else:                                                                   # nothing to play yet, or no quiet to wait for
+        assert done.wait(2.0)
+        assert looked == [(True, True, False, {"scripts_only": True})]
+
+
 def test_crossfader_rejects_non_finite_values_without_poisoning_mixer_state():
     controls = R.Controls()
     for value in (float("nan"), float("inf"), float("-inf")):

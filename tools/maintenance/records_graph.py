@@ -161,11 +161,13 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=max(1, min(6, (os.cpu_count() or 2) // 2)),
                     help="processes measuring at once (default: half the cores, at most 6)")
     ap.add_argument("--md", type=Path, help="also write the sets as a Markdown listing here")
+    ap.add_argument("--under-music", action="store_true", help="don't wait while a set is playing")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
     try:
         os.nice(10)
-    except OSError:
+        os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))      # only what nothing else wants; its decoders too
+    except (OSError, AttributeError):
         pass
     import signal
     # Stopped (by the bot, or by hand): unwind, so the workers are stopped and
@@ -176,6 +178,12 @@ def main() -> int:
     if not crate:
         print("no records: the catalog is missing or empty", file=sys.stderr)
         return 2
+    if args.apply and not setlist.hold_build():
+        print("another build is running; nothing done", file=sys.stderr)
+        return 3
+    if not args.under_music:
+        from utils.audio import voice_busy
+        setlist.before_piece = voice_busy.hold_for_music
     g = setlist.load()
     walked = False
     if args.scripts_only:

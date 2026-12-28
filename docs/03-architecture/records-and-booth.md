@@ -72,8 +72,10 @@ a migration.
 | `relocate_records.py` | After files moved: finds each record by its audio and carries everything to its new path | |
 | `migrate_record_identity.py` | After the identity changed: carries over what can be shown to be the same audio | |
 
-The graph and the stems run niced in their own process, never in the bot, and the stems wait while a set plays. The bot starts
-both when a set begins with records not done. After adding records: genres first, then the graph.
+The graph and the stems run at idle priority in their own process, never in the bot, and both wait while a set plays, between one
+piece of work and the next. One build runs at a time. A set that begins with records not done has them looked at when the music
+stops: the look alone takes seconds, and reading a finished graph back is one block of a quarter of a second, which the voice
+thread hears as a dropout. Only a library with no sets yet is measured at once. After adding records: genres first, then the graph.
 
 ## Reading a record
 

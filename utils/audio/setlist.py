@@ -426,10 +426,23 @@ def _lock_path() -> Path:
     return Path(telemetry_path("memory/records/graph.lock"))
 
 
+_held = None
+
+
+def hold_build() -> bool:
+    """Take the build lock for as long as this process lives: measuring, walking
+    and planning are one job, and two of them write over each other's plans."""
+    global _held
+    _held = _held or _take_lock()
+    return _held is not None
+
+
 def _take_lock():
     """An exclusive lock on the build, across processes (the bot's background
     build and one run by hand); None if another build holds it."""
     import fcntl
+    if _held is not None:                    # this process's own, for the whole run
+        return open(os.devnull, "w")
     path = _lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     fh = open(path, "w")
@@ -620,6 +633,11 @@ def _worker_init() -> None:
         pass
 
 
+#: Called before each piece of a build: the tool waits here while a set plays
+#: (`voice_busy.hold_for_music`). A worker is forked with it.
+before_piece: Callable[[], None] = lambda: None
+
+
 def _measure_row(row: tuple) -> tuple:
     """(a, {b: edge}, [every b measured]) for one outgoing record."""
     a_path, cands = row
@@ -627,6 +645,7 @@ def _measure_row(row: tuple) -> tuple:
     edges = {}
     if a is not None:
         for b_path in cands:
+            before_piece()
             b = _side(b_path)
             edge = measure(a, b) if b is not None else None
             if edge:
@@ -1309,14 +1328,15 @@ def next_set(g: dict, crate: list) -> Optional[list]:
 
 def build_in_background(crate: list, budget_s: Optional[float] = None,
                         on_done: Optional[Callable[[dict], None]] = None,
-                        sets_only: bool = False, scripts_only: bool = False) -> bool:
+                        sets_only: bool = False, scripts_only: bool = False, under_music: bool = False) -> bool:
     """Rebuild graph measurements, or only derived set paths, in a niced process,
     then plan the sets' blends ahead of time (`set_script`).
 
     Full measurement is numpy-heavy and would hold the bot's GIL against the
     voice thread. `sets_only` is safe only when the audio graph is current and
     all compatible pairs have already been checked; `scripts_only` leaves the
-    graph and sets as they are. `on_done` receives the graph.
+    graph and sets as they are. `on_done` receives the graph. It holds while a
+    set plays, unless `under_music`.
     """
     import subprocess
     import sys
@@ -1335,6 +1355,8 @@ def build_in_background(crate: list, budget_s: Optional[float] = None,
         cmd.append("--scripts-only")
     elif sets_only:
         cmd.append("--sets-only")
+    if under_music:
+        cmd.append("--under-music")
     if budget_s:
         cmd += ["--budget-min", f"{budget_s / 60:.2f}"]
     env = dict(os.environ)
@@ -1350,6 +1372,8 @@ def build_in_background(crate: list, budget_s: Optional[float] = None,
             log_file.close()
             if proc.returncode == 0:
                 log_info(f"[sets] background build: {(out or '').strip().splitlines()[-1:] or ['done']}")
+            elif proc.returncode == 3:
+                log_info("[sets] another build of the sets is running; this one was not needed")
             else:
                 log_warning(f"[sets] background build exited {proc.returncode}")
             if on_done:

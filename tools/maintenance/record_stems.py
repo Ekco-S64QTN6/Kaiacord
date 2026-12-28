@@ -37,21 +37,8 @@ OVERLAP_S = 2.0
 
 
 def set_playing() -> bool:
-    """A record being decoded for a set: an ffmpeg of the bot's or KaiaBooth's, feeding a deck."""
-    for proc in Path("/proc").iterdir():
-        if not proc.name.isdigit():
-            continue
-        try:
-            args = (proc / "cmdline").read_bytes().split(b"\0")
-            if not args or not args[0].endswith(b"ffmpeg") or b"s16le" not in args or b"48000" not in args:
-                continue
-            parent = (proc / "stat").read_text().rsplit(")", 1)[1].split()[1]
-            player = (Path("/proc") / parent / "cmdline").read_bytes()
-            if b"Kaiacord.py" in player or b"kaiabooth.py" in player:
-                return True
-        except (OSError, IndexError):
-            continue
-    return False
+    from utils.audio import voice_busy
+    return voice_busy.set_decoding()
 
 
 _PARENT = os.getppid()

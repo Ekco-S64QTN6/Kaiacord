@@ -828,3 +828,39 @@ def test_a_bigger_library_is_walked_into_more_sets():
     assert setlist.max_sets(range(100)) == setlist.max_sets(range(500)) == setlist.MIN_SETS
     assert setlist.MIN_SETS < setlist.max_sets(range(1000)) < setlist.MAX_SETS
     assert setlist.max_sets(range(9000)) == setlist.MAX_SETS
+
+
+def test_one_run_of_the_tool_holds_the_build_to_its_end(monkeypatch, tmp_path):
+    """The lock covered only the measuring: a second run began while the first was planning blends,
+    and each wrote its plans over the other's."""
+    monkeypatch.setattr(setlist, "_lock_path", lambda: tmp_path / "graph.lock")
+    monkeypatch.setattr(setlist, "_held", None)
+    assert setlist.hold_build() and setlist.hold_build()
+    setlist._take_lock().close()                        # its own steps still take it
+    held = setlist._held
+    monkeypatch.setattr(setlist, "_held", None)         # as another process sees it
+    assert setlist.building() and not setlist.hold_build()
+    held.close()
+    assert not setlist.building()
+
+
+def test_a_build_holds_before_each_piece_while_a_set_plays(monkeypatch):
+    from utils.audio import set_script, voice_busy
+    order = []
+    monkeypatch.setattr(setlist, "before_piece", lambda: order.append("hold"))
+    monkeypatch.setattr(setlist, "_side", lambda path: path)
+    monkeypatch.setattr(setlist, "measure", lambda a, b: order.append(b))
+    setlist._measure_row(("a", ["b", "c"]))
+    assert order == ["hold", "b", "hold", "c"]
+    monkeypatch.setattr(setlist, "_Side", lambda rec: order.append("side") or SimpleNamespace(ok=False))
+    monkeypatch.setitem(set_script._W, "live", {"a": 1, "b": 2})
+    order.clear()
+    set_script._plan_row(("a", "b", 0, 0, 64))
+    assert order == ["hold", "side", "side"]
+    playing, slept = iter([True, True, False]), []
+    monkeypatch.setattr(voice_busy, "set_decoding", lambda: next(playing))
+    monkeypatch.setattr(voice_busy, "_looked", -100.0)
+    monkeypatch.setattr(voice_busy.time, "sleep", slept.append)
+    voice_busy.hold_for_music()
+    voice_busy.hold_for_music()                         # looked a moment ago: /proc is not read for every pair
+    assert slept == [5.0, 5.0]

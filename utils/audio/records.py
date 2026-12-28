@@ -4181,6 +4181,58 @@ def get_records(guild_id: int) -> Optional["RecordsSession"]:
     return _sessions.get(guild_id)
 
 
+#: Whether what is new in the library is measured while a set plays. The bot waits for the
+#: music to stop; a player that ends with its set has no quiet to wait for, and says so here.
+MEASURE_UNDER_MUSIC = False
+QUIET_POLL_S = 20.0
+_to_measure: list = []                       # the newest set's crate, for the one check that waits
+_check_waits = threading.Lock()
+
+
+def _measure_when_quiet(crate: list) -> None:
+    """Check and measure the library once the music stops: the check reads for
+    seconds in this process, and a finished build is read back in one piece,
+    which is a frame the voice thread does not get."""
+    from utils.audio import set_script, setlist, voice_busy
+    _to_measure[:] = [crate]
+    if not _check_waits.acquire(blocking=False):
+        return
+    try:
+        while voice_busy.playing():
+            time.sleep(QUIET_POLL_S)
+        _measure_library(_to_measure[0], setlist.load(), set_script.load())
+    except Exception as e:
+        log_warning(f"[records] library not measured: {type(e).__name__}: {e}")
+    finally:
+        _check_waits.release()
+
+
+def _measure_library(crate: list, graph: dict, scripts: dict, on_done: Optional[Callable] = None,
+                     under_music: bool = False) -> None:
+    """Start whatever the library still needs, in a process of its own: voices
+    apart, pairs measured, sets walked, their blends planned. Audio identity can
+    require hashing each file in the crate, so this never runs on the event loop."""
+    from utils.audio import set_script, setlist
+    try:
+        from utils.audio import stems
+        stems.separate_in_background(crate, graph)
+    except Exception as e:
+        log_warning(f"[records] stems not checked: {e}")
+    try:
+        build = functools.partial(setlist.build_in_background, crate, on_done=on_done, under_music=under_music)
+        if not setlist.needs_build(graph, crate):
+            # The graph and its sets are current: any of the sets' blends not
+            # yet planned ahead are planned now.
+            if set_script.needs_build(scripts, graph, setlist.live_sets(graph, crate), {r.path: r for r in crate},
+                                      set_script.LENGTHS, key_sync=_configured_key_sync()):
+                build(scripts_only=True)
+            return
+        pending = setlist.pending(graph, crate)
+        build(sets_only=graph.get("method", 2) >= setlist.METHOD and pending["records"] == 0 and pending["pairs"] == 0)
+    except Exception as e:
+        log_warning(f"[records] graph freshness check failed: {e}")
+
+
 class RecordsSession:
     def __init__(self, vc, crate: list[library.Record], requested_by: str, text_channel=None,
                  alone_grace_s: float = 120.0, *, premixed: bool = False):
@@ -4231,6 +4283,7 @@ class RecordsSession:
         from utils.audio import setlist
         self._by_path = {r.path: r for r in crate}
         self.graph = {} if premixed else setlist.load()
+        sets_to_play = not premixed and bool(setlist.live_sets(self.graph, crate))
         try:
             from utils.audio import set_script
             self.scripts = {} if premixed else set_script.load()
@@ -4239,40 +4292,12 @@ class RecordsSession:
             self.scripts = {}
         self.set_list: Optional[list] = None
         self._set_opener: Optional[str] = None   # the request that is a chosen set's way in, not a listener's
-
-        def check_graph():
-            # Audio identity can require hashing each file in the crate. Keep
-            # that disk work off Discord's event loop as well as the audio
-            # callback; the measuring subprocess is already separate.
-            try:
-                from utils.audio import stems
-                stems.separate_in_background(crate, self.graph)
-            except Exception as e:
-                log_warning(f"[records] stems not checked: {e}")
-            try:
-                if not setlist.needs_build(self.graph, crate):
-                    # The graph and its sets are current: any of the sets'
-                    # blends not yet planned ahead are planned now.
-                    from utils.audio import set_script
-                    live = {r.path: r for r in crate}
-                    if set_script.needs_build(self.scripts, self.graph, setlist.live_sets(self.graph, crate),
-                                              live, set_script.LENGTHS, key_sync=_configured_key_sync()):
-                        setlist.build_in_background(crate, on_done=self._graph_built, scripts_only=True)
-                    return
-                pending = setlist.pending(self.graph, crate)
-                sets_only = (
-                    self.graph.get("method", 2) >= setlist.METHOD
-                    and pending["records"] == 0
-                    and pending["pairs"] == 0
-                )
-                setlist.build_in_background(crate, on_done=self._graph_built, sets_only=sets_only)
-            except Exception as e:
-                log_warning(f"[records] graph freshness check failed: {e}")
-
         # A single mastered performance must never replace the library graph
         # or trigger a separation job for an hour of already mixed audio.
         if not premixed:
-            threading.Thread(target=check_graph, daemon=True, name="kaia-records-graph-check").start()
+            work = (functools.partial(_measure_when_quiet, crate) if sets_to_play and not MEASURE_UNDER_MUSIC else
+                    functools.partial(_measure_library, crate, self.graph, self.scripts, self._graph_built, True))
+            threading.Thread(target=work, daemon=True, name="kaia-records-graph-check").start()
         self.loading: Optional[str] = None        # the newest record being readied for the free deck
         # Loads are prepared off-thread. A generation token makes a newer
         # booth choice supersede an older preparation that finishes later.
