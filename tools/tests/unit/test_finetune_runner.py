@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[3]
 
 RECORDER = """#!/bin/sh
 echo "$0 $*" >> "{log}"
+case "$*" in finetune/03b*) [ -n "$NO_ADAPTER" ] || {{ mkdir -p finetune/output/kaia_lora_serving
+    touch -d "+1 minute" finetune/output/kaia_lora_serving/adapter_config.json; }} ;; esac
 """
 
 
@@ -62,6 +64,28 @@ def test_without_options_the_trainer_gets_none(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     trainer = [line for line in calls.read_text().splitlines() if "03b_train_serving.py" in line]
     assert trainer and trainer[0].endswith("finetune/03b_train_serving.py")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("asked", [["--probe"], ["--stop-at", "50"], ["--stop-at=50"], ["--name", "suffix-1"], ["--help"]])
+def test_a_probe_or_a_trial_is_never_merged(tmp_path, asked):
+    """An adapter left from an earlier run stood there, and would have become the candidate."""
+    script, calls, env = _tree(tmp_path)
+    done = _run(script, env, "--serving", "--", *asked)
+    assert done.returncode == 0 and "nothing is merged" in done.stdout
+    assert "04_merge_export" not in calls.read_text() and "ollama" not in calls.read_text()
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_trainer_that_wrote_no_adapter_stops_the_pipeline(tmp_path):
+    script, calls, env = _tree(tmp_path)
+    old = tmp_path / "finetune/output/kaia_lora_serving"
+    old.mkdir(parents=True)
+    (old / "adapter_config.json").write_text("{}")
+    os.utime(old / "adapter_config.json", (1, 1))
+    done = _run(script, dict(env, NO_ADAPTER="1"), "--serving")
+    assert done.returncode == 1 and "wrote no adapter" in done.stderr
+    assert "04_merge_export" not in calls.read_text()
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")

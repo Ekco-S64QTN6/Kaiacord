@@ -31,6 +31,7 @@ import json
 import math
 import os
 import random
+import re
 import sys
 import time
 from pathlib import Path
@@ -151,10 +152,11 @@ def probe_rows(rows: list[dict], n: int) -> list[dict]:
     return longest + [r for r in replies if r not in longest]
 
 
-def probe(model, rows: list[dict], n: int, optimizer, suffix: int = PROMPT_SUFFIX) -> None:
-    """Seconds and peak memory of real training steps on `probe_rows`; nothing is saved. The
-    optimizer steps too: its state is on the card for the rest of a run."""
+def probe(model, rows: list[dict], n: int, optimizer, suffix: int = PROMPT_SUFFIX) -> bool:
+    """Seconds and peak memory of real training steps on `probe_rows`, and whether all of them
+    fitted; nothing is saved. The optimizer steps too: its state is on the card for the rest of a run."""
     import torch
+    fitted = True
     for r in probe_rows(rows, n):
         torch.cuda.reset_peak_memory_stats()
         torch.cuda.synchronize()
@@ -166,6 +168,7 @@ def probe(model, rows: list[dict], n: int, optimizer, suffix: int = PROMPT_SUFFI
             torch.cuda.empty_cache()
             print(f"{size}: OUT OF MEMORY (peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB); "
                   "lower --max-context", flush=True)
+            fitted = False
             continue
         optimizer.step()
         optimizer.zero_grad(set_to_none=True)
@@ -174,6 +177,7 @@ def probe(model, rows: list[dict], n: int, optimizer, suffix: int = PROMPT_SUFFI
               f"loss {value:.3f}", flush=True)
     lengths = sorted(len(r["context"]) for r in rows)
     print(f"{len(rows)} replies, prompt median {lengths[len(lengths) // 2]} tokens, longest {lengths[-1]}")
+    return fitted
 
 
 def differs(state: dict, settings: dict) -> list[str]:
@@ -183,6 +187,12 @@ def differs(state: dict, settings: dict) -> list[str]:
             if k in state.get("settings", {}) and state["settings"][k] != v]
 
 
+def folders(name: str = "") -> tuple[Path, Path]:
+    """Where a run keeps its checkpoints and its finished adapter."""
+    tail = f"_{name}" if name else ""
+    return CHECKPOINT_DIR.with_name(CHECKPOINT_DIR.name + tail), OUTPUT_DIR.with_name(OUTPUT_DIR.name + tail)
+
+
 def save_adapter(model, tokenizer, path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(str(path))
@@ -190,7 +200,8 @@ def save_adapter(model, tokenizer, path: Path) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    # No shortened options: run_finetune.sh reads these too, and knows them by their whole names.
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     ap.add_argument("--probe", type=int, nargs="?", const=3, metavar="N",
                     help="time a training pass on the N longest prompts (default 3) and stop")
     ap.add_argument("--epochs", type=float, default=1.0, help="epochs to train (default 1)")
@@ -201,8 +212,18 @@ def main() -> int:
     ap.add_argument("--max-context", type=int, default=MAX_CONTEXT)
     ap.add_argument("--prompt-suffix", type=int, default=PROMPT_SUFFIX,
                     help="last prompt tokens that learn with the reply: at 0 its first token is not learned")
-    ap.add_argument("--resume", action="store_true", help="continue the run in checkpoints_serving/")
+    ap.add_argument("--resume", action="store_true", help="continue the run in its checkpoint folder")
+    ap.add_argument("--stop-at", type=int, default=0, metavar="STEP",
+                    help="save at this step and stop, with the warm-up and decay of the whole run: a short "
+                         "trial that --resume can finish. No adapter is written to output/")
+    ap.add_argument("--name", default="", help="a trial's own folders: checkpoints_serving_<name>/ and "
+                                               "output/kaia_lora_serving_<name>/")
     args = ap.parse_args()
+    if args.name and not re.fullmatch(r"[A-Za-z0-9-]+", args.name):
+        ap.error("--name takes letters, digits and dashes")
+    if args.stop_at < 0:
+        ap.error("--stop-at is a step, counted from 1")
+    checkpoints, output = folders(args.name)
 
     for path in (TRAIN_FILE, EVAL_FILE):
         if not path.exists():
@@ -229,9 +250,11 @@ def main() -> int:
 
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = bnb.optim.AdamW8bit(params, lr=args.lr, weight_decay=WEIGHT_DECAY)
+    if not train or not evaluation:
+        print(f"ERROR: nothing to {'train on' if not train else 'score with'} under {args.max_context} tokens.")
+        return 1
     if args.probe:
-        probe(model, train, args.probe, optimizer, args.prompt_suffix)
-        return 0
+        return 0 if probe(model, train, args.probe, optimizer, args.prompt_suffix) else 1
     steps_per_epoch = math.ceil(len(train) / GRAD_ACCUM)
     total_steps = max(1, math.ceil(steps_per_epoch * args.epochs))
     scheduler = get_cosine_schedule_with_warmup(optimizer, math.ceil(WARMUP_RATIO * total_steps), total_steps)
@@ -241,25 +264,25 @@ def main() -> int:
     settings = {"model": MODEL_NAME, "train_sha256": sha(TRAIN_FILE), "eval_sha256": sha(EVAL_FILE),
                 "prompt_suffix": args.prompt_suffix, "max_context": args.max_context, "learning_rate": args.lr,
                 "epochs": args.epochs, "r": LORA_R, "alpha": args.alpha, "eval_limit": args.eval_limit}
-    state_path = CHECKPOINT_DIR / "state.json"
+    state_path = checkpoints / "state.json"
     if args.resume:
         if not state_path.exists():
-            print(f"ERROR: nothing to resume in {CHECKPOINT_DIR}.")
+            print(f"ERROR: nothing to resume in {checkpoints}.")
             return 1
         state = json.loads(state_path.read_text())
         changed = differs(state, settings)
         if changed or "settings" not in state:
-            print(f"ERROR: the run in {CHECKPOINT_DIR} was set otherwise: {'; '.join(changed) or 'it says not how'}.")
+            print(f"ERROR: the run in {checkpoints} was set otherwise: {'; '.join(changed) or 'it says not how'}.")
             return 1
         from peft import set_peft_model_state_dict
         from safetensors.torch import load_file
-        last = CHECKPOINT_DIR / f"step-{state['step']}"
+        last = checkpoints / f"step-{state['step']}"
         set_peft_model_state_dict(model, load_file(str(last / "adapter_model.safetensors")))
         optimizer.load_state_dict(torch.load(last / "optimizer.pt", weights_only=False))
         scheduler.load_state_dict(torch.load(last / "scheduler.pt", weights_only=False))
         print(f"resuming at step {state['step']} of {total_steps}", flush=True)
-    elif CHECKPOINT_DIR.exists() and any(CHECKPOINT_DIR.iterdir()):
-        print(f"ERROR: {CHECKPOINT_DIR} holds an earlier run. Pass --resume, or delete it to start fresh.")
+    elif checkpoints.exists() and any(checkpoints.iterdir()):
+        print(f"ERROR: {checkpoints} holds an earlier run. Pass --resume, or delete it to start fresh.")
         return 1
     state["settings"] = settings
 
@@ -275,17 +298,20 @@ def main() -> int:
     def save(step: int) -> None:
         loss = evaluate(model, eval_rows)
         state["eval"].append([step, loss])
-        where = CHECKPOINT_DIR / f"step-{step}"
+        where = checkpoints / f"step-{step}"
         save_adapter(model, tokenizer, where)
         torch.save(optimizer.state_dict(), where / "optimizer.pt")
         torch.save(scheduler.state_dict(), where / "scheduler.pt")
         state["step"] = step
-        state_path.write_text(json.dumps(state, indent=1))
+        whole = state_path.with_suffix(".tmp")          # named last, and at once: what it names is there
+        whole.write_text(json.dumps(state, indent=1))
+        os.replace(whole, state_path)
         print(f"step {step}: eval loss {loss:.4f} ({len(eval_rows)} replies), adapter in {where}", flush=True)
 
-    CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
+    last_step = min(total_steps, args.stop_at or total_steps)
+    checkpoints.mkdir(parents=True, exist_ok=True)
     started, done = time.time(), 0
-    for step in range(state["step"] + 1, total_steps + 1):
+    for step in range(state["step"] + 1, last_step + 1):
         skip = set(state.get("out_of_memory", []))
         group = [r for r in (train[i] for i in order[(step - 1) * GRAD_ACCUM: step * GRAD_ACCUM])
                  if r["key"] not in skip]
@@ -307,16 +333,20 @@ def main() -> int:
             state["train_loss"].append([step, step_loss])
         scheduler.step()
         done += len(group)
-        if step % 5 == 0 or step == total_steps:
+        if step % 5 == 0 or step == last_step:
             rate = (time.time() - started) / max(1, done)
-            left = (total_steps - step) * GRAD_ACCUM * rate
+            left = (last_step - step) * GRAD_ACCUM * rate
             print(f"step {step}/{total_steps} loss {step_loss:.4f} lr {scheduler.get_last_lr()[0]:.2e} "
                   f"{rate:.1f} s/reply, ~{left / 3600:.1f} h left, peak {torch.cuda.max_memory_allocated() / 2**30:.2f} GB",
                   flush=True)
-        if step % args.save_every == 0 or step == total_steps:
+        if step % args.save_every == 0 or step == last_step:
             save(step)
 
-    save_adapter(model, tokenizer, OUTPUT_DIR)
+    if last_step < total_steps:
+        print(f"\nstopped at step {last_step} of {total_steps}, saved in {checkpoints}. The same command with "
+              "--resume and without --stop-at finishes the run.")
+        return 0
+    save_adapter(model, tokenizer, output)
     best = min(state["eval"], key=lambda e: e[1]) if state["eval"] else None
     record = {
         "model": MODEL_NAME, "trainer": "03b_train_serving.py (prompt without gradient, reply with)",
@@ -332,8 +362,8 @@ def main() -> int:
         "left_out_out_of_memory": state.get("out_of_memory", []),
         "train_loss": state["train_loss"],
     }
-    (OUTPUT_DIR / "run.json").write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
-    print(f"\nadapter: {OUTPUT_DIR} (run.json beside it); every save is in {CHECKPOINT_DIR}.")
+    (output / "run.json").write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+    print(f"\nadapter: {output} (run.json beside it); every save is in {checkpoints}.")
     print("Next: 04_merge_export.py --adapter <dir>, then replay it against stock before serving it.")
     return 0
 

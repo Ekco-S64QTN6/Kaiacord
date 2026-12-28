@@ -108,7 +108,7 @@ def _made() -> tuple[Counter[str], Counter[str], Counter[str], str]:
             e = json.loads(line)
         except ValueError:
             continue
-        if e.get("type") != "creation":
+        if e.get("type") != "creation" or float(e.get("ts") or 0) > time.time():
             continue
         if e.get("kind") == "music":
             detail = e.get("detail") or {}

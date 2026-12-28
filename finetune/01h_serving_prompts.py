@@ -27,6 +27,9 @@ the mood of that day, or none where none is on record.
 
 A reply whose own opening words are already in its prompt is dropped (counted
 as `reply_in_prompt`), so a later document quoting it cannot teach her to copy.
+A train row that shares a whole reply with an eval row, either one's answer inside
+the other's prompt, is dropped as well (`train_shares_an_eval_answer`): the eval
+split stays as it is, and scores only what the run has never seen.
 A train reply past `ASIDE_REPLY_WORDS` under the passing-remark note is dropped
 too (`train_ignores_aside_note`), so the note is never seen ignored; the eval
 split keeps them, so eval loss compares across rebuilds.
@@ -167,6 +170,39 @@ def reply_in_prompt(messages: list[dict], target: str) -> bool:
     return any(head in " ".join(str(m.get("content", "")).lower().split()) for m in messages)
 
 
+#: A reply shorter than this is said more than once by itself ("morning. sleep well?").
+SHARED_REPLY_CHARS = 40
+
+
+def shares_an_answer(train: list[dict], evaluation: list[dict]) -> set[str]:
+    """Keys of the train rows whose prompt holds an eval row's reply, or whose reply is in
+    an eval row's prompt."""
+    def flat(text) -> str:
+        return " ".join(str(text or "").lower().split())
+
+    def split(rows):
+        return [(r["key"], flat(r["messages"][-1]["content"]),
+                 [flat(m.get("content")) for m in r["messages"][:-1]]) for r in rows]
+    ours, held = split(train), split(evaluation)
+
+    def among(answers, prompts):
+        return [(k, p) for k, answer in answers if len(answer) >= SHARED_REPLY_CHARS
+                for p, said in prompts if any(answer in m for m in said)]
+    return ({t for _, t in among([(k, a) for k, a, _ in held], [(k, m) for k, _, m in ours])}
+            | {t for t, _ in among([(k, a) for k, a, _ in ours], [(k, m) for k, _, m in held])})
+
+
+def build_id(root: Path = Path(".")) -> str:
+    """What a rebuilt prompt depends on besides its own row: the code and the copied state."""
+    h = hashlib.sha256()
+    for path in sorted([*(root / "utils").rglob("*.py"), root / "tools/maintenance/replay_turns.py",
+                        root / "finetune" / Path(__file__).name, *(root / "config").glob("*.yaml"),
+                        root / "knowledge_base/kaia_persona.md", root / ".replay_state"]):
+        if path.is_file():
+            h.update(path.read_bytes())
+    return h.hexdigest()[:16]
+
+
 #: A reply to a passing remark longer than this ignores the note beside it ("a
 #: line or two"). Trained under that note, it teaches her to ignore it.
 ASIDE_REPLY_WORDS = 25
@@ -195,11 +231,15 @@ async def build(args) -> int:
     logs = Path("knowledge_base/user_logs")
     partial = dataset / "serving_partial.jsonl"
     done = {}
-    if args.apply and partial.exists() and not args.fresh:
+    made_by = build_id()
+    if args.apply and args.fresh:
+        partial.unlink(missing_ok=True)
+    if args.apply and partial.exists():
         for line in partial.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 row = json.loads(line)
-                done[row["key"]] = row
+                if row.get("build") == made_by:      # half of one build and half of another is neither
+                    done[row["key"]] = row
     host_list = hosts(dataset)
     if not host_list:
         raise SystemExit("no logged replies in train to choose hosts from")
@@ -252,7 +292,7 @@ async def build(args) -> int:
                 if reply_in_prompt(messages, target):
                     stats["dropped_reply_in_prompt"] += 1
                     continue
-                row = {"key": k, "split": split, "kind": kind, "source": source,
+                row = {"key": k, "build": made_by, "split": split, "kind": kind, "source": source,
                        "messages": messages + [{"role": "assistant", "content": target}],
                        "served": served, "prompt_tokens": token_count(messages)}
                 log.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -267,6 +307,15 @@ async def build(args) -> int:
                 lengths[row["split"]].append(row["prompt_tokens"])
             if n % 25 == 0 or not args.apply:
                 print(f"[{n}/{len(items)}] {row['kind']:7} prompt {row.get('prompt_tokens') or '?':>6} tokens", flush=True)
+
+    shared = shares_an_answer(out["train"], out["eval"])
+    if shared:
+        stats["dropped_train_shares_an_eval_answer"] = len(shared)
+        for row in out["train"]:
+            if row["key"] in shared:
+                stats[f"kept_{row['kind']}"] -= 1
+        out["train"] = [r for r in out["train"] if r["key"] not in shared]
+        lengths["train"] = [r["prompt_tokens"] for r in out["train"] if r.get("prompt_tokens")]
 
     def spread(xs):
         if not xs:

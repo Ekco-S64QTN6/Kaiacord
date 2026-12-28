@@ -13,6 +13,8 @@
 # (03b_train_serving.py); without it, under the one-paragraph prompt (03_train.py).
 # Anything after -- goes to the trainer:
 #     scripts/run_finetune.sh --serving -- --lr 1e-4
+# A probe (--probe), a trial (--stop-at, --name) or --help ends with the trainer:
+# there is no finished adapter to merge.
 
 # -u catches an unset variable instead of expanding it to the empty string;
 # -o pipefail makes a failure anywhere in a pipeline fail the step.
@@ -31,6 +33,13 @@ while (( $# )); do
         *) echo "unknown argument: $1 (--serving, then -- and the trainer's own options)" >&2; exit 2 ;;
     esac
     shift
+done
+
+TRAIN_ONLY=0
+for arg in "${TRAIN_ARGS[@]}"; do
+    case "$arg" in
+        --probe|--probe=*|--stop-at|--stop-at=*|--name|--name=*|-h|--help) TRAIN_ONLY=1 ;;
+    esac
 done
 
 VENV="$PROJECT_ROOT/venv/bin/python3"
@@ -85,6 +94,8 @@ echo ""
 # ---------------------------------------------------------------------------
 echo ">>> Step 2/4: LoRA fine-tuning"
 echo "---------------------------------------------"
+STARTED="$(mktemp)"
+trap 'rm -f "$STARTED"' EXIT
 if (( SERVING )); then
     $PYTHON finetune/03b_train_serving.py "${TRAIN_ARGS[@]}"
     ADAPTER=finetune/output/kaia_lora_serving
@@ -93,6 +104,14 @@ else
     ADAPTER=finetune/output/kaia_lora_adapter
 fi
 echo ""
+if (( TRAIN_ONLY )); then
+    echo ">>> The trainer is done; nothing is merged or exported after a probe or a trial."
+    exit 0
+fi
+if [[ ! $ADAPTER/adapter_config.json -nt $STARTED ]]; then
+    echo "Aborting: this run wrote no adapter to $ADAPTER, and what is there is an earlier one's." >&2
+    exit 1
+fi
 echo ">>> Training COMPLETE — proceeding to merge & export"
 echo ""
 

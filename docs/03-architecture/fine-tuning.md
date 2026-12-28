@@ -240,7 +240,12 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
   impression of them written in December. She was taught that none of those lines mean anything. A prompt is now put together as
   the turn found her (`replay_turns.as_of`): the journal, mood and last talk of that day, exchanges counted from their logs up to
   it, nothing of hers dated later, and no line at all where nothing is on record (her needs, the weather, her place in a book).
-  Two things still come from the day of the build: a person's profile, and documents without a date.
+  A file is known from the day it was made or taken in, not the day it is about; a note that is added to is cut off at the
+  turn, and a recap covers what was said before it. Two things still come from the day of the build: a person's profile, and
+  documents without a date. What is left out leaves a gap, since nothing else is fetched in its place.
+- **An answer in the test half must be nowhere in the training half,** the conversation above another turn included: the half
+  was split by turn, and a reply held back for the test was still learned as the line before the next one. A row that shares
+  one is dropped from training (`shares_an_answer`), never from the test.
 - **A written conversation has one host and one time.** The host was drawn again for each turn, so in most of them she was talking to
   somebody else by the second line, and all 590 replies shared the minute of the build. Each now starts at an hour she really was
   talking, so the mood and the journal differ from one to the next.
@@ -258,9 +263,12 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 
 In this order, cheapest first.
 
-0. **Three short trials on the data built on 27 December,** the first without the faults above (build it again only if the persona
-   or the replies change). Compare `--prompt-suffix` 0, 1 and 128 from the same start over 50 steps each, and finish only the one
-   that reads better. 128 fits: real steps on the longest prompts (about 17,000 tokens) peak at 10.4 GB, with nothing else on the card.
+0. **Three short trials,** on data built after the last change to the persona, the replies or the index:
+   `01h_serving_prompts.py --apply --fresh --fresh-state`. Compare `--prompt-suffix` 0, 1 and 128 from the same start, and finish
+   only the one that reads better: `run_finetune.sh --serving -- --prompt-suffix 1 --stop-at 50 --name suffix-1` keeps the schedule
+   of the whole run, stops after 50 steps, writes to its own folder and never merges; the same command with `--resume` and without
+   `--stop-at` finishes it. 128 fits: real steps on the longest prompts (about 17,000 tokens) peak at 10.4 GB, with nothing
+   else on the card.
 
 1. **Let her talk, then read.** Real replies from run 10 with the new paragraph, and the owner's word on them. Collect the
    mix-ups that really happen, with their prompts: the next change is judged on those, not on messages made up at a desk.

@@ -323,7 +323,7 @@ def test_what_was_said_after_the_turn_is_in_neither_the_passages_nor_the_note(rt
             return {"about": "", "lines": [n["text"] for n in found]}
 
         async def retrieve(self, query):
-            nodes = Found([{"text": d, "metadata": {"file_path": f"user_logs/ada_1/interactions_{d}.md"}}
+            nodes = Found([{"text": d, "content": d, "metadata": {"file_path": f"user_logs/ada_1/interactions_{d}.md"}}
                            for d in ("20261101", "20261103", "20261104")])
             nodes.told = self._told(None, query, {"1"}, list(nodes), True)
             return nodes
@@ -378,11 +378,12 @@ def test_her_mood_is_the_one_on_record_or_none(rt, tmp_path):
 @pytest.fixture
 def her(tmp_path, monkeypatch):
     """The modules `as_of` changes, put back as they were afterwards."""
-    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_desires, kaia_mood, kaia_reading,
-                            kaia_surroundings, memory_anchors, open_threads, relationship_impressions,
-                            relationship_manager, self_claims)
-    owners = [belief_recall, growth_recall, kaia_day, kaia_reading, kaia_surroundings, memory_anchors, open_threads,
-              relationship_impressions, relationship_manager, self_claims, kaia_desires.desire_engine, kaia_mood.emotional_arc]
+    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_desires, kaia_lately, kaia_mood, kaia_reading,
+                            kaia_surroundings, kaia_tastes, memory_anchors, open_threads, recap, relationship_impressions,
+                            relationship_manager, self_claims, sky_facts)
+    owners = [belief_recall, growth_recall, kaia_day, kaia_lately, kaia_reading, kaia_surroundings, kaia_tastes,
+              memory_anchors, open_threads, recap, relationship_impressions, relationship_manager, self_claims, sky_facts,
+              kaia_desires.desire_engine, kaia_mood.emotional_arc]
     before = [dict(vars(o)) for o in owners]
     monkeypatch.chdir(tmp_path)
     (tmp_path / "memory").mkdir()
@@ -430,6 +431,72 @@ def test_what_they_are_to_each_other_is_counted_up_to_the_turn(rt, her, tmp_path
                               (dt.datetime(2026, 9, 11, 9), "[Ada: known 0mo, 10 exchanges, recent mood warm]", "acquaintance")):
         rt.as_of(p, "77", when, [])
         assert (state.get_relationship_summary("77", "Ada"), state.get_relationship_stage("77")) == (card, stage)
+
+
+def test_what_she_made_and_what_was_missed_end_at_the_turn(rt, her, tmp_path, monkeypatch):
+    """Every prompt about her music named the set she played the night before the build, and a
+    recap asked for in September told what was said in December."""
+    import asyncio
+    when = dt.datetime(2026, 11, 3, 15)
+    log = tmp_path / "growth.jsonl"
+    log.write_text("".join(json.dumps({"type": "creation", "kind": "music", "summary": f"[i played a {g} set]",
+                                       "detail": {"genre": g}, "ts": (when + dt.timedelta(days=d)).timestamp()}) + "\n"
+                           for g, d in (("trance", -2), ("jungle", 5))))
+    monkeypatch.setattr(her.kaia_tastes, "telemetry_path", lambda p: str(log))
+    her.kaia_tastes._cache = (time.time(), {"genres": [("jungle", 9)]})
+    rt.as_of(_state({})[0], "1", when, [])
+    note = her.kaia_tastes.note_for("what's your favourite music?")
+    assert "trance (1 set)" in note and "jungle" not in note and "books" not in note
+    since, until = her.recap.window("what did i miss today")
+    assert dt.datetime.fromtimestamp(since).date() == when.date() and until < when.timestamp()
+    assert asyncio.run(her.sky_facts.note_for("who is in space right now?")) == ""
+
+
+def test_reading_a_moment_for_one_turn_does_not_lose_it_for_the_next(rt, her, monkeypatch):
+    """A match saved the moments the turn could see, and the later ones were gone."""
+    march, december = (dt.datetime(2026, m, 3, 15) for m in (3, 12))
+    kept = [{"theme": "wooden boat", "anchor_text": "we talked about the old wooden boat on the lake", "user_id": "1",
+             "weight": 1.0, "created_at": when.timestamp() - 86400} for when in (march, december)]
+    kept.append(dict(kept[0], anchor_text="the old wooden boat sank on the lake", updated_at=december.timestamp() + 9))
+    saved = []
+    her.memory_anchors._load_anchors = lambda strict=False: list(kept)
+    her.memory_anchors._save_anchors = saved.append
+    for when, seen in ((march, 1), (december, 2), (march, 1)):
+        rt.as_of(_state({})[0], "1", when, [])
+        assert her.memory_anchors.find_matching_anchors("tell me about that old wooden boat on the lake", "1", 5)
+        assert len(her.memory_anchors._load_anchors()) == seen
+    assert saved == []
+
+
+def test_a_file_is_served_as_it_was_on_the_day(rt, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(rt, "_FILES", {})
+    files = {
+        "documents/a.md": "---\ntitle: a\n---\n*Submitted via x* *Ingested: 2026-09-15*\n\nabout tides",
+        "kaia_dreams/consolidated/topics/b.md": "---\ntitle: b\nconsolidated_on: '2026-10-05'\n---\n# b\nthe tides again",
+        "documents/undated.md": "# tides\nthey come in",
+        "documents/paper.md": "# paper\nas x wrote, accessed July 21, 2026, https://example.org and accessed May 2, 2026",
+        "transcripts/news.md": "we are live. Today is Wednesday, September 9th, 2026. It's going",
+        "kaia_notes/c.md": "---\ncreated: '2026-09-01'\n---\n# c\n\n## 2026-09-01 10:00\nfirst words\n\n"
+                           "## 2026-11-09 23:13\n" + "later words " * 20}
+    for name, text in files.items():
+        (tmp_path / "knowledge_base" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "knowledge_base" / name).write_text(text)
+
+    def known(name, text, day):
+        return rt.as_known(f"/elsewhere/knowledge_base/{name}", text, day)
+    assert known("documents/a.md", "about tides", "20260915") is None
+    assert known("documents/a.md", "about tides", "20260916") == "about tides"
+    assert known("kaia_dreams/consolidated/topics/b.md", "the tides again", "20261001") is None
+    assert known("documents/undated.md", "they come in", "20260101") == "they come in"
+    assert known("documents/paper.md", "as x wrote", "20260601") is None        # its own sources were read in July
+    assert known("documents/paper.md", "as x wrote", "20260801") == "as x wrote"
+    assert known("transcripts/news.md", "we are live", "20260909") is None
+    note = files["kaia_notes/c.md"].split("---\n")[-1]
+    assert known("kaia_notes/c.md", note, "20260901") is None
+    assert known("kaia_notes/c.md", note, "20261001").endswith("first words")
+    assert known("kaia_notes/c.md", "later words " * 9, "20261001") is None
+    assert known("kaia_notes/c.md", note, "20261201") == note
 
 
 def test_nothing_of_hers_dated_after_the_turn_is_read(rt, her, tmp_path, monkeypatch):

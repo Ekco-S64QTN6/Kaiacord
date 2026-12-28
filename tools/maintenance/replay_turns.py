@@ -512,6 +512,50 @@ def later_log(name: str, cutoff: str) -> bool:
     return bool(day) and "".join(day.groups()) >= cutoff
 
 
+#: Where a file says when it came to be: its frontmatter, or the line an ingest leaves in it.
+MADE = re.compile(r"(?mi)^(?:created|consolidated_on|date): *['\"]?(20\d\d-\d\d-\d\d)|\*Ingested: (20\d\d-\d\d-\d\d)\*")
+#: What an undated document says of its own day: when its sources were read, or a recording's "today is".
+SAID = re.compile(r"(?:\b[Aa]ccessed|\b[Tt]oday is \w+day,?) ([A-Z][a-z]+ \d{1,2})(?:st|nd|rd|th)?,? (20\d\d)\b")
+#: An entry of a file that is written on over time.
+ENTRY = re.compile(r"(?m)^#{1,3} (20\d\d-\d\d-\d\d)\b")
+_FILES: Dict[str, tuple] = {}
+
+
+def _said_day(text: str) -> str:
+    days = []
+    for m in SAID.finditer(text):
+        try:
+            days.append(datetime.datetime.strptime(f"{m.group(1)} {m.group(2)}", "%B %d %Y").strftime("%Y%m%d"))
+        except ValueError:
+            continue
+    return max(days, default="")
+
+
+def as_known(path: str, text: str, cutoff: str) -> Optional[str]:
+    """A passage of a file as it could be read before `cutoff` (YYYYMMDD): None for a file that
+    was made later, and without the entries written into it later."""
+    path = source_path(path)
+    if path not in _FILES:
+        try:
+            whole = Path(path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            whole = ""
+        made = MADE.search(whole[:4000])
+        _FILES[path] = (whole, (made.group(1) or made.group(2)).replace("-", "") if made else _said_day(whole))
+    whole, made = _FILES[path]
+    if made >= cutoff:
+        return None
+    entries = [(m.start(), m.group(1).replace("-", "")) for m in ENTRY.finditer(whole)]
+    if not any(day >= cutoff for _, day in entries):
+        return text
+    # The entry this passage begins in is named above it, not in it.
+    begins = whole.find(text.strip()[:80])
+    if max((e for e in entries if e[0] <= begins), default=(0, ""))[1] >= cutoff:
+        return None
+    later = next((m.start() for m in ENTRY.finditer(text) if m.group(1).replace("-", "") >= cutoff), None)
+    return text[:later].rstrip() or None
+
+
 # ── her state on the day ──────────────────────────────────────────────────────
 
 #: A mood reading older than this says nothing of the turn.
@@ -579,8 +623,9 @@ def _instead(owner, name: str, change: Callable) -> None:
 def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
     """Her state as the turn found it, where the pipeline reads the present one. What is dated later
     is hidden; what nothing on record can place is left out, never filled in."""
-    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_mood, kaia_reading, kaia_surroundings,
-                            memory_anchors, open_threads, relationship_impressions, relationship_manager, self_claims)
+    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_lately, kaia_mood, kaia_reading,
+                            kaia_surroundings, kaia_tastes, memory_anchors, open_threads, recap,
+                            relationship_impressions, relationship_manager, self_claims, sky_facts)
     from utils.core.kaia_desires import desire_engine
     at = when.timestamp()
 
@@ -605,6 +650,10 @@ def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
     kaia_reading.progress_line, kaia_reading.reading_now = lambda: "", lambda: None
     kaia_surroundings.weather = lambda now=None: None
     open_threads._argued = lambda now: []
+    # Nor of what the sky was doing, how often she had thought of a book, or which she owned.
+    sky_facts.note_for = _nothing
+    kaia_tastes._most_reflected, kaia_tastes._library = lambda library: [], dict
+    kaia_tastes._cache = (0.0, None)
 
     # What they are to each other: counted from their logs, and only what had happened.
     rel = p.bot_state.relationships.get(uid)
@@ -622,7 +671,11 @@ def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
     _instead(relationship_manager, "load_events", by_then(lambda e: e.timestamp))
 
     # Her own record: moments, opinions, changes of mind, questions, what she read and did.
-    _instead(memory_anchors, "_load_anchors", by_then(lambda x: x.get("happened_at") or x.get("created_at")))
+    # A moment written over later holds the later words. Reading them saves nothing: what this
+    # turn may not see would be gone for the next.
+    _instead(memory_anchors, "_load_anchors", by_then(lambda x: max(
+        float(x.get("happened_at") or x.get("created_at") or 0), float(x.get("updated_at") or 0))))
+    memory_anchors._save_anchors = lambda anchors: True
     _instead(belief_recall, "relevant", lambda real: lambda said, beliefs, *a, **k: real(
         said, [b for b in beliefs if float(b.get("last_updated") or 0) <= at], *a, **k))
     _instead(self_claims, "load", by_then(lambda c: c.get("created")))
@@ -641,14 +694,20 @@ def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
     if getattr(p.bot_state, "recent_ingestions", None) is not None:
         _instead(p.bot_state, "recent_ingestions", lambda rows: [
             x for x in rows if float(x.get("timestamp") or 0) <= at])
-    for module in (kaia_day, memory_anchors, open_threads, relationship_manager):      # "this morning", "two weeks ago"
-        module.time = types.SimpleNamespace(**{**vars(time), "time": lambda: at})
+    # "What did I miss today" is that day, up to the question.
+    _instead(recap, "window", lambda real: lambda text, now=None: tuple(min(t, at - 1) for t in real(text, at)))
+    for module in (kaia_day, kaia_lately, kaia_tastes, memory_anchors, open_threads, relationship_manager):
+        module.time = types.SimpleNamespace(**{**vars(time), "time": lambda: at})      # "this morning", "two weeks ago"
+
+
+async def _nothing(*_a, **_k) -> str:
+    return ""
 
 
 def _exclude_later_logs(rag, cutoff: str, served: Optional[List[str]] = None) -> None:
-    """Retrieval for this turn leaves out what is dated its own day or later, and its month's
-    archive, from the passages and from the note of what the asker told her; the files it does
-    serve are added to `served`."""
+    """Retrieval for this turn leaves out what is dated its own day or later, its month's
+    archive, and what was added to the library or written into a note since, from the passages
+    and from the note of what the asker told her; the files it does serve are added to `served`."""
     real, real_told = type(rag).retrieve, type(rag)._told
 
     def path_of(node) -> str:
@@ -663,7 +722,12 @@ def _exclude_later_logs(rag, cutoff: str, served: Optional[List[str]] = None) ->
 
     async def retrieve(query, *a, **k):
         nodes = await real(rag, query, *a, **k)
-        kept = [n for n in nodes if not later(n)]
+        kept = []
+        for n in nodes:
+            text = n.get("content") if isinstance(n, dict) else None
+            known = None if later(n) else as_known(path_of(n), text, cutoff) if text else ""
+            if known is not None:
+                kept.append(dict(n, content=known) if text else n)
         nodes[:] = kept
         if served is not None:
             for n in kept:

@@ -334,6 +334,69 @@ def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatc
         assert run("--epochs", "1", "--save-every", "2", "--eval-limit", "2", "--resume", *other) == 1, other
 
 
+def test_a_trial_stops_early_and_can_be_finished_as_the_whole_run(tmp_path, monkeypatch):
+    """Fifty steps by a shorter epoch would warm up and decay on another curve, and could not be carried on."""
+    torch, model, trainer, run = _tiny_trainer(tmp_path, monkeypatch)
+    trained = [p for p in model.parameters() if p.requires_grad]
+    start = [p.detach().clone() for p in trained]
+    same = ("--epochs", "1", "--eval-limit", "2")
+
+    def finished():
+        out = [p.detach().clone() for p in trained]
+        for p, first in zip(trained, start):
+            p.data.copy_(first)
+        return out
+    assert run(*same) == 0
+    whole = finished()
+    assert run(*same, "--name", "a", "--stop-at", "2") == 0
+    assert (tmp_path / "ckpt_a" / "step-2" / "adapter_model.safetensors").exists() and not (tmp_path / "out_a").exists()
+    assert run(*same, "--name", "a", "--resume") == 0
+    assert (tmp_path / "out_a" / "run.json").exists()
+    assert all(torch.allclose(a, b, atol=1e-6) for a, b in zip(whole, finished()))
+
+
+def test_nothing_to_train_on_is_an_error_and_not_an_endless_loop(tmp_path, monkeypatch):
+    _torch, _model, _trainer, run = _tiny_trainer(tmp_path, monkeypatch)
+    assert run("--max-context", "5") == 1
+    assert not (tmp_path / "ckpt").exists()
+
+
+def test_a_probe_that_does_not_fit_fails(tmp_path, monkeypatch):
+    torch, _model, trainer, run = _tiny_trainer(tmp_path, monkeypatch)
+    for name in ("synchronize", "reset_peak_memory_stats", "empty_cache"):
+        monkeypatch.setattr(torch.cuda, name, lambda *_: None)
+    monkeypatch.setattr(trainer, "accumulate", lambda model, group, suffix: (0.0, group[0]))
+    assert run("--probe", "1") == 1
+
+
+def test_an_eval_answer_is_nowhere_in_the_training_half():
+    sp = _load("ft_serving_prompts_test11", "01h_serving_prompts.py")
+    answer = "the filter on the balcony has been humming in b flat since tuesday."
+
+    def row(key, prompt, reply):
+        return {"key": key, "messages": [{"role": "user", "content": prompt}, {"role": "assistant", "content": reply}]}
+    train = [row("quotes", f"Kaia said: The filter on the balcony  has been humming in B flat since Tuesday. ok", "yes."),
+             row("is quoted", "hm", "i keep a list of every sound this building makes at night."),
+             row("clean", "hm", "asleep."), row("short", "morning. sleep well?", "sure.")]
+    held = [row("e1", "what's that noise", answer),
+            row("e2", "you: i keep a list of every sound this building makes at night.", "morning. sleep well?")]
+    assert sp.shares_an_answer(train, held) == {"quotes", "is quoted"}
+
+
+def test_half_a_build_is_not_finished_by_another(tmp_path):
+    sp = _load("ft_serving_prompts_test12", "01h_serving_prompts.py")
+    (tmp_path / "utils").mkdir()
+    code, state = tmp_path / "utils" / "a.py", tmp_path / ".replay_state"
+    code.write_text("a = 1")
+    state.write_text("copied then")
+    first = sp.build_id(tmp_path)
+    assert sp.build_id(tmp_path) == first
+    state.write_text("copied now")
+    second = sp.build_id(tmp_path)
+    code.write_text("a = 2")
+    assert len({first, second, sp.build_id(tmp_path)}) == 3
+
+
 def test_a_reply_that_runs_out_of_memory_costs_itself_and_not_its_step(tmp_path, monkeypatch):
     import json
     torch, _model, _trainer, run = _tiny_trainer(tmp_path, monkeypatch)
