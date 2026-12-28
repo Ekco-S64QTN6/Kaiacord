@@ -718,6 +718,38 @@ def test_matches_is_not_rebuilt_under_a_moving_jog(booth):
             browser.close()
 
 
+def test_a_set_made_again_is_drawn_again_and_an_old_button_says_so(booth, monkeypatch):
+    """A list of the same shape was left as it was: PLAY on one set started the one that had taken its place."""
+    from utils.audio import library as lib
+    session, _source, record, base = booth
+    tracks = [lib.Record(path=f"/virtual/{n}.wav", artist="Crate", title=f"Track {n}", bpm=120, key="8A", genre="House")
+              for n in "abcdefgh"]
+    session.crate = [record] + tracks
+    first, second = [t.path for t in tracks[:4]], [t.path for t in tracks[4:]]
+    session.graph = {"sets": [first, second]}
+    monkeypatch.setattr(lib, "finished_mixes", lambda: [])
+    monkeypatch.setattr("utils.audio.setlist.peek_rotation", lambda n: 0)
+    chosen = []
+    monkeypatch.setattr(session, "play_set", lambda i: chosen.append(session.graph["sets"][i]) or ("Crate — Track", False))
+    top = "#setspane .mset:first-child .meta"
+    with sync_playwright() as playwright:
+        browser, page = _open_booth(playwright, base)
+        try:
+            page.locator('.tab[data-tab="sets"]').click()
+            page.wait_for_function("(s) => (document.querySelector(s) || {textContent: ''}).textContent.includes('Track a')", arg=top)
+            session.graph["sets"] = [second, first]
+            _real_post_click(page, page.locator("#setspane [data-play]").first, "/set")
+            assert chosen == [first]                                    # the set whose button it was
+            page.wait_for_function("(s) => document.querySelector(s).textContent.includes('Track e')", arg=top)
+            session.graph["sets"] = [first, second[::-1]]
+            _real_post_click(page, page.locator("#setspane [data-play]").first, "/set", 409)
+            page.wait_for_function("() => document.getElementById('toast').textContent.includes('the list has changed')")
+            page.wait_for_function("(s) => document.querySelector(s).textContent.includes('Track a')", arg=top)
+            assert chosen == [first]
+        finally:
+            browser.close()
+
+
 def test_the_idle_booth_shows_what_the_music_is_waiting_for(monkeypatch):
     """Before a set starts there is nothing to draw but how far the load has got."""
     from utils.audio import voice_busy

@@ -178,6 +178,41 @@ def test_records_reader_takes_the_measured_verdict_from_each_plan(tree):
     assert out["degree"] == [1, 0] and out["with_partner"] == 1 and out["sets"] == [{"n": 2, "minutes": 3}]
 
 
+def test_the_partner_graph_is_read_as_the_deck_writes_it(tree):
+    """Its pairs are written as numbers into a list of paths, and every record was shown without a partner."""
+    from utils.audio import setlist
+    edge = dict.fromkeys(setlist._EDGE, 1)
+    graph = {"records": {"/m/a.mp3": {"seconds": 120}, "/m/b.mp3": {"seconds": 60}}, "edges": {"/m/a.mp3": {"/m/b.mp3": edge}},
+             "checked": {}, "sets": [["/m/a.mp3", "/m/b.mp3"]], "method": 4}
+    path = S.MEM / "records" / "graph.json"
+    path.write_text(json.dumps(setlist._packed(graph)))
+    out = S.records()
+    assert out["degree"] == [1, 0] and out["with_partner"] == 1 and out["edges"] == 1 and not out["unreadable"]
+    path.write_text(json.dumps({**setlist._packed(graph), "paths": []}))
+    assert S.records()["unreadable"]
+
+
+def test_the_library_card_counts_what_the_index_holds(tree):
+    for name in ("news/daily/a.md", "news/daily/news_summary_1.md", "_ingress/x.md", "books/Book - A by B.md"):
+        (S.KB / name).parent.mkdir(parents=True, exist_ok=True)
+        (S.KB / name).write_text("x")
+    (S.MEM / "rag_storage").mkdir()
+    (S.MEM / "rag_storage" / "file_manifest.json").write_text(json.dumps({
+        str(S.KB / "news/daily/a.md"): {"itype": "knowledge"}, str(S.KB / "books/Book - A by B.md"): {"itype": "knowledge"},
+        str(S.KB / "user_logs/Ekco_177/x.md"): {"itype": "logs"}}))
+    out = S.corpus()
+    assert out["manifest_types"] == {"knowledge": 2, "logs": 1}
+    assert {k: (v["files"], v["in_index"]) for k, v in out["folders"].items()} == {
+        "_ingress": (1, 0), "books": (1, 1), "news": (2, 1), "user_logs": (0, 1)}
+
+
+def test_the_fishing_records_are_the_records(tree):
+    (S.MEM / "ttrpg").mkdir()
+    (S.MEM / "ttrpg" / "fishing_records.json").write_text(json.dumps({
+        "world_records": {"minnow": {}, "bream": {}}, "species_totals": {"minnow": 9}, "angler_totals": {}}))
+    assert S.ttrpg()["fishing_records"] == 2
+
+
 def test_radio_reader_opens_the_ledger_read_only(tree):
     db = S.MEM / "radio" / "local_ledger.sqlite3"
     con = sqlite3.connect(db)

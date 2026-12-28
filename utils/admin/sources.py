@@ -333,12 +333,15 @@ def corpus() -> dict:
                         size += os.path.getsize(os.path.join(root, f))
                     except OSError:
                         pass
-        folders[d.name] = {"files": n, "mb": round(size / 1e6, 2), "indexed": not d.name.startswith(("_", "."))}
+        folders[d.name] = {"files": n, "mb": round(size / 1e6, 2), "in_index": 0}
     manifest = _json(MEM / "rag_storage" / "file_manifest.json", {}) or {}
     types = Counter()
-    for v in manifest.values():
+    for path, v in manifest.items():
         if isinstance(v, dict):
-            types[v.get("type") or v.get("index_type") or "?"] += 1
+            types[v.get("itype") or "?"] += 1
+            top = str(path).replace("\\", "/").rpartition("/knowledge_base/")[2].partition("/")[0]
+            if top in folders:
+                folders[top]["in_index"] += 1
     rag = {}
     for d in (MEM / "rag_storage").iterdir() if (MEM / "rag_storage").exists() else []:
         if d.is_dir():
@@ -453,7 +456,12 @@ def records() -> dict:
             planned.append([r["ts"], r.get("kind"), r.get("mode"), r.get("source") or "", verdict,
                             r.get("beats"), (r.get("from") or "")[:80], (r.get("to") or "")[:80]])
     outcomes = Counter((r.get("kind"), r.get("status")) for r in rows if r.get("status") in ("done", "called_off"))
+    from utils.audio import setlist
     g = _json(MEM / "records" / "graph.json", {}) or {}
+    try:
+        g = setlist.unpacked(g)
+    except (KeyError, IndexError, ValueError, TypeError, AttributeError):
+        g = {**g, "edges": {}, "unreadable": True}      # said on the page: not "nobody has a partner"
     edges = g.get("edges", {})
     recs = g.get("records", {})
     deg = [len(edges.get(p, {})) for p in recs]
@@ -462,7 +470,7 @@ def records() -> dict:
     return {"planned": planned, "outcomes": [[k, s, n] for (k, s), n in outcomes.items()],
             "edges": sum(len(v) for v in edges.values()), "records": len(recs),
             "with_partner": sum(1 for d in deg if d), "degree": deg, "sets": sets, "built": g.get("built"),
-            "method": g.get("method"), "source": ["memory/records/transitions.jsonl", "memory/records/graph.json"]}
+            "method": g.get("method"), "unreadable": bool(g.get("unreadable")), "source": ["memory/records/transitions.jsonl", "memory/records/graph.json"]}
 
 
 def art() -> dict:
@@ -488,7 +496,8 @@ def ttrpg() -> dict:
                       "class": d.get("advanced_class") or d.get("class"), "location": d.get("location"),
                       "gil": d.get("gil"), "deaths": d.get("deaths"), "updated": d.get("last_updated")})
     fish = _json(MEM / "ttrpg" / "fishing_records.json", {}) or {}
-    return {"characters": chars, "fishing_records": len(fish) if isinstance(fish, (dict, list)) else 0}
+    best = fish.get("world_records") if isinstance(fish, dict) else None
+    return {"characters": chars, "fishing_records": len(best) if isinstance(best, dict) else 0}
 
 
 # ── The machine ─────────────────────────────────────────────────────

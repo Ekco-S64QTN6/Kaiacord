@@ -27,6 +27,8 @@ from utils.infrastructure.system.gc_quiet import settle
 
 _sessions: dict[int, "MusicSession"] = {}
 WATCHDOG_PERIOD_S = 2.0
+#: While the next pass waits for its bar, how often the clock is read again.
+PASS_STEP_S = 0.5
 
 
 def _cfg(key: str, default):
@@ -277,25 +279,50 @@ class MusicSession:
         if (until < WATCHDOG_PERIOD_S + 2 and not getattr(self, "_pass_task", None)
                 and getattr(self, "_scheduled_pass", None) != info["pass"]):
             self._scheduled_pass = info["pass"]
-            self._pass_task = asyncio.create_task(self._next_pass_at(until - 0.5 / cps))
+            self._pass_task = asyncio.create_task(self._next_pass_at(until - 0.5 / cps, info["pass"]))
 
-    async def _next_pass_at(self, delay: float) -> None:
+    async def _left_of(self, playing: int) -> float | None:
+        """Cycles until pass `playing` ends; None when it is over, or the clock can't be read."""
+        cycle = await self._cycle()
+        if cycle is None or self._closing:
+            return None
+        if self.perf.position(cycle)[0] != playing:
+            log_info(f"[music] {self.genre}: the pass ended before the next one was sent; it plays once more")
+            return None
+        return self.perf.cycles_to_next_pass(cycle)
+
+    async def _next_pass_at(self, delay: float, playing: int | None = None) -> None:
+        """Send the pass after `playing` in the last half-bar before it is due.
+        A listener's request can change the tempo while this waits, so it waits
+        in short steps and reads where the music is after each: a boundary
+        already crossed is left for the next one."""
         try:
-            await asyncio.sleep(max(0.0, delay))
-            if self._closing:
-                return
-            if await self._held_for_human():
-                return
-            # The editor query is off-thread and can outlive stop(). Recheck
-            # lifecycle ownership before mutating the performance or browser.
-            if self._closing:
-                return
-            async with self._edit_lock:
+            while True:
+                await asyncio.sleep(max(0.0, delay if playing is None else min(delay, PASS_STEP_S)))
                 if self._closing:
                     return
-                candidate = copy.deepcopy(self.perf)
-                candidate.next_pass()
-                accepted = await self._push(candidate)
+                if playing is not None:
+                    left = await self._left_of(playing)
+                    if left is None:
+                        return
+                    if left > 0.75:
+                        delay = (left - 0.5) * 240 / (dj.bpm_of(self.perf.cpm) or 120)
+                        continue
+                if await self._held_for_human():
+                    return
+                # The editor query is off-thread and can outlive stop(). Recheck
+                # lifecycle ownership before mutating the performance or browser.
+                if self._closing:
+                    return
+                async with self._edit_lock:
+                    if self._closing:
+                        return
+                    if playing is not None and await self._left_of(playing) is None:
+                        return
+                    candidate = copy.deepcopy(self.perf)
+                    candidate.next_pass()
+                    accepted = await self._push(candidate)
+                    break
             if accepted:
                 log_info(f"[music] {self.genre}: pass {self.perf.passes + 2}, now in {self.perf.key}")
             else:

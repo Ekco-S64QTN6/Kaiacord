@@ -113,6 +113,9 @@ def _walk(g: dict, crate: list, args) -> None:
     lengths = (args.mix_beats,) if args.mix_beats else set_script.LENGTHS
     progress = None if args.quiet else (lambda line: print(line, flush=True))
     measured = setlist.ensure_drive(g, live)
+    if measured:
+        with setlist._lock:
+            setlist.save(g)
     if measured and progress:
         progress(f"measured the drive of {measured} records")
     key_sync = _key_sync()

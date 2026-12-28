@@ -79,6 +79,19 @@ def track_id(path: str) -> str:
     return hashlib.sha1(path.encode("utf-8")).hexdigest()[:12]
 
 
+def set_key(paths) -> str:
+    """Which set this is, by its records in their order: its number is another set's once they are made again."""
+    return track_id("\n".join(paths))
+
+
+def row_of(rows: list, body: dict) -> Optional[int]:
+    """Where in `rows` the set or mix a button was drawn for is now, or None when it is gone."""
+    key = body.get("key")
+    if key is None:
+        return int(body.get("i"))
+    return next((row["i"] for row in rows if row["key"] == key), None)
+
+
 def cover(path: str) -> bytes:
     """The picture inside a record's file, as it is there (PNG or JPEG); b"" for none."""
     if not path:
@@ -496,7 +509,7 @@ def finished(session) -> list:
     on_air = session.now.path if session.now else None
     out = []
     for i, mix in enumerate(library.finished_mixes()):
-        out.append({"i": i, "n": i + 1, "title": mix.title, "minutes": _length(mix.path), "playing": mix.path == on_air})
+        out.append({"i": i, "n": i + 1, "key": track_id(mix.path), "title": mix.title, "minutes": _length(mix.path), "playing": mix.path == on_air})
     return out
 
 
@@ -518,7 +531,7 @@ def sets(session) -> dict:
     for i, st in enumerate(live):
         recs = [by_path[p] for p in st]
         bpms = [r.bpm for r in recs if r.bpm]
-        out.append({"i": i, "n": before + i + 1, "playing": current == st,
+        out.append({"i": i, "n": before + i + 1, "key": set_key(st), "playing": current == st,
                     "bpm": [min(bpms), max(bpms)] if bpms else None,
                     "keys": [recs[0].key, recs[-1].key],
                     "tracks": [{"id": track_id(r.path), "title": r.title, "artist": r.artist, "bpm": r.bpm,
@@ -960,17 +973,23 @@ class _Handler(BaseHTTPRequestHandler):
                 ok = src.set_cue(float(pos)) if pos is not None else src.stop_hand(back_to_cue=True)
             elif self.path == "/set":
                 try:
-                    chosen = s.play_set(int(body.get("i")))
+                    i = row_of(sets(s)["sets"], body)
                 except (TypeError, ValueError):
-                    chosen = None
-                if chosen is None:
                     return self._send(400, b"", "text/plain")
-                return self._send(200, json.dumps({"next": chosen[0], "on_air": chosen[1]}).encode(), "application/json")
+                if i is None:
+                    return self._send(409, b"", "text/plain")
+                started = s.play_set(i)
+                if started is None:
+                    return self._send(400, b"", "text/plain")
+                return self._send(200, json.dumps({"next": started[0], "on_air": started[1]}).encode(), "application/json")
             elif self.path == "/mix":
                 try:
-                    name = s.play_mix(int(body.get("i")))
+                    i = row_of(finished(s), body)
                 except (TypeError, ValueError):
-                    name = None
+                    return self._send(400, b"", "text/plain")
+                if i is None:
+                    return self._send(409, b"", "text/plain")
+                name = s.play_mix(i)
                 if name is None:
                     return self._send(400, b"", "text/plain")
                 return self._send(200, json.dumps({"name": name}).encode(), "application/json")

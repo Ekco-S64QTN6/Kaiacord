@@ -150,6 +150,11 @@ def _unpacked(g: dict) -> dict:
     return g
 
 
+def unpacked(g: dict) -> dict:
+    """A graph as `_packed` wrote it, read by path again (KAIA // OPS reads the file itself)."""
+    return _unpacked(g)
+
+
 def load() -> dict:
     try:
         g = json.loads(graph_path().read_text(encoding="utf-8"))
@@ -727,10 +732,10 @@ def build(crate: list, budget_s: Optional[float] = None,
             if pool is not None:
                 pool.terminate()
         profiles = build_profiles(live, g)
-        # The sets standing are left as they are; the walk that follows
-        # (`set_script.walk_sets`) keeps the good ones and fills in the rest.
-        standing = g.get("sets", []) if g.get("sets_method", 1) >= SET_METHOD else []
-        g["sets"] = make_sets(g, live, profiles=profiles, keep=standing)
+        # The sets there are play on as they are: the walk that follows
+        # (`set_script.walk_sets`) makes the new ones, and changes them once.
+        if not g.get("sets"):
+            g["sets"] = make_sets(g, live, profiles=profiles)
         g["built"] = time.time()
         with _lock:
             save(g)

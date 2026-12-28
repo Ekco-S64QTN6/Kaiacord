@@ -2319,8 +2319,8 @@ function loadSets() {
 function renderSets() {
   const d = setsData; if (!d) return;
   const mixes = d.mixes || [];
-  const sig = JSON.stringify(d.sets.map((x) => [x.playing, x.tracks.map((t) => +t.played + 2 * t.on_air)])) + d.next + [...setsOpen].join()
-    + "|" + mixesOpen + mixes.map((m) => m.title + m.minutes + +m.playing).join();
+  const sig = JSON.stringify(d.sets.map((x) => [x.key, x.n, x.playing, x.tracks.map((t) => +t.played + 2 * t.on_air)])) + d.next + [...setsOpen].join()
+    + "|" + mixesOpen + mixes.map((m) => m.key + m.title + m.minutes + +m.playing).join();
   if (setsOn) setText($("cratecount"), [mixes.length ? `${mixes.length} mixes` : "", d.sets.length ? `${d.sets.length} sets` : ""].filter(Boolean).join(" · "));
   if (sig === setsSig) return;
   setsSig = sig;
@@ -2331,7 +2331,7 @@ function renderSets() {
     `<span class="meta">1–${mixes.length} · each one file, played from start to end</span></div><div class="rows">` +
     mixes.map((m) => `<div class="mix${m.playing ? " now" : ""}${m.minutes ? "" : " gone"}"><span class="pos">${m.n}</span><span class="nm">${esc(m.title)}</span>` +
       `<span class="len">${m.minutes ? `${m.minutes} MIN` : "FILE MISSING"}</span>` +
-      (m.playing ? `<span class="play on">▶ PLAYING</span>` : m.minutes ? `<span class="play" data-mix="${m.i}" title="ends what is playing and puts this on">▶ PLAY</span>` : "<span></span>") +
+      (m.playing ? `<span class="play on">▶ PLAYING</span>` : m.minutes ? `<span class="play" data-mix="${m.i}" data-key="${m.key}" title="ends what is playing and puts this on">▶ PLAY</span>` : "<span></span>") +
       `</div>`).join("") + `</div></div>`;
   if (!d.sets.length) {
     $("setspane").innerHTML = mixHtml || `<div style="color:var(--dim);font-size:12px;padding:8px">${d.building
@@ -2348,7 +2348,7 @@ function renderSets() {
     return `<div class="genre mset${open ? "" : " shut"}${x.playing ? " playing" : ""}">` +
       `<div class="gh" data-set="${x.i}">${open ? "▾" : "▸"} SET ${x.n} ${tag}` +
       `<span class="meta">${x.tracks.length} · ${bpm} BPM · ${esc(x.keys[0] || "?")} → ${esc(x.keys[1] || "?")} · ${esc(x.tracks[0].title)}</span>` +
-      `<span class="play" data-play="${x.i}" title="follow this set from here: its first record comes in next">${x.playing ? "▶ PLAYING" : "▶ PLAY"}</span></div>` +
+      `<span class="play" data-play="${x.i}" data-key="${x.key}" title="follow this set from here: its first record comes in next">${x.playing ? "▶ PLAYING" : "▶ PLAY"}</span></div>` +
       `<div class="rows">` + x.tracks.map((t, k) => {
         const [st, cls] = t.on_air ? ["ON AIR", "now"] : t.played ? ["PLAYED", "played"] : ["", ""];
         return `<div class="trk ${cls}" data-id="${t.id}" title="load on the free deck">` +
@@ -2358,12 +2358,18 @@ function renderSets() {
   }).join("");
   $("setspane").scrollTop = keep;
 }
+// The list was drawn before the sets were made again: the button's set is not where it was.
+const startOne = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status === 409 ? "moved" : "no"))));
+const setTrouble = (what) => (e) => {
+  if (e && e.message === "moved") { loadSets(); toast("the list has changed — here is the new one"); } else toast(`that ${what} couldn't be started`);
+};
 $("setspane").addEventListener("click", (e) => {
   const mix = e.target.closest("[data-mix]");
   if (mix) {
-    post("/mix", { i: +mix.dataset.mix }).then((r) => (r && r.ok ? r.json() : Promise.reject()))
+    startOne("/mix", { i: +mix.dataset.mix, key: mix.dataset.key })
       .then((j) => { toast(`${j.name} is coming on`); setTimeout(loadSets, 3000); })
-      .catch(() => toast("that mix couldn't be started"));
+      .catch(setTrouble("mix"));
     return;
   }
   if (e.target.closest("[data-mixes]")) {
@@ -2371,10 +2377,10 @@ $("setspane").addEventListener("click", (e) => {
   }
   const play = e.target.closest("[data-play]");
   if (play) {
-    const i = +play.dataset.play, n = setsData.sets[i].n;
-    post("/set", { i }).then((r) => (r && r.ok ? r.json() : Promise.reject())).then((j) => { toast(j.on_air ? `set ${n}: ${j.next} is already on air — following set ${n} from here`
+    const i = +play.dataset.play, key = play.dataset.key, n = (setsData.sets.find((x) => x.key === key) || {}).n;
+    startOne("/set", { i, key }).then((j) => { toast(j.on_air ? `set ${n}: ${j.next} is already on air — following set ${n} from here`
                                           : `set ${n}: ${j.next} comes in next`); setTimeout(loadSets, 600); })
-      .catch(() => toast("that set couldn't be started"));
+      .catch(setTrouble("set"));
     return;
   }
   const gh = e.target.closest(".gh");

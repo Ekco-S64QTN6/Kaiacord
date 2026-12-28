@@ -2081,7 +2081,7 @@ class MessageProcessor:
         try:
             if messages and messages[-1].get("role") == "user":
                 from utils.core import her_set
-                _set = her_set.note(ctx.own_words or "")
+                _set = her_set.note(ctx.own_words or "", getattr(getattr(ctx.message, "guild", None), "id", None))
                 if _set:
                     messages[-1]["content"] += f"\n\n{_set}"
                     log_info("[her_set] praise for her set: told what is playing")

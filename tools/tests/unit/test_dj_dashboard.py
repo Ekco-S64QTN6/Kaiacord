@@ -161,12 +161,18 @@ def test_headphone_route_serves_pfl_pcm_and_reports_selected_deck(session, monke
         def render():
             for _ in range(20):
                 src.read()
+                time.sleep(0.02)
 
         worker = threading.Thread(target=render, daemon=True)
         worker.start()
-        frame = response.read(R.FRAME_BYTES)
-        assert len(frame) == R.FRAME_BYTES
-        assert np.max(np.abs(np.frombuffer(frame, dtype=np.int16))) > 0
+        heard = 0
+        for _ in range(20):                      # silence until the preview's decoder has its first frame
+            frame = response.read(R.FRAME_BYTES)
+            assert len(frame) == R.FRAME_BYTES
+            heard = np.max(np.abs(np.frombuffer(frame, dtype=np.int16)))
+            if heard:
+                break
+        assert heard > 0
     finally:
         if response is not None:
             response.close()
@@ -1092,8 +1098,8 @@ def test_the_sets_tab_lists_the_finished_mixes_first_and_plays_one(session, monk
     one, two, a, b = (rec(n) for n in ("one", "two", "a", "b"))
     session.crate, session.graph = [one, two, a, b], {"sets": [[one.path, two.path, a.path, b.path]]}
     data = D.sets(session)
-    assert data["mixes"] == [{"i": 0, "n": 1, "title": "Night One", "minutes": 59, "playing": False},
-                             {"i": 1, "n": 2, "title": "Lost", "minutes": None, "playing": False}]
+    assert data["mixes"] == [{"i": 0, "n": 1, "key": D.track_id(str(there)), "title": "Night One", "minutes": 59, "playing": False},
+                             {"i": 1, "n": 2, "key": D.track_id(str(gone)), "title": "Lost", "minutes": None, "playing": False}]
     assert data["sets"][0]["n"] == 3
     assert D.sets(None) == {"live": False, "sets": [], "mixes": []}
 
@@ -1115,6 +1121,124 @@ def test_the_sets_tab_lists_the_finished_mixes_first_and_plays_one(session, monk
     finally:
         session._task = None
     assert started == [("General", [str(there)], str(there), True, "Ekco")]
+    monkeypatch.setattr(R, "probe_seconds", lambda path: None)          # a file that can't be read: said at once
+    session._task = types.SimpleNamespace(get_loop=lambda: pytest.fail("the set was ended for it"))
+    assert session.play_mix(0) is None
+    session._task = None
+
+
+@pytest.fixture
+def crossing(session, monkeypatch):
+    """Two sets that share the record on air and go on from it differently, picked for by the real picker."""
+    from utils.audio import beatgrid
+    grid = Grid(120.0, 0.0, 8.0)
+    one, a, b, c, d, e, f = (rec(n) for n in ("one", "a", "b", "c", "d", "e", "f"))
+    session.crate = [one, a, b, c, d, e, f]
+    session._by_path = {r.path: r for r in session.crate}
+    sets = [[one.path, a.path, b.path, c.path], [one.path, d.path, e.path, f.path], [d.path, e.path, f.path, b.path]]
+    edges: dict = {}
+    for st in sets:
+        for x, y in zip(st, st[1:]):
+            edges.setdefault(x, {})[y] = {"ms": 1.0, "agree": 8, "bars": 8, "ratio": 1.0}
+    session.graph = {"sets": sets, "edges": edges}
+    session.set_list, session.played = sets[0], [one.path]
+    monkeypatch.setattr(library, "finished_mixes", lambda: [])
+    for name, value in (("probe_seconds", 300.0), ("gain_db", 0.0), ("_envelope", None)):
+        monkeypatch.setattr(R, name, lambda *a, _v=value: _v)
+    for name, value in (("ensure_ticks", None), ("grid_for", grid), ("first_sound", 0.0), ("bass_entry", None)):
+        monkeypatch.setattr(beatgrid, name, lambda *a, _v=value: _v)
+    src = session.source
+    src._pick, src.unpicked = session._choose, session._unpicked
+    with src._lock:
+        src._gen += 1
+        src._queued = None
+    src._prefetch()
+    assert _wait(lambda: src._queued is not None and src._queued.record.title == "a")
+    return session
+
+
+def _next(session):
+    queued = session.source._queued
+    return queued.record.title if queued else None
+
+
+def test_another_set_with_the_same_record_on_air_changes_what_comes_next(crossing):
+    """The record on air is in both: the set was changed and the old one's next record stayed on the deck."""
+    assert crossing.play_set(1) == ("A — one", True)
+    assert _wait(lambda: _next(crossing) == "d") and crossing.set_list == crossing.graph["sets"][1]
+    gen = crossing.source._gen
+    assert crossing.play_set(1) == ("A — one", True)            # pressed again: nothing changes
+    assert crossing.source._gen == gen and _next(crossing) == "d"
+
+
+def test_a_set_chosen_while_she_is_picking_gets_the_next_record(crossing):
+    import threading
+    src, held, going = crossing.source, threading.Event(), threading.Event()
+    choose = crossing._choose
+
+    def slow(deck):
+        going.set()
+        held.wait(3)
+        return choose(deck)
+    src._pick = slow
+    crossing.requests = [rec("f").path]                         # somebody asked for it
+    with src._lock:
+        src._gen += 1
+        src._queued = None
+    src._prefetch()
+    assert going.wait(2)
+    assert crossing.play_set(2) == ("A — d", False)
+    held.set()
+    assert _wait(lambda: _next(crossing) == "d")
+    assert crossing.requests == [rec("f").path]                 # and what was asked for still comes, after it
+    assert crossing.set_list == crossing.graph["sets"][2]
+
+
+def test_a_set_chosen_during_a_blend_begins_after_it(crossing, monkeypatch):
+    src = crossing.source
+    monkeypatch.setattr(src, "blend_started", lambda: True)
+    monkeypatch.setattr(src, "plan", types.SimpleNamespace(nxt=src._queued, kind="blend"))
+    assert crossing.play_set(1) == ("A — d", False)             # "a" is on its way in, and is not in it
+    assert crossing.requests == [rec("d").path] and _next(crossing) == "a"
+    crossing._partner(types.SimpleNamespace(record=rec("a"), grid=None, ratio=1.0))
+    assert crossing.set_list == crossing.graph["sets"][1]       # not left for a set that holds "a"
+    assert crossing.play_set(0) == ("A — a", False)             # and back: "a" is in that one
+    assert crossing.requests == []
+
+
+def test_a_request_taken_by_a_pick_that_is_dropped_goes_back(crossing):
+    src = crossing.source
+    crossing.requests = [rec("f").path]
+    with src._lock:
+        src._gen += 1
+        src._queued = None
+    src._prefetch()
+    assert _wait(lambda: _next(crossing) == "f") and crossing.requests == []
+    assert crossing.play_set(1) == ("A — one", True)
+    assert _wait(lambda: _next(crossing) == "f")                # asked for by a person: it still comes first
+
+
+def test_a_button_drawn_before_the_sets_were_made_again_does_not_start_another(crossing, monkeypatch):
+    monkeypatch.setattr(D, "_cfg", lambda key, default=None: 0 if key == "dj_dashboard_port" else default)
+    monkeypatch.setattr("utils.audio.setlist.peek_rotation", lambda n: 0)
+    seen = D.sets(crossing)["sets"]
+    crossing.graph["sets"] = [crossing.graph["sets"][1], crossing.graph["sets"][0]]
+    played = []
+    monkeypatch.setattr(crossing, "play_set", lambda i: played.append(i) or ("A — one", True))
+    base = D.serve()
+
+    def post(body):
+        r = urllib.request.Request(base + "set", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(r, timeout=5) as answer:
+            return json.loads(answer.read())
+    try:
+        assert post({"i": 0, "key": seen[0]["key"]})["on_air"] and played == [1]       # where that set is now
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post({"i": 2, "key": seen[2]["key"]})
+        assert refused.value.code == 409 and played == [1]
+    finally:
+        srv, D._server = D._server, None
+        srv.shutdown()
 
 
 def test_choosing_a_mix_goes_through_the_booths_door(session, monkeypatch):

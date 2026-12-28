@@ -397,6 +397,48 @@ def test_only_a_set_holding_a_weak_step_is_walked_again(monkeypatch, tmp_path):
     assert sets == [["d", "e"], ["a", "c"]]
 
 
+def test_the_deck_plays_the_old_sets_until_the_new_ones_are_heard(monkeypatch, tmp_path):
+    """The new sets were written before their blends were planned: a walk that
+    was stopped left them selectable, and the old ones' plans were gone."""
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c", "d", "e"))
+    monkeypatch.setattr(set_script, "plan_pair", lambda a, b, mix_beats, *k, render=True: dict(
+        _stored(mix_beats=mix_beats), points=3.0, notes=[]))
+    set_script.build(g, [["a", "b"]], live, 64)
+    g["sets"] = [["a", "b"]]
+    saved = []
+    monkeypatch.setattr(setlist, "save", lambda graph: saved.append([list(p) for p in graph["sets"]]))
+    monkeypatch.setattr(setlist, "make_sets", lambda *a, **k: [["c", "d", "e"]])
+
+    def stopped(row):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as m:
+        m.setattr(set_script, "_plan_row", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            set_script.walk_sets(g, live, lengths=(64,), mix_beats=64, fresh=True)
+    assert saved == [] and g["sets"] == [["a", "b"]]
+    assert set_script.good(set_script.entry(set_script.load(), "a", "b"))
+    set_script.walk_sets(g, live, lengths=(64,), mix_beats=64, fresh=True)
+    assert saved == [[["c", "d", "e"]]]
+    assert set_script.good(set_script.entry(set_script.load(), "c", "d"))
+
+
+def test_the_round_with_the_fewest_weak_blends_is_the_one_kept(monkeypatch, tmp_path):
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c", "d", "e"))
+    monkeypatch.setattr(setlist, "save", lambda graph: None)
+    monkeypatch.setattr(set_script, "ROUNDS", 3)
+    monkeypatch.setattr(set_script, "plan_pair", lambda a, b, mix_beats, *k, render=True: dict(
+        _stored(mix_beats=mix_beats), points=1.0 if b.rec.path in ("b", "e") else 3.0, notes=[]))
+    walks = iter([[["a", "b", "e"]], [["a", "c", "b"]], [["a", "e", "b"]]])
+    monkeypatch.setattr(setlist, "make_sets", lambda *a, **k: next(walks))
+    said = []
+    sets, scripts = set_script.walk_sets(g, live, lengths=(64,), mix_beats=64, progress=said.append)
+    assert sets == g["sets"] == [["a", "c", "b"]]
+    assert said[-1] == "still not good: A — c → A — b"
+    assert set_script.good(set_script.entry(scripts, "a", "c"))
+
+
 def test_a_pair_is_judged_again_once_its_records_are_separated(monkeypatch, tmp_path):
     from utils.audio import setlist
     monkeypatch.setattr(set_script, "script_path", lambda: tmp_path / "set_scripts.json")

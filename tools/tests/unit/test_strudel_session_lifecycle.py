@@ -3,6 +3,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from utils.audio import strudel_session as ss
 
 
@@ -522,6 +524,30 @@ def test_next_pass_does_not_push_when_session_closes_during_editor_query():
     perf.next_pass.assert_not_called()
     session._push.assert_not_awaited()
     assert session._pass_task is None
+
+
+@pytest.mark.parametrize("cycles, sent", [
+    ([28.0, 29.0, 31.5, 31.6], 1),          # slowed down while it waited: it waits on until the last half-bar
+    ([28.0, 32.4], 0),                      # sped up: the pass is over, and nothing lands in the middle of the next
+])
+def test_the_next_pass_lands_on_its_bar_whatever_the_tempo_did(monkeypatch, cycles, sent):
+    from unittest.mock import Mock
+    from utils.audio import tracks
+    perf = SimpleNamespace(next_pass=Mock(), passes=0, key="C", cpm="120/4", anchor=0, track=SimpleNamespace(bars=32))
+    perf.position = lambda c: tracks.TrackPerformance.position(perf, c)
+    perf.cycles_to_next_pass = lambda c: tracks.TrackPerformance.cycles_to_next_pass(perf, c)
+    session = object.__new__(ss.MusicSession)
+    session._closing, session._pass_task, session.genre, session.perf = False, None, "house", perf
+    clock = iter(cycles)
+    session._cycle = AsyncMock(side_effect=lambda: next(clock))
+    session._held_for_human = AsyncMock(return_value=False)
+    session._push = AsyncMock(return_value=True)
+    session._edit_lock = asyncio.Lock()
+    monkeypatch.setattr(ss.copy, "deepcopy", lambda p: p)
+    monkeypatch.setattr(ss, "PASS_STEP_S", 0.01)
+    asyncio.run(session._next_pass_at(0.0, 0))
+    assert session._push.await_count == sent and perf.next_pass.call_count == sent
+    assert list(clock) == []
 
 
 def test_stop_cancels_the_scheduled_pass_before_engine_teardown():

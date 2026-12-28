@@ -27,6 +27,13 @@ def test_anything_else_is_not_praise_for_her_set(said, monkeypatch):
     assert not her_set.is_praise(said) and her_set.note(said) == ""
 
 
+def test_praise_in_one_server_is_not_about_another_ones_set(monkeypatch):
+    _on(monkeypatch, "Orbital — Halcyon")
+    guild = next(iter(sys.modules["utils.audio.records"]._sessions))
+    assert "Halcyon" in her_set.note("nice mix kaia", guild)
+    assert her_set.note("nice mix kaia", 99) == ""
+
+
 def test_with_nothing_on_she_is_told_of_no_set(monkeypatch):
     monkeypatch.delitem(sys.modules, "utils.audio.records", raising=False)
     assert her_set.note("nice mix kaia") == ""

@@ -740,7 +740,7 @@ tab("stage", "STAGE", (root, x) => {
   x.cLk.set(lb.cats, lb.series); x.lk.legend(lb.series); x.lk.source(rec, "the mixcheck verdict on each planned blend");
   const pr = rec.planned.filter(e => inRange(e[0], r));
   x.cSrc.set(rank(pr, e => e[3] || "her pick").map(k => ({ label: k, value: pr.filter(e => (e[3] || "her pick") === k).length, color: P[5] }))); x.src.source(rec, "blank source = her own pick");
-  x.cDeg.set(rec.degree, { color: P[4] }); x.deg.sub(`${rec.records} records · ${rec.with_partner} with a partner · ${Fmt.n(rec.edges)} measured pairs · method ${rec.method} · built ${Fmt.ago(rec.built)}`); x.deg.source(rec);
+  x.cDeg.set(rec.degree, { color: P[4] }); x.deg.sub(`${rec.records} records · ${rec.unreadable ? "their partners can't be read" : rec.with_partner + " with a partner"} · ${Fmt.n(rec.edges)} measured pairs · method ${rec.method} · built ${Fmt.ago(rec.built)}`); x.deg.source(rec);
   x.cSets.set(rec.sets.map((s, i) => ({ label: String(i + 1), title: `set ${i + 1}: ${s.n} records` })), [{ name: "minutes", color: P[3], values: rec.sets.map(s => s.minutes) }], { labelW: 20 }); x.sets.source(rec, "before transition overlaps");
   x.art.body.innerHTML = `<div class="gallery">${art.pieces.slice().reverse().map(p => `<figure>${p.image ? `<img loading="lazy" src="/art/${esc(p.id)}.png" alt="${esc(p.title || p.id)}">` : ""}<figcaption>${esc(p.title || "untitled")}<span>${[p.palette, p.symmetry != null ? `k=${p.symmetry}` : ""].filter(Boolean).map(esc).join(" · ")}${p.palette || p.symmetry != null ? " · " : ""}${p.render_s != null ? p.render_s.toFixed(1) + " s" : ""} · ${Fmt.t(p.ts)}</span></figcaption></figure>`).join("")}</div>`;
   x.art.source(art, `${art.pieces.length} pieces in memory/art`);
@@ -762,10 +762,10 @@ tab("corpus", "CORPUS", (root, x) => {
 }, async x => {
   const [c, tt] = await Promise.all([src("corpus"), src("ttrpg")]); const r = range(), P = PAL();
   const fo = Object.entries(c.folders).sort((a, b) => b[1].files - a[1].files);
-  x.cF.set(fo.map(([k, v]) => ({ label: k, value: v.files, color: v.indexed ? P[0] : OTHER(), note: v.indexed ? "indexed" : "not indexed (leading _ or .)" })));
-  x.f.legend([{ name: "indexed", color: P[0] }, { name: "not indexed", color: OTHER() }]); x.f.sub(`file manifest: <b>${Fmt.n(c.manifest_entries)}</b> entries`); x.f.source(c);
-  x.f.table([{ h: "folder" }, { h: "files", n: 1 }, { h: "MB", n: 1 }, { h: "indexed" }], fo.map(([k, v]) => [k, v.files, v.mb, v.indexed ? "yes" : "no"]).reverse());
-  x.cMb.set(fo.slice().sort((a, b) => b[1].mb - a[1].mb).map(([k, v]) => ({ label: k, value: v.mb, color: v.indexed ? P[0] : OTHER() }))); x.mb.source(c);
+  x.cF.set(fo.map(([k, v]) => ({ label: k, value: v.files, color: v.in_index ? P[0] : OTHER(), note: v.in_index ? `${v.in_index} of ${v.files} in the index` : "none in the index" })));
+  x.f.legend([{ name: "in the index", color: P[0] }, { name: "none in the index", color: OTHER() }]); x.f.sub(`file manifest: <b>${Fmt.n(c.manifest_entries)}</b> entries · ` + Object.entries(c.manifest_types).map(([k, n]) => `${esc(k)} ${Fmt.n(n)}`).join(" · ")); x.f.source(c);
+  x.f.table([{ h: "folder" }, { h: "files", n: 1 }, { h: "in the index", n: 1 }, { h: "MB", n: 1 }], fo.map(([k, v]) => [k, v.files, v.in_index, v.mb]).reverse());
+  x.cMb.set(fo.slice().sort((a, b) => b[1].mb - a[1].mb).map(([k, v]) => ({ label: k, value: v.mb, color: v.in_index ? P[0] : OTHER() }))); x.mb.source(c);
   const dev = []; for (const [day, fs] of Object.entries(c.dreams_by_day)) for (const [f, n] of Object.entries(fs)) for (let i = 0; i < n; i++) dev.push([Stat.dayStart(day) + 60, f]);
   const db = byDay(dev, e => e[0], e => e[1], rank(dev, e => e[1]), r);
   x.cDr.set(db.cats, db.series); x.dr.legend(db.series); x.dr.source(c, "dated by the dream_YYYYMMDD filename, else the file's mtime");

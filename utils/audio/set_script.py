@@ -37,7 +37,7 @@ from typing import Callable, Iterable, Optional
 
 import numpy as np
 
-from utils.infrastructure.logging.kaia_logger import log_debug, log_info
+from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
 
 #: Version 2 keeps a plan per blend length (`pairs[a][b]["64"]`); a version 1
 #: file, one plan per pair at the length it was built at, is read into it.
@@ -711,23 +711,25 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
     it, the others kept as they are, up to ROUNDS times. From the second walk
     on, a step not yet heard is heard before it is taken: judged without
     rendering, about one step in six the walk took was not good once heard,
-    and walking again around those found as many new ones. Saves the graph's
-    sets each round. The sets already standing are kept where every blend was
-    heard to be good (`standing`), unless `fresh`. Returns (sets, scripts)."""
+    and walking again around those found as many new ones. The sets already
+    standing are kept where every blend was heard to be good (`standing`),
+    unless `fresh`. What the deck plays changes once, at the end: until the new
+    sets are heard, the graph on disk holds the old ones and their plans stay.
+    The round with the fewest weak blends is the one kept. Returns (sets, scripts)."""
     from utils.audio import setlist
     judged_at = int(mix_beats) if int(mix_beats) in _lengths(lengths) else _lengths(lengths)[0]
     scripts = load()
     sets: list = []
+    playing = [list(p) for p in g.get("sets", [])]
+    best: Optional[tuple] = None                 # (weak steps, sets, what made them)
     keep = [] if fresh else standing(g, scripts, live, key_sync, judged_at)
     for n in range(1, ROUNDS + 1):
         judge = step_judge(g, live, key_sync, judged_at, scripts=scripts, hear=render and n > 1)
         sets = setlist.make_sets(g, live, profiles=profiles, key_sync=key_sync, step_ok=judge, keep=keep)
-        g["sets"] = sets
-        with setlist._lock:
-            setlist.save(g)
         if judge.heard:
             save(judge.scripts)
-        scripts = build(g, sets, live, lengths, render=render, jobs=jobs, progress=progress, key_sync=key_sync)
+        scripts = build(g, sets, live, lengths, render=render, jobs=jobs, progress=progress, key_sync=key_sync,
+                        also=playing + (best[1] if best else []))
         # Only rewalk sets with a weak step at the shifts they actually play.
         keep = []
         weak = []
@@ -746,8 +748,21 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
         if progress:
             progress(f"round {n}: {len(sets)} sets; {judged} steps judged, {judge.heard} heard, {refused} refused; "
                      f"{len(weak)} not good once heard")
+        if best is None or len(weak) < len(best[0]):
+            best = (weak, sets, g.get("set_plans"))
         if not weak:
             break
+    weak, sets, plans = best
+    g["sets"] = sets
+    if plans is not None:
+        g["set_plans"] = plans
+    with setlist._lock:
+        setlist.save(g)
+    if weak:
+        name = lambda p: live[p].name if p in live else os.path.basename(p)
+        log_warning(f"[script] {len(weak)} blends in the sets are still not good after {ROUNDS} rounds")
+        for a, b in weak if progress else ():
+            progress(f"still not good: {name(a)} → {name(b)}")
     return sets, scripts
 
 
@@ -774,14 +789,15 @@ def needs_build(scripts: dict, g: dict, sets: list, live: dict, mix_beats=LENGTH
 
 
 def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = True, jobs: int = 1,
-          progress: Optional[Callable[[str], None]] = None, key_sync: bool = True) -> dict:
+          progress: Optional[Callable[[str], None]] = None, key_sync: bool = True, also: Iterable = ()) -> dict:
     """Plan every transition of every set at each blend length (one, or
-    several), keeping what is already planned on the same files at that length.
-    Saved as it goes."""
+    several), keeping what is already planned on the same files at that length,
+    and whatever is planned for the sets in `also`. Saved as it goes."""
     scripts = load()
     pairs = scripts["pairs"]
     sigs = g.get("records", {})
     rows, wanted = _rows(scripts, g, sets, live, mix_beats, key_sync)
+    wanted |= {pair for path in also for pair in zip(path, path[1:])}
     # Pairs no set holds any more are dropped: the file is what the sets play,
     # and what this method heard to be no good, so no set takes it again.
     for a in list(pairs):

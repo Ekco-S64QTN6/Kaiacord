@@ -26,6 +26,7 @@ starting incoming decks happen away from the voice callback.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import math
 import os
@@ -2045,6 +2046,7 @@ class CrossfadeSource(_AudioSource):
         #: The blend from the record on air into the one queued, planned ahead
         #: of time (`set_script.lookup`), or None: searched live as always.
         self.scripted = scripted
+        self.unpicked: Optional[Callable[[Next], None]] = None   # a pick made and not used
         #: What was stored for that pair at a blend length (`set_script.stored_for`):
         #: a skip into it tries the incoming's planned cue first.
         self.stored = stored
@@ -2186,19 +2188,29 @@ class CrossfadeSource(_AudioSource):
 
         def run():
             picked = None
+            start = None
             try:
                 picked = self._pick(deck)
                 if picked is not None and self.scripted is not None:
                     stored = self.scripted(deck, picked)
-                    deck.script_start = stored.start * deck.ratio if stored is not None else None
+                    start = stored.start * deck.ratio if stored is not None else None
             except Exception as e:
                 log_warning(f"[records] could not choose the next record: {e}")
             finally:
                 with self._lock:
-                    if gen == self._gen and self._queued is None:
+                    kept = gen == self._gen and deck is self.current and self._queued is None
+                    if kept:
                         self._queued = picked
                         self._exhausted = picked is None
+                        deck.script_start = start
                     self._picking = False
+                if not kept:
+                    # Something newer was asked for while this was being picked: a
+                    # request it had taken goes back, and the pick is made again.
+                    if picked is not None and self.unpicked is not None:
+                        self.unpicked(picked)
+                    if self.hand is None:
+                        self._prefetch()
         threading.Thread(target=run, daemon=True, name="kaia-records-pick").start()
 
     def skip(self) -> None:
@@ -4226,6 +4238,7 @@ class RecordsSession:
             log_debug(f"[records] stored blends not read: {e}")
             self.scripts = {}
         self.set_list: Optional[list] = None
+        self._set_opener: Optional[str] = None   # the request that is a chosen set's way in, not a listener's
 
         def check_graph():
             # Audio identity can require hashing each file in the crate. Keep
@@ -4644,8 +4657,10 @@ class RecordsSession:
             rec = next((r for r in self.crate if r.path == path), None)
             nxt = self._prepare(rec) if rec else None
             if nxt:
-                nxt.source = "request"
+                nxt.source = "set" if path == self._set_opener else "request"
                 return nxt
+            if path == self._set_opener:
+                self._set_opener = None
         # Her own pick is a record that will blend with the one on air: a steady
         # beat, bar one counted, its tempo within stretch of the tempo actually
         # playing. A pick that could only be switched to was most of the
@@ -4739,42 +4754,68 @@ class RecordsSession:
         shifts = [deck.semitones, src._semitones(deck, nxt)] if src is not None else None
         return set_script.stored_for(self.scripts, self.graph, deck.record.path, nxt.record.path, mix_beats, shifts)
 
+    def _unpicked(self, nxt: Next) -> None:
+        """A pick that was made and then dropped. What somebody asked for, and
+        the way into the set chosen, go back to the front of the line."""
+        path = nxt.record.path
+        if (nxt.source == "request" or path == self._set_opener) and path not in self.requests and path not in self.played:
+            self.requests.insert(1 if self.requests[:1] == [self._set_opener] and path != self._set_opener else 0, path)
+
     def play_set(self, index: int) -> Optional[tuple]:
-        """Follow set `index` (of `setlist.live_sets`) from here on: its first
-        record not yet played comes next — measured live like any blend — and
-        each one after it is the set's next. (record name, already on air), or None."""
+        """Follow set `index` (of `setlist.live_sets`) from here on. With its
+        record on air the set's next one follows it, whatever was lined up;
+        otherwise its first record not yet played comes next, measured live
+        like any blend. A blend already under way (or a deck being mixed in by
+        hand) finishes first. (record name, already on air), or None."""
         from utils.audio import setlist
         sets = setlist.live_sets(self.graph, self.crate)
         if not 0 <= index < len(sets):
             return None
-        self.set_list = sets[index]
-        on_air = self.now.path if self.now else None
-        if on_air in self.set_list:
-            log_action(f"[records] set {index + 1} chosen at the booth; already in it")
-            return self._by_path[on_air].name, True
-        played = set(self.played)
-        first = next((p for p in self.set_list if p not in played), self.set_list[0])
-        self.requests = [first] + [p for p in self.requests if p != first]
+        chosen, number = sets[index], len(library.finished_mixes()) + index + 1
         src = self.source
-        if src is not None and src.hand is None:
-            # The next record changed: a plan not yet begun is called off, the
-            # pick waiting (or still being made) is dropped, and the set's
-            # record is picked now. A blend already under way finishes first.
-            with src._lock:
-                if not src.blend_started():
-                    src._call_off_plan()
-                    src._gen += 1
-                    src._queued = None
-                    src._exhausted = False
+        with src._lock if src is not None else contextlib.nullcontext():
+            on_air = self.now.path if self.now else None
+            if chosen == self.set_list and on_air in chosen:
+                return self._by_path[on_air].name, True
+            coming = None                                # the record already on its way in
+            if src is not None and src.hand is not None:
+                coming = src.hand.record.path
+            elif src is not None and src.plan is not None and src.blend_started():
+                coming = src.plan.nxt.record.path
+            opener = None
+            if (coming or on_air) not in chosen:
+                after = chosen.index(on_air) + 1 if on_air in chosen else 0
+                order = chosen[after:] + chosen[:after]
+                played = set(self.played)
+                opener = next((p for p in order if p not in played), order[0])
+            self.requests = [p for p in self.requests if p not in (opener, self._set_opener)]
+            if opener:
+                self.requests.insert(0, opener)
+            self.set_list, self._set_opener = chosen, opener
+            if src is not None and coming is None:
+                # The next record changed: a plan not yet begun is called off, and
+                # the pick waiting (or still being made) is dropped.
+                src._call_off_plan()
+                dropped, src._queued = src._queued, None
+                src._gen += 1
+                src._exhausted = False
+                if dropped is not None:
+                    self._unpicked(dropped)
+        if src is not None and coming is None:
             src._prefetch()
-        log_action(f"[records] set {index + 1} chosen at the booth; {self._by_path[first].name} comes next")
+        if opener is None:
+            name = self._by_path[coming or on_air].name
+            log_action(f"[records] set {number} chosen at the booth; {name} is in it, and the set goes on from there")
+            return name, coming is None
+        log_action(f"[records] set {number} chosen at the booth; {self._by_path[opener].name} comes next"
+                   + (" after the record already on its way in" if coming else ""))
         try:
             from utils.audio import dj_voice
-            bpms = [self._by_path[p].bpm for p in self.set_list if self._by_path[p].bpm]
-            self.say(dj_voice.set_started(index + 1, len(self.set_list), min(bpms), max(bpms)), "set")
-        except Exception:
-            pass
-        return self._by_path[first].name, False
+            bpms = [self._by_path[p].bpm for p in chosen if self._by_path[p].bpm]
+            self.say(dj_voice.set_started(number, len(chosen), min(bpms), max(bpms)), "set")
+        except Exception as e:
+            log_debug(f"[records] chatter: {e}")
+        return self._by_path[opener].name, False
 
     def play_mix(self, index: int) -> Optional[str]:
         """Put finished mix `index` (of `library.finished_mixes`) on in this
@@ -4786,6 +4827,9 @@ class RecordsSession:
         mix = mixes[index]
         if self.now is not None and self.now.path == mix.path:
             return mix.name
+        if not probe_seconds(mix.path):                  # asked before the booth is told it is coming on
+            log_warning(f"[records] {mix.name} chosen at the booth can't be read; the set stays on")
+            return None
 
         async def start():
             try:
@@ -4812,12 +4856,13 @@ class RecordsSession:
         if not options:
             return None
 
-        if self.set_list and deck.record.path not in self.set_list:
-            self.set_list = next(
-                (s for s in self.graph.get("sets", []) if deck.record.path in s), None
-            )
+        follow = self.set_list
+        if follow and deck.record.path not in follow:
+            follow = next((s for s in self.graph.get("sets", []) if deck.record.path in s), None)
+            if self._set_opener is None:             # a set just chosen isn't left before its way in has played
+                self.set_list = follow
         onward = lambda p: len([x for x in setlist.partners(self.graph, p) if x not in played])
-        start_record = self._by_path.get(self.set_list[0]) if self.set_list else deck.record
+        start_record = self._by_path.get(follow[0]) if follow else deck.record
         start_family = setlist.family(start_record or deck.record)
         ranked = sorted(options, key=lambda p: setlist.transition_rank(
             deck.record, self._by_path[p], nbrs.get(p),
@@ -4841,9 +4886,9 @@ class RecordsSession:
         # may move a candidate ahead of it only when the profile evidence moves
         # in the requested direction by a meaningful amount.
         default_options = ranked
-        if self.set_list and deck.record.path in self.set_list:
-            i = self.set_list.index(deck.record.path)
-            ahead = [p for p in self.set_list[i + 1:] if p not in played]
+        if follow and deck.record.path in follow:
+            i = follow.index(deck.record.path)
+            ahead = [p for p in follow[i + 1:] if p not in played]
             if ahead and ahead[0] in ranked:
                 default_options = [ahead[0]]
         preferred = {
@@ -4874,19 +4919,15 @@ class RecordsSession:
             try:
                 from utils.audio import dj_voice
                 self.say(dj_voice.chose_next(deck.record, rec, nbrs.get(path),
-                                             bool(self.set_list and path in self.set_list)), "pick")
+                                             bool(follow and path in follow)), "pick")
             except Exception as e:
                 log_debug(f"[records] chatter: {e}")
             nxt = Next(rec, seconds, gain_db(rec.path), beatgrid.grid_for(rec.path, rec.bpm),
                        beatgrid.first_sound(rec.path), beatgrid.bass_entry(rec.path, rec.bpm),
-                       source="set" if self.set_list and path in self.set_list else "partner")
+                       source="set" if follow and path in follow else "partner")
             if path in preferred and intent is not None:
                 nxt.listener_intent_id = intent.request_id
                 nxt.listener_intent_score, nxt.listener_intent_reason = preferred[path]
-                if self.set_list and path not in self.set_list:
-                    self.set_list = next(
-                        (s for s in self.graph.get("sets", []) if path in s), None
-                    )
             return nxt
         return None
 
@@ -5002,6 +5043,8 @@ class RecordsSession:
     def _changed(self, record: library.Record) -> None:
         self.played.append(record.path)
         self.names.append(record.name)
+        if record.path == self._set_opener:
+            self._set_opener = None
         try:
             from utils.audio import dj_voice
             pos = None
@@ -5224,6 +5267,10 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
                          alone_grace_s: float = 120.0, set_list: Optional[list] = None,
                          premixed: bool = False) -> RecordsSession:
     guild = channel.guild
+    # Before anything is stopped for it: a file that can't be read ends nobody's set.
+    seconds = await asyncio.to_thread(probe_seconds, first.path)
+    if not seconds:
+        raise RuntimeError(f"could not read {first.name}")
     if (old := _sessions.get(guild.id)):
         await old.stop()
     try:
@@ -5238,9 +5285,6 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
     except Exception as e:
         log_debug(f"[records] radio not stopped: {e}")
 
-    seconds = await asyncio.to_thread(probe_seconds, first.path)
-    if not seconds:
-        raise RuntimeError(f"could not read {first.name}")
     if not discord.opus.is_loaded():
         try:
             discord.opus._load_default()
@@ -5279,6 +5323,7 @@ async def _start_records(channel, crate: list[library.Record], first: library.Re
                                          mix_beats=int(mix_beats), scripted=session._scripted,
                                          stored=session._stored)
         session.source.say = session.say
+        session.source.unpicked = session._unpicked
         session.source.alternatives = session._alternatives
         session.source._on_picked = session._listener_intent_selected
         try:

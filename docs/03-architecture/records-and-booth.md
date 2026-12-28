@@ -275,7 +275,9 @@ others or for more than `ARTIST_MAX` times. What is left is ranked by one sum:
 - A record is in at most `MAX_USES` sets, starts are spread over families and tempos, and a bigger library gets more sets (one
   for every `RECORDS_PER_SET` records, between `MIN_SETS` and `MAX_SETS`).
 - Sets rotate per session (`set_rotation.json`). ▶ PLAY in the booth follows a set from its first unplayed record
-  (`play_set`). `records_graph.py --md FILE` writes the listing.
+  (`play_set`); where the record on air is in it, the set's next record follows that one, and what the last set had lined up
+  is dropped. A blend already under way finishes first, and what a listener asked for keeps its place. `records_graph.py --md FILE`
+  writes the listing.
 - A record that is gone starts a new walk. Until then only the measured part before the gap can play, and a part too short
   for a set drops out of the rotation.
 
@@ -312,6 +314,8 @@ A saved set is replayed, not improvised. `set_script.py` plans every blend betwe
 - **Sets are walked only through good blends** (`set_script.walk_sets`): at least `MIN_POINTS` and no melodies clashing. From
   the second walk on, a step is heard before it is taken. A set with a weak step is walked again around it, up to `ROUNDS`
   times, and the others are kept. A pair heard to be no good is refused at every key shift.
+- **The deck changes over once.** While a build runs, the graph on disk keeps the sets there were and their plans; the new ones
+  are written when every blend has been planned and heard. The round with the fewest weak blends is kept, and those left are named.
 - **Sets heard to be good stay** in later builds, three quarters of the list at most, so new records get sets too.
   `records_graph.py --fresh` walks them all again.
 - **Replayed** (`set_script.lookup`, `CrossfadeSource.scripted`) at the end of a record, when the files and the length match, no
