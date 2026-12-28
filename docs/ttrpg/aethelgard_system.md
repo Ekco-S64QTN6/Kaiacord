@@ -609,6 +609,7 @@ Decorate your house to gain passive bonuses (e.g., Alchemy Workbench enables `!r
 
 Travel to **Tricklebrook Pond** (`!rpg go tricklebrook_pond`) to fish. Open the UI with `!rpg fish`.
 1. **Poles & Bait:** Buy from the Fish Shop. Better poles have faster bite times and higher durability. Specific baits attract specific fish.
+   Every fish has its seasons and hours. Where the rarity you rolled has none about, one of the next rarity down bites.
 2. **Casting & Reeling:** Cast your line. When a fish bites, an interactive mini-game tests your timing and click speed.
 3. **Selling:** Fish can be sold for Gil or sometimes used in recipes.
 

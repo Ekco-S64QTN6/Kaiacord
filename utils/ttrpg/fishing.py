@@ -1718,7 +1718,6 @@ BAIT_RARITY_CEILING = {
 
 # Pre-build lookup index for O(1) encounter filtering
 _FISH_INDEX = {}
-_CAT_FALLBACK = {c: [] for c in CATEGORY_RARITY_WEIGHT.keys()}
 
 # Caught only from tainted water: the Silverstream blackwater branch in
 # fishing_handler picks them by key. Left in the ordinary tables they turned
@@ -1729,7 +1728,6 @@ for _key, _fish in FISH.items():
     if _key in TAINTED_ONLY:
         continue
     _cat = _fish["category"]
-    _CAT_FALLBACK[_cat].append((_key, _fish))
     for _season in _fish.get("seasons", []):
         for _time in _fish.get("time_of_day", []):
             _k = (_cat, _season, _time)
@@ -1741,15 +1739,13 @@ def get_available_fish(season: str, time_of_day: str, bait_key: str) -> dict[str
     """
     Return dict of category → list of (key, fish) tuples eligible for this
     season / time-of-day / bait combination. Uses O(1) pre-built index.
+    A category with no fish at that hour is empty: nothing bites out of its hours.
     """
     ceiling = BAIT_RARITY_CEILING.get(bait_key, BAIT_RARITY_CEILING["earthworm"])
     
     result: dict[str, list] = {}
     for cat in ceiling:
-        available = _FISH_INDEX.get((cat, season, time_of_day))
-        if not available:
-            available = _CAT_FALLBACK.get(cat, [])
-        result[cat] = available
+        result[cat] = _FISH_INDEX.get((cat, season, time_of_day), [])
 
     return result
 

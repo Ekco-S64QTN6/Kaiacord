@@ -86,20 +86,11 @@ def roll_catch(
         bonus += 10
     selected_cat = rarity_for(raw, bonus)
 
-    # Enforce bait ceiling
-    from utils.ttrpg.fishing import BAIT_RARITY_CEILING
-    ceiling = BAIT_RARITY_CEILING.get(bait_key, BAIT_RARITY_CEILING["earthworm"])
-    if selected_cat not in ceiling:
-        # Walk down to the highest available cat
-        cat_order = ["mythic", "legendary", "epic", "rare", "uncommon", "common"]
-        for fallback in cat_order:
-            if fallback in ceiling:
-                selected_cat = fallback
-                break
-
-    # Pick a fish from available pool
+    # The rarity rolled, or the next one down that this bait can bring up and
+    # that has a fish about at this hour of this season.
     available = get_available_fish(season, time_of_day, bait_key)
-    pool = available.get(selected_cat, [])
+    cat_order = list(RARITY_THRESHOLDS)
+    pool = next((available[cat] for cat in cat_order[cat_order.index(selected_cat):] if available.get(cat)), [])
 
     # If bait preference matches, weight those fish double
     weighted_pool: list[tuple[str, dict, int]] = []

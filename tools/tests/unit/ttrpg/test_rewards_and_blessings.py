@@ -70,14 +70,13 @@ def test_the_dawn_task_does_not_also_take_the_heat_off_def():
 def test_tainted_water_fish_are_not_caught_in_clean_water():
     """voidfin carp, blackwater eel and sludge catfish belong to the blackwater
     event; they were in the ordinary tables and landed on ~2% of casts."""
-    from utils.ttrpg.fishing import TAINTED_ONLY, get_available_fish, _CAT_FALLBACK
+    from utils.ttrpg.fishing import TAINTED_ONLY, get_available_fish
     from utils.ttrpg import fishing_engine as fe
     for bait in ("earthworm", "crystal_bait"):
         for season in ("spring", "summer", "autumn", "winter"):
             for tod in ("dawn", "morning", "midday", "afternoon", "evening", "night"):
                 pools = get_available_fish(season, tod, bait)
                 assert not {k for p in pools.values() for k, _ in p} & TAINTED_ONLY
-    assert not {k for p in _CAT_FALLBACK.values() for k, _ in p} & TAINTED_ONLY
 
 
 def test_a_second_cast_while_the_line_is_out_is_refused():

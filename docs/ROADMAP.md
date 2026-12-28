@@ -96,7 +96,6 @@ The full bar is in [records-and-booth.md](03-architecture/records-and-booth.md).
 |:--|:--|:--|
 | **Long fights at levels 10–12** | They run 9–10 rounds. | Ask the players |
 | **More Spine creatures** | Rare spawns for each zone, beside the 77 scaled guardians. | Optional |
-| **Rare fish out of their hours** | A fish has a season and a time of day. Where a rarity has none for the hour (45 of the 144 combinations: rare 6 of 24, epic 12, legendary 12, mythic 15), any fish of that rarity can bite, so the Silent One's Fish, listed for spring dawn, can be caught in 16 of 24. Draw from the next rarity down instead (hours that are listed mean something, fewer rare fish), or give the empty hours fish of their own (same odds, more to write). | Owner's call: it changes what people catch |
 
 ## Watch
 

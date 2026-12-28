@@ -20,7 +20,7 @@ def test_an_unknown_bait_has_the_earthworm_ceiling(monkeypatch):
     monkeypatch.setattr(fishing_engine.secrets, "randbelow", lambda n: n - 1)      # no miss, the top rarity roll
     monkeypatch.setattr(fishing_engine, "rarity_for", lambda raw, bonus: "mythic")
     try:
-        _key, fish, _weight = fishing_engine.roll_catch("no_such_bait", "birchwood_rod", "summer", "midday", [])
+        _key, fish, _weight = fishing_engine.roll_catch("no_such_bait", "birchwood_rod", "spring", "dawn", [])
     except ValueError:
         fish = None
     assert fish is not None and fish["category"] == "rare"
@@ -42,3 +42,21 @@ def test_an_unknown_bait_draws_what_an_earthworm_does(monkeypatch):
                 out.append(None)
         return out
     assert caught("no_such_bait") == caught("earthworm")
+
+
+def test_no_fish_bites_out_of_its_season_and_hour(monkeypatch):
+    """Where a rarity had none for the hour, any fish of that rarity bit: one of spring dawns, on a winter noon."""
+    import random
+    from utils.ttrpg import fishing, fishing_engine
+    order = list(fishing_engine.RARITY_THRESHOLDS)
+    dice = random.Random(3)
+    monkeypatch.setattr(fishing_engine.secrets, "randbelow", lambda n: n - 1 if n == 100 else dice.randrange(n))
+    for season in ("spring", "summer", "autumn", "winter"):
+        for hour in ("dawn", "morning", "midday", "afternoon", "evening", "night"):
+            about = fishing.get_available_fish(season, hour, "crystal_bait")
+            assert about["common"] and about["uncommon"]                    # something always bites
+            for rolled in order:
+                monkeypatch.setattr(fishing_engine, "rarity_for", lambda raw, bonus: rolled)
+                _key, fish, _lbs = fishing_engine.roll_catch("crystal_bait", "birchwood_rod", season, hour, [])
+                assert season in fish["seasons"] and hour in fish["time_of_day"]
+                assert fish["category"] == next(c for c in order[order.index(rolled):] if about[c])
