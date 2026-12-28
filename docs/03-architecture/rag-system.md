@@ -34,7 +34,9 @@ flowchart TD
   sidecar is indexed on the next sweep. A worker skip is not described as an automatic conversion.
 - **Chunking** (`_get_node_parser_for_doc`): documents in 1,024-token chunks with 200 of overlap,
   news briefs split at their `##` headings, conversation logs six turns at a time with one turn
-  of overlap. Smaller book chunks measured no better on known answers
+  of overlap. A message too long for one chunk is cut between words, and every part of it opens
+  with whose it is and when. A later piece of a passage a dream was about is headed as something she
+  read, never as her own thought. Smaller book chunks measured no better on known answers
   (`tools/maintenance/compare_book_chunking.py`).
 - **Logs are indexed by their tail**: only what was appended since the last pass, tracked as a byte
   offset with a hash of the indexed prefix; a log rewritten in place is re-indexed whole.
@@ -155,7 +157,8 @@ rather than retrieved. The folder layout is in
 
 Deliberately **not** indexed: `_ingress/` (staging), `_quarantine/` (pulled out of the corpus),
 any dot-directory (where compaction and consolidation keep the originals they superseded), and
-`news_summary_*`, the `!news` quick reference that condenses the same day's brief.
+`news_summary_*`, the `!news` quick reference that condenses the same day's brief (what she thought of
+one, under `kaia_dreams/`, is hers and is indexed).
 
 Only `title` and `user_name` are embedded with a chunk's text; the rest of a
 node's metadata (path, offsets, timestamps, scores) is excluded from the vector.

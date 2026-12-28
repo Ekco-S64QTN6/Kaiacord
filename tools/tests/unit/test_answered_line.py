@@ -133,6 +133,37 @@ def test_retrieval_looks_up_the_line_when_it_is_an_earlier_one(line, wanted):
     assert ("bicycle parts" in query) is wanted
 
 
+@pytest.mark.parametrize("typed, asked", [
+    ("neuromancer?", "neuromancer?"), ("kaia, memory consolidation?", "memory consolidation?"),
+    ("neuromancer", "neuromancer"), ("look https://a.example/x?y=1", None), ("is it?? ", "is it?")])
+def test_retrieval_is_told_that_it_was_asked(typed, asked):
+    """The mark was stripped with the other punctuation, and a book asked for by its
+    title was looked for in profiles and chat logs only."""
+    from utils.core.message_context import MessageContext
+    got = []
+
+    class Rag:
+        async def retrieve(self, query, *a, **k):
+            got.append(query)
+            return []
+
+    async def traits(user_id):
+        return {}
+    who = types.SimpleNamespace(display_name="Robin", name="Robin", id=7, bot=False)
+    msg = types.SimpleNamespace(author=who, content=typed, attachments=[], embeds=[], stickers=[], reference=None,
+                                channel=types.SimpleNamespace(id=1, name="den"), guild=None, platform="discord")
+    ctx = MessageContext(message=msg, sanitized_content=typed, is_social=False, is_mention=True, is_dm=False, start_time=0.0)
+    ctx.category, ctx.intent = "GENERAL", None
+    p = _processor(_history())
+    p.rag, p.bot, p.personalization_engine = Rag(), None, types.SimpleNamespace(get_user_traits=traits)
+
+    async def go():
+        tasks, *_ = await p._setup_retrieval_tasks(ctx)
+        await asyncio.gather(*tasks.values(), return_exceptions=True)
+    asyncio.run(go())
+    assert got and (got[0] == asked if asked else not got[0].endswith("?"))
+
+
 # ── A picture with nothing said but "look" ────────────────────────────
 
 @pytest.mark.parametrize("own, noted", [

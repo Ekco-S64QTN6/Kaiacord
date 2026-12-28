@@ -92,6 +92,13 @@ def test_the_author_suffix_is_dropped_so_one_book_is_one_group():
     assert consol.clean_title("Neuromancer_by_William_Gibson") == "Neuromancer"
 
 
+def test_a_header_run_together_is_not_a_title():
+    """The longest spelling wins, and the longest was the whole header on one line."""
+    header = "tech_digest_20260613.md Source: tech_digest_20260613.md Generated: 2026-06-24T03:51:16"
+    assert consol.clean_title(header) == "tech digest 20260613"
+    assert consol.clean_title("The Source of Rivers") == "The Source of Rivers"
+
+
 def test_clipped_titles_fold_into_their_full_spelling():
     """The engine truncates the source stem to 30 characters and a dream about a
     dream spends 22 of those on the parent's timestamp, so one book arrives

@@ -171,9 +171,12 @@ _DREAM_PREFIX = re.compile(r"^(?:dream_\d{8}_\d{6}_)+")
 # `Neuromancer_by_William_Gibson` are the same book under two spellings.
 _AUTHOR_SUFFIX = re.compile(r"[_\s]+(?:by)[_\s].*$", re.IGNORECASE)
 
+# The rest of a dream's header, run together on the title's line.
+_HEADER_REST = re.compile(r"(?:\.md)?[_\s]+(?:Source|Generated):.*$", re.DOTALL)
+
 
 def clean_title(raw: str) -> str:
-    s = _DREAM_PREFIX.sub("", (raw or "").strip())
+    s = _DREAM_PREFIX.sub("", _HEADER_REST.sub("", (raw or "").strip()))
     s = re.sub(r"\.md$", "", s)
     s = _AUTHOR_SUFFIX.sub("", s)
     s = re.sub(r"[_\s]+", " ", s).strip(" _")

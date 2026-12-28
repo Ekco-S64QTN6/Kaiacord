@@ -22,6 +22,7 @@ def test_the_block_names_what_she_has(tmp_path, monkeypatch):
     kb = tmp_path / "knowledge_base"
     (kb / "books").mkdir(parents=True)
     (kb / "books" / "Book - Neuromancer by William Gibson.md").write_text("x")
+    (kb / "books" / "Book - Aethelgard Lore Bible.md").write_text("x")      # the game's, not her shelf
     cons = kb / "kaia_dreams" / "consolidated" / "books"
     cons.mkdir(parents=True)
     (cons / "Neuromancer.md").write_text("# Neuromancer\n\n*43 reflections about a book, 2026.*\n")
@@ -33,6 +34,7 @@ def test_the_block_names_what_she_has(tmp_path, monkeypatch):
     monkeypatch.setattr(kaia_tastes, "_cache", (0.0, None))
     note = kaia_tastes.note_for("what's your favourite book?")
     assert "Neuromancer by William Gibson (43)" in note
+    assert "You own 1 book in" in note
     assert "trance (1 set)" in note
     assert "rather than naming a title" in note
     assert kaia_tastes.note_for("hello") == ""

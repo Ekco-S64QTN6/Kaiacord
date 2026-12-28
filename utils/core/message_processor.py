@@ -1623,9 +1623,12 @@ class MessageProcessor:
             retrieval_top_k = self.config.rag_top_k
             strict_identity_flag = (ctx.category in ["identity", "self", "whoami", "entity"])
 
+            # The mark was stripped with the rest of the punctuation, and it is what tells
+            # "neuromancer?" from small talk: which index is searched, and what is kept.
+            asks = re.search(r"\?\W*$", re.sub(r"\S+://\S+", " ", ctx.own_words or ""))
             tasks['rag'] = asyncio.create_task(self.run_rag(
                 self.rag.retrieve, 
-                clean_query, 
+                f"{clean_query}?" if asks and "?" not in clean_query else clean_query,
                 user_id=target_user_id, 
                 user_name=target_user_name, 
                 top_k=retrieval_top_k,

@@ -55,12 +55,10 @@ def _words(text: str) -> set[str]:
 
 
 def _library() -> dict[str, str]:
-    """{word-set key: "Title by Author"} for every book she owns."""
-    out = {}
-    for p in (KB / "books").glob("Book - *.md"):
-        title = p.stem[len("Book - "):]
-        out[title] = title
-    return out
+    """{"Title by Author": the same} for every book she owns: those she reads, not the
+    game's reference documents beside them."""
+    from utils.core import kaia_reading
+    return {t: t for t in map(kaia_reading.title_of, kaia_reading.library(KB / "books"))}
 
 
 def _title_for(stem: str, library: dict[str, str]) -> str:
@@ -149,10 +147,10 @@ def note_for(own_words: str) -> str:
     t = tastes()
     lines = []
     if t["books"]:
-        lines.append("Books and works you keep coming back to (nights you've spent reflecting on each): "
+        lines.append("Books and works you keep coming back to (how many times you've reflected on each): "
                      + "; ".join(f"{title} ({n})" for title, n in t["books"]) + ".")
     if t["library_size"]:
-        lines.append(f"You own {t['library_size']} books in your library.")
+        lines.append(f"You own {t['library_size']} book{'' if t['library_size'] == 1 else 's'} in your library.")
     if t["genres"]:
         lines.append("Music you've actually played live: "
                      + ", ".join(f"{g} ({n} set{'s' if n != 1 else ''})" for g, n in t["genres"]) + ".")

@@ -23,10 +23,12 @@ from datetime import datetime
 from typing import Optional, List, Dict, Any, Tuple, Set
 
 import docx2txt
+import yaml
 
 from llama_index.core import (
     VectorStoreIndex, StorageContext, load_index_from_storage, Document,
 )
+from utils.core.frontmatter import parse_frontmatter
 from utils.core.rag_utils import log_owner
 from utils.infrastructure.logging.swallowed import swallowed
 from llama_index.core.node_parser import SentenceSplitter
@@ -214,6 +216,29 @@ class ConversationTurnSplitter:
         self.overlap_turns = overlap_turns
         self.max_chars = max_chars
 
+    def _pieces(self, turns: list) -> list:
+        """The turns as texts of at most `max_chars`, cut between turns. One turn too
+        long for a piece is cut between words, and every part of it opens with whose it
+        is and when: a part without that is a quotation nobody said."""
+        limit = max(500, self.max_chars)
+        whole = []
+        for turn in turns:
+            head = self._TURN_PATTERN.match(turn)
+            said_by = head.group(1) if head else ""
+            while len(turn) > limit:
+                cut = max(turn.rfind("\n", limit // 2, limit), turn.rfind(" ", limit // 2, limit))
+                cut = cut if cut > 0 else limit
+                whole.append(turn[:cut])
+                turn = f"{said_by}… {turn[cut:].lstrip()}"
+            whole.append(turn)
+        pieces = []
+        for turn in whole:
+            if pieces and len(pieces[-1]) + 1 + len(turn) <= limit:
+                pieces[-1] += "\n" + turn
+            else:
+                pieces.append(turn)
+        return [p for p in pieces if p.strip()]
+
     def get_nodes_from_documents(self, documents: list) -> list:
         from llama_index.core.schema import TextNode
         nodes = []
@@ -241,59 +266,22 @@ class ConversationTurnSplitter:
             if not turns:
                 continue
 
-            def split_oversized_text(long_text, chunk_idx_base):
-                sub_nodes = []
-                overlap = 200
-                chunk_size = max(500, self.max_chars)
-                
-                last_ts = metadata.get('timestamp')
-                ts_match = re.search(r'\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]', long_text[:500])
-                if ts_match:
-                    try:
-                        last_ts = datetime.strptime(ts_match.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
-                    except Exception:
-                        pass
-                
-                step_size = chunk_size - overlap
-                count = 0
-                for start_char in range(0, len(long_text), step_size):
-                    sub_text = long_text[start_char:start_char + chunk_size]
-                    sub_meta = metadata.copy()
-                    sub_meta['chunk_index'] = chunk_idx_base + (count * 0.001)
-                    if last_ts:
-                        sub_meta['timestamp'] = last_ts
-                    
-                    n = TextNode(text=sub_text, metadata=sub_meta)
-                    sub_nodes.append(n)
-                    count += 1
-                return sub_nodes
-
             step = max(1, self.turns_per_chunk - self.overlap_turns)
             for chunk_idx, start in enumerate(range(0, len(turns), step)):
                 chunk_turns = turns[start:start + self.turns_per_chunk]
-                chunk_text = "\n".join(chunk_turns)
-                if not chunk_text.strip():
-                    continue
-
-                if len(chunk_text) > self.max_chars:
-                    nodes.extend(split_oversized_text(chunk_text, chunk_idx))
-                    continue
-
-                chunk_meta = metadata.copy()
-                chunk_meta['chunk_index'] = chunk_idx
-                ts_match = re.search(r'\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]', chunk_text)
-                if ts_match:
-                    try:
-                        chunk_meta['timestamp'] = datetime.strptime(
-                            ts_match.group(1), "%Y-%m-%d %H:%M:%S"
-                        ).timestamp()
-                    except Exception:
-                        pass
-                elif 'timestamp' in metadata:
-                    chunk_meta['timestamp'] = metadata['timestamp']
-                    
-                node = TextNode(text=chunk_text, metadata=chunk_meta)
-                nodes.append(node)
+                pieces = self._pieces(chunk_turns)
+                for part, chunk_text in enumerate(pieces):
+                    chunk_meta = metadata.copy()
+                    chunk_meta['chunk_index'] = chunk_idx + part * 0.001
+                    ts_match = re.search(r'\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]', chunk_text)
+                    if ts_match:
+                        try:
+                            chunk_meta['timestamp'] = datetime.strptime(
+                                ts_match.group(1), "%Y-%m-%d %H:%M:%S"
+                            ).timestamp()
+                        except ValueError:
+                            pass
+                    nodes.append(TextNode(text=chunk_text, metadata=chunk_meta))
 
         return nodes
 
@@ -501,6 +489,20 @@ class RAGIndexerMixin:
             start = end
         return chunks
 
+    @staticmethod
+    def _mark_what_she_read(text: str, placed: list) -> None:
+        """A dream file holds a passage she read and then what she thought of it. A
+        later piece of the passage carries no heading, and was offered back to her as
+        her own reflection: it gets the heading, and the source under it.
+        `placed` is (node, where it starts in `text`)."""
+        read, thought = text.find("## Original Fragment"), text.rfind("## Kaia's Reflection")
+        if read < 0:
+            return
+        source = re.search(r"^Source:[^\n]*", text[:read], re.M)
+        for node, start in placed:
+            if read < start and (thought < 0 or start < thought):
+                node.text = "\n".join(["## Original Fragment", *([source.group(0)] if source else []), node.text])
+
     # Metadata that describes what a chunk is about. Everything else on a node
     # (absolute path, byte offsets, epoch timestamps, priority, quality score)
     # was being embedded with it: fifteen lines of plumbing ahead of the text
@@ -518,6 +520,11 @@ class RAGIndexerMixin:
         """Apply neutral priority and source type metadata"""
         # Neutralize all priorities to let search relevance decide
         doc.metadata["priority"] = 0.5
+        front, body = {}, getattr(doc, "text", "") or ""
+        try:
+            front, body = parse_frontmatter(body)
+        except yaml.YAMLError as e:
+            log_warning(f"Frontmatter doesn't parse, so no title is read from it: {file_path} ({type(e).__name__})")
         
         if itype == 'persona' or "kaia_persona" in file_path:
             doc.metadata["source_type"] = "persona"
@@ -529,7 +536,7 @@ class RAGIndexerMixin:
             doc.metadata["source_type"] = "user_logs"
         elif itype == 'dreams' or "kaia_dreams" in file_path:
             # Before the news test: a dream about a brief is named after it.
-            if hasattr(doc, 'text') and 'source_type: kaia_reflection' in doc.text[:200]:
+            if front.get("source_type") == "kaia_reflection":
                 doc.metadata["source_type"] = "kaia_reflection"
             else:
                 doc.metadata["source_type"] = "dream"
@@ -548,27 +555,17 @@ class RAGIndexerMixin:
         else:
             doc.metadata["source_type"] = "general_knowledge"
             
-        # Extract title and metadata from frontmatter or top H1 header for knowledge documents
-        if hasattr(doc, 'text') and doc.text:
-            raw_text = doc.text[:1500]
-            if raw_text.startswith('---'):
-                parts = raw_text.split('---', 2)
-                if len(parts) >= 3:
-                    fm = parts[1]
-                    title_m = re.search(r'^title:\s*["\']?(.*?)["\']?\s*$', fm, re.MULTILINE)
-                    if title_m and title_m.group(1).strip():
-                        doc.metadata["title"] = title_m.group(1).strip()
-                    author_m = re.search(r'^author:\s*["\']?(.*?)["\']?\s*$', fm, re.MULTILINE)
-                    if author_m and author_m.group(1).strip():
-                        doc.metadata["author"] = author_m.group(1).strip()
-                    summary_m = re.search(r'^summary:\s*["\']?(.*?)["\']?\s*$', fm, re.MULTILINE)
-                    if summary_m and summary_m.group(1).strip():
-                        doc.metadata["summary"] = summary_m.group(1).strip()
-            if not doc.metadata.get("title"):
-                h1_m = re.search(r'^#\s+(.+)$', raw_text, re.MULTILINE)
-                if h1_m:
-                    doc.metadata["title"] = h1_m.group(1).strip()
-            
+        # Title and author from the frontmatter, or the title from the first heading.
+        for key in ("title", "author"):
+            value = front.get(key)
+            if value not in (None, "", []):
+                value = ", ".join(map(str, value)) if isinstance(value, list) else str(value)
+                doc.metadata[key] = re.sub(r"\s+", " ", value).strip()
+        if not doc.metadata.get("title"):
+            h1_m = re.search(r'^#\s+(.+)$', body[:1500], re.MULTILINE)
+            if h1_m:
+                doc.metadata["title"] = h1_m.group(1).strip()
+
         # Extract user metadata from path or content
         if "user_logs" in file_path:
             parts = file_path.split(os.sep)
@@ -742,8 +739,9 @@ class RAGIndexerMixin:
         return (RAGIndexerMixin._is_excluded_dir(n)
                 # The !news quick reference: a condensed copy of the same
                 # day's brief, with no title or date of its own, so indexing it
-                # retrieved each day's news twice and once undated.
-                or os.path.basename(n).startswith("news_summary_")
+                # retrieved each day's news twice and once undated. What she
+                # thought about one is named after it, and is hers.
+                or (os.path.basename(n).startswith("news_summary_") and "/kaia_dreams/" not in n)
                 # Folder guides: the layout doc and the per-person indexes
                 # build_user_folder_index writes (file tables, link lists) are
                 # for someone browsing the tree, not for retrieval.
@@ -1363,9 +1361,14 @@ class RAGIndexerMixin:
             self._apply_priority_metadata(doc, itype, file_path)
             if itype == 'persona':
                 doc.metadata['user_id'] = "KAIA_SYSTEM"
+            offset, placed = 0, []
             for sub_doc in self._pre_chunk_document(doc):
                 nodes = parser.get_nodes_from_documents([sub_doc])
+                placed += [(n, offset + (getattr(n, "start_char_idx", None) or 0)) for n in nodes]
+                offset += len(sub_doc.text)
                 prepared_batches.append(self._prepare_nodes(nodes))
+            if itype == 'dreams':
+                self._mark_what_she_read(doc.text, placed)
 
         # Cancellation may arrive after the child has exited but before this
         # thread commits any replacement nodes. Do not start a cancelled PDF

@@ -746,12 +746,13 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     # Atomic and off the loop: this file is indexed as something
                     # she thought, so a half-written one is a half-thought.
                     from utils.core.atomic_write import write_atomic
+                    from utils.core.kaia_reading import without_lead_in
                     dream_text = (
                         "---\nsource_type: kaia_reflection\n---\n\n"
                         f"# Dream Reflection: {display_path}\n"
                         f"Source: {display_path}\n"
                         f"Generated: {datetime.now().isoformat()}\n\n"
-                        f"## Original Fragment\n> {snippet[:2000]}...\n\n"
+                        f"## Original Fragment\n> {without_lead_in(snippet)[:2000]}...\n\n"
                         f"## Kaia's Reflection\n{reflection}\n"
                     )
                     await asyncio.to_thread(write_atomic, dream_file_path, dream_text)

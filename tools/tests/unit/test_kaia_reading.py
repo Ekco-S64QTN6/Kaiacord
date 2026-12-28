@@ -42,6 +42,28 @@ def test_a_passage_is_whole_paragraphs_of_at_least_the_words_asked():
     assert len(rest.split()) == 300 and end2 > end
 
 
+def test_a_paragraph_as_long_as_a_book_is_read_a_sitting_at_a_time():
+    """One paragraph of a real book ran to 38,894 words, more than the model can be sent."""
+    sentence = "The human body is a machine which winds its own springs. "
+    for text in ("A preface.\n\n" + sentence * 4000, "word " * 40000, "One line.\n\n" + sentence * 1000 + "\n\nThe end."):
+        offset, read = 0, []
+        while True:
+            chunk, end = kaia_reading.passage(text, offset)
+            if not chunk:
+                break
+            assert end > offset and len(chunk.split()) <= kaia_reading.MOST_WORDS
+            read.append(chunk)
+            offset = end
+        assert " ".join(" ".join(read).split()) == " ".join(text.split())       # all of it, once
+        if "machine" in text:
+            assert len(read) > 1 and all(c.endswith((".", "end.")) for c in read)
+
+
+def test_what_she_thought_last_night_is_not_kept_as_the_books_words():
+    assert kaia_reading.without_lead_in("(Where you left off last night: dull (so far).)\n\nThe book.") == "The book."
+    assert kaia_reading.without_lead_in("(An aside.) The book.") == "(An aside.) The book."
+
+
 def test_the_last_passage_is_the_rest_and_then_nothing():
     text = "one two three\n\nfour five"
     chunk, end = kaia_reading.passage(text, 0, words=100)

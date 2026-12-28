@@ -224,6 +224,63 @@ def test_turns_split_on_multi_word_speakers():
     assert [n.text.split("] ")[1].split(":")[0] for n in nodes] == ["Tenno Henka", "Kaia"]
 
 
+def test_every_part_of_a_long_turn_says_whose_it_is_and_when():
+    """Cut every 4,000 characters, the later parts of a long message named nobody."""
+    long = " ".join(f"word{i}" for i in range(1500))
+    text = (f"[2026-09-01 10:00:00] Tenno Henka: {long}\n"
+            f"[2026-09-01 10:09:00] Kaia: that's a lot\n"
+            f"[2026-09-01 10:10:00] Ada: {long}\n")
+    cutter = ConversationTurnSplitter()
+    nodes = cutter.get_nodes_from_documents([Document(text=text, metadata={"timestamp": 1.0})])
+    assert len(nodes) > 3 and all(len(n.text) <= cutter.max_chars for n in nodes)
+    assert all(cutter._TURN_PATTERN.match(n.text) for n in nodes)
+    assert len({n.metadata["chunk_index"] for n in nodes}) == len(nodes)
+    for who, when in (("Tenno Henka", "10:00:00"), ("Ada", "10:10:00")):
+        parts = [t for n in nodes for t in n.text.split("\n") if f"{when}] {who}:" in t]
+        said = " ".join(p.split(f"{who}: ", 1)[1].removeprefix("… ") for p in parts)
+        assert len(parts) > 1 and said == long, "every word once, in order, none cut in two"
+
+
+def test_a_later_piece_of_what_she_read_is_not_taken_for_her_own_thought(indexer):
+    ix, root = indexer
+    from utils.core.context_optimizer import ContextOptimizer
+    read = "\n\n".join(f"The machine winds its own springs, says page {i}, and is the living image of motion. " * 8 for i in range(12))
+    dream = root / "kaia_dreams" / "books" / "dream_20260901_030000_Man.md"
+    dream.parent.mkdir(parents=True, exist_ok=True)
+    dream.write_text("---\nsource_type: kaia_reflection\n---\n\n# Dream Reflection: Man a Machine.md\nSource: Man a Machine.md\n"
+                     f"Generated: 2026-09-01T03:00:00\n\n## Original Fragment\n> {read}\n\n## Kaia's Reflection\nI keep hearing a clock.\n")
+    ix._index_regular_file(str(dream), str(dream), "dreams")
+    store = ix.indices["dreams"].docstore
+    pieces = [store.get_node(n) for n in ix.indexed_files[str(dream)]["nodes"]]
+    assert len(pieces) > 2
+    for piece in pieces:
+        out = ContextOptimizer().optimize_context(
+            "general", "p", [{"content": piece.text, "metadata": piece.metadata}], [], None, "q")["rag"]
+        hers = out.partition("[INTERNAL REFLECTION (DREAM)]")[2]
+        assert "says page" not in hers
+    assert any("Source: Man a Machine.md" in p.text for p in pieces[1:])
+
+
+def test_a_title_is_read_as_yaml_wrote_it(indexer):
+    ix, _ = indexer
+    for text, title in (
+        ("---\ntitle: 'What Kaia thinks about a very long subject that goes on\n  to a second line'\nsource_type: kaia_reflection\n---\n# x\n",
+         "What Kaia thinks about a very long subject that goes on to a second line"),
+        ("---\ntitle: 'Kaia''s Memory'\n---\n", "Kaia's Memory"),
+        ("---\ntitle: [broken\n---\n# The heading\n", "The heading"),
+        ("# Only a heading\n", "Only a heading")):
+        doc = Document(text=text)
+        ix._apply_priority_metadata(doc, "dreams", "/kb/kaia_dreams/consolidated/topics/x.md")
+        assert doc.metadata["title"] == title
+        assert (doc.metadata["source_type"] == "kaia_reflection") is ("source_type" in text)
+
+
+def test_what_she_thought_of_a_news_summary_is_hers_and_indexed():
+    out = RAGIndexerMixin._is_excluded_path
+    assert out("knowledge_base/news/news_summary_20260222.md")
+    assert not out("knowledge_base/kaia_dreams/consolidated/topics/news_summary_20260222.md")
+
+
 def test_pre_chunking_cuts_between_paragraphs(indexer):
     ix, _ = indexer
     paragraph = "A sentence about the moon and its orbit. " * 20

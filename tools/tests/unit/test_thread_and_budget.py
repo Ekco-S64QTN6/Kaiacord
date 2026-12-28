@@ -78,6 +78,19 @@ def test_a_cut_text_keeps_its_order_and_its_limit():
     assert fitter._estimate_tokens("x" * 10000) >= 1000, "a wall of letters is not one token"
 
 
+def test_talk_cut_to_size_keeps_whose_it_is_and_a_brief_keeps_its_start():
+    lines = "\n".join(f"line {i} " + "word " * 20 for i in range(300))
+    def cut(kind, path):
+        return _fit([{"content": lines, "metadata": {"source_type": kind, "file_path": f"/kb/{path}", "user_name": "Ada"}}],
+                    strategy=None)["rag"]
+    said = cut("user_logs", "user_logs/Ada_1/interactions_20260101.md")
+    assert "[CONVERSATION HISTORY: ADA" in said and "line 299 " in said and "line 0 " not in said
+    thought = cut("dream", "kaia_dreams/dream_1.md")
+    assert "[INTERNAL REFLECTION (DREAM)]" in thought and "line 0 " not in thought
+    brief = cut("news", "news/news_brief_20260101.md")
+    assert "line 0 " in brief and "line 299 " not in brief
+
+
 READ, THOUGHT = "Moss grows on the north side.", "I kept thinking about that wall."
 
 

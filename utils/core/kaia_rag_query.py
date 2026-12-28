@@ -1235,11 +1235,11 @@ class RAGQueryMixin:
             content = get_node_text(node)
             if not content: continue
 
-            # Deduplicate chunks that appear in multiple index pools
-            content_hash = hash(content[:200])
+            # The same text once, whichever search or index found it. The whole of it:
+            # two entries of one form open alike.
+            content_hash = hash(content)
             if content_hash in seen_content_hashes:
                 continue
-            seen_content_hashes.add(content_hash)
 
             retrieval_method = metadata.get('_retrieval_method', 'unknown')
             
@@ -1284,7 +1284,8 @@ class RAGQueryMixin:
                 if strict_identity or routing.get("is_social_identity") or routing.get("own_life"):
                     if node_user_id not in people: continue
                 # For general/casual queries: allow all users' logs (boosted below)
-                
+            seen_content_hashes.add(content_hash)      # only now: one left out must not hide its twin
+
             # Soft dampening for general knowledge on casual queries (allows highly relevant knowledge to surface instead of blanket suppression)
             casual_knowledge_factor = 1.0
             if is_casual and source_type == 'general_knowledge' and not routing.get('is_entity_query'):

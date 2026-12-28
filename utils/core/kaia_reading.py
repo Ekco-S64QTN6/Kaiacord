@@ -5,8 +5,8 @@ a handful of book passages, each from a different book and none continued.
 Asked what she was reading, she named something she had made up. This keeps a
 current book and a place in it. The dream cycle reads on from that place,
 `PASSAGES_PER_NIGHT` passages of about `PASSAGE_WORDS` words, cut on paragraph
-breaks, in place of other sources, so it costs no extra model call. When a book
-ends she starts another she hasn't finished.
+breaks (inside a paragraph only when it is longer than `MOST_WORDS`), in place
+of other sources, so it costs no extra model call. When a book ends she starts another she hasn't finished.
 
 What she read goes into her day (`kaia_day`), so "what are you reading" and
 "how are you" have a true answer that carries on from night to night.
@@ -36,6 +36,9 @@ BOOKS = Path(__file__).resolve().parents[2] / "knowledge_base" / "books"
 #: reading comes up every day, and a book that lasts months is all she talks about.
 PASSAGE_WORDS = 2500
 PASSAGES_PER_NIGHT = 2
+#: The most in one sitting. A paragraph can run for a hundred pages, and a passage
+#: longer than the model's window is refused every night, or read only in part.
+MOST_WORDS = 4000
 _lock = threading.Lock()
 
 
@@ -86,17 +89,21 @@ def _choose(finished: list, books_dir: Optional[Path] = None) -> Optional[Path]:
 
 def passage(text: str, offset: int, words: int = PASSAGE_WORDS) -> tuple:
     """(passage, end offset): whole paragraphs from `offset` until at least
-    `words` words, never cut inside a paragraph. ("", offset) at the end."""
+    `words` words; past `MOST_WORDS`, up to the last sentence that ends before it.
+    ("", offset) at the end."""
     rest = text[offset:]
     lead = len(rest) - len(rest.lstrip())
-    pos, count = offset + lead, 0
+    pos, end = offset + lead, len(text)
     for m in re.finditer(r"\n\s*\n", text[pos:]):
-        end = pos + m.end()
-        count = len(text[offset:end].split())
-        if count >= words:
-            return text[offset:end].strip(), end
-    tail = text[offset:].strip()
-    return (tail, len(text)) if tail else ("", offset)
+        if len(text[offset:pos + m.end()].split()) >= words:
+            end = pos + m.end()
+            break
+    most = next((m.end() for i, m in enumerate(re.finditer(r"\S+", text[pos:end]), 1) if i == MOST_WORDS), None)
+    if most and text[pos + most:end].strip():
+        ends = [m.end() for m in re.finditer(r"[.!?][\"'”’)\]]*\s", text[pos:pos + most + 1])]
+        end = pos + (ends[-1] if ends and ends[-1] > most // 2 else most)
+    chunk = text[offset:end].strip()
+    return (chunk, end) if chunk else ("", offset)
 
 
 def tonight(books_dir: Optional[Path] = None, n: int = PASSAGES_PER_NIGHT) -> list:
@@ -122,6 +129,14 @@ def tonight(books_dir: Optional[Path] = None, n: int = PASSAGES_PER_NIGHT) -> li
             out.append((f"books/{Path(state['book']).name}", chunk, end))
             offset = end
         return out
+
+
+_LEAD_IN = re.compile(r"\A\(Where you left off last night: .*?\)\n\n", re.S)
+
+
+def without_lead_in(text: str) -> str:
+    """The passage alone: what she thought last night is not the book's."""
+    return _LEAD_IN.sub("", text or "", count=1)
 
 
 def lead_in() -> str:

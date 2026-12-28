@@ -303,7 +303,15 @@ class ContextOptimizer:
             opening one and with it the name of the file."""
             return text if source is None else f"<recorded_knowledge source=\"{source}\">\n{text}\n</recorded_knowledge>"
 
-        def _fit_nodes(nodes, budget_remaining, ending=False):
+        def _cut(text, room, talk):
+            """Talk is cut at its older end; a document or a brief reads from its start.
+            What says whose words these are ("[CONVERSATION HISTORY: ...]") stays."""
+            label, _, rest = text.partition("\n") if talk and text.startswith("[") else ("", "", text)
+            if not label.endswith("]"):
+                return self.trim_to_tokens(text, room, from_start=not talk)
+            return f"{label}\n{self.trim_to_tokens(rest, room - self._estimate_tokens(label))}"
+
+        def _fit_nodes(nodes, budget_remaining, ending=False, talk=False):
             """Fit as many (text, path, source) as the token budget takes. `ending` keeps
             room for the last one: a document's conclusion was picked on purpose."""
             fitted, used = [], 0
@@ -320,8 +328,7 @@ class ContextOptimizer:
                     room = budget_remaining - used - (t_count - self._estimate_tokens(text))
                     if room <= 200:
                         break
-                    # Talk is cut at its older end; a document reads from its start.
-                    wrapped = _wrapped(self.trim_to_tokens(text, room, from_start=source is not None), source)
+                    wrapped = _wrapped(_cut(text, room, talk), source)
                     used = budget_remaining
                 else:
                     used += t_count
@@ -350,7 +357,7 @@ class ContextOptimizer:
                 rag_current += used
         
         if history_nodes:
-            fitted, used = _fit_nodes(history_nodes, rag_budget - rag_current)
+            fitted, used = _fit_nodes(history_nodes, rag_budget - rag_current, talk=True)
             if fitted:
                 sections.append("[OBSERVED INTERACTIONS]\n" + "\n---\n".join(fitted))
                 rag_current += used
