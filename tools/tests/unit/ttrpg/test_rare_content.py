@@ -83,6 +83,13 @@ def test_the_lantern_shrine_never_takes_gil_you_do_not_have():
     assert rare.lantern_shrine(_sheet(gil=50))["gil"] == -10
 
 
+def test_the_lantern_shrine_keeps_the_offering_when_no_page_is_left():
+    """It said "you leave 10 Gil" and handed the 10 back as the no-page payout."""
+    sheet = _sheet(gil=50, lore_pages=lore.pages_in_set("tonberry"))
+    r = rare.lantern_shrine(sheet)
+    assert r["lore_add"] == "" and r["gil"] == -10
+
+
 # ─── The codex ────────────────────────────────────────────────────────────────
 
 def test_completing_a_set_pays_once():

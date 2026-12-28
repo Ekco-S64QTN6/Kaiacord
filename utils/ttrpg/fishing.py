@@ -1,7 +1,7 @@
 """
 fishing.py — Aethelgard Fishing System
 =======================================
-250 unique fish, 5 bait types, 5 poles.
+The fish registry (count it: `len(FISH)`), 5 bait types, 5 poles.
 Seasonal and time-of-day tables drive encounter weighting.
 
 Fish categories: common · uncommon · rare · epic · legendary · mythic
@@ -135,7 +135,7 @@ POLES = {
 FISH = {
 
     # ══════════════════════════════════════════════════════
-    # COMMON  (100 fish)  — 2-8g · 0.1-5 lbs
+    # COMMON
     # ══════════════════════════════════════════════════════
 
     "trickle_gudgeon": {
@@ -710,7 +710,7 @@ FISH = {
     },
 
     # ══════════════════════════════════════════════════════
-    # UNCOMMON  (60 fish)  — 10-30g · 0.5-15 lbs
+    # UNCOMMON
     # ══════════════════════════════════════════════════════
 
     "trickle_trout": {
@@ -1081,7 +1081,7 @@ FISH = {
     },
 
     # ══════════════════════════════════════════════════════
-    # RARE  (40 fish)  — 35-100g · 1-40 lbs
+    # RARE
     # ══════════════════════════════════════════════════════
 
     "golden_trout": {
@@ -1320,7 +1320,7 @@ FISH = {
     },
 
     # ══════════════════════════════════════════════════════
-    # EPIC  (30 fish)  — 120-400g · 5-100 lbs
+    # EPIC
     # ══════════════════════════════════════════════════════
 
     "old_bones": {
@@ -1505,7 +1505,7 @@ FISH = {
     },
 
     # ══════════════════════════════════════════════════════
-    # LEGENDARY  (15 fish)  — 500-2000g · 20-300 lbs
+    # LEGENDARY
     # ══════════════════════════════════════════════════════
 
     "the_pale_king": {
@@ -1600,7 +1600,7 @@ FISH = {
     },
 
     # ══════════════════════════════════════════════════════
-    # MYTHIC  (5 fish)  — Effectively impossible · Enormous
+    # MYTHIC
     # ══════════════════════════════════════════════════════
 
     "the_world_carp": {
@@ -1742,7 +1742,7 @@ def get_available_fish(season: str, time_of_day: str, bait_key: str) -> dict[str
     Return dict of category → list of (key, fish) tuples eligible for this
     season / time-of-day / bait combination. Uses O(1) pre-built index.
     """
-    ceiling = BAIT_RARITY_CEILING.get(bait_key, list(CATEGORY_RARITY_WEIGHT.keys()))
+    ceiling = BAIT_RARITY_CEILING.get(bait_key, BAIT_RARITY_CEILING["earthworm"])
     
     result: dict[str, list] = {}
     for cat in ceiling:

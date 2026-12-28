@@ -86,7 +86,8 @@ def roll_catch(
 
     # Enforce bait ceiling
     from utils.ttrpg.fishing import BAIT_RARITY_CEILING
-    ceiling = BAIT_RARITY_CEILING.get(bait_key, list(RARITY_THRESHOLDS.keys()))
+    # An unknown bait fishes as an earthworm does (the stats above), ceiling included.
+    ceiling = BAIT_RARITY_CEILING.get(bait_key, BAIT_RARITY_CEILING["earthworm"])
     if selected_cat not in ceiling:
         # Walk down to the highest available cat
         cat_order = ["mythic", "legendary", "epic", "rare", "uncommon", "common"]

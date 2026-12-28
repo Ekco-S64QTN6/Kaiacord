@@ -154,7 +154,8 @@ def lantern_shrine(sheet: dict) -> dict:
     if sheet.get("gil", 0) >= 10:
         r["gil"] = -10
         r["xp"] = 20
-        if _lore_or_gil(r, sheet, "tonberry", 10):
+        # Nothing comes back when there is no page left: the offering is an offering.
+        if _lore_or_gil(r, sheet, "tonberry", 0):
             r["outcome"] = "You leave 10 Gil at a tiny lantern shrine. Something writes your name in a ledger. +20 XP."
         else:
             r["outcome"] = "You leave 10 Gil at the lantern shrine. A lantern dims, approving. +20 XP."

@@ -10,3 +10,17 @@ def test_better_fishing_gear_widens_every_rare_tier_and_keeps_their_order():
     assert all(best[a] <= best[b] for a, b in zip(order, order[1:]))
     assert all(best[c] >= base[c] for c in order) and best["common"] < base["common"]
     assert best["mythic"] <= 3
+
+
+def test_an_unknown_bait_has_the_earthworm_ceiling(monkeypatch):
+    """A bait key that is not in the registry fished with an earthworm's bonuses
+    and no ceiling at all, so it could land a mythic."""
+    from utils.ttrpg import fishing, fishing_engine
+    assert set(fishing.get_available_fish("summer", "midday", "no_such_bait")) == set(fishing.BAIT_RARITY_CEILING["earthworm"])
+    monkeypatch.setattr(fishing_engine.secrets, "randbelow", lambda n: n - 1)      # no miss, the top rarity roll
+    monkeypatch.setattr(fishing_engine, "rarity_for", lambda raw, bonus: "mythic")
+    try:
+        _key, fish, _weight = fishing_engine.roll_catch("no_such_bait", "birchwood_rod", "summer", "midday", [])
+    except ValueError:
+        fish = None
+    assert fish is not None and fish["category"] == "rare"
