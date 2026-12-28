@@ -503,6 +503,37 @@ def test_poison_does_not_kill_in_a_duel():
     assert _resolve_combat(fighter(2), other())["sheet"]["hp"]["current"] == 0
 
 
+def test_a_players_name_is_not_a_creature(monkeypatch):
+    """Ashley was fire-adjacent on a dry wind, and a Bram Stone would have been a construct."""
+    from utils.ttrpg import calendar, combat_engine
+    from utils.ttrpg.class_advancement import is_undead
+    monkeypatch.setattr(calendar, "weather_mod", lambda kind: {"value": 2} if kind == "fire_atk" else None)
+    monkeypatch.setattr(combat_engine.secrets, "randbelow", lambda n: n // 2)
+
+    def fight(name, **who):
+        sheet = {"character_name": "Mira", "class": "Warrior", "level": 5, "hp": {"current": 30, "max": 30},
+                 "stats": {"str": 10, "dex": 10}, "equipment": {}, "conditions": []}
+        other = {"name": name, "hp": {"current": 20, "max": 20}, "attack": 4, "defense": 40, "tier": "easy", **who}
+        return combat_engine._resolve_combat(sheet, other, is_duel=bool(who))["monster_damage"]
+    assert fight("Ashley", player=True) == fight("Bram", player=True) < fight("Ash Wraith")
+    for name in ("Ashley", "Ghost", "Golem"):
+        assert not is_undead({"name": name, "player": True}) and combat_engine.is_natural({"name": name, "player": True})
+
+
+@pytest.mark.parametrize("wins", [True, False])
+def test_a_duel_spends_the_one_fight_blessings(monkeypatch, wins):
+    """It ends at 1 HP, and only a fight that ended at 0 took them off."""
+    from utils.ttrpg import combat_engine
+    monkeypatch.setattr(combat_engine.secrets, "randbelow", lambda n: n - 1)
+    sheet = {"character_name": "Mira", "class": "Warrior", "level": 5, "hp": {"current": 30 if wins else 2, "max": 30},
+             "stats": {"str": 10, "dex": 10}, "equipment": {}, "conditions": ["divine_word", "tired"]}
+    other = {"name": "Bram", "player": True, "hp": {"current": 2 if wins else 500, "max": 500}, "attack": 9, "defense": 0,
+             "tier": "hard"}
+    done = combat_engine._resolve_combat(sheet, other, is_duel=True)["sheet"]
+    assert done["conditions"] == ["tired"]
+    assert wins or done["hp"]["current"] == 1               # mended by it, the loser would stand up and fight on
+
+
 def test_a_captain_ends_only_their_own_blockade():
     from utils.ttrpg.rpg_combat_handler import _end_blockade
     today = {"blockade_active": True, "shop_price_mult": 1.25, "shop_price_mult_expiry": 200}

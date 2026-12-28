@@ -57,7 +57,9 @@ def roll_catch(
 
     Miss rate: 20% base, reduced by pole and bait bonuses.
     """
-    bait = BAIT.get(bait_key, BAIT["earthworm"])
+    if bait_key not in BAIT:
+        bait_key = "earthworm"          # an unknown bait fishes as an earthworm does, in every way
+    bait = BAIT[bait_key]
     pole = POLES.get(pole_key, POLES["birchwood_rod"])
 
     # Miss check
@@ -86,7 +88,6 @@ def roll_catch(
 
     # Enforce bait ceiling
     from utils.ttrpg.fishing import BAIT_RARITY_CEILING
-    # An unknown bait fishes as an earthworm does (the stats above), ceiling included.
     ceiling = BAIT_RARITY_CEILING.get(bait_key, BAIT_RARITY_CEILING["earthworm"])
     if selected_cat not in ceiling:
         # Walk down to the highest available cat

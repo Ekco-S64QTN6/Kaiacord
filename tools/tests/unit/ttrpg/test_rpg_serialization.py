@@ -1385,3 +1385,46 @@ def test_concurrent_duel_acceptance_resolves_pending_challenge_exactly_once(monk
     descriptions = [call.kwargs["embed"].description for call in send.await_args_list]
     assert titles.count("⚔️ DUEL RESULTS") == 1
     assert any("expired or has already been accepted" in (value or "") for value in descriptions)
+
+
+@pytest.mark.parametrize("broken", [None, "2"])
+def test_a_duel_is_settled_for_both_or_for_neither(monkeypatch, broken):
+    import copy
+    from unittest.mock import AsyncMock
+    import utils.ttrpg.rpg_combat_handler as combat
+    from utils.ttrpg import combat_engine, housing
+
+    sheets = {uid: {"user_id": uid, "character_name": f"P{uid}", "location": "stone_hearth", "level": 5, "class": "Warrior",
+                    "hp": {"current": 10, "max": 20}, "stats": {"str": 10}, "equipment": {}, "conditions": ["divine_word"]}
+              for uid in ("1", "2")}
+
+    async def load_sheet(uid):
+        return copy.deepcopy(sheets[str(uid)])
+
+    async def save_sheet(sheet):
+        if sheet["user_id"] == broken:
+            raise OSError("no space left")
+        sheets[sheet["user_id"]] = copy.deepcopy(sheet)
+
+    def resolve(challenger, target, **kwargs):
+        challenger["hp"]["current"] = 7
+        return {"sheet": challenger, "monster": target, "exchanges": []}        # nobody falls: a draw
+    monkeypatch.setattr(combat, "load", load_sheet)
+    monkeypatch.setattr(combat, "save", save_sheet)
+    monkeypatch.setattr(combat, "PENDING_DUELS", {("1", "2"): {"created_at": combat.time.time(), "location": "stone_hearth"}})
+    monkeypatch.setattr(combat, "_log_world_event", AsyncMock())
+    monkeypatch.setattr(combat_engine, "_compute_player_defense", lambda *a, **k: 2)
+    monkeypatch.setattr(combat_engine, "_resolve_combat", resolve)
+    monkeypatch.setattr(housing, "load_housing_async", AsyncMock(return_value=None))
+    msg = types.SimpleNamespace(channel=types.SimpleNamespace(id=7, send=AsyncMock()))
+
+    async def accept():
+        return await combat._handle_accept(None, msg, None, "", "2", "P2", False)
+    if broken:
+        with pytest.raises(OSError):
+            asyncio.run(accept())
+        assert sheets["1"]["hp"]["current"] == 10 and sheets["1"]["conditions"] == ["divine_word"]
+    else:
+        asyncio.run(accept())
+        assert sheets["1"]["hp"]["current"] == 7 and sheets["1"]["conditions"] == []
+    assert combat.PENDING_DUELS == {}

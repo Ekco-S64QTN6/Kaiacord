@@ -112,6 +112,44 @@ def test_dawn_names_the_days_event_when_hunts_were_restored_too(world, monkeypat
     assert world.load_world_state()["gil_mult"] == 1.5
 
 
+def test_a_dawn_that_could_not_be_told_is_told_again_and_not_rolled_again(world, monkeypatch):
+    """The post failed after the world had turned: the next start rolled the weather and the event
+    once more and took off what the day had brought since."""
+    from utils.ttrpg import calendar, outing
+    _at(monkeypatch, 0, 5)
+
+    async def nothing(*_a, **_k):
+        return 0
+
+    async def none_left(_today):
+        return 0, 0
+    monkeypatch.setattr(outing, "flush_daily", nothing)
+    monkeypatch.setattr(bt, "_process_dawn_character_resets", none_left)
+    rolled = iter([0.0, 1.0])
+    monkeypatch.setattr(random, "random", lambda: next(rolled))
+    monkeypatch.setattr(random, "choice", lambda events: next(e for e in events if e[0] == "economic_boom"))
+    skies = iter(["Clear", "Storm"])
+    monkeypatch.setattr(calendar, "get_weather", lambda: {
+        "key": "x", "name": next(skies), "desc": "Blue.", "emoji": "☀️", "effect": None})
+    channel = Channel()
+    real = channel.send
+
+    async def refused(*_a, **_k):
+        raise RuntimeError("503")
+    channel.send = refused
+    asyncio.run(_dawn(channel)())
+    assert world.load_world_state()["gil_mult"] == 1.5
+
+    def raid(state):
+        state["atk_mod"] = 2
+    asyncio.run(world.update_world_state(raid))
+    channel.send = real
+    asyncio.run(_dawn(channel)())
+    state = world.load_world_state()
+    assert state["gil_mult"] == 1.5 and state["atk_mod"] == 2 and state["weather_name"] == "Clear"
+    assert "Clear" in channel.text and "caravan has arrived" in channel.text
+
+
 @pytest.fixture
 def ambush(world, monkeypatch):
     from utils.ttrpg import broadcast, character_manager, combat_engine

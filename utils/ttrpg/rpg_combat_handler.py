@@ -66,6 +66,16 @@ def _today() -> str:
     return date.today().isoformat()
 
 
+async def _settle_duel(before: dict, challenger: dict, target: dict) -> None:
+    """Save both sides of a duel. When the second cannot be saved, the first is put back."""
+    await save(challenger)
+    try:
+        await save(target)
+    except Exception:
+        await save(before)
+        raise
+
+
 def _end_blockade(blockade):
     """A world-state change that ends the blockade a captain belonged to. Another
     one put up since, or a price that is not a blockade's, stays as it is."""
@@ -1451,14 +1461,6 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
         if clear_blockade:
             if grant_item(sheet, "stolen_trade_crate"):
                 loot_lines.append("📦 **Stolen Trade Crate** (`!rpg use stolen_trade_crate`)")
-            await _log_world_event(f"⚔️ **Blockade Broken:** {sheet['character_name']} defeated the Bandit Captain and liberated the Trade Road!")
-            _raid_embed = discord.Embed(
-                title="⚔️ Trade Road Liberated!",
-                description=f"*{sheet['character_name']} vanquished the **Bandit Captain**! The Whisperwood Blockade has broken, and shop prices are restored.*",
-                color=0x27ae60
-            )
-            _raid_embed.set_footer(text=f"+{xp_gain} XP · +{gil_gain} Gil")
-            await _broadcast_world_event(ctx, _raid_embed, skip_channel=msg.channel)
 
         if loot_lines:
             loot_msg = "\n🎁 **Looted:**\n" + "\n".join(loot_lines)
@@ -1561,10 +1563,13 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
         outcome_id = f"overworld:{uid}:{msg.channel.id}:{monster_instance_id}:{outcome_kind}"
         from utils.ttrpg.combat_outcomes import commit_outcome
 
+        road_freed = False
+
         async def _persist_overworld_session(_outcome):
+            nonlocal road_freed
             if _outcome.get("clear_blockade"):
                 from utils.ttrpg.world_state import mutate_world_state_only
-                await mutate_world_state_only(_end_blockade(_outcome.get("blockade")))
+                road_freed = await mutate_world_state_only(_end_blockade(_outcome.get("blockade")))
             await _apply_overworld_combat_update(_outcome, remove_monster=True)
 
         await commit_outcome(
@@ -1585,6 +1590,15 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
             save_sheet=save,
             persist_encounter=_persist_overworld_session,
         )
+        if road_freed:              # told when it is so: another blockade may stand by now
+            await _log_world_event(f"⚔️ **Blockade Broken:** {sheet['character_name']} defeated the Bandit Captain and liberated the Trade Road!")
+            _raid_embed = discord.Embed(
+                title="⚔️ Trade Road Liberated!",
+                description=f"*{sheet['character_name']} vanquished the **Bandit Captain**! The Whisperwood Blockade has broken, and shop prices are restored.*",
+                color=0x27ae60
+            )
+            _raid_embed.set_footer(text=f"+{xp_gain} XP · +{gil_gain} Gil")
+            await _broadcast_world_event(ctx, _raid_embed, skip_channel=msg.channel)
         if res["monster_defeated"] and monster.get("rare_variant"):
             await _announce_rare_kill(ctx, msg, sheet, monster, loc, rare_grant)
         if not res["player_alive"]:
@@ -1851,6 +1865,7 @@ async def _handle_accept(ctx, msg, send, rest, uid, uname, is_owner):
             # Both sheets are loaded only after both player locks are held.
             c_sheet = await load(str(challenger_id))
             t_sheet = await load(str(target_id))
+            c_before = copy.deepcopy(c_sheet)
             if not c_sheet or not t_sheet:
                 PENDING_DUELS.pop(challenge_key, None)
                 error = "The duel cannot proceed because one participant no longer has a character."
@@ -1941,6 +1956,7 @@ async def _handle_accept(ctx, msg, send, rest, uid, uname, is_owner):
                         "defense": target_defense,
                         "tier": target_tier,
                         "id": f"player_{target_id}",
+                        "player": True,
                     }
 
                     challenger_housing = await load_housing_async(
@@ -1981,13 +1997,14 @@ async def _handle_accept(ctx, msg, send, rest, uid, uname, is_owner):
                             f"**--- The duel ends in a draw after {max_rounds} rounds! ---**"
                         )
 
-                    # Persist both results while holding both locks. A normal
-                    # action for either participant can only run after these
-                    # writes and will therefore reload the duel's final sheet.
-                    await save(c_sheet)
+                    from utils.ttrpg.combat_engine import ONE_FIGHT_BUFFS
+                    c_sheet["conditions"] = [          # a draw is a fight that was fought, too
+                        c for c in c_sheet.get("conditions", []) if c not in ONE_FIGHT_BUFFS]
                     t_sheet["hp"] = target_combatant["hp"]
-                    await save(t_sheet)
+                    # Both results or neither, under both locks: a normal action for either
+                    # participant runs after this and reloads the duel's final sheet.
                     PENDING_DUELS.pop(challenge_key, None)
+                    await asyncio.shield(_settle_duel(c_before, c_sheet, t_sheet))
                     duel_result = {
                         "exchanges": all_exchanges,
                         "challenger_name": c_sheet["character_name"],

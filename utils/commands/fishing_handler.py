@@ -252,6 +252,11 @@ class FishingMenuView(StaleSafeView):
 
 # ── Bite View (Reel mechanic) ─────────────────────────────────────────────────
 
+def _left_the_pond() -> discord.Embed:
+    return discord.Embed(description="*You're no longer at the pond. The line was reeled in behind you, bait and all.*",
+                         color=0x888888)
+
+
 class BiteView(StaleSafeView):
     """
     Shown after a bite is detected.
@@ -293,6 +298,11 @@ class BiteView(StaleSafeView):
             async with await _player_lock(self._uid):
                 sheet = await load(self._uid)
                 if not sheet:
+                    return
+                if sheet.get("location") != "tricklebrook_pond":
+                    # Walked off while it bit: as before the bite, nothing is caught or spent.
+                    await interaction.followup.send(
+                        embed=_left_the_pond(), view=_status_view(self._ctx, interaction, self._uid, self._uname, self._is_owner))
                     return
 
                 # A fish can stay on the line while another pending bite is
@@ -446,6 +456,8 @@ class BiteView(StaleSafeView):
             )
             async with await _player_lock(self._uid):
                 sheet = await load(self._uid)
+                if sheet and sheet.get("location") != "tricklebrook_pond":
+                    return
                 if sheet:
                     # Still consume bait on escape
                     fishing_stats = sheet.setdefault("fishing_stats", {})
@@ -631,9 +643,7 @@ async def _resolve_bite(
         return
     if sheet.get("location") != "tricklebrook_pond":
         # Walked off while the line was out: nothing bites and nothing is spent.
-        await interaction.followup.send(embed=discord.Embed(
-            description="*You're no longer at the pond. The line was reeled in behind you, bait and all.*",
-            color=0x888888), view=_status_view(ctx, interaction, uid, uname, is_owner))
+        await interaction.followup.send(embed=_left_the_pond(), view=_status_view(ctx, interaction, uid, uname, is_owner))
         return
 
     # Resolve catch

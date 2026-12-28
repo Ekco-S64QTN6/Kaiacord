@@ -201,11 +201,6 @@ async def _reset_dawn_character(user_id, today):
             start_new_day(sheet, today)
             modified = True
 
-        flags = sheet.get("flags")
-        if isinstance(flags, dict) and flags.get("caravan_gear_bought"):
-            flags["caravan_gear_bought"] = False
-            modified = True
-
         # First Day of Winter grants temporary max HP. Remove only when the
         # matching receipt flag is present, so repeated dawn runs cannot stack.
         if sheet.get("_winter_resolve_applied") not in (None, today):
@@ -1256,6 +1251,11 @@ class CoreTaskManager:
                     world_event = random.choice(EVENTS)
 
                 def _apply_dawn_tick(state):
+                    # The day itself is committed with its date. A run that stopped after this
+                    # (the post was refused, a restart) goes on from here and rolls nothing again.
+                    if state.get("dawn_date") == today:
+                        return False
+                    state["dawn_date"] = today
                     state["weather"] = weather["key"]
                     state["weather_desc"] = weather["desc"]
                     state["weather_name"] = weather["name"]

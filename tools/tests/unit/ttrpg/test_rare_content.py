@@ -206,7 +206,8 @@ def test_the_new_noon_events_are_in_the_pool_and_on_the_event_command():
 
 # ─── End to end: spawn a variant, kill it, hear about it ─────────────────────
 
-def test_a_rare_variant_spawns_drops_its_gem_and_is_announced(monkeypatch):
+def _fight_set(monkeypatch):
+    """A player on the trade road, and everything a fight writes or posts to, held here."""
     from utils.ttrpg import combat_outcomes, outing, session_manager, housing, world_state
     sheet = _sheet(uid="1", hunts_today=0, location="trade_road", level=3,
                    hp={"current": 500, "max": 500}, hunt_date="2999-01-01")
@@ -246,7 +247,11 @@ def test_a_rare_variant_spawns_drops_its_gem_and_is_announced(monkeypatch):
         await save_sheet(sheet_)
         await persist_encounter(outcome)
     monkeypatch.setattr(combat_outcomes, "commit_outcome", fake_commit)
+    return sheet, session, broadcast, logged
 
+
+def test_a_rare_variant_spawns_drops_its_gem_and_is_announced(monkeypatch):
+    sheet, session, broadcast, logged = _fight_set(monkeypatch)
     ctx, msg = _event_ctx()
     asyncio.run(rch._handle_hunt(ctx, msg, None, "", "1", "tess", False))
     spawned = session["monsters"][0]
@@ -263,3 +268,26 @@ def test_a_rare_variant_spawns_drops_its_gem_and_is_announced(monkeypatch):
     titles = [c.args[1].title for c in broadcast.await_args_list]
     assert "✨ Rare Hunt" in titles
     assert any("Gilded Goblin" in c.args[0] for c in logged.await_args_list)
+
+
+@pytest.mark.parametrize("ended", [True, False])
+def test_the_road_is_called_free_when_it_is(monkeypatch, ended):
+    """The news went out before the blockade was asked whether it was this captain's:
+    prices were said to be restored with another one standing."""
+    from utils.ttrpg import world_state
+    sheet, session, broadcast, logged = _fight_set(monkeypatch)
+    session.update({"channel_id": "7", "combat_active": True, "monsters": [{
+        "id": "cap", "key": "bandit_captain", "name": "Bandit Captain", "aggro_uid": "1", "origin_location": "trade_road",
+        "hp": {"current": 1, "max": 85}, "attack": 0, "defense": 0, "xp": 10, "gil": 5, "tier": "hard", "blockade": 100}]})
+    state = {"blockade_active": True, "shop_price_mult": 1.25, "shop_price_mult_expiry": 100 if ended else 200}
+
+    async def mutate(change):
+        return change(state) is not False
+    monkeypatch.setattr(world_state, "mutate_world_state_only", mutate)
+    ctx, msg = _event_ctx()
+    with patch.object(ce.secrets, "randbelow", return_value=15):
+        asyncio.run(rch._handle_attack.__wrapped__(ctx, msg, None, "", "1", "tess", False))
+    assert not session.get("monsters") and state["blockade_active"] is not ended
+    assert any("Liberated" in (c.args[1].title or "") for c in broadcast.await_args_list) is ended
+    assert any("Blockade Broken" in c.args[0] for c in logged.await_args_list) is ended
+    assert "stolen_trade_crate" in sheet["inventory"]                  # the captain was beaten either way

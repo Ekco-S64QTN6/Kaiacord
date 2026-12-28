@@ -57,7 +57,8 @@ _CONSTRUCT = re.compile(
 
 def is_natural(monster: dict) -> bool:
     """A creature of the forest: not undead, not a construct."""
-    return not _is_undead(monster) and not _CONSTRUCT.search(str(monster.get("name", "")))
+    return bool(monster.get("player")) or (
+        not _is_undead(monster) and not _CONSTRUCT.search(str(monster.get("name", ""))))
 
 HEAVY_ARMOR_WORDS = ("mail", "plate", "cuirass")
 
@@ -490,7 +491,7 @@ def _resolve_combat(sheet: dict, monster: dict, atk_mod_global: int = 0, def_mod
         # A dry wind makes fire-adjacent monsters more aggressive (+ATK).
         from utils.ttrpg.calendar import weather_mod
         _wind = weather_mod("fire_atk")
-        if _wind and _FIRE_ADJACENT.search(str(monster.get("name", ""))):
+        if _wind and not monster.get("player") and _FIRE_ADJACENT.search(str(monster.get("name", ""))):
             monster_attack_mod += int(_wind.get("value", 0))
 
         monster_raw_hit = secrets.randbelow(20) + 1
@@ -530,7 +531,7 @@ def _resolve_combat(sheet: dict, monster: dict, atk_mod_global: int = 0, def_mod
                     monster_damage = max(0, sheet["hp"]["current"] - 1)
             
             crit_tag = " 💥CRIT" if monster_crit else ""
-            monster_dmg_breakdown = f"{num_dice}d{die_size}({sum(dmg_rolls)})+{monster['attack']//2}=**{monster_damage}**{crit_tag}"
+            monster_dmg_breakdown = f"{num_dice}d{die_size}({sum(dmg_rolls)})+{monster_attack_mod // 2}=**{monster_damage}**{crit_tag}"
             sheet["hp"]["current"] = max(0, sheet["hp"]["current"] - monster_damage)
 
     player_alive = sheet["hp"]["current"] > 0
@@ -545,10 +546,11 @@ def _resolve_combat(sheet: dict, monster: dict, atk_mod_global: int = 0, def_mod
 
     # The fight is over for this monster: spend the one-fight blessings.
     spent_buffs = []
-    if active_buffs and (monster["hp"]["current"] <= 0 or sheet["hp"]["current"] <= 0):
+    over = 1 if is_duel else 0              # a duel ends at 1 HP
+    if active_buffs and (monster["hp"]["current"] <= over or sheet["hp"]["current"] <= over):
         spent_buffs = active_buffs
         sheet["conditions"] = [c for c in sheet.get("conditions", []) if c not in ONE_FIGHT_BUFFS]
-        if "divine_word" in spent_buffs and sheet["hp"]["current"] > 0:
+        if "divine_word" in spent_buffs and sheet["hp"]["current"] > over:
             sheet["hp"]["current"] = min(sheet["hp"]["max"], sheet["hp"]["current"] + 5)
             status_logs.append("📜 *Divine Word mends you: +5 HP*")
 

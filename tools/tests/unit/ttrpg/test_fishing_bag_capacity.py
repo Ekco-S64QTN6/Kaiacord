@@ -7,9 +7,11 @@ from unittest.mock import AsyncMock
 from utils.commands import fishing_handler as fishing
 
 
-def test_two_pending_bites_cannot_overfill_the_fishing_bag(monkeypatch):
+def _lines(monkeypatch, location):
+    """A fisher with two fish on the line at once: what is saved, the clicks, and the views."""
     persisted = {
         "user_id": "42",
+        "location": location,
         "character_name": "Fisher",
         "fishing_bag": {},
         "fishing_stats": {
@@ -73,6 +75,11 @@ def test_two_pending_bites_cannot_overfill_the_fishing_bag(monkeypatch):
             for button, interaction in zip(buttons, interactions)
         ])
 
+    return persisted, interactions, run, views
+
+
+def test_two_pending_bites_cannot_overfill_the_fishing_bag(monkeypatch):
+    persisted, interactions, run, _ = _lines(monkeypatch, "tricklebrook_pond")
     asyncio.run(run())
 
     stored_catches = sum(len(catches) for catches in persisted["fishing_bag"].values())
@@ -87,3 +94,17 @@ def test_two_pending_bites_cannot_overfill_the_fishing_bag(monkeypatch):
         if call.kwargs.get("embed") is not None
     ]
     assert any("filled up before you reeled it in" in description for description in descriptions)
+
+
+def test_a_fish_is_not_reeled_in_from_somewhere_else(monkeypatch):
+    """Before the bite the line comes in when they leave; after it, the catch and the bait were settled anyway."""
+    persisted, interactions, run, views = _lines(monkeypatch, "stone_hearth")
+    monkeypatch.setattr(fishing, "_status_view", lambda *a: "status")
+    before = copy.deepcopy(persisted)
+    asyncio.run(run())
+    assert persisted == before
+    assert all("no longer at the pond" in i.followup.send.await_args.kwargs["embed"].description for i in interactions)
+    monkeypatch.setattr(fishing.secrets, "randbelow", lambda upper: 0)
+    views[0]._reeled, views[0]._channel = False, SimpleNamespace(send=AsyncMock())
+    asyncio.run(views[0].on_timeout())
+    assert persisted == before and not views[0]._channel.send.await_count

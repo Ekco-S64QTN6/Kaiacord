@@ -24,3 +24,21 @@ def test_an_unknown_bait_has_the_earthworm_ceiling(monkeypatch):
     except ValueError:
         fish = None
     assert fish is not None and fish["category"] == "rare"
+
+
+def test_an_unknown_bait_draws_what_an_earthworm_does(monkeypatch):
+    """It had the earthworm's bonuses and not the fish that like earthworms."""
+    import random
+    from utils.ttrpg import fishing_engine
+
+    def caught(bait):
+        dice = random.Random(5)
+        monkeypatch.setattr(fishing_engine.secrets, "randbelow", dice.randrange)
+        out = []
+        for _ in range(300):
+            try:
+                out.append(fishing_engine.roll_catch(bait, "birchwood_rod", "spring", "dawn", [])[0])
+            except ValueError:
+                out.append(None)
+        return out
+    assert caught("no_such_bait") == caught("earthworm")

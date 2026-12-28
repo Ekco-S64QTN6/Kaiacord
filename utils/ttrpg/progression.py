@@ -136,8 +136,8 @@ def check_level_up(sheet: dict) -> tuple[bool, int]:
 
 
 def start_new_day(sheet: dict, today: str) -> None:
-    """The daily boundary on one sheet: hunts, the free-event budget, and every
-    condition that only lasts the day.
+    """The daily boundary on one sheet: hunts, the free-event budget, the one piece
+    of caravan gear, and every condition that only lasts the day.
 
     A night at the inn (`inn_rest_pending`) becomes today's `rested`, which is
     worth one hunt until the next boundary. Yesterday's is dropped first.
@@ -145,6 +145,9 @@ def start_new_day(sheet: dict, today: str) -> None:
     sheet["hunts_today"] = 0
     sheet["hunts_reset_date"] = today
     sheet["forest_event_attempts_today"] = 0
+    flags = sheet.get("flags")
+    if isinstance(flags, dict) and flags.get("caravan_gear_bought"):
+        flags["caravan_gear_bought"] = False
 
     # Ale raises max HP for the day, so it comes off with the condition.
     old_conds = sheet.get("conditions", [])
