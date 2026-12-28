@@ -130,16 +130,16 @@ class EmotionalArc:
         except Exception as e:
             swallowed(e)
 
-    def circadian_energy(self) -> float:
-        """Calculate continuous sinusoidal circadian energy.
+    def circadian_energy(self, at=None) -> float:
+        """Calculate continuous sinusoidal circadian energy, now or `at` a local datetime.
         
         Peaks at 10 AM (0.9), troughs at 10 PM (0.1). Includes a small,
         stable daily noise factor of +/-0.1 derived from date hashing.
         """
         import hashlib
-        from datetime import datetime, date
+        from datetime import datetime
         
-        now = datetime.now()
+        now = at or datetime.now()
         time_fraction = now.hour + now.minute / 60.0
         
         # Sinusoidal curve: peaks at time_fraction = 10.0 (10 AM), troughs at 22.0 (10 PM)
@@ -148,7 +148,7 @@ class EmotionalArc:
         base_energy = 0.5 + 0.4 * curve
         
         # Stable daily noise to prevent micro-jitter between calls, but vary day-to-day
-        day_str = date.today().isoformat()
+        day_str = now.date().isoformat()
         seed = int(hashlib.md5(day_str.encode('utf-8')).hexdigest(), 16)
         noise = ((seed % 200) / 1000.0) - 0.1  # range [-0.1, +0.1]
         

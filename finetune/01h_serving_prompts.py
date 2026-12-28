@@ -19,8 +19,11 @@ Where a reply's prompt comes from (`sources`, written by `01_convert_logs.py`):
   turns before it as channel history, at the time it was said, as
   `replay_turns.py` replays a turn. Retrieval leaves out logs from that day on.
 * **A written conversation or an identity answer** has no log: it is put to her
-  by one of the people she talks with most (stable per conversation), its
-  earlier turns as history.
+  by one of the people she talks with most, at a time she really was talking
+  (both stable per conversation), its earlier turns as history.
+
+Either way she is as the turn found her (`replay_turns.as_of`): the journal and
+the mood of that day, or none where none is on record.
 
 A reply whose own opening words are already in its prompt is dropped (counted
 as `reply_in_prompt`), so a later document quoting it cannot teach her to copy.
@@ -41,6 +44,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import statistics
 import sys
 import zlib
@@ -74,10 +78,26 @@ def key(source: dict | None, target: str, split: str, user: str, earlier: list) 
     return hashlib.sha256(json.dumps([source, target, split, user, earlier], sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _of_conversation(choices: list, source: dict, what: str):
+    """One of `choices` for a whole written conversation: the same for each of its turns."""
+    written = [what, {k: v for k, v in source.items() if k != "turn"}]
+    return choices[zlib.crc32(json.dumps(written, sort_keys=True).encode()) % len(choices)]
+
+
 def host_for(host_list: list, source: dict) -> tuple[str, str]:
-    """Who puts a written conversation to her: one person for the whole of it."""
-    written = {k: v for k, v in source.items() if k != "turn"}
-    return host_list[zlib.crc32(json.dumps(written, sort_keys=True).encode()) % len(host_list)]
+    """Who puts a written conversation to her."""
+    return _of_conversation(host_list, source, "host")
+
+
+def moments(readings: list, journal: str) -> list[datetime.datetime]:
+    """When she really was talking, on days her journal covers: a written conversation starts at one
+    of these, so its clock, mood and journal are ones she had, and differ from the next one's."""
+    from_day = min(re.findall(r"\*\*(\d{4}-\d\d-\d\d)", journal), default="")
+    # The first of each hour: a busy evening is one evening, not fifteen.
+    hours = {}
+    for t in (datetime.datetime.fromtimestamp(int(r["ts"])) for r in readings):
+        hours.setdefault(f"{t:%Y-%m-%d %H}", t)
+    return [t for hour, t in hours.items() if hour[:10] > from_day] or list(hours.values())
 
 
 def replies(dataset: Path):
@@ -126,11 +146,12 @@ def logged_row(rt, logs: Path, source: dict) -> dict | None:
     return None
 
 
-def written_row(rt, host: tuple[str, str], user: str, earlier: list, when: datetime.datetime) -> dict:
-    """A written conversation's turn put to her by `host`, its earlier turns as history a minute apart."""
+def written_row(rt, host: tuple[str, str], user: str, earlier: list, start: datetime.datetime) -> dict:
+    """A written conversation's turn put to her by `host`, its earlier turns as history a minute apart
+    from `start` on."""
     folder, name = host
     prior = []
-    start = when - datetime.timedelta(minutes=2 * len(earlier) + 1)
+    when = start + datetime.timedelta(minutes=2 * len(earlier))
     for j, (said, answered) in enumerate(earlier):
         for k, (who, text) in enumerate(((name, said), ("Kaia", answered))):
             t = start + datetime.timedelta(minutes=2 * j + k)
@@ -183,6 +204,9 @@ async def build(args) -> int:
     if not host_list:
         raise SystemExit("no logged replies in train to choose hosts from")
     when = datetime.datetime.now().replace(microsecond=0)
+    journal = Path("memory/identity_stream.md")
+    starts = moments(rt.mood_readings(Path("memory/mood_history.jsonl")),
+                     journal.read_text(encoding="utf-8") if journal.exists() else "") or [when]
 
     p = rt._processor()
     from utils.core.kaia_rag import KaiaRAG
@@ -211,7 +235,8 @@ async def build(args) -> int:
                     replay_row = logged_row(rt, logs, source)
                     kind = "logged"
                 elif source and ("crafted" in source or "identity" in source):
-                    replay_row = written_row(rt, host_for(host_list, source), user, earlier, when)
+                    replay_row = written_row(rt, host_for(host_list, source), user, earlier,
+                                             _of_conversation(starts, source, "time"))
                     kind = "written"
                 else:
                     replay_row, kind = None, "unknown"

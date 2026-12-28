@@ -239,7 +239,8 @@ def test_a_logged_reply_gets_its_line_and_the_turns_before_it(tmp_path):
 def test_a_written_conversation_is_put_to_her_by_a_host_in_order():
     sp = _load("ft_serving_prompts_test2", "01h_serving_prompts.py")
     when = datetime.datetime(2026, 12, 12, 15, 0, 0)
-    row = sp.written_row(None, ("Ekco_1", "Ekco"), "and the tank?", [("how's pixel?", "asleep.")], when)
+    row = sp.written_row(None, ("Ekco_1", "Ekco"), "and the tank?", [("how's pixel?", "asleep.")],
+                         when - datetime.timedelta(minutes=2))
     assert row["text"] == "and the tank?" and row["folder"] == "Ekco_1"
     assert [(t[2], t[3]) for t in row["prior"]] == [("Ekco", "how's pixel?"), ("Kaia", "asleep.")]
     stamps = [f"{t[0]} {t[1]}" for t in row["prior"]] + [f"{row['date']} {row['time']}"]
@@ -327,7 +328,10 @@ def test_the_trainer_runs_saves_and_resumes_on_a_tiny_model(tmp_path, monkeypatc
     assert any(not torch.equal(before[n], p) for n, p in model.named_parameters() if p.requires_grad)
     # A second run refuses to start on the first one's checkpoints; --resume at the last step has nothing left.
     assert run("--epochs", "1") == 1
-    assert run("--epochs", "1", "--resume") == 0
+    assert run("--epochs", "1", "--save-every", "2", "--eval-limit", "2", "--resume") == 0
+    # Set otherwise, it would take other replies next, or learn them at another rate.
+    for other in (["--lr", "0.1"], ["--epochs", "2"], ["--max-context", "90"], ["--prompt-suffix", "4"]):
+        assert run("--epochs", "1", "--save-every", "2", "--eval-limit", "2", "--resume", *other) == 1, other
 
 
 def test_a_reply_that_runs_out_of_memory_costs_itself_and_not_its_step(tmp_path, monkeypatch):
@@ -414,3 +418,26 @@ def test_a_written_conversation_has_one_host_and_an_edit_builds_it_again():
     one = sp.key({"crafted": 1, "turn": 0}, "asleep.", "train", "how's pixel?", [])
     assert one != sp.key({"crafted": 1, "turn": 0}, "asleep.", "train", "where's pixel?", [])
     assert one != sp.key({"crafted": 1, "turn": 0}, "asleep.", "eval", "how's pixel?", [])
+
+
+def test_written_conversations_happen_when_she_really_was_talking():
+    """590 replies shared the minute of the build, and so one mood."""
+    sp = _load("ft_serving_prompts_test10", "01h_serving_prompts.py")
+    readings = [{"ts": datetime.datetime(2026, 12, d, 3 + d % 20, m).timestamp()} for d in range(1, 27) for m in range(d)]
+    times = sp.moments(readings, "**2026-12-17**\nx\n\n---\n**2026-12-26**\ny")
+    assert min(times).day == 18 and len(times) == 9
+    assert len(sp.moments(readings, "")) == 26
+    picked = {n: {sp._of_conversation(times, {"crafted": n, "turn": t}, "time") for t in range(3)} for n in range(60)}
+    assert all(len(p) == 1 for p in picked.values()) and len(set().union(*picked.values())) == 9
+
+
+def test_the_probe_tries_the_longest_reply_and_a_real_step(tmp_path, monkeypatch):
+    torch, model, trainer, run = _tiny_trainer(tmp_path, monkeypatch)
+    rows = [{"context": [0] * c, "target": [0] * t} for c, t in ((90, 5), (80, 6), (10, 40), (20, 7))]
+    assert [(len(r["context"]), len(r["target"])) for r in trainer.probe_rows(rows, 2)] == [(90, 5), (80, 6), (10, 40)]
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda *_: None)
+    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda *_: None)
+    before = {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad}
+    assert run("--probe", "1") == 0
+    assert any(not torch.equal(before[n], p) for n, p in model.named_parameters() if p.requires_grad)
+    assert not (tmp_path / "ckpt").exists()

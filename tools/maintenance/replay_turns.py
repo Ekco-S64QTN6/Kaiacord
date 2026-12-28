@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime
+import hashlib
 import importlib.util
 import json
 import os
@@ -74,6 +75,7 @@ STATE_SKIP = frozenset({"radio", "records", "art", "backups", "log_rollup_backup
 #: A daily log is interactions_YYYYMMDD.md; older ones are compacted into
 #: interactions_YYYYMM_archive.md.
 LOG_STAMP = re.compile(r"interactions_(\d{6})(\d{2})?")
+NAMED_DAY = re.compile(r"(?<!\d)(20\d\d)-?([01]\d)-?([0-3]\d)(?!\d)")
 HEAD = re.compile(r"^\[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\] ([^:\n]{1,40}): ?(.*)$")
 CITATION = re.compile(r"\[(shared [^\]]*|sticker)\]")
 RULES_START = "\n\n--- CORE RULES REINFORCEMENT ---\n"
@@ -474,9 +476,9 @@ def enter_sandbox(args: argparse.Namespace, argv: List[str]) -> None:
 class _Captured(BaseException):
     """Raised at the model call; BaseException so the pipeline's handlers let it through."""
 
-    def __init__(self, messages):
+    def __init__(self, messages, options):
         super().__init__("captured")
-        self.messages = messages
+        self.messages, self.options = messages, options
 
 
 def _processor():
@@ -495,21 +497,99 @@ def _processor():
     p = MessageProcessor(app, ContextOptimizer(), MagicMock(), MagicMock())
 
     async def stop_at_the_model(ctx, messages):
-        raise _Captured([dict(m) for m in messages])
+        raise _Captured([dict(m) for m in messages], p.reply_options(ctx))
     p._call_ollama_with_retries = stop_at_the_model
     return p
 
 
 def later_log(name: str, cutoff: str) -> bool:
-    """Whether an interaction log may hold turns from `cutoff` (YYYYMMDD) on."""
+    """Whether a file may hold what happened from `cutoff` (YYYYMMDD) on: an interaction log,
+    or anything else named for its day (a news brief, a dream, a transcript)."""
     m = LOG_STAMP.search(name)
-    if not m:
-        return False
-    return (m.group(1) + m.group(2)) >= cutoff if m.group(2) else m.group(1) >= cutoff[:6]
+    if m:
+        return (m.group(1) + m.group(2)) >= cutoff if m.group(2) else m.group(1) >= cutoff[:6]
+    day = NAMED_DAY.search(name)
+    return bool(day) and "".join(day.groups()) >= cutoff
+
+
+# ── her state on the day ──────────────────────────────────────────────────────
+
+#: A mood reading older than this says nothing of the turn.
+MOOD_HOLDS_S = 24 * 3600
+#: Her journal is written in the small hours: from this hour on, the night's entry exists.
+JOURNAL_HOUR = 6
+
+
+def journal_until(stream: str, when: datetime.datetime) -> str:
+    """The entries of her journal that were written by `when`."""
+    day = (when if when.hour >= JOURNAL_HOUR else when - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+    kept = []
+    for entry in re.split(r"\n\s*---+\s*\n", stream or ""):
+        dated = re.match(r"\s*(?:---+\s*)?\*\*(\d{4}-\d\d-\d\d)", entry)
+        if dated and dated.group(1) <= day:
+            kept.append(entry.strip())
+    return "\n\n---\n".join(kept)
+
+
+def mood_readings(path: Path) -> List[dict]:
+    """The moods on record, oldest first; a line cut short is passed over."""
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else ():
+        try:
+            row = json.loads(line)
+            out.append({k: float(row[k]) for k in ("ts", "v", "a", "e")})
+        except (ValueError, KeyError, TypeError):
+            continue
+    return sorted(out, key=lambda r: r["ts"])
+
+
+def mood_note(readings: List[dict], when: datetime.datetime, circadian) -> tuple:
+    """(the reading that held at `when`, the line it gives), or (None, "")."""
+    from utils.core.kaia_mood import mood_line
+    at = when.timestamp()
+    held = [r for r in readings if at - MOOD_HOLDS_S <= r["ts"] <= at]
+    if not held:
+        return None, ""
+    today = sum(1 for r in held if datetime.datetime.fromtimestamp(r["ts"]).date() == when.date())
+    last = held[-1]
+    return last, mood_line(last["v"], last["a"], last["e"], circadian(when), today, when.hour)
+
+
+def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
+    """Her state as the turn found it, where the pipeline reads the present one: her journal,
+    her mood, when she last talked with the asker and what she remembers. What nothing on
+    record can place is left out, never filled in."""
+    from utils.core import kaia_mood, memory_anchors
+    from utils.core.kaia_desires import desire_engine
+    p._update_identity_cache()
+    p._identity_cache["identity_stream"] = journal_until(p._identity_cache.get("identity_stream", ""), when)
+    p._identity_cache_time = time.time()
+
+    arc = kaia_mood.emotional_arc
+    reading, line = mood_note(mood_readings(Path("memory/mood_history.jsonl")), when, arc.circadian_energy)
+    arc.get_prompt_injection = lambda: line
+    if reading:
+        arc._mood.valence, arc._mood.arousal, arc._mood.social_energy = reading["v"], reading["a"], reading["e"]
+        arc._mood.last_updated = time.time()
+    desire_engine.get_prompt_injection = lambda: ""       # her needs have no history
+
+    rel = p.bot_state.relationships.get(uid)
+    if rel:
+        rel["last_posted"], rel["last_open_loop"] = 0, ""
+        rel.pop("last_seen", None)
+        if prior:
+            d, t = prior[-1][:2]
+            spoke = datetime.datetime.strptime(f"{d} {t}", "%Y-%m-%d %H:%M:%S")
+            rel["last_seen"] = time.time() - max(0.0, (when - spoke).total_seconds())
+    if not hasattr(memory_anchors, "_all_anchors"):
+        memory_anchors._all_anchors = memory_anchors._load_anchors
+    memory_anchors._load_anchors = lambda *a, **k: [
+        x for x in memory_anchors._all_anchors(*a, **k)
+        if float(x.get("happened_at") or x.get("created_at") or 0) < when.timestamp()]
 
 
 def _exclude_later_logs(rag, cutoff: str, served: Optional[List[str]] = None) -> None:
-    """Retrieval for this turn leaves out interaction logs from its own day on, and its month's
+    """Retrieval for this turn leaves out what is dated its own day or later, and its month's
     archive, from the passages and from the note of what the asker told her; the files it does
     serve are added to `served`."""
     real, real_told = type(rag).retrieve, type(rag)._told
@@ -577,19 +657,19 @@ async def assemble(p, row: dict, text: str, served: Optional[List[str]] = None, 
         p.bot_state.channel_memory[str(CHANNEL) if where == "str" else CHANNEL + 1] = deque(
             [dict(turn, private=True) if where == "dm" else turn], maxlen=p.config.max_memory_messages)
     _exclude_later_logs(p.rag, row["date"].replace("-", ""), served)
+    as_of(p, uid, when, row["prior"])
     await p._perform_classification(ctx)
     try:
         await p._retrieve_and_generate(ctx)
     except _Captured as captured:
+        p.captured_options = captured.options
         return captured.messages
     raise RuntimeError("the pipeline returned without reaching the model call")
 
 
-async def generate(client, model: str, messages: List[dict], seed: int):
-    from utils.infrastructure.gpu.gpu_manager import chat_options, voice_sampling
-    options = chat_options(**voice_sampling())
-    options["seed"] = seed
-    r = await client.chat(model=model, messages=messages, options=options, keep_alive=-1)
+async def generate(client, model: str, messages: List[dict], seed: int, options: dict):
+    """One reply, with the options the pipeline would have sent for this turn (`reply_options`)."""
+    r = await client.chat(model=model, messages=messages, options=dict(options, seed=seed), keep_alive=-1)
     return r["message"]["content"].strip(), r.get("prompt_eval_count")
 
 
@@ -655,14 +735,17 @@ async def run(args: argparse.Namespace) -> None:
                                    datetime.date.today()) if row.get("probe") else None)
         if source_ok is not None:
             entry["source_ok"] = source_ok
-        entry["arms"] = {}
+        options = p.captured_options
+        entry["temperature"], entry["arms"], entry["prompt_sha256"] = options["temperature"], {}, {}
         for arm in chosen:
             variant = arms[arm](messages)
             if variant is None:
                 continue
             entry["arms"][arm] = []
+            # Two runs compare only where they were shown the same prompt.
+            entry["prompt_sha256"][arm] = hashlib.sha256(json.dumps(variant, sort_keys=True).encode()).hexdigest()[:16]
             for seed in seeds:
-                reply, tokens = await generate(client, model, variant, seed)
+                reply, tokens = await generate(client, model, variant, seed, options)
                 ok = verdict(score(probes[row["probe"]], reply), source_ok) if row.get("probe") else None
                 entry["arms"][arm].append({"seed": seed, "reply": reply, "prompt_tokens": tokens, "ok": ok})
         results.append(entry)
@@ -684,7 +767,6 @@ def run_path(out_path: Path) -> Path:
 async def run_record(client, model: str, arms: list, seeds: list, args) -> dict:
     """What a score belongs to: the model and its digest, the corpus snapshot
     (a hash of the index manifest retrieval read), the arms, seeds and time."""
-    import hashlib
     record = {"when": datetime.datetime.now().isoformat(timespec="seconds"), "model": model,
               "arms": list(arms), "seeds": list(seeds), "since": args.since, "per_kind": args.per_kind,
               "probes": bool(args.probes)}

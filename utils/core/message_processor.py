@@ -2514,6 +2514,11 @@ class MessageProcessor:
                 turn['content'] = content.strip()
                 messages.append(turn)
 
+        # `kaia-lora`'s template writes the system text into the first user turn, so a user turn
+        # has to come first: a line of hers there would stand ahead of the persona.
+        if len(messages) > 1 and messages[1].get("role") == "assistant":
+            messages.insert(1, {"role": "user", "content": "[earlier in this channel, from you]"})
+
         # Re-assert conversation target
         context_reminder = ""
         if ctx.pointed_at:
@@ -2634,31 +2639,16 @@ class MessageProcessor:
         log_debug(f"Final messages list contains {len(messages)} items (System + {len(optimized_history)} history turns + User).")
         return messages
 
-    async def _call_ollama_with_retries(self, ctx: MessageContext, messages: List[Dict[str, str]]) -> str:
-        """Execute the self-healing generation loop."""
-        ctx.prompt_messages = messages      # kept for the watchdog's record
-        if getattr(ctx.message, 'platform', '') == 'stance':
-            from utils.core.stance_harness import capture
-            capture(ctx.channel_id, messages)
-        from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager
-        from utils.infrastructure.system.self_healing import SelfHealingSystem
-        from utils.core.response_filter import EmergencyContaminationFilter
-        
-        # A reply to someone is written by the replies model; a post of her own
-        # (a quip, the overnight log, the letter) by the chat model.
-        model = (self.config.chat_model
-                 if getattr(ctx.message, 'platform', 'discord') in UNADDRESSED_PLATFORMS
-                 else self.config.replies_model)
-        gpu_manager = OllamaGPUManager(model)
-        options = gpu_manager.get_gpu_options(for_chat=True, num_ctx=self.config.max_context_tokens)
-        from utils.infrastructure.gpu.gpu_manager import voice_sampling
+    def reply_options(self, ctx: MessageContext) -> Dict[str, Any]:
+        """The options a first attempt at this reply is generated with: warmer in
+        conversation than over a document or what somebody told her."""
+        from utils.infrastructure.gpu.gpu_manager import gpu_options, voice_sampling
+        options = gpu_options(for_chat=True, num_ctx=self.config.max_context_tokens)
         # Told what someone said, she says it back: the penalty falls on the very words
         # quoted to her, and "cherenkov" came out "chernkov".
         recalls_told = getattr(ctx, "from_told", False) is True
         if not recalls_told:
             options.update(voice_sampling())
-
-        max_attempts = self.config.generation_max_retry_attempts
 
         # Is this document-grounded work (rag_temperature) or ordinary
         # conversation (base_temperature)?
@@ -2705,6 +2695,26 @@ class MessageProcessor:
                 base_temp = round(base_temp + mood_temperature_delta(emotional_arc.arousal), 3)
             except Exception as _lost:
                 swallowed(_lost)
+        options['temperature'] = base_temp
+        return options
+
+    async def _call_ollama_with_retries(self, ctx: MessageContext, messages: List[Dict[str, str]]) -> str:
+        """Execute the self-healing generation loop."""
+        ctx.prompt_messages = messages      # kept for the watchdog's record
+        if getattr(ctx.message, 'platform', '') == 'stance':
+            from utils.core.stance_harness import capture
+            capture(ctx.channel_id, messages)
+        from utils.infrastructure.system.self_healing import SelfHealingSystem
+        from utils.core.response_filter import EmergencyContaminationFilter
+        
+        # A reply to someone is written by the replies model; a post of her own
+        # (a quip, the overnight log, the letter) by the chat model.
+        model = (self.config.chat_model
+                 if getattr(ctx.message, 'platform', 'discord') in UNADDRESSED_PLATFORMS
+                 else self.config.replies_model)
+        options = self.reply_options(ctx)
+        base_temp = options['temperature']
+        max_attempts = self.config.generation_max_retry_attempts
         temp_scaling = self.config.generation_temperature_scaling
         
         salvage_candidates: list[str] = []

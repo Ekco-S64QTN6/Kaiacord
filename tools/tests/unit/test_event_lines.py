@@ -76,3 +76,20 @@ def test_her_history_is_shown_without_status_lines():
     shown = P.events_as_notes(hist)
     assert "[evaluating" not in shown[1]["content"] and "67% capacity" in shown[1]["content"]
     assert shown[0] == hist[0]
+
+
+def test_the_persona_comes_before_a_line_of_hers(build_messages):
+    """Her model's template puts the system text into the first user turn: a history that opened on her own post
+    put the post ahead of the persona."""
+    import importlib.util
+    import pathlib
+    spec = importlib.util.spec_from_file_location("ft_serving", pathlib.Path(__file__).parents[3] / "finetune/serving.py")
+    serving = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(serving)
+    hers, theirs = {"role": "assistant", "content": "new sheep is up."}, {"role": "user", "content": "Ekco: which one"}
+    start = f"{serving.USER}P"
+    assert serving.render(build_messages("nice", history=[hers, theirs])).startswith(start)
+    turns = build_messages("nice", history=[hers, theirs])
+    assert [m["role"] for m in turns[:4]] == ["system", "user", "assistant", "user"]
+    # Nothing is added where somebody else opened it, or where there is no history.
+    assert build_messages("nice", history=[theirs, hers])[1] == theirs and len(build_messages("nice")) == 2

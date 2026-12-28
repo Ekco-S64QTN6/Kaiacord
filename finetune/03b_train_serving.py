@@ -143,32 +143,44 @@ def accumulate(model, group: list[dict], suffix: int = PROMPT_SUFFIX) -> tuple[f
     return total, None
 
 
-def probe(model, rows: list[dict], n: int, suffix: int = PROMPT_SUFFIX) -> None:
-    """Seconds and peak memory of a training pass on the `n` longest prompts; nothing is saved."""
-    import torch
+def probe_rows(rows: list[dict], n: int) -> list[dict]:
+    """What a run could die on: the `n` longest prompts, then the longest reply, which is held
+    with its gradient where a prompt is not."""
     longest = sorted(rows, key=lambda r: len(r["context"]), reverse=True)[:n]
-    for r in longest:
+    replies = sorted(rows, key=lambda r: (len(r["target"]), len(r["context"])), reverse=True)[:1]
+    return longest + [r for r in replies if r not in longest]
+
+
+def probe(model, rows: list[dict], n: int, optimizer, suffix: int = PROMPT_SUFFIX) -> None:
+    """Seconds and peak memory of real training steps on `probe_rows`; nothing is saved. The
+    optimizer steps too: its state is on the card for the rest of a run."""
+    import torch
+    for r in probe_rows(rows, n):
         torch.cuda.reset_peak_memory_stats()
         torch.cuda.synchronize()
         t = time.time()
-        try:
-            loss = serving.reply_loss(model, r["context"], r["target"], chunk=PREFILL_CHUNK, suffix=suffix)
-            loss.backward()
-            value = loss.item()
-            del loss
-        except torch.cuda.OutOfMemoryError:
-            loss = None
-            model.zero_grad(set_to_none=True)
+        value, failed = accumulate(model, [r], suffix)
+        size = f"prompt {len(r['context']):6} + reply {len(r['target']):4} tokens"
+        if failed is not None:
+            optimizer.zero_grad(set_to_none=True)
             torch.cuda.empty_cache()
-            print(f"prompt {len(r['context']):6} + reply {len(r['target']):4} tokens: OUT OF MEMORY "
-                  f"(peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB); lower --max-context", flush=True)
+            print(f"{size}: OUT OF MEMORY (peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB); "
+                  "lower --max-context", flush=True)
             continue
+        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
         torch.cuda.synchronize()
-        model.zero_grad(set_to_none=True)
-        print(f"prompt {len(r['context']):6} + reply {len(r['target']):4} tokens: {time.time() - t:6.1f} s, "
-              f"peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB, loss {value:.3f}", flush=True)
+        print(f"{size}: {time.time() - t:6.1f} s, peak {torch.cuda.max_memory_allocated() / 2**30:5.2f} GB, "
+              f"loss {value:.3f}", flush=True)
     lengths = sorted(len(r["context"]) for r in rows)
     print(f"{len(rows)} replies, prompt median {lengths[len(lengths) // 2]} tokens, longest {lengths[-1]}")
+
+
+def differs(state: dict, settings: dict) -> list[str]:
+    """How a run to be resumed was set otherwise than now: a changed setting changes the replies it
+    takes next or the rate they are learned at, without a word."""
+    return [f"{k} was {state['settings'][k]}, is now {v}" for k, v in settings.items()
+            if k in state.get("settings", {}) and state["settings"][k] != v]
 
 
 def save_adapter(model, tokenizer, path: Path) -> None:
@@ -212,32 +224,32 @@ def main() -> int:
     evaluation, skipped_eval = load_rows(EVAL_FILE, tokenizer, args.max_context)
     print(f"train {len(train)} replies ({skipped_train} over {args.max_context} tokens skipped), "
           f"eval {len(evaluation)} ({skipped_eval} skipped)", flush=True)
-    if args.probe:
-        probe(model, train, args.probe, args.prompt_suffix)
-        return 0
-
     import bitsandbytes as bnb
     from transformers import get_cosine_schedule_with_warmup
 
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = bnb.optim.AdamW8bit(params, lr=args.lr, weight_decay=WEIGHT_DECAY)
+    if args.probe:
+        probe(model, train, args.probe, optimizer, args.prompt_suffix)
+        return 0
     steps_per_epoch = math.ceil(len(train) / GRAD_ACCUM)
     total_steps = max(1, math.ceil(steps_per_epoch * args.epochs))
     scheduler = get_cosine_schedule_with_warmup(optimizer, math.ceil(WARMUP_RATIO * total_steps), total_steps)
     eval_rows = random.Random(SEED).sample(evaluation, min(args.eval_limit, len(evaluation)))
 
     state = {"step": 0, "eval": [], "train_loss": [], "out_of_memory": []}
+    settings = {"model": MODEL_NAME, "train_sha256": sha(TRAIN_FILE), "eval_sha256": sha(EVAL_FILE),
+                "prompt_suffix": args.prompt_suffix, "max_context": args.max_context, "learning_rate": args.lr,
+                "epochs": args.epochs, "r": LORA_R, "alpha": args.alpha, "eval_limit": args.eval_limit}
     state_path = CHECKPOINT_DIR / "state.json"
     if args.resume:
         if not state_path.exists():
             print(f"ERROR: nothing to resume in {CHECKPOINT_DIR}.")
             return 1
         state = json.loads(state_path.read_text())
-        if state.get("train_sha256") != sha(TRAIN_FILE):
-            print("ERROR: the checkpoint was trained on a different serving_train.jsonl.")
-            return 1
-        if state.get("prompt_suffix", 0) != args.prompt_suffix:
-            print(f"ERROR: the checkpoint was trained with --prompt-suffix {state.get('prompt_suffix', 0)}.")
+        changed = differs(state, settings)
+        if changed or "settings" not in state:
+            print(f"ERROR: the run in {CHECKPOINT_DIR} was set otherwise: {'; '.join(changed) or 'it says not how'}.")
             return 1
         from peft import set_peft_model_state_dict
         from safetensors.torch import load_file
@@ -249,8 +261,7 @@ def main() -> int:
     elif CHECKPOINT_DIR.exists() and any(CHECKPOINT_DIR.iterdir()):
         print(f"ERROR: {CHECKPOINT_DIR} holds an earlier run. Pass --resume, or delete it to start fresh.")
         return 1
-    state["train_sha256"], state["eval_sha256"] = sha(TRAIN_FILE), sha(EVAL_FILE)
-    state["prompt_suffix"] = args.prompt_suffix
+    state["settings"] = settings
 
     # One fixed order per epoch, so a resumed run takes the same replies next.
     order = []
@@ -309,8 +320,8 @@ def main() -> int:
     best = min(state["eval"], key=lambda e: e[1]) if state["eval"] else None
     record = {
         "model": MODEL_NAME, "trainer": "03b_train_serving.py (prompt without gradient, reply with)",
-        "dataset": {"train_sha256": state["train_sha256"], "eval_sha256": state["eval_sha256"],
-                    "train_replies": len(train), "eval_replies": len(evaluation),
+        "dataset": {"train_sha256": settings["train_sha256"], "eval_sha256": settings["eval_sha256"],
+                    "train_replies": len(train), "presented": total_steps * GRAD_ACCUM, "eval_replies": len(evaluation),
                     "skipped_over_context": skipped_train + skipped_eval, "eval_scored": len(eval_rows)},
         "lora": {"r": LORA_R, "alpha": args.alpha, "dropout": 0.0, "target_modules": LORA_TARGET_MODULES},
         "training": {"learning_rate": args.lr, "epochs": args.epochs, "grad_accum": GRAD_ACCUM,

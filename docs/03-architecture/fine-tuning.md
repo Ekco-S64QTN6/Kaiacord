@@ -107,7 +107,7 @@ its step run again on the other three. `--max-context` leaves out the longest pr
 
 | On the RTX 3060 | |
 |:--|:--|
-| Prompts | 855–1,061 train replies, median about 9,100 tokens, 90th percentile about 12,900, longest about 19,900 |
+| Prompts | 870–1,057 train replies, median about 9,100 tokens, 90th percentile about 12,900, longest about 19,900 |
 | One epoch | 218–265 steps, 17–21 s a reply: 5 to 6 hours with evals, plus 20 minutes to merge |
 | Memory | Peak 10.4–10.6 GB. With 1 GB held by the desktop, a long reply on a 16,000-token prompt does not fit |
 | The desktop | The Plasma widgets can freeze. Restarting `plasmashell` does not disturb the run |
@@ -235,19 +235,28 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 
 - **A rebuilt prompt must live at the turn's own time.** In run 10's data 462 of 471 logged turns told her nobody had spoken for
   hundreds or thousands of hours, because the rebuild measured the silence up to the day it ran; the real pause was mostly under
-  two minutes. She was taught to ignore that line. It goes by the message's own time now, and so does the note of what somebody
-  told her, which could quote a day still to come.
-- **A written conversation has one host.** The host was drawn again for each turn, so in most of them she was talking to somebody
-  else by the second line.
+  two minutes. All 444 that carried her journal quoted nights still to come, and nearly every prompt gave her the same mood and said she
+  had been out of contact, because she was switched off for the build. She was taught that none of those lines mean anything. A
+  prompt is now put together as the turn found her (`replay_turns.as_of`): the journal, mood and last talk of that day, nothing
+  dated later, and no line at all where nothing is on record.
+- **A written conversation has one host and one time.** The host was drawn again for each turn, so in most of them she was talking to
+  somebody else by the second line, and all 590 replies shared the minute of the build. Each now starts at an hour she really was
+  talking, so the mood and the journal differ from one to the next.
+- **A replay is generated as the reply would be** (`MessageProcessor.reply_options`). It used the temperature of ordinary talk for every
+  turn, 0.7 for 0.35 on a question about what somebody told her, so scores on those from before 27 December say little.
 - **The first word of a reply was scored and never learned.** The whole prompt runs without gradient, and its last position is what
   predicts that word: "i" or "you", the choice behind who is who. `--prompt-suffix 1` gives it back; 128 covers the whole last
   message in nine turns of ten. No run has used it yet.
+- **The shortest reply kept is 24 characters, and that is right for logs.** Of 278 dropped for it, 230 pass every other rule, and most are
+  "hello." and "yes. proceed." A written conversation that turns on a short answer ("which one?") is dropped whole: lift the floor for
+  those when there are any.
+- **The adapter's vision half never learned.** All 81 of its layers are still zero, since no example has a picture. How she sees is stock.
 
 ## What to try next
 
 In this order, cheapest first.
 
-0. **Build the data again before any run** (`01h_serving_prompts.py --apply --fresh`): the three faults above are in every set so far.
+0. **Build the data again before any run** (`01h_serving_prompts.py --apply --fresh`): the faults above are in every set so far.
    Then compare `--prompt-suffix` 0, 1 and 128 from the same start over 50 steps each, and finish only the one that reads better.
 
 1. **Let her talk, then read.** Real replies from run 10 with the new paragraph, and the owner's word on them. Collect the

@@ -330,3 +330,87 @@ def test_what_was_said_after_the_turn_is_in_neither_the_passages_nor_the_note(rt
     rt._exclude_later_logs(rag, "20261103")
     got = asyncio.run(rag.retrieve("what's my dog called"))
     assert [n["text"] for n in got] == ["20261101"] == got.told["lines"]
+
+
+def test_a_file_named_for_a_later_day_is_not_served(rt):
+    for name in ("news_brief_20261103.md", "dream_20261221_030738_Book.md", "Transcript - Off The Hook 2026-11-04.md"):
+        assert rt.later_log(name, "20261103"), name
+    for name in ("news_brief_20261102.md", "Transcript - Off The Hook 2026-09-16.md", "Book - 1984 by George Orwell.md"):
+        assert not rt.later_log(name, "20261103"), name
+
+
+JOURNAL = """**2026-11-01**
+the filter hummed.
+
+---
+**2026-11-03**
+bred a sheep.
+
+---
+**2026-11-05**
+finished the book."""
+
+
+def test_her_journal_ends_with_the_last_entry_written_by_the_turn(rt):
+    import datetime as dt
+    assert rt.journal_until(JOURNAL, dt.datetime(2026, 11, 3, 12)).endswith("bred a sheep.")
+    assert rt.journal_until(JOURNAL, dt.datetime(2026, 11, 3, 1)).endswith("the filter hummed.")      # not written yet
+    assert rt.journal_until(JOURNAL, dt.datetime(2026, 9, 1)) == ""
+    assert rt.journal_until("---\n" + JOURNAL, dt.datetime(2026, 11, 9)).count("**2026") == 3
+
+
+def test_her_mood_is_the_one_on_record_or_none(rt, tmp_path):
+    import datetime as dt
+    at = dt.datetime(2026, 11, 3, 15)
+    log = tmp_path / "mood_history.jsonl"
+    log.write_text("".join('{"ts": %f, "v": %s, "a": 0.5, "e": 0.3}\n' % ((at + dt.timedelta(hours=h)).timestamp(), v)
+                           for h, v in ((-30, 0.9), (-1, -0.7), (2, 0.9))) + '{"ts": 17', encoding="utf-8")
+    readings = rt.mood_readings(log)
+    held, line = rt.mood_note(readings, at, lambda when: 0.6)
+    assert held["v"] == -0.7 and "low" in line and "getting tired of talking" in line
+    assert rt.mood_note(readings, at - dt.timedelta(days=30), lambda when: 0.6) == (None, "")
+
+
+def test_her_state_is_the_days_own(rt, tmp_path, monkeypatch):
+    """A prompt rebuilt for September quoted December's journal, and said they last talked 40 days ago."""
+    import datetime as dt
+    import time
+    import types
+    from utils.core import kaia_desires, kaia_mood, memory_anchors
+    from utils.infrastructure.system.bot_state import BotState
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "memory").mkdir()
+    for owner, name in ((kaia_mood.emotional_arc, "get_prompt_injection"), (kaia_desires.desire_engine, "get_prompt_injection"),
+                        (kaia_mood.emotional_arc, "_mood"), (memory_anchors, "_load_anchors")):
+        monkeypatch.setattr(owner, name, getattr(owner, name))
+    when = dt.datetime(2026, 11, 3, 15)
+    monkeypatch.setattr(memory_anchors, "_load_anchors", lambda strict=False: [
+        {"theme": t, "happened_at": (when + dt.timedelta(days=d)).timestamp()} for t, d in (("before", -2), ("after", 2))])
+    monkeypatch.delattr(memory_anchors, "_all_anchors", raising=False)
+    state = BotState()
+    state.relationships = {"1": {"last_seen": time.time() - 40 * 86400, "last_posted": time.time(), "last_open_loop": "a trip in december"}}
+    p = types.SimpleNamespace(bot_state=state, _identity_cache={})
+    p._update_identity_cache = lambda: p._identity_cache.update(identity_stream=JOURNAL)
+    for prior, hint in (([["2026-11-03", "14:58:00", "Ada", "hi"]], ""),
+                        ([["2026-10-31", "14:00:00", "Ada", "hi"]], "[you last talked with Ada about 3 days ago.]"), ([], "")):
+        rt.as_of(p, "1", when, prior)
+        assert state.get_time_delta_hint("1", "Ada") == hint
+    assert state.relationships["1"]["last_open_loop"] == ""
+    assert p._identity_cache["identity_stream"].endswith("bred a sheep.")
+    assert kaia_mood.emotional_arc.get_prompt_injection() == kaia_desires.desire_engine.get_prompt_injection() == ""
+    assert [a["theme"] for a in memory_anchors._load_anchors()] == ["before"]
+    monkeypatch.delattr(memory_anchors, "_all_anchors", raising=False)
+
+
+def test_a_replay_is_generated_as_the_pipeline_would(rt):
+    """What somebody told her is answered at the lower temperature and without the penalty; the replay sent every
+    turn as conversation."""
+    import asyncio
+    sent = {}
+
+    class Client:
+        async def chat(self, **kw):
+            sent.update(kw)
+            return {"message": {"content": " ruth. "}, "prompt_eval_count": 9}
+    assert asyncio.run(rt.generate(Client(), "m", [], 7, {"temperature": 0.35, "num_ctx": 1})) == ("ruth.", 9)
+    assert sent["options"] == {"temperature": 0.35, "num_ctx": 1, "seed": 7}
