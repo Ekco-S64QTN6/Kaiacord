@@ -678,8 +678,10 @@ async def speak(ctx, channel, source: str, text: str = "", *,
                            posts=len(posts) if posts else 1,
                            scope=str(getattr(channel, "id", "") or source))
         sent: list = []
+        arrived: Optional[list] = None              # the parts that went out, of a post that broke off
 
         async def _send_to_channel():
+            nonlocal arrived
             if embed is not None and image is not None:
                 import io
                 import discord
@@ -688,13 +690,15 @@ async def speak(ctx, channel, source: str, text: str = "", *,
             elif embed is not None:
                 sent.append(await channel.send(embed=embed))
             else:
-                for message in compose(label, text, posts):
+                parts = compose(label, text, posts)
+                for message in parts:
                     try:
                         sent.append(await channel.send(message))
                     except Exception as e:
                         if not sent:
                             raise
                         # What is in the channel was said: recorded as sent, and not said again.
+                        arrived = [parts[0].removeprefix(label).strip(), *parts[1:len(sent)]]
                         log_warning(f"[unprompted] {source} broke off after {len(sent)} part(s): {type(e).__name__}: {e}")
                         return
 
@@ -710,6 +714,8 @@ async def speak(ctx, channel, source: str, text: str = "", *,
                     return Spoken(False, reason="recent duplicate opener")
                 await _send_to_channel()
 
+        if arrived is not None:
+            body, posts = "\n\n".join(arrived), None
         said(bot_state, body)
         if not manual and bot_state is not None:
             record(bot_state, source=source)
@@ -747,6 +753,8 @@ async def speak(ctx, channel, source: str, text: str = "", *,
             swallowed(e)
 
     bluesky, kept = None, ""
+    if arrived is not None and cross_post:          # nor half a post, nor an end nobody here has read
+        cross_post, kept = False, "it broke off here"
     if cross_post and (cross_posts(source) or cross_posts_x(source)):
         kept = await asyncio.to_thread(keep_in_server, body, trigger, bot_state)
         cross_post = not kept

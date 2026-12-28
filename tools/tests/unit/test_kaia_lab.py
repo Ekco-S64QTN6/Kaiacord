@@ -201,7 +201,7 @@ def test_changing_a_file_the_program_reads_runs_it_again(tmp_path):
 
 def test_a_project_goes_on_until_she_finishes_it(tmp_path):
     first = _night(_model(WRITE), tmp_path)
-    assert first["project"] == {**PROJECT, "night": 1, "files": ["desk.py"]} and not first["finished"]
+    assert first["project"] == {**PROJECT, "night": 1, "files": ["desk.py"], "program": "desk.py"} and not first["finished"]
     ask = _model({"do": "finish"}, note="it is what i wanted, and i like it.")
     second = _night(ask, tmp_path, kept=[first])
     assert not ask.projects and "night 2" in ask.shown[0]
@@ -220,6 +220,18 @@ def test_a_project_is_finished_only_once_it_runs(tmp_path):
         assert not _night(ask, tmp_path)["finished"] and "- finish:" not in ask.shown[-1]
     ask = _model(WRITE, {"do": "finish"})
     assert _night(ask, tmp_path)["finished"] and "- finish:" in ask.shown[-1]
+
+
+def test_a_helper_that_runs_does_not_stand_for_the_program_it_is_for(tmp_path):
+    """The last .py written was the program: a broken one, then a working file it imports, was a project done."""
+    main = {**WRITE, "text": "import words\nprint(words.say("}
+    helper = {"do": "write", "name": "words.py", "text": "def say(): return 'good night'"}
+    ask = _model(main, helper, {"do": "finish"}, {"do": "finish"})
+    done = _night(ask, tmp_path)
+    assert not done["finished"] and done["project"]["program"] == "desk.py" and "- finish:" not in ask.shown[-1]
+    assert [s["request"]["name"] for s in done["steps"] if s["request"]["do"] == "run"] == ["desk.py", "desk.py"]
+    ask = _model({**main, "text": "import words\nprint(words.say())"}, {"do": "finish"})
+    assert _night(ask, tmp_path, kept=[done])["finished"]
 
 
 def test_her_note_is_written_knowing_whether_it_works(tmp_path):

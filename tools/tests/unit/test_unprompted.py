@@ -258,7 +258,7 @@ def test_a_thread_goes_to_bluesky_as_a_thread(monkeypatch, cfg):
 
 def test_a_post_that_breaks_off_was_still_said(monkeypatch, cfg):
     """Part one was in the channel and nothing knew of it: said again an hour later."""
-    monkeypatch.setattr(up, "compose", lambda label, text, posts: ["one", "two"])
+    monkeypatch.setattr(up, "compose", lambda label, text, posts: [f"{label} one", "two"])
     real = _Channel.send
 
     async def send(self, text):
@@ -266,8 +266,11 @@ def test_a_post_that_breaks_off_was_still_said(monkeypatch, cfg):
             raise RuntimeError("503")
         await real(self, text)
     monkeypatch.setattr(_Channel, "send", send)
-    result, channel, _, state = _speak(monkeypatch, cfg, bluesky_on=False)
-    assert result.posted and channel.sent == ["one"] and state.unprompted_count == 1
+    kept = []
+    monkeypatch.setattr(up, "said", lambda state, body: kept.append(body))
+    result, channel, calls, state = _speak(monkeypatch, cfg, bluesky_on=True)
+    assert result.posted and len(channel.sent) == 1 and state.unprompted_count == 1
+    assert kept == ["one"] and calls == []        # only what was heard is remembered, and half a post goes nowhere else
 
 
 def test_a_source_off_the_bluesky_list_stays_on_discord(monkeypatch, cfg):

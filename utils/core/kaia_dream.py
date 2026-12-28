@@ -644,7 +644,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     for i, (shown, text, end) in enumerate(passages):
                         if i == 0:
                             text = kaia_reading.lead_in() + text
-                        reading[text] = end
+                        reading[text] = (shown, end)
                         work_items_sorted.append((self.kb_dir / shown, text, 0.5))
             except Exception as e:
                 swallowed(e)
@@ -768,10 +768,16 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     new_dreams_count += 1
                     dreamt = True
                     log_success(f"Generated in-depth dream: {dream_filename}")
+                    if snippet in reading:
+                        from utils.core import kaia_reading
+                        shown, end = reading[snippet]
+                        try:
+                            await asyncio.to_thread(kaia_reading.advance, end, reflection, shown)
+                        except Exception as e:
+                            reading_stopped = True              # read on from here, and the bookmark is a passage behind
+                            log_warning(f"📖 Tonight's reading stops here: the bookmark could not be moved ({type(e).__name__}: {e}).")
                     try:
                         if snippet in reading:
-                            from utils.core import kaia_reading
-                            await asyncio.to_thread(kaia_reading.advance, reading[snippet], reflection)
                             from utils.core.kaia_desires import desire_engine
                             desire_engine.observe_reading()
                         elif snippet in looking:

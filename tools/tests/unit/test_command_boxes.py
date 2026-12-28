@@ -102,11 +102,36 @@ def test_explain_tells_what_was_found_from_what_she_was_given():
     retrieval_trace.record("q", 0.8, [{"content": "x", "metadata": {"file_path": p}} for p in paths], channel=7)
     retrieval_trace.fitted(7, [], since=retrieval_trace.recent(1)[0]["ts"] + 1)    # a later turn, which searched nothing
     assert "fitted" not in retrieval_trace.recent(1)[0]["nodes"][0]
-    retrieval_trace.fitted(7, [paths[0]], since=0)
+    retrieval_trace.fitted(7, [(paths[0], "x")], since=0)
     msg = _msg("!explain")
     asyncio.run(handle_explain_command(MagicMock(), msg, AsyncMock()))
     one, two = msg.channel.send.call_args.kwargs["embed"].description.splitlines()[-2:]
     assert "no room" not in one and "found, no room to read it" in two
+    retrieval_trace.clear()
+
+
+def test_explain_shows_the_passage_that_went_in_and_as_much_of_it_as_did():
+    """Two passages of one book were both called read when one had room, and a talk that was
+    cut at its older end was shown by the lines that were cut."""
+    from utils.core.context_optimizer import ContextOptimizer
+    from utils.infrastructure.monitoring import retrieval_trace
+    retrieval_trace.clear()
+    talk = "\n".join(f"[2026-12-01 10:{i:02d}:00] Ekco: line number {i} of what was said" for i in range(60))
+    book, log = "/k/knowledge_base/library/Book - One by A.md", "/k/knowledge_base/user_logs/Ekco_1/interactions_20261201.md"
+    nodes = [{"content": "the first passage " * 40, "metadata": {"file_path": book, "source_type": "general_knowledge"}},
+             {"content": talk, "metadata": {"file_path": log, "source_type": "user_logs"}},
+             {"content": "another passage " * 900, "metadata": {"file_path": book, "source_type": "general_knowledge"}}]
+    retrieval_trace.record("q", 0.8, nodes, channel=7)
+    optimizer = ContextOptimizer()
+    fitted = optimizer.optimize_context(category="chat", persona="p", rag_nodes=nodes[:2], history=[], user_msg_text="q")
+    label, _, _ = fitted["passages"][1][1].partition("\n")
+    assert [p for p, _ in fitted["passages"]] == [book, log] and label.startswith("[CONVERSATION HISTORY")
+    cut = (log, f"{label}\n" + "\n".join(talk.splitlines()[40:]))
+    retrieval_trace.fitted(7, [fitted["passages"][0], cut], since=0)
+    first, said, second = retrieval_trace.recent(1)[0]["nodes"]
+    assert (first["fitted"], said["fitted"], second["fitted"]) == (True, True, False)
+    assert "line number 40" in said["head"] and "line number 0 " not in said["head"]
+    assert not any("_text" in n for n in (first, said, second))
     retrieval_trace.clear()
 
 

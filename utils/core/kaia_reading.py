@@ -145,13 +145,16 @@ def lead_in() -> str:
     return f"(Where you left off last night: {last})\n\n" if last else ""
 
 
-def advance(end: int, reflection: str = "") -> None:
-    """She read up to `end`: move the bookmark, and finish the book at its end."""
+def advance(end: int, reflection: str = "", shown: str = "") -> None:
+    """She read up to `end`: move the bookmark, and finish the book at its end. `shown` is
+    the passage's book as `tonight` named it: an offset into one is nothing in another."""
     from utils.core import kaia_day
     from utils.core.written_style import whole_sentences
     with _lock:
         state = _load()
         book = state.get("book")
+        if shown and (not book or Path(book).name != Path(shown).name):
+            raise ValueError(f"the open book is {Path(book).name if book else 'none'}, not {Path(shown).name}")
         if not book:
             return
         total = len(body(book))

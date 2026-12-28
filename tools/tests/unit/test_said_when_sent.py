@@ -118,3 +118,23 @@ def test_a_post_that_waits_is_kept_when_it_is_sent(monkeypatch):
     assert spoken.queued and kept == [] and unprompted.waiting("letter") and not unprompted.waiting("quip")
     monkeypatch.setattr(unprompted, "_delivery_lock", asyncio.Lock())
     assert asyncio.run(say(True)).posted and len(kept) == 1
+
+
+def test_a_short_last_part_that_was_lost_is_not_remembered_as_said(monkeypatch):
+    """Twenty characters missing passed as nothing missing, and the last line can be the whole point."""
+    recorded, given = [], []
+    msg = SimpleNamespace(platform="discord", attachments=[], stickers=[], channel=Channel(), content="is it safe?",
+                          author=SimpleNamespace(id=1, display_name="Cara", name="Cara"), id=5, no_persist=True)
+    for arrived, told in ((["the bridge is open."], "the bridge is open."),
+                          (["the bridge is open.", "do not cross."], "the bridge is open.\ndo not cross.")):
+        p = _processor(monkeypatch, recorded)
+
+        async def send(channel, text, delivered=None):
+            delivered.extend(arrived)
+            return True
+        p._send_response = send
+        p.news_enhancer = SimpleNamespace(track_mentioned_news=lambda *a: given.append(a))
+        ctx = MessageContext(message=msg, sanitized_content="is it safe?", is_social=False)
+        ctx.response_text, ctx.news_given = "the bridge is open.\ndo not cross.", ["a story"]
+        asyncio.run(p._post_process_and_log(ctx))
+        assert ctx.response_text == told

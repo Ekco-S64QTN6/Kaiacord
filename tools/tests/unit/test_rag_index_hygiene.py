@@ -224,6 +224,17 @@ def test_turns_split_on_multi_word_speakers():
     assert [n.text.split("] ")[1].split(":")[0] for n in nodes] == ["Tenno Henka", "Kaia"]
 
 
+def test_a_logs_header_is_not_one_of_its_turns():
+    """Its summary and keywords, written by a model, stood first under what people said and took a turn's room."""
+    said = "".join(f"[2026-09-01 10:0{i}:00] Ada: line {i}\n" for i in range(6))
+    header = "---\nsummary: A talk in which Ada explains the tides at some length.\nkeywords: [tide]\ndocument_type: Transcript\n---\n\n"
+    cutter = ConversationTurnSplitter(turns_per_chunk=6)
+    first, *_ = cutter.get_nodes_from_documents([Document(text=header + said)])
+    assert first.text.startswith("[2026-09-01 10:00:00] Ada:") and "line 5" in first.text and "summary" not in first.text
+    note, = cutter.get_nodes_from_documents([Document(text=header + "A file somebody dropped in, with no turns in it.\n")])
+    assert note.text.strip() == "A file somebody dropped in, with no turns in it."
+
+
 def test_every_part_of_a_long_turn_says_whose_it_is_and_when():
     """Cut every 4,000 characters, the later parts of a long message named nobody."""
     long = " ".join(f"word{i}" for i in range(1500))
@@ -273,6 +284,19 @@ def test_a_title_is_read_as_yaml_wrote_it(indexer):
         ix._apply_priority_metadata(doc, "dreams", "/kb/kaia_dreams/consolidated/topics/x.md")
         assert doc.metadata["title"] == title
         assert (doc.metadata["source_type"] == "kaia_reflection") is ("source_type" in text)
+
+
+def test_her_older_reflections_are_hers_and_say_whose_talk_they_came_from(indexer):
+    ix, _ = indexer
+    for head, kind in (("document_type: Consolidated Dream Reflection", "kaia_reflection"),
+                       ("document_type: kaia_reflection", "kaia_reflection"), ("document_type: article", "dream")):
+        doc = Document(text=f"---\n{head}\n---\n# August\n")
+        ix._apply_priority_metadata(doc, "dreams", "/kb/kaia_dreams/consolidated/periods/2026_08.md")
+        assert doc.metadata["source_type"] == kind
+    doc = Document(text="---\nsource_type: kaia_reflection\n---\n\n# Dream Reflection: x\n"
+                        "Source: user_logs/Ada_100000000000000001/interactions_20260901.md\n")
+    ix._apply_priority_metadata(doc, "dreams", "/kb/kaia_dreams/interactions/dream_1.md")
+    assert (doc.metadata["user_id"], doc.metadata["user_name"]) == ("100000000000000001", "Ada")
 
 
 def test_what_she_thought_of_a_news_summary_is_hers_and_indexed():

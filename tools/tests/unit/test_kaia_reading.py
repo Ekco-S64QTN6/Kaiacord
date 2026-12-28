@@ -86,6 +86,18 @@ def test_tonight_reads_on_in_order_and_moves_only_when_read(shelf):
     assert "partway through Neuromancer by William Gibson" in kaia_reading.progress_line()
 
 
+def test_a_bookmark_is_not_moved_in_another_book(shelf):
+    books, recorded, state = shelf
+    _book(books, "Neuromancer by William Gibson", 30)
+    (shown, _, end), = kaia_reading.tonight(n=1)
+    before = state.read_text()
+    with pytest.raises(ValueError):
+        kaia_reading.advance(end, "case jacks in.", "books/Book - Dune by Frank Herbert.md")
+    assert state.read_text() == before
+    kaia_reading.advance(end, "case jacks in.", shown)
+    assert json.loads(state.read_text())["offset"] == end
+
+
 def test_finishing_a_book_records_it_and_starts_another(shelf):
     books, recorded, state = shelf
     _book(books, "Neuromancer by William Gibson", 2)
@@ -148,7 +160,8 @@ def test_recording_an_experience_is_felt(tmp_path, monkeypatch):
 
 # ── the dream cycle reads it ─────────────────────────────────────────
 
-def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
+@pytest.mark.parametrize("kept", [True, False])
+def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch, kept):
     from utils.core import kaia_desires, kaia_dream
     from utils.audio import voice_busy
     books, recorded, state = shelf
@@ -194,9 +207,16 @@ def test_the_nights_dreams_read_on_in_her_book(shelf, tmp_path, monkeypatch):
     engine._maybe_refresh_user_profiles = nothing
     monkeypatch.setattr(voice_busy, "wait_until_quiet", quiet)
 
+    if not kept:                                            # the bookmark can't be written: no reading past it
+        def full(*_a, **_k):
+            raise OSError("no space left")
+        monkeypatch.setattr(kaia_reading, "advance", full)
     asyncio.run(engine.nightly_dream_processing("persona"))
 
     reads = [d for d, kind in seen if kind == "reading"]
+    if not kept:
+        assert len(reads) == 1 and not json.loads(state.read_text())["offset"]
+        return
     assert reads == ["books/Book - Neuromancer by William Gibson.md"] * 2
     assert len(seen) == 3                                   # the passages took two of the three places
     assert [k for k, _ in recorded].count("book") == 2 and [k for k, _ in recorded].count("dream") == 1

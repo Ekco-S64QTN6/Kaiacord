@@ -165,12 +165,28 @@ def test_a_note_whose_reply_never_arrived_is_taken_back(notes):
     first = 'worth keeping. i\'m adding this to my notes as "tides.md".'
     assert kaia_notes.keep_note(first, "Ekco", "the tide turns twice", when=when)[1] == "tides"
     kept = (notes / "tides.md").read_text()
-    kaia_notes.keep_note(first, "Ekco", "something else", when=when)
-    assert kaia_notes.take_back("Ekco") and (notes / "tides.md").read_text() == kept
-    assert not kaia_notes.take_back("Ekco")                             # once
-    kaia_notes.keep_note(first.replace("tides", "moons"), "Ekco", "new", when=when)
-    assert kaia_notes.take_back("Ekco") and not (notes / "moons.md").exists()
+    receipt = kaia_notes.keep_note(first, "Ekco", "something else", when=when)[1]
+    assert kaia_notes.take_back(receipt) and (notes / "tides.md").read_text() == kept
+    assert not kaia_notes.take_back(receipt)                             # once
+    receipt = kaia_notes.keep_note(first.replace("tides", "moons"), "Ekco", "new", when=when)[1]
+    assert kaia_notes.take_back(receipt) and not (notes / "moons.md").exists()
     assert kaia_notes._last["Ekco"][0] == "tides"
+
+
+def test_only_the_note_of_the_reply_that_was_lost_goes(notes):
+    """The undo was kept under the display name: a second reply on its way replaced it, and the first
+    one's failure then took back the second one's note, or nothing."""
+    from datetime import datetime
+    when = datetime(2026, 12, 1, 10)
+    claim = 'i\'m adding this to my notes as "tides.md".'
+    lost = kaia_notes.keep_note(f"the first thing. {claim}", "Ekco", "one", when=when, who="1")[1]
+    stays = kaia_notes.keep_note(f"the second thing. {claim}", "Ekco", "two", when=when, who="2")[1]
+    assert kaia_notes.take_back(lost)
+    text = (notes / "tides.md").read_text()
+    assert "> two" in text and "> one" not in text and "\n\n\n" not in text
+    assert "1" not in kaia_notes._last and kaia_notes._last["2"][0] == stays == "tides"
+    assert kaia_notes.note_hint("Ekco", "look", "https://example.com/y", now=when, who="1")      # hers was not kept
+    assert not kaia_notes.note_hint("Ekco", "look", "https://example.com/y", now=when, who="2")
 
 
 def test_a_note_that_could_not_be_written_is_not_claimed(notes, monkeypatch):
@@ -179,3 +195,6 @@ def test_a_note_that_could_not_be_written_is_not_claimed(notes, monkeypatch):
     monkeypatch.setattr(kaia_notes, "write_atomic", full)
     reply, kept = kaia_notes.keep_note("the tide turns twice. i'm adding this to my notes as \"tides.md\".", "Ekco", "x")
     assert kept is None and reply == "the tide turns twice."
+    only_claim = "i'm adding this to my notes as \"tides.md\"."
+    reply, kept = kaia_notes.keep_note(only_claim, "Ekco", "x")
+    assert kept is None and reply and "adding this to my notes" not in reply

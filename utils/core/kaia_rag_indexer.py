@@ -245,6 +245,10 @@ class ConversationTurnSplitter:
         for doc in documents:
             text = doc.text
             metadata = doc.metadata.copy()
+            try:                    # the file's summary and keywords are nobody's words, and took a turn's place
+                text = parse_frontmatter(text)[1]
+            except yaml.YAMLError as _lost:
+                swallowed(_lost)
 
             parts = self._TURN_PATTERN.split(text)
             turns = []
@@ -536,7 +540,8 @@ class RAGIndexerMixin:
             doc.metadata["source_type"] = "user_logs"
         elif itype == 'dreams' or "kaia_dreams" in file_path:
             # Before the news test: a dream about a brief is named after it.
-            if front.get("source_type") == "kaia_reflection":
+            if front.get("source_type") == "kaia_reflection" or front.get("document_type") in (
+                    "kaia_reflection", "Consolidated Dream Reflection"):         # the older headers
                 doc.metadata["source_type"] = "kaia_reflection"
             else:
                 doc.metadata["source_type"] = "dream"
@@ -578,7 +583,7 @@ class RAGIndexerMixin:
                     doc.metadata['user_name'] = u_name
             except Exception as _lost:
                 swallowed(_lost)
-        elif doc.metadata.get("source_type") == "dream":
+        elif doc.metadata.get("source_type") in ("dream", "kaia_reflection"):
         # Check if this dream is derived from user interaction logs
             if "interactions" in file_path or "interactions" in doc.text[:200]:
                 # Extract from content header: Source: user_logs/Name_ID/interactions_YYYYMMDD.txt

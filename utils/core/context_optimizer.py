@@ -292,7 +292,7 @@ class ContextOptimizer:
                 reference_nodes.append((content_raw, path_raw, source_label))
 
         # Said, not silently left out: nothing below may claim a passage that is not here.
-        sources = set()
+        sources, passages = set(), []
 
         # Construct final RAG text with structural grouping
         rag_str = ""
@@ -328,17 +328,20 @@ class ContextOptimizer:
                     room = budget_remaining - used - (t_count - self._estimate_tokens(text))
                     if room <= 200:
                         break
-                    wrapped = _wrapped(_cut(text, room, talk), source)
+                    text = _cut(text, room, talk)
+                    wrapped = _wrapped(text, source)
                     used = budget_remaining
                 else:
                     used += t_count
                 fitted.append(wrapped)
                 sources.add(path)
+                passages.append((path, text))
                 if used >= budget_remaining:
                     break
             if last is not None:
                 fitted.append(_wrapped(last[0], last[2]))
                 sources.add(last[1])
+                passages.append((last[1], last[0]))
                 used += cost
             return fitted, used
         
@@ -393,6 +396,7 @@ class ContextOptimizer:
             'rag': rag_str,
             'history': optimized_history,
             'sources': sources - {""},
+            'passages': [(path, text) for path, text in passages if path],
         }
         
     def _estimate_tokens(self, text) -> int:

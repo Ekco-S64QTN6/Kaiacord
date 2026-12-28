@@ -1260,7 +1260,7 @@ class MessageProcessor:
                     and not getattr(ctx.message, "no_persist", False):
                 from utils.core import kaia_notes
                 _hint = kaia_notes.note_hint(ctx.author_name, ctx.own_words or "",
-                                             getattr(ctx, "sanitized_content", "") or "")
+                                             getattr(ctx, "sanitized_content", "") or "", who=str(ctx.author_id or ""))
                 if _hint:
                     ctx.system_prompt = ctx.system_prompt + f"\n\n{_hint}"
         except Exception as _lost:
@@ -1882,7 +1882,7 @@ class MessageProcessor:
         ctx.shown_sources = set(_shown) if isinstance(_shown, (list, set, tuple)) else None
         if ctx.shown_sources is not None:
             from utils.infrastructure.monitoring import retrieval_trace
-            retrieval_trace.fitted(ctx.channel_id, ctx.shown_sources, ctx.start_time)
+            retrieval_trace.fitted(ctx.channel_id, optimized.get("passages") or [], ctx.start_time)
         o_dur = time.perf_counter() - o_start
         log_debug(f"METRIC: Context optimization took {o_dur:.3f}s")
 
@@ -3051,7 +3051,7 @@ class MessageProcessor:
                 from utils.core import kaia_notes
                 ctx.response_text, _kept = await asyncio.to_thread(
                     kaia_notes.keep_note, ctx.response_text, ctx.author_name, ctx.own_words,
-                    getattr(ctx, "sanitized_content", "") or "")
+                    getattr(ctx, "sanitized_content", "") or "", who=str(ctx.author_id or ""))
                 if _kept:
                     _note_line = kaia_notes.chat_line(_kept)
                     log_info(f"[notes] kept {_kept}.md with {ctx.author_name}")
@@ -3070,14 +3070,16 @@ class MessageProcessor:
             log_warning(f"Reply to {ctx.author_name} was not delivered; not recorded")
             if _kept:
                 from utils.core import kaia_notes
-                await asyncio.to_thread(kaia_notes.take_back, ctx.author_name)
+                await asyncio.to_thread(kaia_notes.take_back, _kept)
             return
+        # Told by its end, not its length: the last part can be one short line, and that line a "not".
         _arrived, _bare = "\n".join(_parts), lambda t: re.sub(r"[\s`]+", "", t)
-        if _parts and len(_bare(_arrived)) < len(_bare(ctx.response_text)) - 20:
+        _broke_off = bool(_parts) and _bare(ctx.response_text)[-40:] not in _bare(_arrived)
+        if _broke_off:
             log_warning(f"Reply to {ctx.author_name} broke off after {len(_parts)} part(s); recorded as far as it went")
             ctx.response_text = _arrived
 
-        if getattr(ctx, "news_given", None) and not _leaves_no_trace(ctx):
+        if getattr(ctx, "news_given", None) and not _broke_off and not _leaves_no_trace(ctx):
             try:
                 self.news_enhancer.track_mentioned_news(ctx.news_given, ctx.author_id)
             except Exception as _lost:

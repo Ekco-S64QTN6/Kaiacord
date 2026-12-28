@@ -116,13 +116,8 @@ async def send_kaia_response(channel, text, use_code_block=False, delivered: Opt
         if n:
             await asyncio.sleep(0.5)  # between parts only, against rate limiting
         try:
-            if use_code_block:
-                payload = f"```\n{chunk}\n```"
-                if len(payload) > 2000:
-                    payload = f"```\n{chunk[:1980]}\n```"
-                await channel.send(payload)
-            else:
-                await channel.send(chunk[:1990])
+            chunk = chunk[:1980 if use_code_block else 1990]
+            await channel.send(f"```\n{chunk}\n```" if use_code_block else chunk)
             sent += 1
             if delivered is not None:
                 delivered.append(chunk)

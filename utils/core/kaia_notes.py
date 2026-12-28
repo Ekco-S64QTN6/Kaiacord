@@ -134,14 +134,14 @@ HINT_GAP_S = 1200
 _ATTACHED = re.compile(r"\[ATTACHED_FILE_CONTEXT\]|\[shared file\]")
 
 
-def note_hint(author: str, own_words: str, enriched: str = "", now: Optional[datetime] = None) -> str:
+def note_hint(author: str, own_words: str, enriched: str = "", now: Optional[datetime] = None, who: str = "") -> str:
     """The reminder that her notes are real, on a turn that might deserve one.
 
     Every note she kept came after a shared link, unprompted, and the owner
     wants more of them. No example sentence: an example in the prompt is what
     comes out."""
     now = now or datetime.now()
-    prior = _last.get(author)
+    prior = _last.get(who or author)
     if prior and 0 <= (now - prior[1]).total_seconds() < HINT_GAP_S:
         return ""
     shared = bool(_URL.search(enriched or "") or _SHARED_LINK.search(enriched or "")
@@ -153,38 +153,58 @@ def note_hint(author: str, own_words: str, enriched: str = "", now: Optional[dat
             "and it gets written. only when it's genuinely worth keeping.]")
 
 
-#: What the last note to each person replaced, until the reply that names it is out.
-_written: dict = {}
+#: The whole reply was that she is noting something, and it could not be written.
+NOT_KEPT = "i went to write that down and it wouldn't save."
 
 
-def take_back(author: str) -> bool:
-    """The reply that claimed a note never arrived: the file is as it was before it."""
+class Kept(str):
+    """The name of a note just written, and what undoes that one write: two replies can be on
+    their way at once, to one person or into one file."""
+    path: Path
+    before: Optional[str]
+    text: str
+    section: str
+    who: str
+    prior: Optional[tuple]
+    last: tuple
+
+
+def take_back(kept: Kept) -> bool:
+    """The reply that claimed this note never arrived: its section goes, and nothing else does."""
     with _lock:
-        path, before, text, prior = _written.pop(author, (None, None, None, None))
-        if path is None or not path.exists() or path.read_text(encoding="utf-8") != text:
-            return False                                 # none, or written on since
-        if before is None:
-            path.unlink()
+        try:
+            now = kept.path.read_text(encoding="utf-8")
+        except OSError:
+            return False
+        if now == kept.text:
+            if kept.before is None:
+                kept.path.unlink()
+            else:
+                write_atomic(kept.path, kept.before)
+        elif now.count(kept.section) == 1:              # written on since, by another reply
+            write_atomic(kept.path, re.sub(r"\n{3,}", "\n\n", now.replace(kept.section, "")))
         else:
-            write_atomic(path, before)
-        if prior is None:
-            _last.pop(author, None)
-        else:
-            _last[author] = prior
-    log_info(f"[notes] {path.name} taken back: the reply was not delivered")
+            return False
+        if _last.get(kept.who) == kept.last:
+            if kept.prior is None:
+                _last.pop(kept.who, None)
+            else:
+                _last[kept.who] = kept.prior
+    log_info(f"[notes] {kept.path.name} taken back: the reply was not delivered")
     return True
 
 
 def keep_note(reply: str, author: str, own_words: str, enriched: str = "",
-              when: Optional[datetime] = None) -> tuple:
-    """`keep`, and the name of the note written (None when nothing was)."""
+              when: Optional[datetime] = None, who: str = "") -> tuple:
+    """`keep`, and the name of the note written (None when nothing was), which is also what
+    `take_back` takes. `who` tells apart two people of one display name."""
     found = find_claim(reply)
     if not found:
         return reply, None
     claim, stem = found
     when = when or datetime.now()
     if not stem:
-        prior = _last.get(author)
+        prior = _last.get(who or author)
         if prior and 0 <= (when - prior[1]).total_seconds() <= FOLLOW_ON_S:
             stem = prior[0]
         else:
@@ -200,22 +220,24 @@ def keep_note(reply: str, author: str, own_words: str, enriched: str = "",
     ) if p)
 
     with _lock:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        before = path.read_text(encoding="utf-8") if path.exists() else None
-        if before is not None:
-            text = before.rstrip() + "\n\n" + section + "\n"
-        else:
-            summary = _body_without_claim(reply, claim).split("\n")[0][:240]
-            meta = {"title": _title(stem), "category": "kaia_note", "document_type": "kaia_note",
-                    "summary": summary, "keywords": [], "created": f"{when:%Y-%m-%d}"}
-            text = dump_frontmatter(meta) + f"\n# {_title(stem)}\n\n{section}\n"
         try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            before = path.read_text(encoding="utf-8") if path.exists() else None
+            if before is not None:
+                text = before.rstrip() + "\n\n" + section + "\n"
+            else:
+                summary = _body_without_claim(reply, claim).split("\n")[0][:240]
+                meta = {"title": _title(stem), "category": "kaia_note", "document_type": "kaia_note",
+                        "summary": summary, "keywords": [], "created": f"{when:%Y-%m-%d}"}
+                text = dump_frontmatter(meta) + f"\n# {_title(stem)}\n\n{section}\n"
             write_atomic(path, text)
-        except OSError as e:
+        except (OSError, UnicodeDecodeError) as e:
             log_warning(f"[notes] {stem}.md could not be written, so the reply doesn't say it was: {e}")
-            return _body_without_claim(reply, claim) or reply, None
-        _written[author] = (path, before, text, _last.get(author))
-        _last[author] = (stem, when)
+            return _body_without_claim(reply, claim) or NOT_KEPT, None
+        kept = Kept(stem)
+        kept.path, kept.before, kept.text, kept.section = path, before, text, section
+        kept.who, kept.prior, kept.last = who or author, _last.get(who or author), (stem, when)
+        _last[kept.who] = kept.last
 
     named = _FILENAME.search(claim)
     if named:
@@ -223,8 +245,8 @@ def keep_note(reply: str, author: str, own_words: str, enriched: str = "",
         # it ("knowledge_base/kaia_notes/x.md") is plumbing said aloud.
         fixed = re.sub(r"(?:[\w.\-]+/)*" + re.escape(named.group(1)) + r"\.(?:txt|md)",
                        f"{stem}.md", claim, count=1)
-        return reply.replace(claim, fixed, 1), stem
-    return reply, stem
+        return reply.replace(claim, fixed, 1), kept
+    return reply, kept
 
 
 def chat_line(stem: str) -> str:

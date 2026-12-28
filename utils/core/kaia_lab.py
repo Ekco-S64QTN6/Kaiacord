@@ -312,8 +312,19 @@ def on_the_go(kept: list) -> Optional[dict]:
 
 
 def program_of(project: dict) -> Optional[str]:
-    """The program she last worked on, or None when she has written none yet."""
+    """The program the project is, or None when she has written none yet."""
+    if project.get("program") in project["files"]:
+        return project["program"]
     return next((f for f in reversed(project["files"]) if f.endswith(".py")), None)
+
+
+def entry_point(written: list, texts: dict) -> Optional[str]:
+    """The last program written that no other one of hers imports: a helper that works
+    says nothing about the program it is for."""
+    programs = [f for f in written if f.endswith(".py")]
+    used = {name for f in programs for name in re.findall(r"^\s*(?:from|import)\s+(\w+)", texts.get(f, ""), re.M)
+            if f != f"{name}.py"}
+    return next((f for f in reversed(programs) if f[:-3] not in used), programs[-1] if programs else None)
 
 
 def _can(menu: list) -> str:
@@ -453,6 +464,7 @@ async def session(ask: Ask, call: Call, kept: list, persona: str = "", lately: O
         files[name] = request["text"] if request["do"] == "write" else str(given.get("out") or "")
         if request["do"] == "write" and project:
             project["files"] = [f for f in project["files"] if f != name] + [name]
+            project["program"] = entry_point(project["files"], files)
             if program_of(project):                             # a file it reads changes what it does, too
                 await take({"do": "run", "name": program_of(project)})
 

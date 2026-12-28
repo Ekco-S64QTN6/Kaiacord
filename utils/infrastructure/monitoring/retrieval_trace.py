@@ -63,6 +63,10 @@ def _head(content: Any) -> str:
     return " ".join(text.split())[:HEAD_CHARS]
 
 
+def _flat(content: Any) -> str:
+    return " ".join(str(content or "").split())
+
+
 def record(query: str, confidence: float, nodes: List[Dict[str, Any]], channel: Any = None) -> None:
     """Append one retrieval to the trace. Never raises."""
     try:
@@ -81,6 +85,7 @@ def record(query: str, confidence: float, nodes: List[Dict[str, Any]], channel: 
                     "method": (node.get("metadata") or {}).get("retrieval_method", ""),
                     "flags": list((node.get("metadata") or {}).get("audit_flags") or []),
                     "head": _head(node.get("content", "")),
+                    "_text": _flat(node.get("content", "")),       # until `fitted` has looked at it
                 }
                 for node in (nodes or [])[:8]
             ],
@@ -89,18 +94,32 @@ def record(query: str, confidence: float, nodes: List[Dict[str, Any]], channel: 
         swallowed(_lost)
         return
     with _lock:
+        for older in _traces:
+            for node in older["nodes"]:
+                node.pop("_text", None)
         _traces.appendleft(entry)
 
 
-def fitted(channel: Any, paths: Any, since: float) -> None:
-    """Which files of the latest search (made after `since`) had room in the prompt:
-    what was only found is not behind the reply."""
-    names = {_source_of({"file_path": p}) for p in paths or () if p}
+def fitted(channel: Any, passages: Any, since: float) -> None:
+    """Which passages of the latest search (made after `since`) had room in the prompt, as
+    [(path, the text as it went in)]: what was only found is not behind the reply, and of
+    one that was cut to size, what is shown is what she read."""
+    shown: Dict[str, List[str]] = {}
+    for path, text in passages or ():
+        # Under its label ("[CONVERSATION HISTORY: ...]"), which no node has.
+        first, _, rest = str(text or "").partition("\n")
+        shown.setdefault(_source_of({"file_path": path}), []).append(
+            _flat(rest if first.startswith("[") and first.endswith("]") else text))
     with _lock:
         entry = next((t for t in _traces if t.get("channel") == str(channel)), None)
         if entry is not None and entry["ts"] >= since:
             for node in entry["nodes"]:
-                node["fitted"] = node["source"] in names or node["source"] == "unknown"
+                found = node.pop("_text", None) or node["head"]
+                read = next((t for t in shown.get(node["source"], ())
+                             if t and (t[-200:] in found or t[:200] in found or found[:200] in t)), None)
+                node["fitted"] = read is not None or node["source"] == "unknown"
+                if read and found not in read:
+                    node["head"] = _head(read)
 
 
 def recent(count: int = 1, channel_id: Any = None) -> List[Dict[str, Any]]:
