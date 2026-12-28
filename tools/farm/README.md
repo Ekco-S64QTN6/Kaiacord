@@ -4,9 +4,8 @@ Electric Sheep was many computers each drawing a few frames of a shared dream. `
 work the same way: other machines draw frames beside the desktop. `utils/core/kaia_farm.py` is the desktop's
 side; this folder is a node's.
 
-> **Status, 23 December 2026: written, not running.** The Pis are ordered and have not arrived. It has been tried
-> with this folder's program running on the desktop as a stand-in, with real sheep, and never on a real board.
-> `art.farm.hosts` is empty, which is off.
+> **Status, 27 December 2026: one node ready, not running.** Node 1 is set up and passed `check.py` with a real
+> sheep. No whole loop has been drawn with it yet, and `art.farm.hosts` is empty, which is off.
 
 | File | What it is |
 |:--|:--|
@@ -55,8 +54,9 @@ art:
     hosts: ["10.0.0.11"]
 ```
 
-The last line of the check is the answer to what the farm is good for. A Pi 3B is many times slower than the
-desktop, so expect a loop on request to gain little and a long, fine one drawn overnight to be its real job.
+The last line of the check is the answer to what the farm is good for. A Pi 3B takes 11 seconds for a frame of a
+loop (640 pixels, quality 120) and the desktop half a second, so a loop on request gains little: 47 seconds instead of
+49 with one node. A long, fine one drawn overnight is its real job.
 
 ## Afterwards
 

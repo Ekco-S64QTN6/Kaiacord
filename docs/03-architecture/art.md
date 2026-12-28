@@ -55,4 +55,4 @@ venv/bin/python3 tools/maintenance/fetch_art_flock.py --build-flam3 --count 300 
 
 Size and quality are the `art:` block of `config/default_config.yaml`. A still takes some ten to
 twenty-five seconds on ten cores and a loop about half a minute. The GPU is not used. Raspberry Pis can draw
-frames of a loop as well: [the sheep farm](../../tools/farm/README.md), written and waiting for the hardware.
+frames of a loop as well: [the sheep farm](../../tools/farm/README.md), one node ready, switched off.
