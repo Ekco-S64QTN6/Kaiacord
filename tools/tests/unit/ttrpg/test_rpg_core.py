@@ -484,3 +484,33 @@ def test_an_event_hunt_counts_before_and_after_the_first_hunt(monkeypatch, spent
     combat._apply_forest_event_mechanics(sheet, {
         "xp": 0, "gil": 0, "hp_change": 0, "condition_add": "", "condition_remove": "", "extra_hunt": True})
     assert hunts_remaining(sheet, housing={}) == before + 1 == expected
+
+
+def test_poison_does_not_kill_in_a_duel():
+    """The poison ticked before the duel's own guards: 2 HP became 0, and was saved."""
+    from utils.ttrpg.combat_engine import _resolve_combat
+
+    def fighter(hp):
+        return {"character_name": "Mira", "class": "Warrior", "level": 5, "hp": {"current": hp, "max": 30},
+                "stats": {"str": 10, "dex": 10}, "equipment": {}, "conditions": ["poisoned"]}
+
+    def other():
+        return {"name": "Bram", "hp": {"current": 20, "max": 20}, "attack": 0, "defense": 40, "tier": "trivial",
+                "id": "player_2"}
+    for hp in (2, 3):
+        duel = _resolve_combat(fighter(hp), other(), is_duel=True)
+        assert duel["sheet"]["hp"]["current"] == 1 and duel["player_alive"], hp
+    assert _resolve_combat(fighter(2), other())["sheet"]["hp"]["current"] == 0
+
+
+def test_a_captain_ends_only_their_own_blockade():
+    from utils.ttrpg.rpg_combat_handler import _end_blockade
+    today = {"blockade_active": True, "shop_price_mult": 1.25, "shop_price_mult_expiry": 200}
+    assert _end_blockade(100)(dict(today)) is False                    # put up since
+    glut = {"blockade_active": False, "shop_price_mult": 0.8, "shop_price_mult_expiry": 200}
+    before = dict(glut)
+    assert _end_blockade(200)(glut) is False and glut == before        # a sale is not a blockade
+    for asked in (200, None):                                          # None: a captain met on the road
+        state = dict(today)
+        assert _end_blockade(asked)(state) is True
+        assert state == {"blockade_active": False, "shop_price_mult": 1.0, "shop_price_mult_expiry": 0}

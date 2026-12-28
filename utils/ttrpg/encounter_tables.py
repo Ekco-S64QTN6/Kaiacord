@@ -150,7 +150,7 @@ def random_encounter(location: str, player_level: int = 1) -> str:
     wstate = load_world_state()
     wstate_mod = wstate.get("encounter_mod", {})
     wstate_expiry = wstate.get("encounter_mod_expiry", 0)
-    if wstate_mod and time.time() < wstate_expiry:
+    if wstate_mod and time.time() < wstate_expiry and location in wstate_mod.get("locations", [location]):
         special_mod = {**special_mod, **wstate_mod}
 
     min_idx = TIER_ORDER.index(min_tier)

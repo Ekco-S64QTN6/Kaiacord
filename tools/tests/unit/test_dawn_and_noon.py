@@ -47,12 +47,46 @@ def _dawn(channel):
     return manager._make_aethelgard_dawn_task().coro
 
 
+def _at(monkeypatch, hour, minute=0):
+    import datetime as real
+
+    class Clock(real.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return super().now(tz).replace(hour=hour, minute=minute)
+    monkeypatch.setattr(real, "datetime", Clock)
+
+
+@pytest.mark.parametrize("last,waits", [("", False), ("2026-01-01", False), ("today", True)])
+def test_a_missed_dawn_comes_as_soon_as_she_is_up(monkeypatch, last, waits):
+    """Off over midnight and started at half past nine, she left yesterday's
+    weather and events standing until the next midnight."""
+    import datetime as real
+    _at(monkeypatch, 9, 30)
+    slept = []
+
+    async def sleep(seconds):
+        slept.append(seconds)
+    monkeypatch.setattr(bt.asyncio, "sleep", sleep)
+
+    async def ready():
+        return None
+    manager = bt.CoreTaskManager.__new__(bt.CoreTaskManager)
+    manager.ctx = SimpleNamespace(
+        bot=SimpleNamespace(wait_until_ready=ready),
+        bot_state=SimpleNamespace(last_dawn_date=real.date.today().isoformat() if last == "today" else last))
+    asyncio.run(manager._make_aethelgard_dawn_task()._before_loop())
+    assert bool(slept) is waits
+
+
 def _seed(state):
     asyncio.run(world_state.update_world_state(lambda s: s.update(state)))
 
 
-def test_dawn_names_the_days_event_when_hunts_were_restored_too(world, monkeypatch):
+@pytest.mark.parametrize("hour,told", [(0, True), (15, False)])
+def test_dawn_names_the_days_event_when_hunts_were_restored_too(world, monkeypatch, hour, told):
     from utils.ttrpg import calendar, outing
+    _at(monkeypatch, hour)
 
     async def nothing(*_a, **_k):
         return 0
@@ -69,7 +103,7 @@ def test_dawn_names_the_days_event_when_hunts_were_restored_too(world, monkeypat
     channel = Channel()
     asyncio.run(_dawn(channel)())
 
-    assert "caravan has arrived" in channel.text and "6 refreshed" in channel.text
+    assert ("caravan has arrived" in channel.text and "6 refreshed" in channel.text) is told
     state = world.load_world_state()
     assert state["gil_mult"] == 1.5 and state["caravan_active"] is False
     # Yesterday's raid bonus runs out at noon; today's must outlive it.

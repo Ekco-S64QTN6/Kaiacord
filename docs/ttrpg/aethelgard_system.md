@@ -741,7 +741,7 @@ At 12:00 PM (Noon) daily, a random dynamic world event is selected from the acti
 | 🔭 The Watchtower's Silence | `watchtower_silence` | Scout Mod | On-edge guards share detailed logs; scouts visiting the Watchtower get enhanced scouting reports until the next noon event. |
 | 🧪 Silvani Antidote Run | `silvani_antidote_run` | Items | A Silvani hunter slips into town and leaves a free bandage for each present adventurer. |
 | 🕳️ Bank Alarm — Vault Breach | `iron_magpies_heist` | Combat / Penalty | Bank alarm sounds as an Iron Magpies master thief (Darek Shadow-Bound, Garrett the Vault-Creeper, or Felix "Ghost-Hand" Pryce) breaches the vault. Town defenders pool damage against the boss. Repelling the operative secures the vaults and awards XP/Gil; failing or ignoring the heist takes 5% of the bank balance of every character active in the last 48 hours, as an uncapped Gil sink. |
-| 🍃 Whisperwood Boundary Shift | `boundary_shift` | Mechanics Mod | Border stakes shifted; Whisperwood Edge solo hunts shift up by 1 tier (increased difficulty/loot) until the next noon event. |
+| 🍃 Whisperwood Boundary Shift | `boundary_shift` | Mechanics Mod | Border stakes shifted; solo hunts at Whisperwood Edge, and nowhere else, shift up by 1 tier (increased difficulty/loot) until the next noon event. |
 | 🫙 The Sealed Wax Jar | `sealed_wax_jar` | Shop Special | Hemlock opens a wax jar, offering Lucky Charms at a special discount (20 Gil) until the next noon event. |
 | 🌙 Elara's Private Ritual | `elaras_private_ritual` | XP / Lore | Oakhaven residents witness Elara performing a shrine ritual, granting +10 XP. |
 | 🌠 Starfall | `starfall` | Rare Mod | Fallen Star events by day as well as night, at three times their weight, until the next noon event. |
@@ -834,7 +834,7 @@ HUD title format: `(Title) Class Lv.N` — e.g. `(Channeler) Mage Lv.3`
 
 ### Background Tasks & Automation
 - **Raid size:** two monsters for one or two defenders, one more than the defenders from three up, eight at most (`raid_attackers`). Each defender fights one, and half the wave has to fall.
-- **Dawn Reset (Midnight):** Resets daily hunts, clears temporary conditions, ends the last day's raid bonuses, triggers farm growth, and announces the weather, the day's event if there is one, and any special day.
+- **Dawn Reset (Midnight):** Resets daily hunts, clears temporary conditions, ends the last day's raid bonuses, triggers farm growth, and announces the weather, the day's event if there is one, and any special day. A player who acts between midnight and the reset has begun the day already, and keeps what today gave them. If the bot was off at midnight, the reset runs as soon as it starts, and after noon it runs without the announcement.
 - **Noon Events (Noon):** Triggers dynamic world events like Caravan Arrivals or Caelindra's Bard Performances.
 - **Automatic XP:** Combat wins, quests and events grant XP to the player as they resolve; there is no command for it.
 

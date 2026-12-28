@@ -294,7 +294,7 @@ def test_dawn_reset_skips_noop_sheets_without_saving(monkeypatch):
 
 
 def test_dawn_reset_removes_only_flagged_hp_buffs_and_is_idempotent(monkeypatch):
-    from datetime import date
+    from datetime import date, timedelta
     from utils.core import background_tasks
     from utils.ttrpg import calendar, character_manager
 
@@ -302,7 +302,7 @@ def test_dawn_reset_removes_only_flagged_hp_buffs_and_is_idempotent(monkeypatch)
     today = date.today().isoformat()
     live_sheet = {
         "user_id": uid,
-        "hunts_reset_date": today,
+        "hunts_reset_date": (date.today() - timedelta(days=1)).isoformat(),
         "hunts_today": 2,
         "forest_event_attempts_today": 1,
         "character_name": "Winter Adventurer",
@@ -344,3 +344,11 @@ def test_dawn_reset_removes_only_flagged_hp_buffs_and_is_idempotent(monkeypatch)
     asyncio.run(background_tasks._process_dawn_character_resets(today))
     assert live_sheet["hp"] == {"current": 32, "max": 32}
     assert len(saves) == 1
+
+    # Someone who played between midnight and the dawn task keeps what today gave them.
+    live_sheet["conditions"] = ["ale_warmth", "blessed"]
+    live_sheet["hp"] = {"current": 40, "max": 40}
+    live_sheet["_winter_resolve_applied"] = live_sheet["_new_year_applied"] = today
+    asyncio.run(background_tasks._process_dawn_character_resets(today))
+    assert live_sheet["hp"] == {"current": 40, "max": 40}
+    assert live_sheet["conditions"] == ["ale_warmth", "blessed"]

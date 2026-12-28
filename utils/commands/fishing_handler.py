@@ -257,7 +257,8 @@ class BiteView(StaleSafeView):
     """
 
     def __init__(self, ctx, uid: str, uname: str, is_owner: bool,
-                 fish_key: str, fish_weight: float, fish_value: int, reel_window: int, bait_key: str):
+                 fish_key: str, fish_weight: float, fish_value: int, reel_window: int, bait_key: str,
+                 pole_key: str = None):
         super().__init__(timeout=reel_window)
         self._ctx = ctx
         self._uid = uid
@@ -268,6 +269,7 @@ class BiteView(StaleSafeView):
         self._fish_value = fish_value
         self._reel_window = reel_window
         self._bait_key = bait_key
+        self._pole_key = pole_key
         self._reeled = False
         self._channel = None   # set by caller
 
@@ -283,8 +285,9 @@ class BiteView(StaleSafeView):
         self._reeled = True
         self.stop()
 
-        await interaction.response.defer()
         try:
+            # Inside: when Discord refuses the click, the line is still released.
+            await interaction.response.defer()
             async with await _player_lock(self._uid):
                 sheet = await load(self._uid)
                 if not sheet:
@@ -344,7 +347,7 @@ class BiteView(StaleSafeView):
                 # Check for pole breakage — all poles can snap, per-rod chance
                 broke_pole = False
                 cur_pole_key = fishing_stats.get("pole")
-                if cur_pole_key:
+                if cur_pole_key and self._pole_key in (None, cur_pole_key):      # the rod in the water, not a new one
                     pole_data = POLES.get(cur_pole_key, {})
                     snap_chance = pole_data.get("snap_chance", 5)
                     if secrets.randbelow(10000) < snap_chance * 100:
@@ -623,6 +626,12 @@ async def _resolve_bite(
     # Reload sheet to prevent stale state usage from before the sleep
     sheet = await load(uid)
     if not sheet:
+        return
+    if sheet.get("location") != "tricklebrook_pond":
+        # Walked off while the line was out: nothing bites and nothing is spent.
+        await interaction.followup.send(embed=discord.Embed(
+            description="*You're no longer at the pond. The line was reeled in behind you, bait and all.*",
+            color=0x888888), view=_status_view(ctx, interaction, uid, uname, is_owner))
         return
 
     # Resolve catch
@@ -922,7 +931,7 @@ async def _resolve_bite(
     channel = interaction.channel
     reel_view = BiteView(
         ctx, uid, uname, is_owner,
-        fish_key, fish_weight, fish_value, reel_window, bait_key
+        fish_key, fish_weight, fish_value, reel_window, bait_key, pole_key
     )
     reel_view._channel = channel
 

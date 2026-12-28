@@ -130,6 +130,41 @@ def test_the_line_stays_out_until_the_bite_is_resolved():
     asyncio.run(run())
 
 
+def test_a_click_discord_refuses_still_frees_the_line():
+    """The acknowledgement came before the clean-up: when it failed, every later
+    cast heard that the line was already in the water, until a restart."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    import utils.commands.fishing_handler as fh
+
+    async def run():
+        view = fh.BiteView(None, "u3", "U", False, "minnow", 1.0, 1, 30, "earthworm", "birch")
+        fh._LINES_OUT.add("u3")
+        click = MagicMock()
+        click.user.id = "u3"
+        click.response.defer = AsyncMock(side_effect=RuntimeError("unknown interaction"))
+        reel = next(c for c in view.children if "Reel" in (c.label or ""))
+        with pytest.raises(RuntimeError):
+            await reel.callback(click)
+        assert "u3" not in fh._LINES_OUT
+    asyncio.run(run())
+
+
+def test_nothing_bites_for_someone_who_left_the_pond(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    import utils.commands.fishing_handler as fh
+    monkeypatch.setattr(fh, "load", AsyncMock(return_value={"location": "oakhaven", "fishing_stats": {}}))
+    save = AsyncMock()
+    monkeypatch.setattr(fh, "save", save)
+    monkeypatch.setattr(fh, "_status_view", lambda *a: None)
+    said = MagicMock()
+    said.followup.send = AsyncMock()
+    for tainted in (True, False):
+        assert asyncio.run(fh._resolve_bite(None, said, "u4", "U", False, "birch", "earthworm", "Earthworm", tainted)) is None
+    assert "no longer at the pond" in said.followup.send.await_args.kwargs["embed"].description
+    save.assert_not_awaited()
+
 
 @pytest.mark.parametrize(
     "result,should_remain",

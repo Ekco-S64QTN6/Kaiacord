@@ -45,3 +45,39 @@ def test_a_storm_raises_trade_road_encounters_a_tier(monkeypatch):
             return sum(order.index(MONSTERS[encounter_tables.random_encounter("trade_road", 1)]["tier"])
                        for _ in range(n)) / n
     assert mean_tier(_weather("tier_shift", 1, locations=["trade_road"])) > mean_tier({"effect": None}) + 0.5
+
+
+def test_the_boundary_shift_is_felt_on_the_edge_only(monkeypatch):
+    """Announced for the Whisperwood Edge, it raised every hunt in the world."""
+    import asyncio
+    from utils.core import background_tasks as bt
+    from utils.ttrpg import broadcast, world_state
+    from utils.ttrpg.monster_registry import MONSTERS
+
+    state = {}
+
+    async def update(change):
+        change(state)
+
+    async def quiet(*_a, **_k):
+        return None
+
+    class Channel:
+        send = staticmethod(quiet)
+    monkeypatch.setattr(world_state, "update_world_state", update)
+    monkeypatch.setattr(broadcast, "log_world_event", quiet)
+    asyncio.run(bt.run_boundary_shift(None, Channel()))
+
+    one_of_each = [(next(k for k, m in MONSTERS.items() if m.get("tier") == t), 10)
+                   for t in ("trivial", "easy", "medium", "hard")]
+    monkeypatch.setattr(world_state, "load_world_state", lambda: state)
+    monkeypatch.setattr(encounter_tables, "get_special_day", lambda: None)
+    monkeypatch.setattr(encounter_tables, "get_seasonal_encounter_table", lambda place, table: one_of_each)
+    monkeypatch.setattr(encounter_tables, "tier_window", lambda level: ("trivial", "easy"))
+    monkeypatch.setattr(encounter_tables.secrets, "randbelow", lambda n: n - 1)      # the last, so the hardest
+    with patch.object(calendar, "get_weather", lambda today=None: {"effect": None}), \
+            patch("datetime.datetime") as clock:
+        clock.now.return_value.hour = 12
+        met = {place: MONSTERS[encounter_tables.random_encounter(place)]["tier"]
+               for place in ("trade_road", "whisperwood_edge")}
+    assert met == {"trade_road": "easy", "whisperwood_edge": "medium"}

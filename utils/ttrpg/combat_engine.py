@@ -233,17 +233,18 @@ def _resolve_combat(sheet: dict, monster: dict, atk_mod_global: int = 0, def_mod
     
     if "poisoned" in conditions:
         poison_dmg = 2
-        sheet["hp"]["current"] = max(0, sheet["hp"]["current"] - poison_dmg)
+        # Nobody dies in a duel, of poison either: it ends at 1 HP.
+        sheet["hp"]["current"] = max(1 if is_duel else 0, sheet["hp"]["current"] - poison_dmg)
         status_logs.append(f"🟢 *Poison saps {poison_dmg} HP.*")
         
-    if sheet["hp"]["current"] <= 0:
+    if sheet["hp"]["current"] <= (1 if is_duel else 0):
         sheet["conditions"] = [c for c in sheet.get("conditions", []) if c not in ONE_FIGHT_BUFFS]
         return {
             "sheet": sheet,
             "monster": monster,
             "player_hit": False, "player_crit": False, "player_fumble": False, "player_damage": 0,
             "monster_alive": True, "monster_hit": False, "monster_damage": 0,
-            "player_alive": False,
+            "player_alive": is_duel,
             "exchanges": status_logs,
             "monster_defeated": False,
         }

@@ -60,6 +60,25 @@ _BOSS_TIER_BY_LEVEL = {
     13: "boss", 14: "boss", 15: "boss",
 }
 
+def _today() -> str:
+    """The day a once-a-day gift was given: dawn takes back only an earlier day's."""
+    from datetime import date
+    return date.today().isoformat()
+
+
+def _end_blockade(blockade):
+    """A world-state change that ends the blockade a captain belonged to. Another
+    one put up since, or a price that is not a blockade's, stays as it is."""
+    def clear(state):
+        if not state.get("blockade_active") or (blockade and state.get("shop_price_mult_expiry") != blockade):
+            return False
+        state["blockade_active"] = False
+        state["shop_price_mult"] = 1.0
+        state["shop_price_mult_expiry"] = 0
+        return True
+    return clear
+
+
 async def _recover_pending_combat_outcomes(uid: str, sheet: dict) -> int:
     """Finish encounter-side writes left pending by an interrupted combat result."""
     from utils.ttrpg.combat_outcomes import recover_pending_outcomes
@@ -78,14 +97,7 @@ async def _recover_pending_combat_outcomes(uid: str, sheet: dict) -> int:
     async def _recover_overworld(outcome):
         if outcome.get("clear_blockade"):
             from utils.ttrpg.world_state import mutate_world_state_only
-
-            def _clear_blockade(state):
-                state["blockade_active"] = False
-                state["shop_price_mult"] = 1.0
-                state["shop_price_mult_expiry"] = 0
-                return True
-
-            await mutate_world_state_only(_clear_blockade)
+            await mutate_world_state_only(_end_blockade(outcome.get("blockade")))
         await _apply_overworld_combat_update(outcome, remove_monster=True)
 
     async def _recover_overworld_escape(outcome):
@@ -172,11 +184,11 @@ def _apply_victory_hp_effects(sheet: dict, special_day, adv_bonuses, player_aliv
             if not sheet.get("_winter_resolve_applied"):
                 sheet["hp"]["max"] += bv
                 sheet["hp"]["current"] += bv
-                sheet["_winter_resolve_applied"] = True
+                sheet["_winter_resolve_applied"] = _today()
         elif buff == "new_year_resolve":
             if not sheet.get("_new_year_applied"):
                 sheet["hp"]["current"] = sheet["hp"]["max"]
-                sheet["_new_year_applied"] = True
+                sheet["_new_year_applied"] = _today()
     heal = (adv_bonuses or {}).get("heal_on_combat_end", 0)
     if heal > 0 and sheet["hp"]["current"] > 0:
         sheet["hp"]["current"] = min(sheet["hp"]["max"], sheet["hp"]["current"] + heal)
@@ -1356,12 +1368,12 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
                 if not sheet.get("_winter_resolve_applied"):
                     sheet["hp"]["max"] += _bv
                     sheet["hp"]["current"] += _bv
-                    sheet["_winter_resolve_applied"] = True
+                    sheet["_winter_resolve_applied"] = _today()
             elif _buff == "new_year_resolve":
                 # The Turning: full HP restore once today
                 if not sheet.get("_new_year_applied"):
                     sheet["hp"]["current"] = sheet["hp"]["max"]
-                    sheet["_new_year_applied"] = True
+                    sheet["_new_year_applied"] = _today()
                     streak_msg += "  🎆 The Turning: fully restored"
 
         if "golden_tongue" in res.get("spent_buffs", ()):
@@ -1552,14 +1564,7 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
         async def _persist_overworld_session(_outcome):
             if _outcome.get("clear_blockade"):
                 from utils.ttrpg.world_state import mutate_world_state_only
-
-                def _clear_blockade(state):
-                    state["blockade_active"] = False
-                    state["shop_price_mult"] = 1.0
-                    state["shop_price_mult_expiry"] = 0
-                    return True
-
-                await mutate_world_state_only(_clear_blockade)
+                await mutate_world_state_only(_end_blockade(_outcome.get("blockade")))
             await _apply_overworld_combat_update(_outcome, remove_monster=True)
 
         await commit_outcome(
@@ -1575,6 +1580,7 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
                 "origin_location": monster.get("origin_location", loc),
                 "combat_log_entry": copy.deepcopy(s["combat_log"][-1]),
                 "clear_blockade": clear_blockade,
+                "blockade": monster.get("blockade"),
             },
             save_sheet=save,
             persist_encounter=_persist_overworld_session,
@@ -2524,6 +2530,7 @@ async def _handle_raid_blockade(ctx, msg, send, rest, uid, uname, is_owner):
     monster_instance["aggro_uid"] = str(uid)
     monster_instance["origin_location"] = loc
     monster_instance["is_blockade_raid"] = True
+    monster_instance["blockade"] = wstate.get("shop_price_mult_expiry")      # which one: it ends with this captain
     
     s.setdefault("monsters", []).append(monster_instance)
     s["combat_active"] = True

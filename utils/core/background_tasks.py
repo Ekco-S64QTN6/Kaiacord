@@ -191,10 +191,12 @@ async def _reset_dawn_character(user_id, today):
     commands, views, and other background events.
     """
     from utils.ttrpg.calendar import SPECIAL_DAYS
-    from utils.ttrpg.progression import PERMANENT_CONDITIONS, start_new_day
+    from utils.ttrpg.progression import start_new_day
 
     def reset(sheet):
         modified = False
+        # A player who acted since midnight began the day already, and what they
+        # carry now is today's: start_new_day takes off yesterday's, once.
         if sheet.get("hunts_reset_date") != today:
             start_new_day(sheet, today)
             modified = True
@@ -206,7 +208,8 @@ async def _reset_dawn_character(user_id, today):
 
         # First Day of Winter grants temporary max HP. Remove only when the
         # matching receipt flag is present, so repeated dawn runs cannot stack.
-        if sheet.pop("_winter_resolve_applied", None):
+        if sheet.get("_winter_resolve_applied") not in (None, today):
+            sheet.pop("_winter_resolve_applied")
             winter_bonus = next(
                 (day.get("buff_value", 0) for day in SPECIAL_DAYS.values()
                  if day.get("buff") == "winter_resolve"),
@@ -220,23 +223,8 @@ async def _reset_dawn_character(user_id, today):
                 )
             modified = True
 
-        if sheet.pop("_new_year_applied", None) is not None:
-            modified = True
-
-        old_conditions = sheet.get("conditions", [])
-        if not isinstance(old_conditions, list):
-            old_conditions = []
-        if "ale_warmth" in old_conditions:
-            hp = sheet.setdefault("hp", {})
-            hp["max"] = max(1, int(hp.get("max", 1)) - 3)
-            hp["current"] = min(int(hp.get("current", 0) or 0), hp["max"])
-
-        remaining_conditions = [
-            condition for condition in old_conditions
-            if condition in PERMANENT_CONDITIONS
-        ]
-        if old_conditions != remaining_conditions:
-            sheet["conditions"] = remaining_conditions
+        if sheet.get("_new_year_applied") not in (None, today):
+            sheet.pop("_new_year_applied")
             modified = True
 
         return {"modified": True} if modified else None
@@ -1358,7 +1346,11 @@ class CoreTaskManager:
                     name=rpg_channel_name
                 )
 
-                if channel:
+                if datetime.now().hour >= 12:
+                    # Caught up after a night off: the world has its day, and
+                    # nobody is told in the afternoon that it dawned.
+                    log_info(f"[dawn] The world caught up with today, unannounced. Resets: {reset_count}.")
+                elif channel:
                     await channel.send("\n".join(lines))
                     log_success(
                         f"[dawn] Announced. "
@@ -1379,15 +1371,14 @@ class CoreTaskManager:
 
         @aethelgard_dawn_task.before_loop
         async def before_dawn():
-            """Sleep until exactly midnight before starting the 24h loop."""
+            """Sleep until midnight, or not at all when today's dawn was missed: the
+            players' hunts turn over when they next act, whether or not the world did."""
             await self.ctx.bot.wait_until_ready()
             now = datetime.now()
             
-            today_str = now.strftime("%Y-%m-%d")
-            if now.hour == 0 and now.minute < 30:
-                if getattr(self.ctx.bot_state, 'last_dawn_date', "") != today_str:
-                    log_info("[dawn] Booted shortly after midnight. Firing immediately.")
-                    return
+            if getattr(self.ctx.bot_state, 'last_dawn_date', "") != now.strftime("%Y-%m-%d"):
+                log_info("[dawn] Today's dawn was missed. Firing immediately.")
+                return
             
             seconds_until_midnight = seconds_until(0, now=now)
             log_info(
@@ -5190,7 +5181,9 @@ async def run_ironclad_envoys(bot_ctx, channel):
     wstate = {}
     wstate["shop_price_mult"] = 1.15
     wstate["shop_price_mult_expiry"] = time.time() + 24 * 3600
+    # The surcharge is the guild's: a blockade still up would be "broken" to end it.
     await update_world_state(lambda state: state.update({
+        "blockade_active": False,
         "shop_price_mult": wstate["shop_price_mult"],
         "shop_price_mult_expiry": wstate["shop_price_mult_expiry"],
     }))
@@ -5722,7 +5715,7 @@ async def run_boundary_shift(bot_ctx, channel):
     from utils.ttrpg.broadcast import log_world_event as _log_world_event, broadcast_world_event
 
     wstate = {}
-    wstate["encounter_mod"] = {"tier_shift": 1}
+    wstate["encounter_mod"] = {"tier_shift": 1, "locations": ["whisperwood_edge"]}
     wstate["encounter_mod_expiry"] = time.time() + 24 * 3600
     await update_world_state(lambda state: state.update({
         "encounter_mod": wstate["encounter_mod"],
