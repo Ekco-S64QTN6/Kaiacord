@@ -383,6 +383,16 @@ def test_an_eval_answer_is_nowhere_in_the_training_half():
     assert sp.shares_an_answer(train, held) == {"quotes", "is quoted"}
 
 
+def test_an_edited_copy_of_a_held_out_reply_is_still_that_reply():
+    sp = _load("ft_serving_prompts_test12", "01h_serving_prompts.py")
+    logged = "i spent the evening re-reading the tide tables, and the harbour lights kept me company until the last boat came in."
+    edited = "I spent the evening re-reading the tide tables — the harbour lights kept me company until the last boat came in."
+    kin = "the harbour lights were on again tonight. i watched the last boat, and thought of the tide tables you sent me."
+    prompt = [{"role": "system", "content": f"what was said\n{logged}\nand more"}]
+    assert sp.holding({"copy": edited, "kin": kin, "short": "the last boat came in."}, prompt) == {"copy"}
+    assert sp.reply_in_prompt(prompt, edited) and not sp.reply_in_prompt(prompt, kin)
+
+
 def test_half_a_build_is_not_finished_by_another(tmp_path):
     sp = _load("ft_serving_prompts_test12", "01h_serving_prompts.py")
     (tmp_path / "utils").mkdir()

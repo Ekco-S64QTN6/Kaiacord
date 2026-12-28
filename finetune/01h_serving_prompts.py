@@ -162,34 +162,50 @@ def written_row(rt, host: tuple[str, str], user: str, earlier: list, start: date
     return dict(folder=folder, date=f"{when:%Y-%m-%d}", time=f"{when:%H:%M:%S}", user=name, text=user, prior=prior)
 
 
-def reply_in_prompt(messages: list[dict], target: str) -> bool:
-    """Whether her reply's opening is already somewhere in the prompt it is trained under."""
-    head = " ".join(target.lower().split())[:80]
-    if len(head) < 40:
-        return False
-    return any(head in " ".join(str(m.get("content", "")).lower().split()) for m in messages)
-
-
 #: A reply shorter than this is said more than once by itself ("morning. sleep well?").
 SHARED_REPLY_CHARS = 40
+#: A reply edited for training is still the one in a log: it is there when this share of its
+#: runs of six words is. Copies measured 0.75 and up, unrelated talk of one subject 0.4 and less.
+RUN_WORDS, RUN_SHARE = 6, 0.5
+
+
+def _flat(text) -> str:
+    return " ".join(str(text or "").lower().split())
+
+
+def _runs(text) -> set[tuple]:
+    words = re.findall(r"[\w']+", str(text or "").lower().replace("’", "'"))
+    return {tuple(words[i:i + RUN_WORDS]) for i in range(len(words) - RUN_WORDS + 1)}
+
+
+def holding(answers: dict[str, str], messages: list[dict]) -> set[str]:
+    """Keys of the `answers` that stand in one of `messages`, word for word or lightly edited."""
+    answers = {k: a for k, a in answers.items() if len(_flat(a)) >= SHARED_REPLY_CHARS}
+    runs = {k: _runs(a) for k, a in answers.items()}
+    found: set[str] = set()
+    for m in messages:
+        said, here = _flat(m.get("content")), _runs(m.get("content"))
+        found |= {k for k, a in answers.items() if k not in found
+                  and (_flat(a) in said or (len(runs[k]) >= 3 and len(runs[k] & here) >= RUN_SHARE * len(runs[k])))}
+    return found
+
+
+def reply_in_prompt(messages: list[dict], target: str) -> bool:
+    """Whether her reply, or its opening, is already somewhere in the prompt it is trained under."""
+    head = _flat(target)[:80]
+    if len(head) < SHARED_REPLY_CHARS:
+        return False
+    return any(head in _flat(m.get("content")) for m in messages) or bool(holding({"": target}, messages))
 
 
 def shares_an_answer(train: list[dict], evaluation: list[dict]) -> set[str]:
     """Keys of the train rows whose prompt holds an eval row's reply, or whose reply is in
     an eval row's prompt."""
-    def flat(text) -> str:
-        return " ".join(str(text or "").lower().split())
-
     def split(rows):
-        return [(r["key"], flat(r["messages"][-1]["content"]),
-                 [flat(m.get("content")) for m in r["messages"][:-1]]) for r in rows]
+        return {r["key"]: r["messages"][-1]["content"] for r in rows}
     ours, held = split(train), split(evaluation)
-
-    def among(answers, prompts):
-        return [(k, p) for k, answer in answers if len(answer) >= SHARED_REPLY_CHARS
-                for p, said in prompts if any(answer in m for m in said)]
-    return ({t for _, t in among([(k, a) for k, a, _ in held], [(k, m) for k, _, m in ours])}
-            | {t for t, _ in among([(k, a) for k, a, _ in ours], [(k, m) for k, _, m in held])})
+    return ({r["key"] for r in train if holding(held, r["messages"][:-1])}
+            | {k for r in evaluation for k in holding(ours, r["messages"][:-1])})
 
 
 def build_id(root: Path = Path(".")) -> str:
