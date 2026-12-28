@@ -106,7 +106,10 @@ class SparseBM25(BM25Okapi):
             docs_of.extend(docs)
             counts_of.extend(counts)
         self._docs, self._counts = np.array(docs_of, dtype=np.int32), np.array(counts_of, dtype=np.int32)
-        return {word: len(docs) for word, (docs, _) in held.items()}
+        found = {word: len(docs) for word, (docs, _) in held.items()}
+        while held:                         # word by word: dropped whole, it holds every other thread up
+            held.popitem()
+        return found
 
     def get_scores(self, query):
         score = np.zeros(self.corpus_size)
@@ -148,8 +151,9 @@ class SimpleBM25Retriever:
         """Concurrent personal and general searches share one build."""
         with self._lock:
             if self.bm25 is None:
-                tokenized = [self._tokenize_node(node) for node in self.nodes]
-                self.bm25 = SparseBM25(tokenized) if tokenized else None
+                # One document at a time, and gone once it is counted: two million words
+                # let go of at once stop the interpreter, and music playing with it.
+                self.bm25 = SparseBM25(self._tokenize_node(node) for node in self.nodes) if self.nodes else None
                 log_debug(f"BM25 initialized with {len(self.nodes)} nodes.")
 
     async def initialize_async(self):

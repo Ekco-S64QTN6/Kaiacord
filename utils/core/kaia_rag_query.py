@@ -33,6 +33,7 @@ from utils.infrastructure.logging.kaia_logger import (
     log_success, log_info, log_warning, log_error, log_action, log_debug
 )
 from utils.infrastructure.logging.swallowed import swallowed
+from utils.infrastructure.system.gc_quiet import no_collection
 from utils.infrastructure.system.yaml_config import config
 from utils.core.kaia_rag_retriever import (
     SimpleBM25Retriever, HybridRetriever, copy_node_with_retrieval_method,
@@ -874,10 +875,13 @@ class RAGQueryMixin:
             return await asyncio.shield(task)
 
         for _ in range(2):
-            retriever = self.bm25_cache.get(itype) or await taken()
-            if retriever is None:
-                return None
-            await retriever.initialize_async()
+            retriever = self.bm25_cache.get(itype)
+            if retriever is None or getattr(retriever, "bm25", None) is None:
+                with no_collection():
+                    retriever = retriever or await taken()
+                    if retriever is None:
+                        return None
+                    await retriever.initialize_async()
             # A concurrent replacement pops this entry. Never put the old
             # snapshot back after the build. Retry once against the new data.
             if self.bm25_cache.get(itype) is retriever:

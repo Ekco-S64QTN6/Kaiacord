@@ -73,7 +73,7 @@ a migration.
 | `migrate_record_identity.py` | After the identity changed: carries over what can be shown to be the same audio | |
 
 The graph and the stems run at idle priority in their own process, never in the bot, and both wait while a set plays, between one
-piece of work and the next. One build runs at a time. A set that begins with records not done has them looked at when the music
+piece of work and the next. One build runs at a time, and one the bot started keeps to a quarter of the processor. A set that begins with records not done has them looked at when the music
 stops: the look alone takes seconds, and reading a finished graph back is one block of a quarter of a second, which the voice
 thread hears as a dropout. Only a library with no sets yet is measured at once. After adding records: genres first, then the graph.
 

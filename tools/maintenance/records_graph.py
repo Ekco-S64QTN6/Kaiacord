@@ -167,6 +167,9 @@ def main() -> int:
     try:
         os.nice(10)
         os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))      # only what nothing else wants; its decoders too
+        if args.quiet:                      # started by the bot: a game or a stream may be running beside it
+            mine = sorted(os.sched_getaffinity(0))
+            os.sched_setaffinity(0, mine[-max(1, len(mine) // 4):])
     except (OSError, AttributeError):
         pass
     import signal

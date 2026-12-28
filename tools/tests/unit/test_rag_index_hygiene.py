@@ -1314,6 +1314,27 @@ def test_the_keyword_index_keeps_no_second_copy_of_the_corpus():
     assert isinstance(found.bm25, SparseBM25) and not found.bm25.doc_freqs and not hasattr(found, "_tokenized_docs")
 
 
+def test_the_keyword_index_takes_one_document_at_a_time(monkeypatch):
+    """All of them at once were two million words to let go of, with every other thread held up."""
+    import weakref
+    from llama_index.core.schema import TextNode
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever
+    alive, most = weakref.WeakSet(), []
+
+    class Words(list):
+        __hash__ = object.__hash__
+
+    def tokens(self, node):
+        words = Words(node.text.split())
+        alive.add(words)
+        most.append(len(alive))
+        return words
+    monkeypatch.setattr(SimpleBM25Retriever, "_tokenize_node", tokens)
+    found = SimpleBM25Retriever([TextNode(text=f"word{n} harbour") for n in range(50)])
+    found._ensure_built()
+    assert found.bm25.corpus_size == 50 and max(most) <= 2
+
+
 class _CountingEmbedding(MockEmbedding):
     """Counts what reaches the embedder."""
     asked: list = []

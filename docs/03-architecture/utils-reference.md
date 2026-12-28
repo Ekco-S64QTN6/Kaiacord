@@ -120,7 +120,7 @@ shows how they fit together.
 | `system/maintenance_tasks.py` | RAG maintenance and memory audit loops |
 | `system/self_healing.py`, `system/performance_optimizer.py` | A model call retried with fallback options; the slow-response warning |
 | `system/kaia_sysmon.py` | The data behind `!sysmon`; async utility commands have bounded timeouts and kill/reap cleanup on cancellation |
-| `system/gc_quiet.py` | `settle()`: one collection, then long-lived objects frozen out of gen-2 GC — after the indices load and before voice playback |
+| `system/gc_quiet.py` | `settle()`: one collection, then long-lived objects frozen out of gen-2 GC, and 1 ms turns between threads — after the indices load and before voice playback. `no_collection()`: around the making of an index |
 | `circuit_breaker.py` | Stop calling a service that keeps failing, and try again later |
 | `logging/kaia_logger.py` | Structured logging |
 | `logging/unified_logging.py` | The logger behind it; sends test runs to `logs/kaiacord.test.log` |
