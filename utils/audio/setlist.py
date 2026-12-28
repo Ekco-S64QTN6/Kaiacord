@@ -486,9 +486,16 @@ def identity(entry: Optional[dict], path: str) -> Optional[str]:
     return library.audio_signature(path)
 
 
-def _changed(entry: Optional[dict], path: str) -> bool:
-    """Whether the complete audio payload differs from the graph's identity."""
-    if not entry:
+def _retimed(entry: Optional[dict], bpm: Optional[float]) -> bool:
+    """Whether the record was measured at another tempo than the catalog gives it now.
+    A corrected tempo leaves the audio as it was, and every pair judged wrongly."""
+    before = (entry or {}).get("bpm")
+    return bool(before and bpm and abs(float(before) - float(bpm)) > 0.001)
+
+
+def _changed(entry: Optional[dict], path: str, bpm: Optional[float] = None) -> bool:
+    """Whether the complete audio payload or its tempo differs from the graph's."""
+    if not entry or _retimed(entry, bpm):
         return True
     current = identity(entry, path)
     # Missing/legacy identity is not evidence that the old measurements are safe.
@@ -522,16 +529,17 @@ def needs_build(g: dict, crate: list) -> bool:
 
     METHOD versions the audio evidence; SET_METHOD versions the ranking built
     from that evidence. A SET_METHOD change never invalidates measured pairs.
+    `walking` is a walk that was to follow and did not finish.
     """
-    if g.get("method", 2) < METHOD or g.get("sets_method", 1) < SET_METHOD:
+    if g.get("method", 2) < METHOD or g.get("sets_method", 1) < SET_METHOD or g.get("walking"):
         return True
     # A removal is invisible to a scan of the remaining files. Rewalk if
     # it broke a saved path, even when every surviving file is unchanged.
-    live = {r.path for r in crate if r.bpm}
+    live = {r.path: r.bpm for r in crate if r.bpm}
     if any(p not in live for st in g.get("sets", []) for p in st):
         return True
     recs = g.get("records", {})
-    return any(_changed(recs.get(p), p) for p in live if os.path.exists(p))
+    return any(_changed(recs.get(p), p, bpm) for p, bpm in live.items() if os.path.exists(p))
 
 
 def candidates(live: dict, only: Optional[Iterable] = None) -> dict:
@@ -580,7 +588,7 @@ def candidates(live: dict, only: Optional[Iterable] = None) -> dict:
 def pending(g: dict, crate: list) -> dict:
     """What a build would measure: records new or changed, and pairs not yet checked."""
     live = {r.path: r for r in crate if r.bpm}
-    changed = {p for p in live if os.path.exists(p) and _changed(g["records"].get(p), p)}
+    changed = {p for p in live if os.path.exists(p) and _changed(g["records"].get(p), p, live[p].bpm)}
     stale = g.get("method", 2) < METHOD
     pairs = 0
     for a, likely in candidates({p: r for p, r in live.items() if not _whole_mix(g, p)}).items():
@@ -679,6 +687,7 @@ def build(crate: list, budget_s: Optional[float] = None,
             for c in g["checked"].values():
                 if gone in c:
                     c.remove(gone)
+        retimed = []
         for p in live:
             try:
                 m = os.path.getmtime(p)
@@ -691,13 +700,15 @@ def build(crate: list, budget_s: Optional[float] = None,
             if signature is None:
                 _forget_record(g, p)
                 continue
-            if entry and entry.get("sig") == signature:
+            if entry and entry.get("sig") == signature and not _retimed(entry, live[p].bpm):
                 # A tag-only retag changes the stat, not the audio identity.
                 entry["mtime"] = m
             else:
+                if _retimed(entry, live[p].bpm):
+                    retimed.append(p)
                 _forget_record(g, p)
                 g["records"][p] = {"mtime": m, "sig": signature}
-            g["records"][p]["stat"] = stat
+            g["records"][p].update(stat=stat, bpm=live[p].bpm)
             if not g["records"][p].get("seconds"):
                 from utils.audio import records as R
                 g["records"][p]["seconds"] = R.probe_seconds(p)
@@ -706,6 +717,11 @@ def build(crate: list, budget_s: Optional[float] = None,
                 g["records"][p]["drive"] = beatgrid.drive(p, live[p].bpm, g["records"][p].get("seconds"))
         for p in [p for p in live if _whole_mix(g, p)]:
             _forget_pairs(g, p)
+        if retimed:
+            from utils.audio import set_script
+            blends = set_script.forget(retimed)
+            log_info(f"[sets] {len(retimed)} records have another tempo now: their pairs and {blends} planned blends "
+                     "are made again")
         valid = {p for p in live if g["records"].get(p, {}).get("sig") and not _whole_mix(g, p)}
         rows = []
         for a_path, likely in candidates({p: r for p, r in live.items() if p in valid}).items():
@@ -755,6 +771,8 @@ def build(crate: list, budget_s: Optional[float] = None,
         # (`set_script.walk_sets`) makes the new ones, and changes them once.
         if not g.get("sets"):
             g["sets"] = make_sets(g, live, profiles=profiles)
+        if measured or retimed:
+            g["walking"] = True                 # until the walk is done, whatever stops this
         g["built"] = time.time()
         with _lock:
             save(g)

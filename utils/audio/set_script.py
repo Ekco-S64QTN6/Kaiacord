@@ -135,6 +135,20 @@ def save(s: dict) -> None:
         write_atomic(script_path(), json.dumps(s, ensure_ascii=False))
 
 
+def forget(paths: Iterable[str]) -> int:
+    """Drop every blend planned into or out of these records. Returns how many pairs went."""
+    paths, scripts = set(paths), load()
+    pairs = scripts.get("pairs", {})
+    gone = [(a, b) for a, into in pairs.items() for b in into if a in paths or b in paths]
+    for a, b in gone:
+        del pairs[a][b]
+        if not pairs[a]:
+            del pairs[a]
+    if gone:
+        save(scripts)
+    return len(gone)
+
+
 def _variant(length: int, shifts: list) -> str:
     return f"{int(length)}@{int(shifts[0])},{int(shifts[1])}"
 
@@ -556,6 +570,10 @@ def lookup(scripts: dict, graph: dict, deck, nxt, mix_beats: int, shifts: Option
 _W: dict = {}
 
 
+#: A pair that could not be judged: nothing is kept of it, and the next build tries again.
+FAILED = "failed"
+
+
 def _plan_row(row: tuple) -> tuple:
     a_path, b_path, out_semis, in_semis, mix_beats = row
     from utils.audio import setlist
@@ -566,8 +584,8 @@ def _plan_row(row: tuple) -> tuple:
             return row, None
         return row, plan_pair(a, b, mix_beats, out_semis, in_semis, render=_W["render"])
     except Exception as e:
-        log_debug(f"[script] {a_path} → {b_path} at {mix_beats} beats not planned: {e}")
-        return row, None
+        log_debug(f"[script] {a_path} → {b_path} at {mix_beats} beats not planned: {type(e).__name__}: {e}")
+        return row, FAILED
 
 
 def _current(old: Optional[dict], sigs: dict, a: str, b: str, mix_beats: int, shifts: list) -> bool:
@@ -761,6 +779,7 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
     g["sets"] = sets
     if plans is not None:
         g["set_plans"] = plans
+    g.pop("walking", None)
     with setlist._lock:
         setlist.save(g)
     if weak:
@@ -823,12 +842,15 @@ def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = Tru
         results = pool.imap_unordered(_plan_row, rows)
     else:
         results = map(_plan_row, rows)
-    planned = 0
+    planned = failed = 0
     try:
         # Workers finish out of order. The pair and length alone cannot
         # identify which transposition the worker actually rendered.
         for n, ((a, b, out_semis, in_semis, length), stored) in enumerate(results, 1):
             shifts = [out_semis, in_semis]
+            if stored == FAILED:
+                failed += 1
+                continue
             if stored is not None:
                 planned += 1
             stored = _keep(pairs, sigs, a, b, length, shifts, stored)
@@ -847,6 +869,8 @@ def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = Tru
     save(scripts)
     stored_at = {L: sum(1 for v in pairs.values() for e in v.values()
                         if (e.get(str(L)) or {}).get("kind") == "blend") for L in _lengths(mix_beats)}
+    if failed:
+        log_warning(f"[script] {failed} of {len(rows)} transitions could not be judged; the next build tries them again")
     log_info(f"[script] {planned} transitions planned ahead; stored for {len(sets)} sets: "
              + ", ".join(f"{k} at {L} beats" for L, k in stored_at.items()))
     return scripts

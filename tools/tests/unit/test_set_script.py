@@ -423,6 +423,37 @@ def test_the_deck_plays_the_old_sets_until_the_new_ones_are_heard(monkeypatch, t
     assert set_script.good(set_script.entry(set_script.load(), "c", "d"))
 
 
+def test_a_walk_that_was_stopped_is_owed_until_it_is_done(monkeypatch, tmp_path):
+    """The next start saw records and pairs all measured, and only filled in plans for the sets it had."""
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c"))
+    monkeypatch.setattr(set_script, "plan_pair", lambda a, b, mix_beats, *k, render=True: dict(
+        _stored(mix_beats=mix_beats), points=3.0, notes=[]))
+    monkeypatch.setattr(setlist, "save", lambda graph: None)
+    monkeypatch.setattr(setlist, "_changed", lambda *a: False)
+    monkeypatch.setattr(setlist, "make_sets", lambda *a, **k: [["a", "b", "c"]])
+    g.update(method=setlist.METHOD, sets_method=setlist.SET_METHOD, walking=True, sets=[])
+    assert setlist.needs_build(g, list(live.values()))
+    set_script.walk_sets(g, live, lengths=(64,), mix_beats=64)
+    assert "walking" not in g and not setlist.needs_build(g, list(live.values()))
+
+
+def test_a_pair_whose_worker_failed_is_not_one_that_does_not_lock(monkeypatch, tmp_path):
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c"))
+    broken = [True]
+
+    def plan(a, b, mix_beats, *k, render=True):
+        if a.rec.path == "a" and broken:
+            raise OSError("cannot allocate memory")
+        return dict(_stored(mix_beats=mix_beats), points=3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan)
+    scripts = set_script.build(g, [["a", "b", "c"]], live, 64)
+    assert set_script.entry(scripts, "a", "b") is None and set_script.good(set_script.entry(scripts, "b", "c"))
+    assert set_script.needs_build(scripts, g, [["a", "b", "c"]], live, 64)
+    broken.clear()
+    assert set_script.good(set_script.entry(set_script.build(g, [["a", "b", "c"]], live, 64), "a", "b"))
+
+
 def test_the_round_with_the_fewest_weak_blends_is_the_one_kept(monkeypatch, tmp_path):
     from utils.audio import setlist
     g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c", "d", "e"))

@@ -793,6 +793,33 @@ def test_a_build_measures_what_pending_says_and_then_nothing(monkeypatch, tmp_pa
     assert asked == []
 
 
+def test_a_corrected_tempo_is_measured_again_both_ways(monkeypatch, tmp_path):
+    """The audio is the same, so the pairs and blends judged at the wrong tempo stayed in use."""
+    from dataclasses import replace
+    from utils.audio import set_script
+    live = _library(12, bpm=138.0)
+    asked = _measured_world(monkeypatch, tmp_path, live)
+    monkeypatch.setattr(setlist, "make_sets", lambda *a, **k: [])
+    monkeypatch.setattr(setlist.os.path, "exists", lambda p: True)
+    monkeypatch.setattr(set_script, "script_path", lambda: tmp_path / "scripts.json")
+    crate = list(live.values())
+    setlist.build(crate)
+    wrong, other, third = [r.path for r in crate[:3]]
+    plan = {"64": {"kind": "blend"}}
+    set_script.save({"version": set_script.VERSION, "built": 0,
+                     "pairs": {wrong: {other: plan}, other: {wrong: plan, third: plan}}})
+    asked.clear()
+    crate[0] = replace(crate[0], bpm=140.0)
+    assert setlist.needs_build(setlist.load(), crate) and setlist.pending(setlist.load(), crate)["records"] == 1
+    g = setlist.build(crate)
+    assert dict(asked)[wrong] and all(partners == [wrong] for a, partners in asked if a != wrong)
+    assert g["records"][wrong]["bpm"] == 140.0
+    assert set_script.load()["pairs"] == {other: {third: plan}}
+    asked.clear()
+    setlist.build(crate)
+    assert asked == []
+
+
 def test_a_finished_mix_among_the_records_is_never_a_partner(monkeypatch, tmp_path):
     live = _library(12, bpm=138.0)
     mix = "/m/Trance3.mp3"
