@@ -234,7 +234,8 @@ def test_the_index_load_and_the_refresh_say_they_are_running(nothing_loading):
 def _message():
     from unittest.mock import AsyncMock
     sent = types.SimpleNamespace(edit=AsyncMock())
-    return types.SimpleNamespace(channel=types.SimpleNamespace(send=AsyncMock(return_value=sent))), sent
+    return types.SimpleNamespace(channel=types.SimpleNamespace(send=AsyncMock(return_value=sent)),
+                                 guild=types.SimpleNamespace(id=5, me=None)), sent
 
 
 def test_the_music_waits_for_a_load_and_says_how_far_it_is(nothing_loading, monkeypatch):
@@ -269,6 +270,61 @@ def test_the_music_waits_for_a_start_that_has_not_begun_to_load(nothing_loading,
     ctx.rag._initialized = False                             # a load that failed never becomes true
     monkeypatch.setattr(mh, "_PROCESS_STARTED", mh.time.monotonic() - mh._BOOT_S - 1)
     assert mh.loading_now(ctx) == {}
+
+
+def test_a_start_that_waits_can_be_called_off_and_waits_alone(nothing_loading, monkeypatch):
+    """Off found nothing playing and the set came up anyway; two that waited started one after the other."""
+    from utils.commands import music_handler as mh
+    monkeypatch.setattr(mh, "_LOADING_POLL_S", 0.01)
+    monkeypatch.setattr(mh, "_BOOT_S", 0.0)
+    voice_busy.loading_step("indices", "loading her memory", 0, 5)
+    (first, sent), (second, _), (off, _) = _message(), _message(), _message()
+    off.content, off.author = "!music off", types.SimpleNamespace(display_name="Ada")
+    monkeypatch.setattr("utils.audio.records.get_records", lambda guild: None)
+    monkeypatch.setattr(mh, "get_session", lambda guild: None)
+
+    async def run():
+        waiting = asyncio.create_task(mh.wait_for_loading(None, first))
+        await asyncio.sleep(0.03)
+        assert await mh.wait_for_loading(None, second) is False
+        await mh.handle_music_command(None, off, None)
+        return await asyncio.wait_for(waiting, 2)
+    assert asyncio.run(run()) is False and mh._waiting == {}
+    assert "already waiting" in second.channel.send.await_args.kwargs["embed"].description
+    assert "won't start" in off.channel.send.await_args.kwargs["embed"].description
+    assert "not starting" in sent.edit.await_args.kwargs["embed"].description
+    # A load that outlasts the wait is not called loaded.
+    monkeypatch.setattr(mh, "_LOADING_WAIT_S", 0.03)
+    assert asyncio.run(mh.wait_for_loading(None, first)) is True
+    assert "still loading" in sent.edit.await_args.kwargs["embed"].description
+
+
+@pytest.mark.parametrize("command", ["!music on", "!music records 3"])
+def test_nothing_starts_for_someone_who_left_while_it_waited(nothing_loading, monkeypatch, command):
+    from utils.audio import dj_dashboard, records
+    from utils.commands import music_handler as mh
+    started = []
+
+    async def begin(*a, **k):
+        started.append(a)
+    for owner, name in ((records, "start_records"), (mh, "start_session")):
+        monkeypatch.setattr(owner, name, begin)
+    monkeypatch.setattr(dj_dashboard, "open_window", lambda: None)
+    monkeypatch.setattr(records, "get_records", lambda guild: None)
+    monkeypatch.setattr(mh, "get_session", lambda guild: None)
+    monkeypatch.setattr(mh, "active_sessions", lambda: [])
+    monkeypatch.setattr(mh, "_last_start", {})
+    monkeypatch.setattr(mh, "loading_now", lambda ctx: {"label": "x", "done": 0, "total": 1})
+    msg, _ = _message()
+    room = types.SimpleNamespace(name="den", permissions_for=lambda me: types.SimpleNamespace(connect=True, speak=True))
+    msg.content, msg.author = command, types.SimpleNamespace(display_name="Ada", voice=types.SimpleNamespace(channel=room))
+
+    async def leaves(ctx, m):
+        m.author.voice = None
+        return True
+    monkeypatch.setattr(mh, "wait_for_loading", leaves)
+    asyncio.run(mh.handle_music_command(None, msg, None))
+    assert started == [] and "join a voice channel" in msg.channel.send.await_args.kwargs["embed"].description
 
 
 def test_nothing_loading_means_no_wait_and_no_message(nothing_loading, monkeypatch):

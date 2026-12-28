@@ -438,6 +438,29 @@ def test_a_walk_that_was_stopped_is_owed_until_it_is_done(monkeypatch, tmp_path)
     assert "walking" not in g and not setlist.needs_build(g, list(live.values()))
 
 
+def test_a_plan_made_on_another_file_does_not_pass_a_walk(monkeypatch, tmp_path):
+    """A replaced record whose new plan failed kept its old one, which the walk took and the deck then refused."""
+    from utils.audio import setlist
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c"))
+    broken = []
+
+    def plan(a, b, mix_beats, *k, render=True):
+        if broken:
+            raise OSError("cannot allocate memory")
+        return dict(_stored(mix_beats=mix_beats), points=3.0, notes=[])
+    monkeypatch.setattr(set_script, "plan_pair", plan)
+    monkeypatch.setattr(setlist, "make_sets", lambda *a, **k: [["a", "b"]])
+    monkeypatch.setattr(setlist, "save", lambda graph: None)
+    g.update(sets=[["a", "b"]], sets_method=setlist.SET_METHOD)
+    scripts = set_script.build(g, g["sets"], live, 64)
+    assert set_script.standing(g, scripts, live, True, 64) == [["a", "b"]]
+    g["records"]["b"]["sig"] = "v2:another"
+    broken.append(True)
+    said = []
+    set_script.walk_sets(g, live, lengths=(64,), mix_beats=64, progress=said.append)
+    assert set_script.standing(g, set_script.load(), live, True, 64) == [] and any("still not good" in x for x in said)
+
+
 def test_a_pair_whose_worker_failed_is_not_one_that_does_not_lock(monkeypatch, tmp_path):
     g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c"))
     broken = [True]

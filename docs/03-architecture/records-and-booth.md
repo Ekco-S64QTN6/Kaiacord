@@ -58,7 +58,8 @@ is two records with no pair of kinds in `_GOES_WITH`: a band does not go into a 
 ### What is cached, and by what key
 
 Every analysis is keyed by `audio_identity.audio_signature`: a BLAKE2 digest of the whole audio, with the tags at both
-ends left out. A retag keeps everything; a replaced file loses it. The digest itself is cached against device, inode, size,
+ends left out. A retag keeps everything; a replaced file loses it. A record's pairs and planned blends also hang on the tempo
+the catalog gave it: a corrected one drops them both ways, and they are made again. The digest itself is cached against device, inode, size,
 mtime and ctime, and checked in full at least every five minutes. Background work checks the identity again before it
 publishes, and full hashing stays off the voice thread. **Changing the identity throws every cache away,** so it ships with
 a migration.

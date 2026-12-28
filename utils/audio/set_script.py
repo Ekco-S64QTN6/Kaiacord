@@ -715,7 +715,7 @@ def standing(g: dict, scripts: dict, live: dict, key_sync: bool, judged_at: int)
         if len(path) < 2 or not all(p in live for p in path):
             continue
         shifts = semitone_chain(path, live, key_sync=key_sync)
-        plans = [entry(scripts, a, b, judged_at, shifts[i:i + 2]) for i, (a, b) in enumerate(zip(path, path[1:]))]
+        plans = [stored_for(scripts, g, a, b, judged_at, shifts[i:i + 2]) for i, (a, b) in enumerate(zip(path, path[1:]))]
         if all(good(p) for p in plans):
             found.append((sum(p["points"] for p in plans if p) / len(plans), path))
     most = setlist.max_sets(live)
@@ -758,7 +758,7 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
         for path in sets:
             shifts = semitone_chain(path, live, key_sync=key_sync)
             failures = [(a, b) for i, (a, b) in enumerate(zip(path, path[1:]))
-                        if not good(entry(scripts, a, b, judged_at, shifts[i:i + 2]))]
+                        if not good(stored_for(scripts, g, a, b, judged_at, shifts[i:i + 2]))]
             if failures:
                 weak.extend(failures)
             else:

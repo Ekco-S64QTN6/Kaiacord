@@ -851,6 +851,59 @@ def test_a_build_that_is_stopped_keeps_what_it_measured(monkeypatch, tmp_path):
     assert len(setlist.load()["checked"]) == 2
 
 
+@pytest.mark.parametrize("stop", ["measuring", "profiles", "time"])
+def test_a_build_that_stopped_anywhere_is_gone_on_with(monkeypatch, tmp_path, stop):
+    """Its records were in the graph from the first save, so the next look at the library found it current
+    and only filled in plans for the sets it had."""
+    live = _library(6, bpm=138.0)
+    crate = list(live.values())
+    asked = _measured_world(monkeypatch, tmp_path, live)
+    monkeypatch.setattr(setlist, "make_sets", lambda *a, **k: [])
+    monkeypatch.setattr(setlist.os.path, "exists", lambda p: True)
+    row = setlist._measure_row
+    setlist.save({**setlist.load(), "method": setlist.METHOD, "sets_method": setlist.SET_METHOD,
+                  "sets": [[r.path for r in crate[:3]]]})
+
+    def stopped(*a):
+        if stop == "profiles" or len(asked) == 2:
+            raise SystemExit(143)
+        return row(*a)
+    with monkeypatch.context() as m:
+        m.setattr(setlist, "build_profiles" if stop == "profiles" else "_measure_row", stopped if stop != "time" else row)
+        if stop == "time":
+            assert setlist.build(crate, budget_s=1e-9)
+        else:
+            with pytest.raises(SystemExit):
+                setlist.build(crate)
+    g = setlist.load()
+    if stop == "time":
+        g.pop("walking")                            # the walk that followed on what there was
+        setlist.save(g)
+    assert setlist.needs_build(g, crate) and (setlist.pending(g, crate)["pairs"] > 0) == (stop != "profiles")
+    g = setlist.build(crate)
+    assert g["walking"] and "measuring" not in g and setlist.pending(g, crate) == {"records": 0, "pairs": 0}
+    g.pop("walking")
+    assert not setlist.needs_build(g, crate)
+
+
+def test_a_record_that_could_not_be_read_is_not_one_that_mixes_with_nothing(monkeypatch):
+    broken = {"b"}
+
+    def side(rec):
+        if rec in broken:
+            raise OSError("cannot allocate memory")
+        return SimpleNamespace(rec=rec, ok=rec != "c")
+    monkeypatch.setattr(setlist, "_Side", side)
+    monkeypatch.setattr(library, "audio_signature", lambda p, refresh=False: p)
+    monkeypatch.setattr(setlist, "_W_LIVE", {p: p for p in "abcd"})
+    monkeypatch.setattr(setlist, "_W_IDENTITIES", {p: p for p in "abcd"})
+    monkeypatch.setattr(setlist, "_W_SIDES", {})
+    monkeypatch.setattr(setlist, "measure", lambda a, b: {"beats": 64})
+    assert setlist._measure_row(("a", ["b", "c", "d"])) == ("a", {"d": {"beats": 64}}, ["c", "d"])
+    assert setlist._measure_row(("b", ["c", "d"])) == ("b", {}, [])
+    assert setlist._measure_row(("c", ["a", "d"])) == ("c", {}, ["a", "d"])
+
+
 def test_a_bigger_library_is_walked_into_more_sets():
     assert setlist.max_sets(range(100)) == setlist.max_sets(range(500)) == setlist.MIN_SETS
     assert setlist.MIN_SETS < setlist.max_sets(range(1000)) < setlist.MAX_SETS

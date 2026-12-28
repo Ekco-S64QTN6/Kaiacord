@@ -47,6 +47,8 @@ _last_start: dict[int, float] = {}
 #: (Chromium, the warm-up, the prime), so the cooldown alone let a second
 #: `!music on` begin a second startup that stopped the first.
 _starting: set[int] = set()
+#: Guilds where a start waits for a load, and whether it was called off meanwhile.
+_waiting: dict[int, bool] = {}
 _COOLDOWN_S = 20
 
 _ON = {"on", "start", "play", "join"}
@@ -105,24 +107,41 @@ def loading_bar(now: dict) -> str:
     return f"{now['label']} {'▰' * full}{'▱' * (cells - full)} {done}/{total}"
 
 
-async def wait_for_loading(ctx, msg) -> None:
+async def wait_for_loading(ctx, msg) -> bool:
     """Nothing is played into a load (`voice_busy.loading`): the first minute
     after a start, or a big read of new documents, takes the interpreter from
     the mixer for hundreds of milliseconds at a time. Says what it is waiting
-    for and how far it has got, then goes on."""
+    for and how far it has got. One start waits at a time in a guild; False when
+    this one is not to go on: another waits already, or `!music off` came."""
     now = loading_now(ctx)
     if not now:
-        return
+        return True
+    guild_id = msg.guild.id
+    if guild_id in _waiting:
+        await msg.channel.send(embed=notice("i'm already waiting to start — give me a moment."))
+        return False
+    _waiting[guild_id] = False
+    try:
+        return await _until_loaded(ctx, msg, now)
+    finally:
+        _waiting.pop(guild_id, None)
+
+
+async def _until_loaded(ctx, msg, now: dict) -> bool:
     box_text = lambda s: notice(f"⏳ {s}\ni'll start the music when that's done.")
     sent = await msg.channel.send(embed=box_text(loading_bar(now)))
     deadline = time.monotonic() + _LOADING_WAIT_S
-    shown, quiet = loading_bar(now), 0
+    shown, quiet, said = loading_bar(now), 0, "still loading. starting anyway, so it may stutter at first."
     while time.monotonic() < deadline:
         await asyncio.sleep(_LOADING_POLL_S)
+        if _waiting.get(msg.guild.id):
+            said = "okay, not starting."
+            break
         now = loading_now(ctx)
         if not now:
             quiet += 1
             if quiet >= 2:                          # one load follows another at a start
+                said = "loaded — bringing the music up."
                 break
             continue
         quiet = 0
@@ -134,9 +153,24 @@ async def wait_for_loading(ctx, msg) -> None:
             except Exception:                       # the message was deleted, or Discord was slow
                 pass
     try:
-        await sent.edit(embed=notice("loaded — bringing the music up."))
+        await sent.edit(embed=notice(said))
     except Exception:
         pass
+    return not _waiting.get(msg.guild.id)
+
+
+async def _voice_channel(msg):
+    """The voice channel whoever asked is in, if she can speak there; None, having said why, if not."""
+    voice_state = getattr(msg.author, "voice", None)
+    channel = getattr(voice_state, "channel", None)
+    if not channel:
+        await msg.channel.send(embed=notice("join a voice channel first."))
+        return None
+    perms = channel.permissions_for(msg.guild.me)
+    if not (perms.connect and perms.speak):
+        await msg.channel.send(embed=notice(f"i can't speak in {channel.name}.", error=True))
+        return None
+    return channel
 
 
 async def handle_music_command(ctx, msg, send_kaia_response):
@@ -235,6 +269,10 @@ async def handle_music_command(ctx, msg, send_kaia_response):
         return
 
     if verb in _OFF:
+        if not session and msg.guild.id in _waiting:
+            _waiting[msg.guild.id] = True
+            await msg.channel.send(embed=notice("okay, i won't start."))
+            return
         if not session:
             await msg.channel.send(embed=notice("i'm not playing anything."))
             return
@@ -252,15 +290,8 @@ async def handle_music_command(ctx, msg, send_kaia_response):
             f"already playing *{session.genre}* in {session.channel_name}."))
         return
 
-    voice_state = getattr(msg.author, "voice", None)
-    if not voice_state or not voice_state.channel:
-        await msg.channel.send(embed=notice("join a voice channel first."))
-        return
-    channel = voice_state.channel
-
-    perms = channel.permissions_for(msg.guild.me)
-    if not (perms.connect and perms.speak):
-        await msg.channel.send(embed=notice(f"i can't speak in {channel.name}.", error=True))
+    channel = await _voice_channel(msg)
+    if channel is None:
         return
 
     now = time.time()
@@ -278,9 +309,13 @@ async def handle_music_command(ctx, msg, send_kaia_response):
     _last_start[msg.guild.id] = now
     _starting.add(msg.guild.id)
     try:
-        await wait_for_loading(ctx, msg)
+        go = await wait_for_loading(ctx, msg)
     finally:
         _starting.discard(msg.guild.id)
+    # Whoever asked may have left or moved while it waited.
+    channel = await _voice_channel(msg) if go else None
+    if channel is None:
+        return
     why = ""
     if not genre:
         # Her pick: mood and the hour. The configured default is only the
@@ -452,20 +487,18 @@ async def _commit_records_rotation(setlist, graph, crate) -> bool:
 async def _records_locked(ctx, msg, query: str) -> None:
     """Start a set while the caller owns the global rotation transaction."""
     from utils.audio import library, records
-    voice_state = getattr(msg.author, "voice", None)
-    if not voice_state or not voice_state.channel:
-        return await msg.channel.send(embed=notice("join a voice channel first."))
-    channel = voice_state.channel
-    perms = channel.permissions_for(msg.guild.me)
-    if not (perms.connect and perms.speak):
-        return await msg.channel.send(embed=notice(f"i can't speak in {channel.name}.", error=True))
+    channel = await _voice_channel(msg)
+    if channel is None:
+        return
 
     if loading_now(ctx):
         # The booth up now, with its load bar, rather than with the first record.
         from utils.audio import dj_dashboard
         opening = asyncio.create_task(asyncio.to_thread(dj_dashboard.open_window))
         opening.add_done_callback(lambda t: t.cancelled() or t.exception())
-        await wait_for_loading(ctx, msg)
+        channel = await _voice_channel(msg) if await wait_for_loading(ctx, msg) else None
+        if channel is None:
+            return
     number = _set_number(query) if query else None
     mixes = library.finished_mixes() if query else []
     master = mixes[number - 1] if number is not None and 1 <= number <= len(mixes) else None

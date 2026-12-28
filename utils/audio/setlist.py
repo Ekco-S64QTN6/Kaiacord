@@ -529,9 +529,11 @@ def needs_build(g: dict, crate: list) -> bool:
 
     METHOD versions the audio evidence; SET_METHOD versions the ranking built
     from that evidence. A SET_METHOD change never invalidates measured pairs.
-    `walking` is a walk that was to follow and did not finish.
+    `measuring` is a measurement that was stopped, or ran out of its time, with
+    pairs left; `walking` a walk that was to follow and did not finish.
     """
-    if g.get("method", 2) < METHOD or g.get("sets_method", 1) < SET_METHOD or g.get("walking"):
+    if (g.get("method", 2) < METHOD or g.get("sets_method", 1) < SET_METHOD or g.get("walking")
+            or g.get("measuring")):
         return True
     # A removal is invisible to a scan of the remaining files. Rewalk if
     # it broke a saved path, even when every surviving file is unchanged.
@@ -625,6 +627,11 @@ def _side(path: str) -> Optional[_Side]:
     return side if side is not None and side.ok else None
 
 
+def _unread(path: str) -> bool:
+    """Whether `_side` failed to read this record, rather than found nothing in it to mix by."""
+    return _W_SIDES.get((path, _W_IDENTITIES.get(path))) is None
+
+
 def _worker_init() -> None:
     """A measuring worker dies with the process that started it."""
     from utils.audio import mixcheck
@@ -647,18 +654,23 @@ before_piece: Callable[[], None] = lambda: None
 
 
 def _measure_row(row: tuple) -> tuple:
-    """(a, {b: edge}, [every b measured]) for one outgoing record."""
+    """(a, {b: edge}, [every b judged]) for one outgoing record. A pair with a
+    record that could not be read is not judged: the next build tries it again."""
     a_path, cands = row
     a = _side(a_path)
-    edges = {}
-    if a is not None:
-        for b_path in cands:
-            before_piece()
-            b = _side(b_path)
-            edge = measure(a, b) if b is not None else None
-            if edge:
-                edges[b_path] = edge
-    return a_path, edges, list(cands)
+    edges: dict = {}
+    if a is None:
+        return a_path, edges, [] if _unread(a_path) else list(cands)
+    judged = []
+    for b_path in cands:
+        before_piece()
+        b = _side(b_path)
+        edge = measure(a, b) if b is not None else None
+        if edge:
+            edges[b_path] = edge
+        if b is not None or not _unread(b_path):
+            judged.append(b_path)
+    return a_path, edges, judged
 
 
 def build(crate: list, budget_s: Optional[float] = None,
@@ -732,6 +744,12 @@ def build(crate: list, budget_s: Optional[float] = None,
         # Neighbours in kind, tempo and key share their partners: read once, used again.
         rows.sort(key=lambda row: (family(live[row[0]]), round((live[row[0]].bpm or 0) / 4), live[row[0]].key or ""))
         measured = locked = 0
+        # In the file from the first save on: whatever stops this, the next look at the library goes on from there.
+        resumed = g.pop("measuring", False)
+        if rows:
+            g["measuring"] = True
+        if rows or retimed or resumed:
+            g["walking"] = True
         jobs = max(1, min(jobs, len(rows)))
         global _W_LIVE, _W_IDENTITIES
         _W_LIVE = live
@@ -757,8 +775,10 @@ def build(crate: list, budget_s: Optional[float] = None,
                     saved = time.time()
                 if progress:
                     progress(f"[{n}/{len(rows)}] {live[a_path].name}: {len(edges)} of {len(done)} lock")
-                if budget_s and time.time() - started > budget_s:
+                if budget_s and time.time() - started > budget_s and n < len(rows):
                     break
+            else:
+                g.pop("measuring", None)
         except BaseException:               # stopped: what was measured since the last save is kept
             with _lock:
                 save(g)
@@ -771,8 +791,6 @@ def build(crate: list, budget_s: Optional[float] = None,
         # (`set_script.walk_sets`) makes the new ones, and changes them once.
         if not g.get("sets"):
             g["sets"] = make_sets(g, live, profiles=profiles)
-        if measured or retimed:
-            g["walking"] = True                 # until the walk is done, whatever stops this
         g["built"] = time.time()
         with _lock:
             save(g)
