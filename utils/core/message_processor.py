@@ -68,7 +68,10 @@ def _save_watchdog_prompt(ctx, response_text: str, reasons: list) -> None:
     write_atomic(folder / f"{stamp}_{ctx.channel_id}.json", json.dumps({
         "timestamp": time.time(), "channel_id": ctx.channel_id, "author_name": ctx.author_name,
         "reasons": reasons, "response": response_text,
-        "messages": getattr(ctx, "prompt_messages", None) or [],
+        # The words only: a picture is never written to disk.
+        "messages": [{**{k: v for k, v in m.items() if k != "images"},
+                      **({"images": f"{len(m['images'])} not kept"} if m.get("images") else {})}
+                     for m in getattr(ctx, "prompt_messages", None) or []],
     }, indent=1, ensure_ascii=False))
     for old in sorted(folder.glob("*.json"))[:-WATCHDOG_PROMPTS_KEEP]:
         old.unlink(missing_ok=True)
@@ -347,6 +350,7 @@ def _peoples_words(metadata: dict, text: str = "") -> bool:
     return (metadata.get("source_type") in ("user_logs", "user_profile", "channel_memory", "snapshot")
             or "/user_logs/" in path or "/snapshots/" in path or "/kaia_notes/" in path
             or "/kaia_dreams/interactions/" in path or "/kaia_dreams/consolidated/people/" in path
+            or "/kaia_dreams/consolidated/periods/" in path
             or ("/kaia_dreams/" in path and bool(_QUOTES_A_LOG.search(text or "")))
             or metadata.get("source_type") == "kaia_note" or is_profile_node(metadata))
 
@@ -432,7 +436,9 @@ class MessageProcessor:
         channel_id = str(msg.channel.id) if hasattr(msg, 'channel') and hasattr(msg.channel, 'id') else "global"
         token = current_channel_id_var.set(channel_id)
         from utils.core import private_turn
-        private_token = private_turn.enter(False)
+        # A mock message (a !look, a board post) is part of whatever turn made it.
+        private_token = private_turn.enter(
+            private_turn.active() and getattr(msg, 'platform', 'discord') != 'discord')
         try:
             return await self._process_internal(msg)
         finally:
@@ -490,7 +496,7 @@ class MessageProcessor:
         from utils.core import private_turn as _pt_flag
         # Privacy and triggering are separate: a private thread is private
         # before command dispatch, but still requires Kaia's name to trigger.
-        _pt_flag.enter(is_dm or is_private_thread)
+        _pt_flag.enter(is_dm or is_private_thread or (is_social and _pt_flag.active()))
 
         if not is_social and msg.guild is not None:
             # Resolve the effective channel name.
@@ -745,7 +751,7 @@ class MessageProcessor:
     async def _run_intelligence_pipeline(self, ctx: MessageContext):
         """Stage 2, with the turn's privacy known to the diagnostic loggers."""
         from utils.core import private_turn
-        token = private_turn.enter(getattr(ctx, "is_dm", False))
+        token = private_turn.enter(getattr(ctx, "is_dm", False) or private_turn.active())
         try:
             return await self._run_intelligence_pipeline_inner(ctx)
         finally:
@@ -2827,7 +2833,9 @@ class MessageProcessor:
             except Exception as salvage_err:
                 swallowed(salvage_err)
 
-        _query = "(private turn)" if getattr(ctx, "is_dm", False) else getattr(ctx, 'sanitized_content', '')[:120]
+        from utils.core import private_turn
+        _query = ("(private turn)" if getattr(ctx, "is_dm", False) or private_turn.active()
+                  else getattr(ctx, 'sanitized_content', '')[:120])
         log_warning(f"[GENERATION_FAILURE] All {max_attempts} attempts exhausted for {getattr(ctx, 'author_name', 'unknown')}. Query: {_query}")
         return "i'm drawing a blank on that one. hit me again?"
 
@@ -2911,8 +2919,10 @@ class MessageProcessor:
                             'reasons': reasons
                         }) + "\n")
                 # The reasons are acted on either way; the turn itself (the
-                # query, the reply, the whole prompt) is kept only when it is public.
-                if not getattr(ctx, "is_dm", False):
+                # query, the reply, the whole prompt) is kept only when it is public
+                # and was meant to be kept at all.
+                from utils.core import private_turn
+                if not (_leaves_no_trace(ctx) or private_turn.active()):
                     await asyncio.to_thread(_log_to_disk)
                     await asyncio.to_thread(_save_watchdog_prompt, ctx, response_text, reasons)
             return reasons

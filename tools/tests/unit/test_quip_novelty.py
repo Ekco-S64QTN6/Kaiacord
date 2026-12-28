@@ -313,3 +313,45 @@ async def test_a_quip_that_came_to_nothing_is_said_so(monkeypatch, posted):
         assert len(said) == 1 and state.last_manual_quip_time > 5.0
     else:
         assert len(said) == 2 and "try me again" in said[1] and state.last_manual_quip_time == 5.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("from_talk", [True, False])
+async def test_a_dream_of_a_conversation_is_not_for_strangers(monkeypatch, from_talk):
+    """Naming nobody, it passed the check for names and went to her public feed."""
+    from collections import deque
+    from types import SimpleNamespace
+    from utils.core import unprompted
+    from utils.social import social_response_generator as g
+    dream = {"text": "somebody told me about a storm they drove through, and i keep hearing it.", "source": "x",
+             "category": "y", "type": "dream_reflection", "from_talk": from_talk}
+    monkeypatch.setattr(g, "get_random_dream_reflection", AsyncMock(return_value=[dream]))
+    monkeypatch.setattr(g, "get_random_memories", AsyncMock(return_value=[]))
+    monkeypatch.setattr(g.random, "random", lambda: 0.5)
+    sent = []
+
+    async def speak(*args, **kwargs):
+        sent.append(kwargs)
+        return SimpleNamespace(posted=True, queued=False, bluesky=None, reason="")
+    monkeypatch.setattr(unprompted, "speak", speak)
+    monkeypatch.setattr("utils.infrastructure.system.external_mention.process_external_mention",
+                        AsyncMock(return_value="rust keeps its own calendar."))
+    state = MagicMock(quip_seeds=deque())
+    state.get_recent_quips.return_value = []
+    channel = AsyncMock()
+    channel.name = "kaia-opolis"
+    await generate_quip(MagicMock(bot_state=state, rag=MagicMock()), is_manual=True, target_channel=channel)
+    assert sent and sent[0]["cross_post"] is not from_talk
+
+
+@pytest.mark.asyncio
+async def test_a_dream_says_whether_it_came_of_talk(tmp_path, monkeypatch):
+    from utils.social import social_response_generator as g
+    body = "# d\nSource: {}\n## Kaia's Reflection\n" + "the rain on that road has a rhythm to it, and i keep it. " * 2
+    root = tmp_path / "knowledge_base" / "kaia_dreams"
+    for folder, source in (("books", "Neuromancer"), ("interactions", "a talk"), ("documents", "user_logs/x/y.md")):
+        (root / folder).mkdir(parents=True)
+        (root / folder / f"dream_{folder}.md").write_text(body.format(source), encoding="utf-8")
+    monkeypatch.setattr(g, "__file__", str(tmp_path / "utils" / "social" / "g.py"))
+    found = {d["category"]: d["from_talk"] for d in await g.get_random_dream_reflection(limit=5)}
+    assert found == {"books": False, "interactions": True, "documents": True}

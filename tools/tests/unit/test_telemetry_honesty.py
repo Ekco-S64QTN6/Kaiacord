@@ -202,7 +202,7 @@ def test_the_watchdog_flags_capitulation_not_word_polarity(tmp_path, monkeypatch
     mp = MessageProcessor.__new__(MessageProcessor)
     mp.bot_state = NS(channel_memory={})
     def run(own, reply, *, is_dm=False):
-        ctx = NS(own_words=own, channel_id=1, author_name="u", sanitized_content=own,
+        ctx = NS(message=NS(), own_words=own, channel_id=1, author_name="u", sanitized_content=own,
                  prompt_messages=[], is_dm=is_dm)
         return asyncio.run(mp._run_consistency_watchdog(ctx, reply))
     # What the old check flagged: a good reply containing "good".

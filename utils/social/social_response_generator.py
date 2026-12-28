@@ -188,7 +188,10 @@ async def get_random_dream_reflection(limit=5):
                                 "text": reflection,
                                 "source": source,
                                 "category": dream_file.parent.name,
-                                "type": "dream_reflection"
+                                "type": "dream_reflection",
+                                # A dream of a conversation: said in the server, kept there.
+                                "from_talk": ("user_logs" in source or "interactions" in source
+                                              or bool({"interactions", "people", "periods"} & set(dream_file.parts)))
                             })
                 except Exception as _lost:
                     swallowed(_lost)
@@ -508,11 +511,13 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
 
         reflection_target = None
         context_type = None
+        from_talk = False
         
         # 2. DECIDE REFLECTION TARGET (70% dream/news, 30% memory/chat)
         if dreams and random.random() < 0.70:
             dream = random.choice(dreams)
             reflection_target = dream["text"]
+            from_talk = bool(dream.get("from_talk", True))
             context_type = _get_context_type_for_dream(dream) or ""
 
         elif memories:
@@ -523,6 +528,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
             # Fallback for when memories are empty but dreams exist
             dream = random.choice(dreams)
             reflection_target = dream["text"]
+            from_talk = bool(dream.get("from_talk", True))
             context_type = _get_context_type_for_dream(dream) or ""
         
         # concrete fallbacks if target is too thin
@@ -536,6 +542,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
                 ("how every app update removes a feature someone actually used", "software entropy"),
             ]
             reflection_target, context_type = random.choice(concrete_fallbacks)
+            from_talk = False
 
         # 3. DECIDE: SINGLE OR THREAD?
         # User Feedback: Less threads overall (25%), less about news (10%), more about dreams (40%)
@@ -568,7 +575,8 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
                 from utils.core import unprompted
                 spoken = await unprompted.speak(
                     ctx, channel, "quip", post, kind="thread",
-                    brief=context_type or "", manual=is_manual, on_sent=lambda: _said(post))
+                    brief=context_type or "", manual=is_manual, cross_post=not from_talk,
+                    on_sent=lambda: _said(post))
                 if not (spoken.posted or spoken.queued):
                     log_info(f"Quip thread not posted: {spoken.reason}.")
                     return False
@@ -672,7 +680,8 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         # unprompted system.
         from utils.core import unprompted
         spoken = await unprompted.speak(
-            ctx, channel, "quip", quip, brief=context_type or "", manual=is_manual, on_sent=lambda: _said(quip))
+            ctx, channel, "quip", quip, brief=context_type or "", manual=is_manual, cross_post=not from_talk,
+            on_sent=lambda: _said(quip))
         if not (spoken.posted or spoken.queued):
             log_info(f"Quip not posted: {spoken.reason}.")
             return False
