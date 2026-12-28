@@ -1,5 +1,9 @@
 """The replay tool reads the logs right, never runs in the checkout, and still fits the pipeline it hooks."""
+import datetime as dt
 import importlib.util
+import json
+import time
+import types
 from pathlib import Path
 
 import pytest
@@ -371,35 +375,95 @@ def test_her_mood_is_the_one_on_record_or_none(rt, tmp_path):
     assert rt.mood_note(readings, at - dt.timedelta(days=30), lambda when: 0.6) == (None, "")
 
 
-def test_her_state_is_the_days_own(rt, tmp_path, monkeypatch):
-    """A prompt rebuilt for September quoted December's journal, and said they last talked 40 days ago."""
-    import datetime as dt
-    import time
-    import types
-    from utils.core import kaia_desires, kaia_mood, memory_anchors
-    from utils.infrastructure.system.bot_state import BotState
+@pytest.fixture
+def her(tmp_path, monkeypatch):
+    """The modules `as_of` changes, put back as they were afterwards."""
+    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_desires, kaia_mood, kaia_reading,
+                            kaia_surroundings, memory_anchors, open_threads, relationship_impressions,
+                            relationship_manager, self_claims)
+    owners = [belief_recall, growth_recall, kaia_day, kaia_reading, kaia_surroundings, memory_anchors, open_threads,
+              relationship_impressions, relationship_manager, self_claims, kaia_desires.desire_engine, kaia_mood.emotional_arc]
+    before = [dict(vars(o)) for o in owners]
     monkeypatch.chdir(tmp_path)
     (tmp_path / "memory").mkdir()
-    for owner, name in ((kaia_mood.emotional_arc, "get_prompt_injection"), (kaia_desires.desire_engine, "get_prompt_injection"),
-                        (kaia_mood.emotional_arc, "_mood"), (memory_anchors, "_load_anchors")):
-        monkeypatch.setattr(owner, name, getattr(owner, name))
-    when = dt.datetime(2026, 11, 3, 15)
-    monkeypatch.setattr(memory_anchors, "_load_anchors", lambda strict=False: [
-        {"theme": t, "happened_at": (when + dt.timedelta(days=d)).timestamp()} for t, d in (("before", -2), ("after", 2))])
-    monkeypatch.delattr(memory_anchors, "_all_anchors", raising=False)
+    yield types.SimpleNamespace(**{o.__name__.rsplit(".", 1)[-1]: o for o in owners[:-2]},
+                                desires=owners[-2], arc=owners[-1])
+    for owner, had in zip(owners, before):
+        vars(owner).clear()
+        vars(owner).update(had)
+    growth_recall._cache["mtime"] = None
+
+
+def _state(relationships):
+    from utils.infrastructure.system.bot_state import BotState
     state = BotState()
-    state.relationships = {"1": {"last_seen": time.time() - 40 * 86400, "last_posted": time.time(), "last_open_loop": "a trip in december"}}
+    state.relationships = relationships
     p = types.SimpleNamespace(bot_state=state, _identity_cache={})
     p._update_identity_cache = lambda: p._identity_cache.update(identity_stream=JOURNAL)
+    return p, state
+
+
+def test_her_state_is_the_days_own(rt, her):
+    """Her journal, needs, head and last talk are those of the turn, and an open loop of a later day is gone."""
+    when = dt.datetime(2026, 11, 3, 15)
+    p, state = _state({"1": {"last_seen": time.time() - 40 * 86400, "last_posted": time.time(),
+                             "last_open_loop": "a trip in december"}})
     for prior, hint in (([["2026-11-03", "14:58:00", "Ada", "hi"]], ""),
                         ([["2026-10-31", "14:00:00", "Ada", "hi"]], "[you last talked with Ada about 3 days ago.]"), ([], "")):
         rt.as_of(p, "1", when, prior)
         assert state.get_time_delta_hint("1", "Ada") == hint
     assert state.relationships["1"]["last_open_loop"] == ""
     assert p._identity_cache["identity_stream"].endswith("bred a sheep.")
-    assert kaia_mood.emotional_arc.get_prompt_injection() == kaia_desires.desire_engine.get_prompt_injection() == ""
-    assert [a["theme"] for a in memory_anchors._load_anchors()] == ["before"]
-    monkeypatch.delattr(memory_anchors, "_all_anchors", raising=False)
+    assert her.arc.get_prompt_injection() == her.desires.get_prompt_injection() == state.get_kaia_state_line() == ""
+
+
+def test_what_they_are_to_each_other_is_counted_up_to_the_turn(rt, her, tmp_path):
+    """The card and the stage come from the exchanges their logs held by then, not from today's count."""
+    log = tmp_path / "knowledge_base/user_logs/Ada_77"
+    log.mkdir(parents=True)
+    (log / "interactions_20260901.md").write_text("".join(
+        f"[2026-09-{d:02} 10:00:00] Ada: hi\n[2026-09-{d:02} 10:00:05] Kaia: hey.\n" for d in range(1, 31)))
+    p, state = _state({"77": {"interaction_count": 900, "first_seen": time.time() - 90 * 86400, "emotional_valence": .5}})
+    for when, card, stage in ((dt.datetime(2026, 9, 1, 9), "", "stranger"),
+                              (dt.datetime(2026, 9, 11, 9), "[Ada: known 0mo, 10 exchanges, recent mood warm]", "acquaintance"),
+                              (dt.datetime(2026, 12, 5), "[Ada: known 3mo, 30 exchanges, recent mood warm]", "familiar"),
+                              (dt.datetime(2026, 9, 11, 9), "[Ada: known 0mo, 10 exchanges, recent mood warm]", "acquaintance")):
+        rt.as_of(p, "77", when, [])
+        assert (state.get_relationship_summary("77", "Ada"), state.get_relationship_stage("77")) == (card, stage)
+
+
+def test_nothing_of_hers_dated_after_the_turn_is_read(rt, her, tmp_path, monkeypatch):
+    """Every reader gives what was there by the turn, whatever turn was put together before it."""
+    from utils.core.relationship_manager import RelationshipEvent
+    when = dt.datetime(2026, 11, 3, 15)
+    stamps = {name: (when + dt.timedelta(days=d)).timestamp() for name, d in (("before", -2), ("after", 2))}
+    each = [(name, ts) for name, ts in stamps.items()]
+    her.memory_anchors._load_anchors = lambda strict=False: [{"theme": n, "happened_at": ts} for n, ts in each]
+    her.belief_recall.relevant = lambda said, beliefs, limit=3: beliefs
+    her.self_claims.load = lambda: [{"claim": n, "created": ts} for n, ts in each]
+    her.open_threads._wonderings = lambda now, people: [(ts, n) for n, ts in each]
+    her.relationship_manager.load_events = lambda user, strict=False: [
+        RelationshipEvent(timestamp=ts, event_type="repair", summary=n, emotional_weight=.5) for n, ts in each]
+    her.relationship_impressions.load = lambda user: {"text": user, "written": stamps[user]}
+    growth = tmp_path / "growth.jsonl"
+    growth.write_text("".join(json.dumps({"type": "identity_shift", "content": n, "ts": ts}) + "\n" for n, ts in each))
+    monkeypatch.setattr(her.growth_recall, "GROWTH_LOG", str(growth))
+    p, state = _state({})
+    state.recent_ingestions = [{"filename": n, "timestamp": ts} for n, ts in each]
+
+    def seen():
+        her.growth_recall._load()
+        return [[a["theme"] for a in her.memory_anchors._load_anchors()],
+                [b["topic"] for b in her.belief_recall.relevant("", [{"topic": n, "last_updated": ts} for n, ts in each])],
+                [c["claim"] for c in her.self_claims.load()], [n for _, n in her.open_threads._wonderings(0, set())],
+                [e.summary for e in her.relationship_manager.load_events("1")],
+                [u for u in stamps if her.relationship_impressions.load(u)],
+                [s["text"] for s in her.growth_recall._cache["shifts"]], [x["filename"] for x in state.recent_ingestions]]
+    for at, there in ((when, ["before"]), (when + dt.timedelta(days=9), ["before", "after"]), (when, ["before"])):
+        rt.as_of(p, "1", at, [])
+        assert seen() == [there] * 8
+    assert her.kaia_day.time.time() == her.memory_anchors.time.time() == when.timestamp()
+    assert her.kaia_reading.progress_line() == "" and her.kaia_surroundings.weather() is None
 
 
 def test_a_replay_is_generated_as_the_pipeline_would(rt):

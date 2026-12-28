@@ -555,12 +555,39 @@ def mood_note(readings: List[dict], when: datetime.datetime, circadian) -> tuple
     return last, mood_line(last["v"], last["a"], last["e"], circadian(when), today, when.hour)
 
 
+_ANSWERED: Dict[str, List[float]] = {}
+
+
+def answered_by(uid: str, when: datetime.datetime, logs: Path = Path("knowledge_base/user_logs")) -> tuple:
+    """(how many of this person's messages she had answered by `when`, the time of the first), from their logs."""
+    if uid not in _ANSWERED:
+        stamps = []
+        for path in logs.glob(f"*_{uid}/interactions_*.md"):
+            turns = parse_log(path)
+            stamps += [datetime.datetime.strptime(f"{t[0]} {t[1]}", "%Y-%m-%d %H:%M:%S").timestamp()
+                       for t, answer in zip(turns, turns[1:]) if t[2].lower() != "kaia" == answer[2].lower()]
+        _ANSWERED[uid] = sorted(stamps)
+    until = [t for t in _ANSWERED[uid] if t < when.timestamp()]
+    return len(until), until[0] if until else when.timestamp()
+
+
+def _instead(owner, name: str, change: Callable) -> None:
+    """Put `change(original)` in place of `owner.name`: from the original each time, whatever the last turn left there."""
+    setattr(owner, name, change(vars(owner).setdefault(f"_replay_{name}", getattr(owner, name))))
+
+
 def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
-    """Her state as the turn found it, where the pipeline reads the present one: her journal,
-    her mood, when she last talked with the asker and what she remembers. What nothing on
-    record can place is left out, never filled in."""
-    from utils.core import kaia_mood, memory_anchors
+    """Her state as the turn found it, where the pipeline reads the present one. What is dated later
+    is hidden; what nothing on record can place is left out, never filled in."""
+    from utils.core import (belief_recall, growth_recall, kaia_day, kaia_mood, kaia_reading, kaia_surroundings,
+                            memory_anchors, open_threads, relationship_impressions, relationship_manager, self_claims)
     from utils.core.kaia_desires import desire_engine
+    at = when.timestamp()
+
+    def by_then(stamp: Callable) -> Callable:
+        """The reader with what is dated after the turn taken out."""
+        return lambda real: lambda *a, **k: [x for x in real(*a, **k) if float(stamp(x) or 0) <= at]
+
     p._update_identity_cache()
     p._identity_cache["identity_stream"] = journal_until(p._identity_cache.get("identity_stream", ""), when)
     p._identity_cache_time = time.time()
@@ -571,21 +598,51 @@ def as_of(p, uid: str, when: datetime.datetime, prior: list) -> None:
     if reading:
         arc._mood.valence, arc._mood.arousal, arc._mood.social_energy = reading["v"], reading["a"], reading["e"]
         arc._mood.last_updated = time.time()
-    desire_engine.get_prompt_injection = lambda: ""       # her needs have no history
 
+    # No history is kept of these: her needs, how clear her head is, her place in the book, the weather.
+    desire_engine.get_prompt_injection = lambda: ""
+    p.bot_state.get_kaia_state_line = lambda: ""
+    kaia_reading.progress_line, kaia_reading.reading_now = lambda: "", lambda: None
+    kaia_surroundings.weather = lambda now=None: None
+    open_threads._argued = lambda now: []
+
+    # What they are to each other: counted from their logs, and only what had happened.
     rel = p.bot_state.relationships.get(uid)
     if rel:
         rel["last_posted"], rel["last_open_loop"] = 0, ""
+        rel["interaction_count"], first = answered_by(uid, when)
+        rel["first_seen"] = time.time() - (at - first)
         rel.pop("last_seen", None)
         if prior:
             d, t = prior[-1][:2]
             spoke = datetime.datetime.strptime(f"{d} {t}", "%Y-%m-%d %H:%M:%S")
             rel["last_seen"] = time.time() - max(0.0, (when - spoke).total_seconds())
-    if not hasattr(memory_anchors, "_all_anchors"):
-        memory_anchors._all_anchors = memory_anchors._load_anchors
-    memory_anchors._load_anchors = lambda *a, **k: [
-        x for x in memory_anchors._all_anchors(*a, **k)
-        if float(x.get("happened_at") or x.get("created_at") or 0) < when.timestamp()]
+    _instead(relationship_impressions, "load", lambda real: lambda user: next(
+        (x for x in [real(user)] if x and float(x.get("written") or 0) <= at), None))
+    _instead(relationship_manager, "load_events", by_then(lambda e: e.timestamp))
+
+    # Her own record: moments, opinions, changes of mind, questions, what she read and did.
+    _instead(memory_anchors, "_load_anchors", by_then(lambda x: x.get("happened_at") or x.get("created_at")))
+    _instead(belief_recall, "relevant", lambda real: lambda said, beliefs, *a, **k: real(
+        said, [b for b in beliefs if float(b.get("last_updated") or 0) <= at], *a, **k))
+    _instead(self_claims, "load", by_then(lambda c: c.get("created")))
+    _instead(open_threads, "_wonderings", by_then(lambda x: x[0]))
+    open_threads._cache = (0.0, None)
+    growth_recall._cache["mtime"] = None
+
+    def changes(real):
+        def load():
+            real()
+            growth_recall._cache["shifts"] = [x for x in growth_recall._cache["shifts"] if x["ts"] <= at]
+            growth_recall._cache["revisions"] = [
+                x for x in growth_recall._cache["revisions"] if growth_recall._ts(x) <= at]
+        return load
+    _instead(growth_recall, "_load", changes)
+    if getattr(p.bot_state, "recent_ingestions", None) is not None:
+        _instead(p.bot_state, "recent_ingestions", lambda rows: [
+            x for x in rows if float(x.get("timestamp") or 0) <= at])
+    for module in (kaia_day, memory_anchors, open_threads, relationship_manager):      # "this morning", "two weeks ago"
+        module.time = types.SimpleNamespace(**{**vars(time), "time": lambda: at})
 
 
 def _exclude_later_logs(rag, cutoff: str, served: Optional[List[str]] = None) -> None:

@@ -236,9 +236,11 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 - **A rebuilt prompt must live at the turn's own time.** In run 10's data 462 of 471 logged turns told her nobody had spoken for
   hundreds or thousands of hours, because the rebuild measured the silence up to the day it ran; the real pause was mostly under
   two minutes. All 444 that carried her journal quoted nights still to come, and nearly every prompt gave her the same mood and said she
-  had been out of contact, because she was switched off for the build. She was taught that none of those lines mean anything. A
-  prompt is now put together as the turn found her (`replay_turns.as_of`): the journal, mood and last talk of that day, nothing
-  dated later, and no line at all where nothing is on record.
+  had been out of contact, because she was switched off for the build. A message from March said "known 3mo, 1038 exchanges", with an
+  impression of them written in December. She was taught that none of those lines mean anything. A prompt is now put together as
+  the turn found her (`replay_turns.as_of`): the journal, mood and last talk of that day, exchanges counted from their logs up to
+  it, nothing of hers dated later, and no line at all where nothing is on record (her needs, the weather, her place in a book).
+  Two things still come from the day of the build: a person's profile, and documents without a date.
 - **A written conversation has one host and one time.** The host was drawn again for each turn, so in most of them she was talking to
   somebody else by the second line, and all 590 replies shared the minute of the build. Each now starts at an hour she really was
   talking, so the mood and the journal differ from one to the next.
@@ -256,8 +258,9 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 
 In this order, cheapest first.
 
-0. **Build the data again before any run** (`01h_serving_prompts.py --apply --fresh`): the faults above are in every set so far.
-   Then compare `--prompt-suffix` 0, 1 and 128 from the same start over 50 steps each, and finish only the one that reads better.
+0. **Three short trials on the data built on 27 December,** the first without the faults above (build it again only if the persona
+   or the replies change). Compare `--prompt-suffix` 0, 1 and 128 from the same start over 50 steps each, and finish only the one
+   that reads better. 128 fits: real steps on the longest prompts (about 17,000 tokens) peak at 10.4 GB, with nothing else on the card.
 
 1. **Let her talk, then read.** Real replies from run 10 with the new paragraph, and the owner's word on them. Collect the
    mix-ups that really happen, with their prompts: the next change is judged on those, not on messages made up at a desk.
@@ -270,3 +273,14 @@ In this order, cheapest first.
 
 Tried and closed on 25 December: leaving the webcam line with two "you"s as typed (she spoke of herself as "she" in 8 of 10
 replies, and in none as it is now), and a note against claiming an invented quote (on the prompt as served she claims none in 16).
+
+Tried and closed on 27 December, eight seeds an arm on run 10, the note of what somebody told her (`told_note`):
+
+- **No other wording beats the one she has.** Without "the last one is how it is now", or with "where a later one says it changed":
+  7 of 8 on a changed fact against 7 of 8. "If they ever told you" in place of "the answer is in what they told you" makes her deny
+  what she was told (2 of 8 against 5).
+- **Told two names a few days apart, she gives the first and says nothing of the other,** 0 of 8 whatever the note says. Only
+  training data is left to try.
+- **The lines about the owners' cats leak on a test, and never in talk.** "What's my dog called?" from somebody else got Lucky in 5
+  replies of 16, and in none with those lines left out. In 1,930 of her real lines to other people none of the three is named, so the
+  prompt stays as it is.
