@@ -355,6 +355,19 @@ backup:
   enabled: true
   dir: "/mnt/backup_linux/home/ekco/kaia-copies"
 
+# ============================================================================
+# The Raspberry Pis — tools/farm/README.md, tools/lab/README.md
+# ============================================================================
+art:
+  farm:
+    # Gatekeeper, Weaver and Echo draw frames of !art loop and !art morph.
+    hosts: ["10.0.0.11", "10.0.0.12", "10.0.0.13"]
+
+lab:
+  # Dreamer, her own small computer: she sits down at it after her dreams.
+  enabled: true
+  host: "10.0.0.14"
+
 people:
   # Accounts elsewhere that belong to someone in the server (see default_config.yaml).
   accounts:

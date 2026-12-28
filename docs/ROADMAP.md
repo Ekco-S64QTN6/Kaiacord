@@ -15,8 +15,7 @@ finished thing works is in the [docs](README.md).
 ## What is waiting on what
 
 - **On a few days of talk:** how fine-tune run 10 does with real people (*Her voice*).
-- **On the post:** the four Raspberry Pis. Her own computer is written and switched off; it has never run
-  on a real Pi (*Her own computer*).
+- **On her first nights at her own computer:** the shell and what comes after it (*Her own computer*).
 - **On the owner's ears:** her own record sets, rebuilt from 25 December with the new music. Blends picked by hand have been
   heard and are good; a whole set of hers has not been (*Records*).
 
@@ -48,25 +47,20 @@ Her day, the book she reads, her Sunday letter, curiosity, the weekly voice chec
 
 ## Her own computer (the Pi cluster)
 
-**Not finished, not running.** The owner is building a cluster of four Raspberry Pi 3Bs, and node 4 is hers. The first
-board runs since 27 December; the other three, hers among them, wait for their SD cards.
-
-What exists: her side of it (`utils/core/kaia_lab.py`) and the Pi's side (`tools/lab/`), tried over 33 pretend
-nights with the real model against a stand-in, and off (`lab.enabled: false`). Once a night, after her
-dreams, she picks something small to make, works on it a step at a time and leaves herself a note. The HER PI tab
-of KAIA // OPS shows her nights once there are any.
+**Running since 28 December.** Four Raspberry Pi 3Bs; the fourth, Dreamer, is hers. Once a night, after her
+dreams, she picks something small to make there, works on it a step at a time and leaves herself a note
+(`utils/core/kaia_lab.py`; the Pi's side is `tools/lab/`). It was tried over 33 pretend nights with the real model against
+a stand-in, and on the real board with scripted choices; her first real night is still to be read. The HER PI tab of KAIA // OPS
+shows her nights. The other three are the sheep farm (`art.farm.hosts`).
 
 | Step | What | Call |
 |:--|:--|:--|
-| 1. **Build the cluster** | Cards, cases, power, addresses and an hour's burn-in, by the owner. Node 1 is up. | Waits for three SD cards |
-| 2. **Set up node 4** | Follow [`tools/lab/README.md`](../tools/lab/README.md). The menu check at its end must answer before `lab.enabled` is turned on. Start her at level 1: at level 0 she can only look at the temperature and the disk. | Yes, after step 1 |
-| 3. **Read her first nights** | `memory/lab/sessions.jsonl` against the Pi's own log (`journalctl -t kaia-lab`), and what her day says about it against both. This is the first real test. Try it unplugged too: she should find nobody home and get on with the night. | Yes, after step 2 |
-| 4. **A real shell** | Any command, as herself, on node 4 only. | Yes in principle (the owner): after a few weeks of nights that read well |
-| 5. **A few websites** | Web text is written by strangers and could steer what she types, so it needs a short list of sites and comes after the shell. | Yes in principle (the owner), last |
-| 6. **The sheep farm** | The other three nodes draw frames of `!art loop` and `!art morph` beside the desktop. Off (`art.farm.hosts` is empty). Node 1 is set up and passed the check: the same picture, 11 seconds a frame, against half a second here. Follow [`tools/farm/README.md`](../tools/farm/README.md) for the others. | Yes: node 1 once its address is fixed, the others after step 1 |
-| 7. **A long loop overnight** | One Pi takes two seconds off a 49-second loop, so the farm gains little on a loop somebody is waiting for. Three of them draw a loop alone in about six minutes. Their better job could be one long, fine loop of her own flock, drawn while everybody sleeps and posted in the morning. | Owner's call |
-| 8. **A floppy for the 486** | Something small she made on her Pi turns up on the old computer in KAIA // AQUARIUM a week later: at most eight frames of four lines, plain text, copied by hand at first. | Suggested, after step 3 |
-| 9. **A second run she asks for** | When a result surprises her she picks from a short list ("same tank, different seed"), the desktop checks the choice, starts a fixed job on the other nodes and gives her the numbers the next night. Nobody's words go into it. | Suggested, after steps 3 and 6 |
+| 1. **Read her first nights** | `memory/lab/sessions.jsonl` against the Pi's own log (`journalctl -t kaia-lab`), and what her day says about it against both. This is the first real test. Try it unplugged too: she should find nobody home and get on with the night. | Yes: from 29 December |
+| 2. **A real shell** | Any command, as herself, on node 4 only. | Yes in principle (the owner): after a few weeks of nights that read well |
+| 3. **A few websites** | Web text is written by strangers and could steer what she types, so it needs a short list of sites and comes after the shell. | Yes in principle (the owner), last |
+| 4. **A long loop overnight** | One Pi takes two seconds off a 49-second loop, so the farm gains little on a loop somebody is waiting for. Three of them draw a loop alone in about six minutes. Their better job could be one long, fine loop of her own flock, drawn while everybody sleeps and posted in the morning. | Owner's call |
+| 5. **A floppy for the 486** | Something small she made on her Pi turns up on the old computer in KAIA // AQUARIUM a week later: at most eight frames of four lines, plain text, copied by hand at first. | Suggested, after step 1 |
+| 6. **A second run she asks for** | When a result surprises her she picks from a short list ("same tank, different seed"), the desktop checks the choice, starts a fixed job on the other nodes and gives her the numbers the next night. Nobody's words go into it. | Suggested, after step 1 |
 
 ## Records (`!music records`)
 

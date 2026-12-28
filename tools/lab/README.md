@@ -3,10 +3,8 @@
 Kaia can have a Raspberry Pi of her own: once a night, after her dreams, she sits down at it, does a few things
 and leaves herself a note. `utils/core/kaia_lab.py` is the night; this folder is the Pi's side.
 
-> **Status, 27 December 2026: written, not running.** Her board waits for its SD card. It has been tried
-> only against a stand-in with the real model, never on a real board, and `lab.enabled` is off. Her nights can be read
-> on the HER PI tab of KAIA // OPS once there are any. What comes after
-> it runs is in the [roadmap](../../docs/ROADMAP.md#her-own-computer-the-pi-cluster).
+> **Status: running since 28 December 2026** at level 1. Her nights can be read on the HER PI tab of KAIA // OPS. What
+> comes next is in the [roadmap](../../docs/ROADMAP.md#her-own-computer-the-pi-cluster).
 
 | File | What it is |
 |:--|:--|
@@ -37,6 +35,7 @@ can make things, at 0 she can only look, and every night would be the same:
 
 ```bash
 cd lab && sudo ./setup_node.sh "ssh-ed25519 AAAA... kaia-lab" 1
+sudo sed -i '1s/ rootwait/ rootwait cgroup_enable=memory/' /boot/firmware/cmdline.txt    # once: lets the account's memory be capped
 sudo reboot
 ```
 
