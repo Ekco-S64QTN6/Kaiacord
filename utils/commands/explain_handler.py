@@ -73,7 +73,8 @@ def render_sources(title: str, query: str, confidence: float, total: int,
         extra = f" · {passages} passages" if passages > 1 else ""
         flags = row.get("flags") or []
         flag = f" · ⚑ {', '.join(flags)}" if flags else ""
-        lines.append(f"**{i}.** {describe_source(row.get('source', ''))}{extra}{flag}")
+        unread = " · found, no room to read it" if row.get("fitted") is False else ""
+        lines.append(f"**{i}.** {describe_source(row.get('source', ''))}{extra}{flag}{unread}")
     return box(title, "\n".join(lines), COLOR_SOURCES, footer)
 
 

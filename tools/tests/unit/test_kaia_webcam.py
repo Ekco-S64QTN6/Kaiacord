@@ -190,7 +190,7 @@ class _Ctx:
 @pytest.fixture
 def glance(monkeypatch, settings):
     """A glance that is due, with the camera, the model and speak() recorded."""
-    calls = {"capture": 0, "look": [], "speak": []}
+    calls, queued = {"capture": 0, "look": [], "speak": []}, []
     frame = {"jpeg": _jpeg(120)}
 
     async def capture():
@@ -208,6 +208,9 @@ def glance(monkeypatch, settings):
 
     async def speak(ctx, channel, source, text, **kw):
         calls["speak"].append((source, text, kw))
+        if queued:
+            return unprompted.Spoken(False, reason="queued, place 1", queued=True)
+        kw["on_sent"]()
         return unprompted.Spoken(True, label="")
 
     monkeypatch.setattr(cam, "capture", capture)
@@ -218,7 +221,7 @@ def glance(monkeypatch, settings):
     monkeypatch.setattr(unprompted, "gate", lambda state, source, **kw: (True, ""))
     monkeypatch.setattr(voice_busy, "playing", lambda: "")
     cam._glance["next"] = 1.0
-    return types.SimpleNamespace(calls=calls, frame=frame, unprompted=unprompted, drafts=drafts,
+    return types.SimpleNamespace(calls=calls, queued=queued, frame=frame, unprompted=unprompted, drafts=drafts,
                                  voice_busy=voice_busy, monkeypatch=monkeypatch)
 
 
@@ -258,6 +261,14 @@ def test_a_room_that_has_not_changed_costs_no_model_call(glance):
     cam._glance["next"] = 1.0
     assert asyncio.run(cam.glance_tick(_Ctx(), now=300.0))
     assert len(glance.calls["look"]) == 2
+
+
+def test_a_glance_still_waiting_was_not_said(glance):
+    glance.queued.append(True)
+    text = asyncio.run(cam.glance_tick(_Ctx(), now=100.0))
+    assert text and cam._glance["said"] == []
+    glance.calls["speak"][0][2]["on_sent"]()                    # and is, once it is in the channel
+    assert cam._glance["said"] == [text]
 
 
 def test_a_glance_that_opens_like_the_last_ones_is_drafted_again(glance):

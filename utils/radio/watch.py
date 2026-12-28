@@ -310,11 +310,12 @@ async def process(job: dict, wav: Path, receiver: kiwi.Receiver, started: dateti
         wav.unlink(missing_ok=True)
         return None
     entry_id = f"{started:%Y%m%dT%H%M%S}-{job['station'].lower()}-{secrets.token_hex(2)}"
-    transcript = ""
+    transcript, unread = "", False
     if job["kind"] == "hfgcs" and transcribe.available():
         try:
             transcript = await transcribe.transcribe(wav, language="en")
         except Exception as e:
+            unread = True
             log_warning(f"[radio] transcription failed for {wav.name}: {e}")
     heard, measured = "", None
     if job["kind"] == "numbers":
@@ -330,7 +331,7 @@ async def process(job: dict, wav: Path, receiver: kiwi.Receiver, started: dateti
         # Without a transcript nothing separates an EAM from a burst of noise,
         # and every squelch opening would be posted.
         if not transcript or not looks_like_eam(transcript):
-            key = "no words" if not transcript else "not an EAM"
+            key = "not transcribed" if unread else "no words" if not transcript else "not an EAM"
             why[key] = why.get(key, 0) + 1
             if transcript and len(transcript) > len(job.get("sample", "")):
                 job["sample"] = transcript
@@ -541,6 +542,8 @@ async def run_job(job: dict, poster=None) -> Optional[list[dict]]:
             except Exception as e:
                 # One bad file must not strand the rest in work/ or end the job.
                 log_warning(f"[radio] processing {wav.name} failed: {type(e).__name__}: {e}")
+                dropped = job.setdefault("dropped", {})
+                dropped["not processed"] = dropped.get("not processed", 0) + 1
                 wav.unlink(missing_ok=True)
                 continue
             if entry:
@@ -552,6 +555,10 @@ async def run_job(job: dict, poster=None) -> Optional[list[dict]]:
                     except Exception as e:
                         log_warning(f"[radio] posting {entry['id']} failed: {e}")
         transcribe.release_if_idle()
+        lost = sum(job.get("dropped", {}).get(k, 0) for k in ("not transcribed", "not processed"))
+        if lost:                                 # not heard to be empty: not heard at all
+            log_warning(f"[radio] {job['station']}: {lost} of {len(wavs)} recordings could not be read; "
+                        "what was on them is not known")
         if entries:
             log_success(f"[radio] kept {len(entries)} of {len(wavs)} from {job['station']}")
         elif wavs and job.get("dropped"):

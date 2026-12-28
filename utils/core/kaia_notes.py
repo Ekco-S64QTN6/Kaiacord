@@ -21,6 +21,7 @@ from typing import Optional
 
 from utils.core.atomic_write import write_atomic
 from utils.core.frontmatter import dump_frontmatter
+from utils.infrastructure.logging.kaia_logger import log_info, log_warning
 from utils.infrastructure.monitoring.telemetry_paths import corpus_dir
 
 FOLDER = "kaia_notes"
@@ -152,6 +153,28 @@ def note_hint(author: str, own_words: str, enriched: str = "", now: Optional[dat
             "and it gets written. only when it's genuinely worth keeping.]")
 
 
+#: What the last note to each person replaced, until the reply that names it is out.
+_written: dict = {}
+
+
+def take_back(author: str) -> bool:
+    """The reply that claimed a note never arrived: the file is as it was before it."""
+    with _lock:
+        path, before, text, prior = _written.pop(author, (None, None, None, None))
+        if path is None or not path.exists() or path.read_text(encoding="utf-8") != text:
+            return False                                 # none, or written on since
+        if before is None:
+            path.unlink()
+        else:
+            write_atomic(path, before)
+        if prior is None:
+            _last.pop(author, None)
+        else:
+            _last[author] = prior
+    log_info(f"[notes] {path.name} taken back: the reply was not delivered")
+    return True
+
+
 def keep_note(reply: str, author: str, own_words: str, enriched: str = "",
               when: Optional[datetime] = None) -> tuple:
     """`keep`, and the name of the note written (None when nothing was)."""
@@ -178,14 +201,20 @@ def keep_note(reply: str, author: str, own_words: str, enriched: str = "",
 
     with _lock:
         path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            text = path.read_text(encoding="utf-8").rstrip() + "\n\n" + section + "\n"
+        before = path.read_text(encoding="utf-8") if path.exists() else None
+        if before is not None:
+            text = before.rstrip() + "\n\n" + section + "\n"
         else:
             summary = _body_without_claim(reply, claim).split("\n")[0][:240]
             meta = {"title": _title(stem), "category": "kaia_note", "document_type": "kaia_note",
                     "summary": summary, "keywords": [], "created": f"{when:%Y-%m-%d}"}
             text = dump_frontmatter(meta) + f"\n# {_title(stem)}\n\n{section}\n"
-        write_atomic(path, text)
+        try:
+            write_atomic(path, text)
+        except OSError as e:
+            log_warning(f"[notes] {stem}.md could not be written, so the reply doesn't say it was: {e}")
+            return _body_without_claim(reply, claim) or reply, None
+        _written[author] = (path, before, text, _last.get(author))
         _last[author] = (stem, when)
 
     named = _FILENAME.search(claim)

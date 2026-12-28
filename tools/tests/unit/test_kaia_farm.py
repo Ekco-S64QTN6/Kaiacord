@@ -95,6 +95,35 @@ def test_a_node_that_hangs_holds_nothing_up(tmp_path, monkeypatch):
     assert by == {"here": 20, "n1": 0} and time.monotonic() - started < 5
 
 
+def test_a_frame_being_drawn_here_is_not_written_by_the_node_as_well(tmp_path, monkeypatch):
+    """The last frame out was taken back and drawn here while the node finished it: two writers, one file."""
+    import threading
+    here_now, late = threading.Event(), threading.Event()
+    path = Path(f"{tmp_path}/f00001.png")
+
+    def ask(self, request, timeout):
+        assert here_now.wait(5)
+        return _good(1)
+    monkeypatch.setattr(farm.Node, "ask", ask)
+
+    def here(first, last):
+        if first == 0:                                  # the node has the other one, and is slow with it
+            path.with_name("f00000.png").write_bytes(_png(1))
+            return
+        here_now.set()
+        late.wait(0.5)                                  # its answer comes while this one is being drawn
+        assert not path.exists()
+        path.write_bytes(_png(1))
+    real = farm.threading.Thread.start
+
+    def start(self):
+        real(self)
+        time.sleep(0.1)                                 # it takes the last frame before this machine looks
+    monkeypatch.setattr(farm.threading.Thread, "start", start)
+    by = farm.draw(_sequence(2), 2, f"{tmp_path}/f", here, ["pi"], 20)
+    assert by == {farm.HERE: 2, "pi": 0} and Image.open(path).getpixel((0, 0))[0] == 1
+
+
 def test_a_frame_given_back_does_not_stretch_the_next_piece(tmp_path, monkeypatch):
     """Frames handed to this machine are a run: one given back late, from the far
     end, is drawn by itself and not with everything between."""

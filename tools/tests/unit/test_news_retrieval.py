@@ -48,3 +48,13 @@ def test_mentioned_news_retention_keeps_the_latest_100_in_recency_order(tmp_path
     reloaded.memory_path = enhancer.memory_path
     reloaded.load_mentioned_news()
     assert reloaded.mentioned_news_cache["user-42"] == expected
+
+
+def test_what_was_not_given_before_comes_first():
+    from collections import defaultdict
+    from utils.news.kaia_news import NewsRetrievalEnhancer
+    enhancer = NewsRetrievalEnhancer()
+    enhancer.mentioned_news_cache = defaultdict(list, {"u": ["old1", "old2"]})
+    enhancer.max_news_per_query = 2
+    items = [{"id": i, "content": "a quiet village fair"} for i in ("old1", "old2", "new1", "new2")]
+    assert [i["id"] for i in enhancer.diversify_news_results(items, "u")] == ["new1", "new2"]

@@ -160,6 +160,11 @@ def test_noise_and_non_eam_voice_are_dropped(tmp_path, monkeypatch):
          patch.object(watch.transcribe, "transcribe", AsyncMock(return_value="just someone talking about the weather")):
         assert asyncio.run(watch.process(job, tone(5), rec, now)) is None        # too short
         assert asyncio.run(watch.process(job, tone(40), rec, now)) is None       # not an EAM
+    assert job["dropped"] == {"under 25 s": 1, "not an EAM": 1}
+    with patch.object(watch.transcribe, "available", return_value=True), \
+         patch.object(watch.transcribe, "transcribe", AsyncMock(side_effect=RuntimeError("out of memory"))):
+        assert asyncio.run(watch.process(job, tone(40), rec, now)) is None
+    assert job["dropped"]["not transcribed"] == 1 and "no words" not in job["dropped"]      # nobody heard it to be empty
     with patch.object(watch.transcribe, "available", return_value=True), \
          patch.object(watch.transcribe, "transcribe", AsyncMock(return_value=IMPLICATE)):
         entry = asyncio.run(watch.process(job, tone(40), rec, now))

@@ -689,7 +689,14 @@ async def speak(ctx, channel, source: str, text: str = "", *,
                 sent.append(await channel.send(embed=embed))
             else:
                 for message in compose(label, text, posts):
-                    sent.append(await channel.send(message))
+                    try:
+                        sent.append(await channel.send(message))
+                    except Exception as e:
+                        if not sent:
+                            raise
+                        # What is in the channel was said: recorded as sent, and not said again.
+                        log_warning(f"[unprompted] {source} broke off after {len(sent)} part(s): {type(e).__name__}: {e}")
+                        return
 
         # A send guard is retained in the queue and runs only when Discord delivery
         # is attempted. Its context manager records the broadcast only after sends

@@ -205,7 +205,7 @@ def _scanner_night(now: float, hours: float) -> Optional[Experience]:
     """What the local scanner caught in the window, from its own ledger."""
     try:
         ledger = _scanner_ledger()
-        caught = ledger.catches_since(now - hours * 3600) if ledger else []
+        caught = [c for c in ledger.catches_since(now - hours * 3600) if float(c.get("ts") or 0) <= now] if ledger else []
     except Exception as _lost:
         swallowed(_lost)
         return None

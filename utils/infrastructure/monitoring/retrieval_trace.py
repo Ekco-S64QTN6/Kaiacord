@@ -92,6 +92,17 @@ def record(query: str, confidence: float, nodes: List[Dict[str, Any]], channel: 
         _traces.appendleft(entry)
 
 
+def fitted(channel: Any, paths: Any, since: float) -> None:
+    """Which files of the latest search (made after `since`) had room in the prompt:
+    what was only found is not behind the reply."""
+    names = {_source_of({"file_path": p}) for p in paths or () if p}
+    with _lock:
+        entry = next((t for t in _traces if t.get("channel") == str(channel)), None)
+        if entry is not None and entry["ts"] >= since:
+            for node in entry["nodes"]:
+                node["fitted"] = node["source"] in names or node["source"] == "unknown"
+
+
 def recent(count: int = 1, channel_id: Any = None) -> List[Dict[str, Any]]:
     """The `count` most recent retrievals, newest first; one channel's if given."""
     want = None if channel_id is None else str(channel_id)

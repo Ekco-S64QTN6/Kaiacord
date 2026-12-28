@@ -140,10 +140,10 @@ async def test_failed_traits_leave_the_persona_and_retrieved_context_intact(monk
 @pytest.mark.parametrize("words,pointed_at,query,who", [
     ("who is Kaia?", None, "Who is Kaia?", 42),
     ("Kaia, who am I?", None, "Who is Taylor?", "7"),
-    ("Kaia, what is Kaiacord?", None, "what is kaiacord", "7"),
+    ("Kaia, what is Kaiacord?", None, "what is kaiacord?", "7"),      # still a question once the address is off
     ("kaia.md", None, "kaia.md", "7"),
     ("Who am I Kaia?", None, "Who is Taylor?", "7"),
-    ("Kaia?", "Kaiacord is on #kaia-opolis.", "kaiacord is on #kaia-opolis", "7"),
+    ("Kaia?", "Kaiacord is on #kaia-opolis.", "kaiacord is on #kaia-opolis?", "7"),
 ])
 async def test_only_strip_an_address_from_search(words, pointed_at, query, who, monkeypatch):
     import asyncio

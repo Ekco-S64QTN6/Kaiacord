@@ -166,9 +166,9 @@ def draw(sequence: str, count: int, prefix: str, here: Callable[[int, int], None
                     log_warning(f"[farm] {node.host} left out of this piece: {e}")
                 return
             with lock:
-                out.pop(number, None)
-                if number in drawn:
+                if out.get(number) != node.host:           # it is being drawn here now: one writer for a frame
                     continue
+                out.pop(number)
                 path = Path(f"{prefix}{number:05d}.png")
                 part = path.with_suffix(".part")
                 part.write_bytes(png)

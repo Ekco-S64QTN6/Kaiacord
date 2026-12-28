@@ -243,6 +243,14 @@ def test_her_computer_going_quiet_halfway_keeps_what_she_did(tmp_path):
     assert asked == ["menu", "write", "run"] and [s["request"]["do"] for s in done["steps"]] == ["write"]
 
 
+def test_another_program_that_runs_does_not_finish_this_one():
+    step = lambda do, ok, name: {"request": {"do": do, "name": name}, "answer": {"ok": ok}}
+    project = {**PROJECT, "night": 1, "files": ["old.py", "tide.py"]}
+    steps = [step("write", True, "tide.py"), step("run", False, "tide.py"), step("run", True, "old.py")]
+    assert not kaia_lab.runs_now(steps, project)
+    assert kaia_lab.runs_now(steps + [step("run", True, "tide.py")], project)
+
+
 def test_a_project_she_never_finishes_is_left_after_its_nights():
     late = {"project": {**PROJECT, "night": kaia_lab.PROJECT_NIGHTS, "files": []}, "finished": False}
     assert kaia_lab.on_the_go([late]) is None
@@ -323,7 +331,7 @@ def test_a_note_with_a_number_nothing_showed_is_written_again(tmp_path):
 ])
 def test_her_day_says_what_really_happened(steps, night, finished, line):
     steps = [{"request": {"do": do, "name": "tide.py"}, "answer": {"ok": ok}} for do, ok in steps]
-    assert kaia_lab.day_line(steps, {"title": "Tide", "night": night}, finished) == line
+    assert kaia_lab.day_line(steps, {"title": "Tide", "night": night, "files": ["tide.py"]}, finished) == line
 
 
 @pytest.fixture

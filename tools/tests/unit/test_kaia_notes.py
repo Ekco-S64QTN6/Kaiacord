@@ -157,3 +157,25 @@ def test_the_two_sentence_claim_is_kept_and_named(notes):
     text = (notes / "bbc_blacksky_plan.md").read_text()
     assert "fm radio is fragile." in text and "the implications are significant." in text
     assert "filename:" not in text and "add this article" not in text
+
+
+def test_a_note_whose_reply_never_arrived_is_taken_back(notes):
+    from datetime import datetime
+    when = datetime(2026, 12, 1, 10)
+    first = 'worth keeping. i\'m adding this to my notes as "tides.md".'
+    assert kaia_notes.keep_note(first, "Ekco", "the tide turns twice", when=when)[1] == "tides"
+    kept = (notes / "tides.md").read_text()
+    kaia_notes.keep_note(first, "Ekco", "something else", when=when)
+    assert kaia_notes.take_back("Ekco") and (notes / "tides.md").read_text() == kept
+    assert not kaia_notes.take_back("Ekco")                             # once
+    kaia_notes.keep_note(first.replace("tides", "moons"), "Ekco", "new", when=when)
+    assert kaia_notes.take_back("Ekco") and not (notes / "moons.md").exists()
+    assert kaia_notes._last["Ekco"][0] == "tides"
+
+
+def test_a_note_that_could_not_be_written_is_not_claimed(notes, monkeypatch):
+    def full(*a):
+        raise OSError("no space left")
+    monkeypatch.setattr(kaia_notes, "write_atomic", full)
+    reply, kept = kaia_notes.keep_note("the tide turns twice. i'm adding this to my notes as \"tides.md\".", "Ekco", "x")
+    assert kept is None and reply == "the tide turns twice."

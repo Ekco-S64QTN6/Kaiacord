@@ -188,10 +188,11 @@ def seen_already(request: dict, steps: list) -> bool:
     return False
 
 
-def runs_now(steps: list) -> bool:
-    """Whether the last thing run tonight worked, with nothing changed since."""
+def runs_now(steps: list, project: Optional[dict]) -> bool:
+    """Whether the project's program worked when it was last run tonight, with nothing changed since."""
+    program = program_of(project) if project else None
     for s in reversed(steps):
-        if s["request"]["do"] == "run":
+        if s["request"]["do"] == "run" and s["request"].get("name") == program:
             return bool(s["answer"].get("ok"))
         if s["request"]["do"] == "write":
             return False
@@ -326,7 +327,7 @@ def choose_prompt(menu: list, notes: list, steps: list, left: int, project: Opti
     return (
         f"{_WHERE}\n\n" + (f"{_making(project)}\n\n{_PROGRAMS}\n\n" if project else "")
         + f"{_notes_text(notes)}\n\n{_can(menu)}\n- stop: leave it for tonight\n"
-        + ("- finish: it is what you wanted, so you are done with it for good\n" if makes and runs_now(steps) else "")
+        + ("- finish: it is what you wanted, so you are done with it for good\n" if makes and runs_now(steps, project) else "")
         + (f"{_files_text(files)}" if files else "")
         + (f"\nTonight so far:\n{_story(steps)}\n\n" if steps else "\nYou have just sat down.\n\n")
         + _stands(steps) + f"You can do {left} more thing{'s' * (left != 1)} tonight. Choose the next one. "
@@ -361,9 +362,9 @@ def day_line(steps: list, project: Optional[dict] = None, finished: bool = False
     last = next((s for s in reversed(steps) if s["request"]["do"] == "run"), None)
     wrote = any(s["request"]["do"] == "write" and s["answer"].get("ok") for s in steps)
     if not wrote:
-        return f"sat at the little computer with {thing}" + (" and watched it run" if runs_now(steps) else "")
+        return f"sat at the little computer with {thing}" + (" and watched it run" if runs_now(steps, project) else "")
     begun = "started making" if project["night"] == 1 else "worked on"
-    ending = ", and it runs" if runs_now(steps) else ", and it doesn't run yet" if last else ""
+    ending = ", and it runs" if runs_now(steps, project) else ", and it doesn't run yet" if last else ""
     return f"{begun} {thing} on the little computer{ending}"
 
 
@@ -462,7 +463,7 @@ async def session(ask: Ask, call: Call, kept: list, persona: str = "", lately: O
         while taken < steps_allowed and misses < 2:
             raw = await ask(choose_prompt(menu, notes, steps, steps_allowed - taken, project, files))
             request = choice(raw, menu)
-            if request is None or seen_already(request, steps) or (request["do"] == "finish" and not (project and runs_now(steps))):
+            if request is None or seen_already(request, steps) or (request["do"] == "finish" and not (project and runs_now(steps, project))):
                 misses += 1
                 continue
             finished = request["do"] == "finish"

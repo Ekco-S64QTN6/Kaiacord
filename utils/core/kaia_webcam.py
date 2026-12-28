@@ -356,11 +356,10 @@ async def glance_tick(ctx, now: Optional[float] = None) -> str:
         ctx, channel, "glance", text, embed=embed_for(text, title, photo),
         image=(PHOTO_NAME, frame) if photo else None,
         # Never to a public feed, whatever unprompted.bluesky says.
-        cross_post=False)
+        cross_post=False, on_sent=lambda: _glance.update(said=(_glance["said"] + [text])[-5:]))
     if not (spoken.posted or spoken.queued):
         log_info(f"[webcam] glance not posted: {spoken.reason}")
         return ""
-    _glance["said"] = (_glance["said"] + [text])[-5:]
     remember_look()
     log_success(f"[webcam] glance {'posted' if spoken.posted else 'queued'} "
                 f"(brightness {brightness:.0f}, change {change:.1f})")

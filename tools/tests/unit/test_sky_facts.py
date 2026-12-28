@@ -49,6 +49,7 @@ def test_a_failed_refresh_serves_the_last_copy_and_waits(monkeypatch):
     """Launch Library answered 429; retrying on every request kept it there."""
     import asyncio
     import time
+    import pytest
     from utils.radio.fetch import FeedError
     from utils.sky import feeds
     store = {"x": {"data": ["old"], "fetched_at": time.time() - 99999}}
@@ -63,8 +64,11 @@ def test_a_failed_refresh_serves_the_last_copy_and_waits(monkeypatch):
     assert asyncio.run(feeds._cached("x", 60, failing))["data"] == ["old"]
     assert asyncio.run(feeds._cached("x", 60, failing))["data"] == ["old"]
     assert calls == [1]                                   # not asked again inside the wait
+    for _ in range(2):                                    # too old to be "now": no answer, asked again or not
+        with pytest.raises(FeedError):
+            asyncio.run(feeds._cached("x", 60, failing, serve_until_s=3600))
+    assert calls == [1]
     store.clear()
     feeds._failed_at.clear()
-    import pytest
     with pytest.raises(FeedError):                        # nothing to fall back on: say so
         asyncio.run(feeds._cached("x", 60, failing))

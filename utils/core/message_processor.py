@@ -1783,12 +1783,11 @@ class MessageProcessor:
             for node in deduplicated_news:
                 content = node.get('content', str(node)) if isinstance(node, dict) else (node.text if hasattr(node, 'text') else str(node))
                 metadata = node.get('metadata', {}) if isinstance(node, dict) else getattr(node, 'metadata', {})
-                item_id = hashlib.md5(content[:200].encode()).hexdigest()[:8]
+                item_id = hashlib.md5(content.encode()).hexdigest()[:8]
                 news_items.append({'content': content, 'metadata': metadata, 'id': item_id})
             
             diversified_items = self.news_enhancer.diversify_news_results(news_items, ctx.author_id)
-            if not _is_private_dm(ctx):
-                self.news_enhancer.track_mentioned_news([i['id'] for i in diversified_items], ctx.author_id)
+            ctx.news_given = [i['id'] for i in diversified_items]        # counted as mentioned once the reply is sent
             
             # Nodes stay as nodes. `optimize_context` reads text and metadata
             # through get_node_text/get_node_metadata; `str()` on a dict node
@@ -1881,6 +1880,9 @@ class MessageProcessor:
         )
         _shown = optimized.get("sources")
         ctx.shown_sources = set(_shown) if isinstance(_shown, (list, set, tuple)) else None
+        if ctx.shown_sources is not None:
+            from utils.infrastructure.monitoring import retrieval_trace
+            retrieval_trace.fitted(ctx.channel_id, ctx.shown_sources, ctx.start_time)
         o_dur = time.perf_counter() - o_start
         log_debug(f"METRIC: Context optimization took {o_dur:.3f}s")
 
@@ -3038,7 +3040,7 @@ class MessageProcessor:
             swallowed(_tg_err)
         ctx.response_text = code_blocks.restore(ctx.response_text, _code)
 
-        _note_line = ""
+        _note_line, _kept = "", None
         # A reply saying she is keeping a note keeps one, and names the file
         # that now exists. Discord only: a board reply or a public feed is not
         # a conversation she takes notes on. Not in a DM either: notes are
@@ -3066,11 +3068,20 @@ class MessageProcessor:
             # Nothing reached the channel: she did not say it, so it is not
             # flagged, logged or put in her history as said.
             log_warning(f"Reply to {ctx.author_name} was not delivered; not recorded")
+            if _kept:
+                from utils.core import kaia_notes
+                await asyncio.to_thread(kaia_notes.take_back, ctx.author_name)
             return
         _arrived, _bare = "\n".join(_parts), lambda t: re.sub(r"[\s`]+", "", t)
         if _parts and len(_bare(_arrived)) < len(_bare(ctx.response_text)) - 20:
             log_warning(f"Reply to {ctx.author_name} broke off after {len(_parts)} part(s); recorded as far as it went")
             ctx.response_text = _arrived
+
+        if getattr(ctx, "news_given", None) and not _leaves_no_trace(ctx):
+            try:
+                self.news_enhancer.track_mentioned_news(ctx.news_given, ctx.author_id)
+            except Exception as _lost:
+                swallowed(_lost)
 
         # A reply saying she is flagging something for review flags it: a row in
         # memory/review_flags.jsonl and a post in #kaia-opolis. Discord only, and

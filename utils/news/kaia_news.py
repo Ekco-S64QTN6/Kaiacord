@@ -445,8 +445,9 @@ class NewsRetrievalEnhancer:
         
         # If we still need more items, fill with remaining freshest news
         if len(diversified) < self.max_news_per_query:
-            all_items = news_items # Already sorted by retriever usually
-            for item in all_items:
+            # Already ranked by the retriever; what this person has had before comes last.
+            seen = set(self.mentioned_news_cache.get(user_id, ())) if user_id else set()
+            for item in sorted(news_items, key=lambda i: i.get('id') in seen):
                 if len(diversified) >= self.max_news_per_query:
                     break
                 if item not in diversified:

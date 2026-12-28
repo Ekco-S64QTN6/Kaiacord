@@ -37,23 +37,28 @@ RETRY_AFTER_S = 15 * 60
 _failed_at: dict[str, float] = {}
 
 
-async def _cached(name: str, max_age_s: float, fetch, force: bool = False) -> dict:
+async def _cached(name: str, max_age_s: float, fetch, force: bool = False,
+                  serve_until_s: Optional[float] = None) -> dict:
     """The feed's cached copy while fresh; otherwise a refresh. A failed
     refresh serves the stale copy if there is one and waits RETRY_AFTER_S
     before trying again: Launch Library answered 429, and retrying on every
     request — each !launch, each chat turn naming a launch — kept it at 429
-    while a copy from the night before sat unused."""
+    while a copy from the night before sat unused. A copy older than
+    `serve_until_s` is not the answer to "now" any more: the feed has none."""
     import time as _time
     cache = await asyncio.to_thread(read_cache, name)      # file reads and an fsynced write: not on the loop
     if not force and "data" in cache and not is_stale(cache, max_age_s):
         return cache
+    usable = "data" in cache and (serve_until_s is None or not is_stale(cache, serve_until_s))
     if not force and "data" in cache and _time.time() - _failed_at.get(name, 0) < RETRY_AFTER_S:
-        return cache
+        if usable:
+            return cache
+        raise FeedError(f"{name} does not answer, and its last copy is too old to serve")
     try:
         data = await fetch()
     except FeedError:
         _failed_at[name] = _time.time()
-        if "data" in cache:
+        if usable:
             return cache
         raise
     _failed_at.pop(name, None)
@@ -90,7 +95,7 @@ async def iss_position() -> dict:
         d = await get_json("https://api.wheretheiss.at/v1/satellites/25544")
         _need(isinstance(d, dict) and "latitude" in d, "wheretheiss.at")
         return d
-    return (await _cached("sky_iss", 30, f))["data"]
+    return (await _cached("sky_iss", 30, f, serve_until_s=600))["data"]
 
 
 async def people_in_space() -> dict:
@@ -110,7 +115,7 @@ async def people_in_space() -> dict:
                 continue
             people.setdefault(agency, []).append(a.get("name", "?"))
         return {"people": people, "other": other}
-    return (await _cached("sky_astros", 6 * 3600, f))["data"]
+    return (await _cached("sky_astros", 6 * 3600, f, serve_until_s=14 * 86400))["data"]
 
 
 # ── NASA ───────────────────────────────────────────────────────────────────
@@ -178,7 +183,7 @@ async def dsn() -> list[DSNLink]:
     async def now():
         return await _text("https://eyes.nasa.gov/dsn/data/dsn.xml")
     lookup = (await _cached("sky_dsn_names", 7 * 86400, names))["data"]
-    return parse_dsn((await _cached("sky_dsn", 300, now))["data"], lookup)
+    return parse_dsn((await _cached("sky_dsn", 300, now, serve_until_s=3600))["data"], lookup)
 
 
 async def epic_latest() -> dict:
@@ -219,7 +224,7 @@ async def space_weather() -> dict:
                 "flare": flares[0] if isinstance(flares, list) and flares else {},
                 "solar_flux": tag("solarflux"), "sunspots": tag("sunspots"), "xray": tag("xray"),
                 "noise": tag("signalnoise"), "bands": bands}
-    return (await _cached("sky_swpc", 3600, f))["data"]
+    return (await _cached("sky_swpc", 3600, f, serve_until_s=6 * 3600))["data"]
 
 
 def kp_words(kp: float) -> str:
@@ -248,7 +253,7 @@ async def close_approaches(days: int = CAD_DAYS, max_au: float = CAD_MAX_AU) -> 
                             "sort": "dist"})
         _need(isinstance(d, dict) and "fields" in d, "JPL close-approach API")
         return [dict(zip(d["fields"], r)) for r in d.get("data") or []]
-    rows = (await _cached("sky_cad", 6 * 3600, f))["data"]
+    rows = (await _cached("sky_cad", 6 * 3600, f, serve_until_s=7 * 86400))["data"]
     now = datetime.now(timezone.utc)
     until = now + timedelta(days=min(days, CAD_DAYS))
     out = []
@@ -280,7 +285,7 @@ async def launches(n: int = 5) -> list[dict]:
         d = await get_json("https://ll.thespacedevs.com/2.2.0/launch/upcoming/", {"limit": "12", "mode": "list"})
         _need(isinstance(d, dict) and isinstance(d.get("results"), list), "Launch Library 2")
         return d["results"]
-    rows = (await _cached("sky_launches", 3600, f))["data"]
+    rows = (await _cached("sky_launches", 3600, f, serve_until_s=2 * 86400))["data"]
     now = datetime.now(timezone.utc)
     out = []
     for r in rows:
@@ -301,7 +306,7 @@ async def quakes(n: int = 8) -> list[dict]:
         d = await get_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson")
         _need(isinstance(d, dict) and isinstance(d.get("features"), list), "USGS")
         return d["features"]
-    feats = (await _cached("sky_quakes", 1800, f))["data"]
+    feats = (await _cached("sky_quakes", 1800, f, serve_until_s=6 * 3600))["data"]
     out = []
     for ft in feats:
         p, g = ft.get("properties") or {}, (ft.get("geometry") or {}).get("coordinates") or [None, None, None]

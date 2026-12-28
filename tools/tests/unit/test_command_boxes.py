@@ -94,6 +94,22 @@ def test_explain_n_sends_an_embed_even_for_a_fenced_query():
     retrieval_trace.clear()
 
 
+def test_explain_tells_what_was_found_from_what_she_was_given():
+    from utils.commands.explain_handler import handle_explain_command
+    from utils.infrastructure.monitoring import retrieval_trace
+    retrieval_trace.clear()
+    paths = [f"/k/knowledge_base/library/Book - {t} by A.md" for t in ("One", "Two")]
+    retrieval_trace.record("q", 0.8, [{"content": "x", "metadata": {"file_path": p}} for p in paths], channel=7)
+    retrieval_trace.fitted(7, [], since=retrieval_trace.recent(1)[0]["ts"] + 1)    # a later turn, which searched nothing
+    assert "fitted" not in retrieval_trace.recent(1)[0]["nodes"][0]
+    retrieval_trace.fitted(7, [paths[0]], since=0)
+    msg = _msg("!explain")
+    asyncio.run(handle_explain_command(MagicMock(), msg, AsyncMock()))
+    one, two = msg.channel.send.call_args.kwargs["embed"].description.splitlines()[-2:]
+    assert "no room" not in one and "found, no room to read it" in two
+    retrieval_trace.clear()
+
+
 def test_explain_shows_only_what_was_asked_in_its_own_channel():
     from utils.commands.explain_handler import handle_explain_command
     from utils.infrastructure.monitoring import retrieval_trace
