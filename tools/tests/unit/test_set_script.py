@@ -454,6 +454,31 @@ def test_a_pair_whose_worker_failed_is_not_one_that_does_not_lock(monkeypatch, t
     assert set_script.good(set_script.entry(set_script.build(g, [["a", "b", "c"]], live, 64), "a", "b"))
 
 
+def test_the_track_listing_says_how_many_blends_are_weak(monkeypatch, tmp_path):
+    import importlib.util
+    from pathlib import Path
+    from utils.audio import library, setlist
+    tool = Path(__file__).resolve().parents[2] / "maintenance" / "records_graph.py"
+    spec = importlib.util.spec_from_file_location("records_graph_tool", tool)
+    listing = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(listing)
+    g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c"))
+    monkeypatch.setattr(setlist, "live_sets", lambda *a: [["a", "b", "c"]])
+    monkeypatch.setattr(library, "finished_mixes", lambda: [])
+    worth = {"b": 3.0, "c": 3.0}
+    monkeypatch.setattr(set_script, "plan_pair", lambda a, b, mix_beats, *k, render=True: dict(
+        _stored(mix_beats=mix_beats), points=worth[b.rec.path], notes=[]))
+    out = tmp_path / "sets.md"
+    set_script.build(g, [["a", "b", "c"]], live, 64)
+    listing.write_listing(g, list(live.values()), out, 64)
+    assert "good once heard" not in out.read_text()
+    worth["c"] = -5.0
+    set_script.save({"version": set_script.VERSION, "pairs": {}, "built": 0})
+    set_script.build(g, [["a", "b", "c"]], live, 64)
+    listing.write_listing(g, list(live.values()), out, 64)
+    assert "1 of 2 blends are not planned ahead or were not good once heard." in out.read_text()
+
+
 def test_the_round_with_the_fewest_weak_blends_is_the_one_kept(monkeypatch, tmp_path):
     from utils.audio import setlist
     g, live = _judged_world(monkeypatch, tmp_path, live_paths=("a", "b", "c", "d", "e"))

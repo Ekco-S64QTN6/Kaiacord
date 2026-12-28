@@ -76,6 +76,7 @@ def write_listing(g: dict, crate: list, path: Path, mix_beats: int = 64) -> int:
     mixes = library.finished_mixes()
     for i, mix in enumerate(mixes, 1):
         lines += [f"## {i} · {mix.name} · one continuous mix", ""]
+    steps = weak = 0
     for i, st in enumerate(sets, len(mixes) + 1):
         d = setlist.describe(g, st, live, scripts=scripts, mix_beats=mix_beats, key_sync=key_sync)
         shifts = set_script.semitone_chain(st, live, key_sync)
@@ -86,12 +87,17 @@ def write_listing(g: dict, crate: list, path: Path, mix_beats: int = 64) -> int:
             line = f"{j}. {r.name} — {r.bpm or '?':g} bpm, {r.key or '?'}" if r.bpm else f"{j}. {r.name}"
             e = (set_script.stored_for(scripts, g, st[j - 2], p, mix_beats, shifts[j - 2:j])
                  if j > 1 else None)
+            if j > 1:
+                steps += 1
+                weak += not set_script.good(e)
             if e and e.get("kind") == "blend":
                 how = f"{e['beats']}-beat blend" + (f" at its {e['where']}" if e.get("where") else "")
                 notes = [n for n in e.get("notes") or () if not n.startswith("swap ")]
                 line += f" ({how}{'; ' + '; '.join(notes) if notes else ''})"
             lines.append(line)
         lines.append("")
+    if weak:
+        lines[2] += f" {weak} of {steps} blends are not planned ahead or were not good once heard."
     path.write_text("\n".join(lines), encoding="utf-8")
     return len(sets)
 
