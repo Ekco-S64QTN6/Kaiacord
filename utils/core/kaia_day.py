@@ -191,7 +191,8 @@ def _from_creation(row: dict) -> Optional[Experience]:
     if row.get("kind") == "art":
         title = _plain(row.get("title") or "")
         _called, sep, about = _plain(row.get("summary") or "").partition('". ')
-        return Experience(ts, "art", f'made a piece called "{title}"' if title else "made a piece",
+        # A picture by name: from "a piece" she recalled one of hers by its bassline.
+        return Experience(ts, "art", f'made a picture called "{title}"' if title else "made a picture",
                           detail={"about": about if sep else "", "requested_by": detail.get("requested_by") or ""})
     return None
 

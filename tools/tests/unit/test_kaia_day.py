@@ -60,7 +60,7 @@ def test_sets_and_pieces_come_from_creation_events_without_names(day):
     got = kaia_day.recent(24, now)
     assert [(e.kind, e.line) for e in got] == [
         ("set", "played 2 records for 10 minutes, starting with Hometown by French 79"),
-        ("art", 'made a piece called "echo"'),
+        ("art", 'made a picture called "echo"'),
     ]
     assert got[0].people == ("Ekco",) and "Ekco" not in got[0].line
 
@@ -405,7 +405,7 @@ def test_she_looks_back_on_what_she_played_and_made(day):
     text, people = kaia_day.looking_back(0.0, now)
     assert people == ("Ekco",)
     assert "you played a set: La Femme by Air, Hometown by French 79. Ekco listened." in text
-    assert 'you made a piece called "cipher" for Ekco. what you said of it: rings pulling inwards.' in text
+    assert 'you made a picture called "cipher" for Ekco. what you said of it: rings pulling inwards.' in text
     assert text.index("La Femme") < text.index("cipher")                    # in the order it happened
 
 

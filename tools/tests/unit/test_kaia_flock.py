@@ -138,7 +138,7 @@ def test_a_vote_is_remembered_with_the_piece_it_was_for(flocks, monkeypatch):
         kf.record_post(message, 5, sheep)
         asyncio.run(listeners["on_raw_reaction_add"](SimpleNamespace(user_id=1, message_id=message, emoji="👍")))
     assert kept == [('had "fracture" voted up (👍)', {"up": True, "title": "fracture"}),
-                    ("had a piece voted up (👍)", {"up": True})]
+                    ("had a picture voted up (👍)", {"up": True})]
 
 
 def test_an_unknown_sheep_is_said_so_not_drawn(flocks, monkeypatch):

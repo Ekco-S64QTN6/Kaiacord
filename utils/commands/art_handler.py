@@ -380,7 +380,7 @@ def install_vote_listener(bot) -> None:
                 voter = getattr(getattr(payload, "member", None), "display_name", "") or ""
                 up = emoji == kaia_flock.UP
                 title = await asyncio.to_thread(_piece_at, payload.message_id)
-                piece = f'"{title}"' if title else "a piece"
+                piece = f'"{title}"' if title else "a picture"
                 await asyncio.to_thread(
                     kaia_day.record, "vote", f"had {piece} voted {'up' if up else 'down'} ({emoji})",
                     people=(voter,) if voter else (), detail={"up": up, **({"title": title} if title else {})})
@@ -536,7 +536,7 @@ async def handle_art_command(ctx, msg, send_kaia_response):
             await _open_voting(posted, channel_id, params["shown"])
         from utils.core.kaia_expression import remember_async
         asked = f' for "{intent.prompt}"' if intent is not None and intent.prompt else ""
-        await remember_async("art", f'[i made a piece called "{title}"{asked}. {comment}]'.strip(),
+        await remember_async("art", f'[i made a picture called "{title}"{asked}. {comment}]'.strip(),
                              channel_id=channel_id, title=title,
                              detail={"seed": params.get("seed"), "palette": params.get("palette"),
                                      "sheep": params.get("shown"),
