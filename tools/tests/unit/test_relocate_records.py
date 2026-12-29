@@ -115,7 +115,8 @@ def test_a_copy_of_a_record_is_not_the_record_moved(world):
     assert all(f.is_file() for f in _caches(paths["one"]))
 
 
-def test_measurements_made_elsewhere_are_brought_in_and_ours_stay(world, tmp_path):
+@pytest.mark.parametrize("suffix", [".opus", ".flac"])
+def test_measurements_made_elsewhere_are_brought_in_and_ours_stay(world, tmp_path, suffix):
     library, paths, memory = world
     other = tmp_path / "other"
     one = paths["one"]
@@ -126,12 +127,13 @@ def test_measurements_made_elsewhere_are_brought_in_and_ours_stay(world, tmp_pat
         os.rename(f, there / ("0" * digits + f.name[digits:]))
     identity = audio_signature(one).split(":")[1]
     (other / "stems").mkdir()
-    (other / "stems" / f"{identity}.flac").write_bytes(b"voice")
+    (other / "stems" / f"{identity}{suffix}").write_bytes(b"voice")
     np.savez(other / "stems" / f"{identity}.npz", version=np.asarray(stems.VERSION))
     ours = _caches(paths["two"])[0].read_bytes()
     assert _run(library, "--from", str(other), "--apply") == 0
     assert all(f.is_file() for f in _caches(one)) and beatgrid.ticks_available(one, 120)
-    assert stems._held(audio_signature(one)) and (other / "stems" / f"{identity}.flac").is_file()
+    assert stems._held(audio_signature(one)) and (other / "stems" / f"{identity}{suffix}").is_file()
+    assert stems._files(audio_signature(one))[0].suffix == suffix
     assert _caches(paths["two"])[0].read_bytes() == ours
 
 

@@ -101,3 +101,75 @@ def test_a_record_another_run_finished_meanwhile_is_not_separated_again(monkeypa
     monkeypatch.setattr(sys, "argv", ["record_stems", "--apply", "--quiet", "--crate", str(crate)])
     assert tool.main() == 0
     assert separated == ["/m/a.mp3", "/m/c.mp3"]
+
+
+# ── the parts, compressed ────────────────────────────────────────────
+
+def _four(seconds=3.0, order=(0, 1, 2, 3)):
+    """Four channels nobody could take for one another, at the tool's rate."""
+    rate = tool.MODEL_RATE
+    t = np.arange(int(seconds * rate)) / rate
+    swell = 0.6 + 0.4 * np.sin(2 * np.pi * 0.7 * t)
+    x = np.stack([0.3 * swell * np.sin(2 * np.pi * f * t) for f in (220, 330, 550, 770)])
+    return x[list(order)].astype(np.float32)
+
+
+def _flac(path, x, rate=None):
+    import subprocess
+    subprocess.run(["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-f", "f32le", "-ar", str(rate or tool.MODEL_RATE), "-ac", "4",
+                    "-ch_layout", "quad", "-i", "pipe:0", "-sample_fmt", "s16", str(path)], input=x.T.tobytes(), check=True)
+    return path
+
+
+@pytest.mark.parametrize("change", ["short", "late", "swapped", "silent"])
+def test_a_copy_that_is_not_the_same_sound_is_refused(tmp_path, change):
+    x = _four()
+    y = {"short": x[:, :-tool.MODEL_RATE // 5], "late": np.roll(x, 150, axis=1), "swapped": _four(order=(2, 3, 0, 1)),
+         "silent": x * np.array([[1], [1], [0], [0]], dtype=np.float32)}[change]
+    with pytest.raises(ValueError):
+        tool.compare(_flac(tmp_path / "a.flac", x), _flac(tmp_path / "b.flac", y))
+
+
+def test_a_flac_becomes_opus_and_goes(tmp_path):
+    from utils.audio import stems
+    old = _flac(tmp_path / "abc.flac", _four())
+    size = old.stat().st_size
+    kept = tmp_path / "copy.flac"
+    kept.write_bytes(old.read_bytes())
+    freed = tool.compress(old)
+    new = tmp_path / f"abc{stems.SOUND}"
+    assert [f.name for f in sorted(tmp_path.iterdir())] == [new.name, kept.name]
+    assert freed == size - new.stat().st_size
+    tool.compare(kept, new)
+
+
+def test_a_flac_whose_copy_fails_the_check_stays_and_the_rest_go_on(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(tool, "wait_until_quiet", lambda say: None)
+    for n in "ab":
+        _flac(tmp_path / f"{n}.flac", _four(1.0))
+    real = tool.compare
+
+    def compare(old, new):
+        if old.stem == "a":
+            raise ValueError("the voice came out different")
+        real(old, new)
+    monkeypatch.setattr(tool, "compare", compare)
+    assert tool.compress_all(tmp_path, 2, 0, print) == 1
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["a.flac", "b.opus"]
+    out = capsys.readouterr().out
+    assert "a.flac" in out and "the voice came out different" in out and "compressed 1, kept 1" in out
+
+
+def test_a_record_separated_again_leaves_no_old_flac_beside_it(monkeypatch, tmp_path):
+    from utils.audio import library, stems
+    monkeypatch.setattr(stems, "STEM_DIR", tmp_path)
+    monkeypatch.setattr(library, "audio_signature", lambda p, refresh=False: "v2:abc")
+    stems._MEM.clear()
+    x = _four(12.0)
+    monkeypatch.setattr(tool, "decode", lambda path: x[:2])
+    monkeypatch.setattr(tool, "separate", lambda model, x, quiet: (x * 0, x * 0, x, x))
+    old = stems.files("/m/a.mp3")[0].with_suffix(stems.OLD_SOUND)
+    old.write_bytes(b"x")
+    got = tool.one(None, "/m/a.mp3", lambda: None)
+    sound = stems.audio("/m/a.mp3")
+    assert sound.endswith(stems.SOUND) and not old.exists() and got["bytes"] > 1000

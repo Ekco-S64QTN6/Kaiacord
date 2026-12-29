@@ -121,7 +121,7 @@ is pure and quick.
 ### Where it sings, and what its melody is
 
 `record_stems.py` separates each record once (Hybrid Demucs, on the CPU, about an eighth of its length) into
-`stems/<identity>.flac` (melody and voice, about 40 MB) and `.npz` (`Map`: levels at 20 Hz, notes at 2 Hz). A deck of a
+`stems/<identity>.opus` (melody and voice, 320 kbit/s, about 13 MB) and `.npz` (`Map`: levels at 20 Hz, notes at 2 Hz). A deck of a
 separated record decodes eight channels: the record itself, then drums and bass, melody, and voice. With everything up it
 plays the record's own channels, sample for sample. A record without stems is mixed by its bands.
 

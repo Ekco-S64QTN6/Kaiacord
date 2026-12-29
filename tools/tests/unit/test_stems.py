@@ -250,19 +250,22 @@ def test_the_decoder_takes_the_record_apart_before_it_is_stretched(monkeypatch):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
-@pytest.mark.parametrize("ratio", [1.0, 1.03])
-def test_each_part_is_in_its_own_stream_and_in_no_other(tmp_path, ratio):
+@pytest.mark.parametrize("ratio, kind", [(1.0, ".opus"), (1.03, ".opus"), (1.03, ".flac")])
+def test_each_part_is_in_its_own_stream_and_in_no_other(tmp_path, ratio, kind):
     """A real decode of a real separation: the voice turned off is gone."""
     rate, n = 44100, 6 * 44100
     t = np.arange(n) / rate
     tone = {k: 0.2 * np.sin(2 * np.pi * f * t) for k, f in
             (("rhythm", 210), ("mel_l", 530), ("mel_r", 730), ("voice_l", 1130), ("voice_r", 1530))}
     whole = np.stack([tone["rhythm"] + tone["mel_l"] + tone["voice_l"], tone["rhythm"] + tone["mel_r"] + tone["voice_r"]])
-    record, parts = tmp_path / "r.wav", tmp_path / "r.flac"
+    record, parts = tmp_path / "r.wav", tmp_path / "r.opus"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(rate), "-ac", "2", "-i", "pipe:0", str(record)],
                    input=whole.T.astype(np.float32).tobytes(), check=True)
     from tools.maintenance import record_stems as tool
     tool.write(parts, np.stack([tone["mel_l"], tone["mel_r"]]), np.stack([tone["voice_l"], tone["voice_r"]]))
+    if kind != parts.suffix:                                 # as they were written before
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(parts), str(parts.with_suffix(kind))], check=True)
+        parts = parts.with_suffix(kind)
 
     proc = R.open_pcm(str(record), ratio, 0.0, 1.0, 0, str(parts))
     raw = proc.stdout.read()
@@ -344,6 +347,22 @@ def test_a_map_is_kept_by_the_audio_and_the_stems_count_only_once_it_is_there(mo
     monkeypatch.setattr(stems, "VERSION", stems.VERSION + 1)
     stems._MEM.clear()
     assert stems.audio("/m/a.mp3") is None, "separated for an older version"
+
+
+def test_parts_written_as_flac_are_read_until_there_is_an_opus(monkeypatch, tmp_path):
+    monkeypatch.setattr(stems, "STEM_DIR", tmp_path)
+    monkeypatch.setattr(library, "audio_signature", lambda p, refresh=False: "v2:abc")
+    stems._MEM.clear()
+    new, npz = stems.files("/m/a.mp3")
+    assert new.suffix == ".opus", "what is written now"
+    stems.save_map(npz, _map(20.0, sung=[(2, 5)]))
+    old = new.with_suffix(".flac")
+    old.write_bytes(b"x")
+    assert stems.audio("/m/a.mp3") == str(old) and stems._held("v2:abc")
+    new.write_bytes(b"x")
+    assert stems.audio("/m/a.mp3") == str(new)
+    old.unlink()
+    assert stems.audio("/m/a.mp3") == str(new) and stems._held("v2:abc")
 
 
 def test_nothing_is_separated_by_a_test_run():

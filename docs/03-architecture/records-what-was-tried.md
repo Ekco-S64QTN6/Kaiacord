@@ -283,6 +283,9 @@ a 20 ms ticker thread, never `faulthandler.dump_traceback_later` from a ticker (
 - **What it did to a blend** (each deck separated after its gains): *Rhythm Is a Dancer* into *Lay Low*, the new
   voice was up at −36 rising to −25 dB for twelve seconds before the swap; now nothing until the swap, then −19.
   *Weak* into *Lay Low*: −34 to −25 under the old singer for ten seconds; now nothing, and the old line ends first.
+- **The parts as Opus instead of FLAC** (3,037 records, 141 GB): eight blends with singing in both records, rendered with either, differ by
+  0.08 to 0.17 dB a band and measure the same dips and bulges. Each channel is coded by itself (`-mapping_family 255`): coded as pairs,
+  ffmpeg lets one part hide what is wrong with another, and the mixer then takes the first one away. 256 kbit/s would do; 320 leaves room.
 
 ## What is still open
 

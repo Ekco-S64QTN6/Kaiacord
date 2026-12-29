@@ -4,7 +4,7 @@
 process (Hybrid Demucs on the CPU, about an eighth of the record's length), and
 leaves two files keyed by the record's audio:
 
-    memory/records/stems/<identity>.flac   four channels: melody L R, voice L R
+    memory/records/stems/<identity>.opus   four channels: melody L R, voice L R
     memory/records/stems/<identity>.npz    what is heard when (`Map`)
 
 Nothing here separates anything, and nothing here imports torch. A deck whose
@@ -31,6 +31,9 @@ from typing import Optional
 import numpy as np
 
 STEM_DIR = Path(__file__).resolve().parents[2] / "memory" / "records" / "stems"
+#: What the parts are written as, and what they were: a FLAC five times the size
+#: is read until `record_stems.py --compress` has been over it.
+SOUND, OLD_SOUND = ".opus", ".flac"
 #: What the files hold. A record separated for another version is separated again.
 VERSION = 1
 #: `Map` curves are this many values a second; the chroma this many.
@@ -85,7 +88,9 @@ def find_lines(mix: np.ndarray, voice: np.ndarray) -> list:
 def _files(identity: str) -> tuple[Path, Path]:
     from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
     base = Path(telemetry_path(str(STEM_DIR / identity.split(":")[-1])))
-    return base.with_name(base.name + ".flac"), base.with_name(base.name + ".npz")
+    sound, npz = base.with_name(base.name + SOUND), base.with_name(base.name + ".npz")
+    old = base.with_name(base.name + OLD_SOUND)
+    return (old if not sound.is_file() and old.is_file() else sound), npz
 
 
 def files(path: str) -> Optional[tuple[Path, Path]]:
@@ -97,10 +102,10 @@ def files(path: str) -> Optional[tuple[Path, Path]]:
 
 def _held(identity: str) -> bool:
     """Whether this audio has been separated, without reading its whole map."""
-    flac, npz = _files(identity)
+    sound, npz = _files(identity)
     try:
         with np.load(npz) as z:
-            return int(z["version"]) == VERSION and flac.is_file()
+            return int(z["version"]) == VERSION and sound.is_file()
     except (OSError, ValueError, KeyError):
         return False
 

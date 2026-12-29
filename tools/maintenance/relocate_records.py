@@ -178,14 +178,15 @@ def carry_caches(here: dict, sources: list, bpms: dict, apply: bool) -> Counter:
     from utils.audio import stems
     for source in sources:
         for npz in sorted((Path(source) / Path(stems.STEM_DIR).name).glob("*.npz")):
-            flac, identity = npz.with_suffix(".flac"), "v2:" + npz.stem
-            if identity not in by_audio or not flac.is_file() or stems._held(identity):
+            identity = "v2:" + npz.stem
+            sound = next((f for f in (npz.with_suffix(stems.SOUND), npz.with_suffix(stems.OLD_SOUND)) if f.is_file()), None)
+            if identity not in by_audio or sound is None or stems._held(identity):
                 continue
-            to_flac, to_npz = stems._files(identity)
+            to_sound, to_npz = stems._files(identity)
             if apply:
-                to_flac.unlink(missing_ok=True)
+                to_sound.unlink(missing_ok=True)
                 to_npz.unlink(missing_ok=True)
-                _place(flac, to_flac)
+                _place(sound, to_sound.with_suffix(sound.suffix))
                 _place(npz, to_npz)             # last: it says the audio is there
             counts["stems"] += 1
     return counts
