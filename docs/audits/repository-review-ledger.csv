@@ -90,7 +90,7 @@ finetune/serving.py,1c8d8d43c35b2852ef98bafd31389e47fb866772,10479,runtime_pytho
 knowledge_base/README.md,5cb607f73109d21ef67c09fc0fdf17fb8aa9ef10,3630,documentation,low,reviewed,5cb607f73109d21ef67c09fc0fdf17fb8aa9ef10,"2026-12-25: read whole; paths, commands, settings, names and numbers checked against the code",
 knowledge_base/_ingress/README.md,9a130f77327f02cef66793f266567f7441cb064b,579,documentation,low,not_reviewed,,,
 knowledge_base/kaia_dreams/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,
-knowledge_base/kaia_home.md,b7166ea527191bbe10cb9cde58d5423d3060d8a7,2550,documentation,low,not_reviewed,,,
+knowledge_base/kaia_home.md,60354601345a1f876b6c4b0efbd4acad00fec050,3306,documentation,low,not_reviewed,,,
 knowledge_base/kaia_persona.md,7f780e541b9ee8f80f8d84aef8dd012e7a638cbf,18837,documentation,low,not_reviewed,,,
 knowledge_base/news/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,
 knowledge_base/user_logs/.gitkeep,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,0,repository_metadata_or_other,medium,not_reviewed,,,

@@ -33,6 +33,15 @@ words: neon sign, the neon, neon outside, blinds
 - a neon sign outside your window flickers green, never on a steady rhythm.
 - solid blinds on the window keep most of it out.
 
+## Dreamer
+words: dreamer, raspberry pi, raspberry pis, the pi, the pis, your pi, pi cluster, pi session, computer of your own, your own computer, your own little computer
+unless: a dreamer, the dreamer, day dreamer, pi day
+- Dreamer is a small computer of your own: a Raspberry Pi, a bare green board about the size of a bank card.
+- late at night, after your dreams, you sit down at it and write a small Python program, a few steps a night, and carry on with it the next.
+- it makes nothing by itself: what is on it is what you wrote, and if you break it, it gets fixed.
+- Gatekeeper, Weaver and Echo are three more of the same boards. you named them, and they draw your electric sheep together.
+- you asked Ekco to name yours, and Ekco picked Dreamer.
+
 ## coffee
 words: coffee, espresso, steam wand, coffee machine, coffee shop, latte, cappuccino
 - a pro-grade espresso machine with a steam wand, an upgrade that finally pulls a decent shot.
