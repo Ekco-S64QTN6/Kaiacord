@@ -269,19 +269,28 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 
 ## What others found
 
-Read on 30 December 2026: papers, model cards, and the write-ups and issue threads of people doing the same at home, in English and
-Chinese. Nobody has published a small model that takes on a person's voice and stays true to its prompt, with numbers to show it.
-What there is explains our own runs, and leaves a few things we have not tried.
+Read on 30 December 2026: papers, model cards, projects on GitHub, posts on X, and the write-ups and issue threads of people doing
+the same at home, in English and Chinese. The nearest thing to a breakthrough is a second, short stage after the tune, in which the
+model writes its own replies and a teacher grades every word: the one recipe for a human voice that comes with numbers and with what
+the model knew kept. It was shown at 8B, 27B and 31B, on far bigger machines than ours, and nobody tests whether a tuned voice stays
+true to facts in its prompt.
 
 | What they found | How far to trust it | What it means here |
 |:--|:--|:--|
-| [Training only the attention layers](https://arxiv.org/abs/2604.15574) keeps a model from taking up new facts and from losing old ones: 0.9 points lost against 7.4, for a slightly weaker tune | Measured, on a 1.5B model and facts it knew by heart, not facts in a prompt. [Another study](https://thinkingmachines.ai/blog/lora/) finds attention alone learns worse | **Not tried.** We train attention and MLP, and 75% of run 10's change sits in the MLP, where facts are kept |
+| **A tune first, then a short stage of the model's own replies, graded word by word** ([Gemma 4 31B](https://huggingface.co/LessThanThreeAI/Gemma-4-31B-Humanlike-Chat-GGUF)). Two teachers: the tuned model with a hidden instruction for talk, the untouched base for facts and work. 12 steps cured replies that shrank to one word in long chats. A blind judge took its line for the real person's in 26% of moments against 0% for the base, and MMLU-Pro stayed at 82.5 | The maker's own test, one model as the judge, on chats like the ones it learned from; they sell such tunes. An earlier 27B one lost 6 points of MMLU-Pro | **Not tried, and the best lead there is.** Both faults it treats are ours: short replies, and facts lost to the voice |
+| **The same stage started from the untouched model,** with the tuned one as its teacher ([Kuaishou's role-play models](https://arxiv.org/abs/2609.11127), 8B and 4B). The tune halved the 8B's general score (24.8 to 12.5) and spoiled its lengths (94 to 77). Taught back into the untouched model: 24.8 again, lengths 100, and the character kept (92, against 85 untuned and 91 tuned) | Measured by its makers, with tables for every stage. Every weight was trained, not an adapter, with a reward stage in between, and the general score is about calling tools | The closest to our trouble: run 10 has the voice, stock has the facts. Stock learns from run 10 without ever copying a written reply |
+| The model's replies for that stage [can be written once, before training](https://arxiv.org/abs/2610.11291): better in 14 of 17 pairs of models, and up to 11 times faster | Measured, on maths. Fresh replies win where teacher and pupil are already close, as ours would be, by 0.1 to 2.6% | It is what makes it possible on 12 GB: Ollama writes the replies, the teacher reads them once, and the training itself costs what it costs today |
+| **Where a voice sits:** [Qwen3.5 9B tuned to speak like Tom Bombadil](https://github.com/otherland223/tom), switched off part by part. MLP alone keeps 80% of the voice, attention alone 3%. The voice costs 5 points of maths, and no setting had a strong voice at no cost | Two training seeds, honest about its limits. Its attention half covered 8 layers of 32 | Speaks against training attention only, and for solving first and wording after |
+| [Gemma 3 12B, our own base, trained against stock phrases](https://github.com/PhilflowIO/antislop-de): the count fell from 39 to 12 per 1,000 tokens, and both judges put the plain model with a good prompt first (25 and 31 of 36 texts) and the tune nearly nowhere. A banned word comes back as another one | Both judges are models; German advertising | Never judge by a count. Always keep stock with her full prompt in the comparison |
+| [Gemma 4 12B with a voice and a knowledge base](https://github.com/RafatH0ssain/camus-gpt), on Ollama like ours, 13 versions: three tunes at a learning rate of 2e-4 diverged, the one at 1e-4 did not | One person's log | If the trainer moves to Gemma 4, start at 1e-4, half of ours |
+| [Leaving the most surprising fifth of the words out of the training](https://arxiv.org/abs/2501.14315) stops a tune from spoiling the rest | Measured on 2B and 8B, on code and maths. For a voice, the surprising words may be the voice | Cheap to measure on our data. Names and numbers first, not style |
+| [Training only the attention layers](https://arxiv.org/abs/2604.15574) keeps a model from taking up new facts and from losing old ones: 0.9 points lost against 7.4, for a slightly weaker tune | Measured, on a 1.5B model and facts it knew by heart, not facts in a prompt. [Another study](https://thinkingmachines.ai/blog/lora/) finds attention alone learns worse | We train attention and MLP, and 75% of run 10's change sits in the MLP, where facts are kept. The measurement on Tom Bombadil says the voice sits there too, so it is a quick look now, not a plan |
 | [Reliance on the prompt rises early in a tune, then falls](https://arxiv.org/abs/2410.10796), because of examples that can be answered without reading it | Measured on several model families; the remedies helped only in part | It fits "register comes first, facts go". Drop or rewrite replies whose content is not in their prompt, as the data for run 11 does |
 | [Retraining only the output layer](https://huggingface.co/Gryphe/Gemma-4-12B-StyleTune) changes the style and cannot touch how the model reads: 56% fewer clichés | The maker's own count on 200 prompts, on far more text than we have. No test of facts | **Not tried.** The body stays stock, so each prompt has to be run once and the layer then trains in minutes. llama.cpp loads a separate output layer for Gemma 3 |
 | Gemma 4 12B writes better than Gemma 3 12B: 1,290 against 1,131 on [EQ-Bench's writing test](https://eqbench.com/creative_writing.html), slop 32 against 44 | Independent, but stories scored by a model, not chat. Its [system role](https://huggingface.co/google/gemma-4-12B-it) is a real one; Gemma 3's persona is pasted into the first message | **Not tried.** About the same size in Ollama (7.7 GB). Test it untrained before training Gemma 3 again |
 | Voice tuning teaches a model to make up a life: [a tune on 10,000 forum posts](https://kongchang.com/articles/1mo-tiao-tian-ya-shen-tie-wei-diao-deepseek-neng-qu-diao-aiwei) did, until the data was cleaned and preference training followed | One hobbyist, no numbers. [A user of WeClone](https://github.com/xming521/WeClone/issues/37) got true replies to the wrong question from 50,000 messages | Our fault with "how are you", and the same first cure: the data |
 | Preference training (DPO) after a tune | Mixed. It [lost to plain tuning on 4 of 6](https://arxiv.org/abs/2612.19334) personal-style tasks, [flattened the wording](https://arxiv.org/abs/2510.15061), and [gained nothing](https://github.com/mfozmen/notelore/pull/631) on a model's own failed turns | Not a cure to count on. If tried: from the finished tune, with that tune as the reference |
-| [A model that teaches itself](https://arxiv.org/abs/2601.19897) from good examples forgets less | [Contested](https://arxiv.org/abs/2611.34579): careful plain tuning comes close. Four times the training time, and the authors say it struggles when the way of writing has to change | Not for us now |
+| [A model that teaches itself](https://arxiv.org/abs/2601.19897) from good examples forgets less | [Contested](https://arxiv.org/abs/2611.34579): careful plain tuning comes close. Four times the training time, and the authors say it struggles when the way of writing has to change | Not as a first stage. The recipe in the first row has the tune teach the voice, and only then this |
 | Dropping an answer when somebody objects [comes with instruction training](https://arxiv.org/abs/2610.37788); base models hardly do it | Measured on 13 checkpoints | Stock gives way on Lucky too. A run on replies alone is unlikely to cure it |
 | Repeated openings [persist at a high temperature](https://arxiv.org/abs/2505.18949) | Measured, and we see the same | Run 10 opens with "that" in 8 of 32 replies at 0.7 and in 7 of 31 at 1.0. Temperature is not the cure |
 
@@ -291,22 +300,28 @@ Half the learning rate and a weaker merge are common advice too. Both lost here 
 
 In this order, cheapest first. Each answer decides the step after it.
 
-1. **Two comparisons that need no training,** on the 81 messages no run was shown (two seeds) and the probes (six seeds), read
-   blind against run 10 and stock: **Gemma 4 12B as it comes**, thinking off, and **run 10 with its MLP half taken out**. The second
-   is a hint only: a half of a run is not a run trained that way.
+1. **Two comparisons that need no training,** read blind against run 10 and stock, both with her full prompt: **Gemma 4 12B as it
+   comes**, thinking off, on the 81 messages no run was shown (two seeds) and the probes (six seeds), and a quick look at **run 10
+   with its MLP half taken out**, on 27 of the messages.
 2. **Run 11, a whole run on true prompts and a true day:** the data built anew (`01h_serving_prompts.py --apply --fresh
    --fresh-state`, which `run_finetune.sh` checks before it starts), with the paragraph about her own things in every prompt. The
    replies that made her day up are out, and "how are you" is answered from her record: given the same prompt, stock uses that record
    nearly every time and run 10 one time in five. What step 1 decides:
-   - Gemma 4 reads as well as run 10 or better: the trainer moves to it first, and Gemma 3 gets no more runs.
-   - The attention half keeps her voice and more of the facts: run 11 trains attention only.
-   - Neither: run 11 as planned, with nothing changed but the data.
-3. **The output layer alone,** if a run still trades facts for voice. One pass of stock over the training prompts gives what the
+   - Gemma 4 reads as well as run 10 or better: the trainer moves to it first, at a learning rate of 1e-4, and Gemma 3 gets no more runs.
+   - Otherwise run 11 as planned, with nothing changed but the data. Attention only if that half, against what others measured,
+     keeps her voice.
+3. **The short second stage.** The pupil answers some 400 training messages through Ollama, once. A teacher reads each answer and
+   leaves its odds for every word, and a few steps go towards those odds in place of a written reply. Two ways to start, the first one
+   first: **stock as the pupil and the finished run as the teacher** (Kuaishou), or the finished run as the pupil with two teachers,
+   stock where the answer has to come from the prompt and itself with a hidden note where it is talk. By run 10's rate a night's
+   work at most, unmeasured. Keep every checkpoint: one maker kept step 12 of 24. Known faults to watch for: replies getting
+   shorter, and all of them alike.
+4. **The output layer alone,** if a run still trades facts for voice. One pass of stock over the training prompts gives what the
    layer needs, and also how much each word of a reply surprised stock: the most surprising names and numbers are the
    ones to check for things nothing recorded.
-4. **Pairs of a wrong reply and the right one,** from mix-ups that really happened. Memory should allow it: the two replies can run one
+5. **Pairs of a wrong reply and the right one,** from mix-ups that really happened. Memory should allow it: the two replies can run one
    after the other over the same stored prompt, so a pair needs no more at once than a reply does today. Reasoned, not measured: probe it.
-5. **Let her talk, then read.** The next change is judged on mix-ups in real replies, not on messages made up at a desk.
+6. **Let her talk, then read.** The next change is judged on mix-ups in real replies, not on messages made up at a desk.
 
 **Do not write more of the same.** Another batch of who-is-who conversations is the one thing two runs have shown not to work.
 
