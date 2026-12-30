@@ -9,7 +9,7 @@ from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.schema import NodeWithScore, TextNode
 
 from utils.core.kaia_rag_query import (
-    RAGQueryMixin, _FRESH_NEWS, _NAMED_PERIOD)
+    RAGQueryMixin, _FRESH_NEWS, _NAMED_PERIOD, _asks_for_newest)
 from utils.core.kaia_rag_indexer import RAGIndexerMixin
 
 
@@ -33,6 +33,17 @@ def test_freshness_and_named_periods_are_told_apart():
     assert _NAMED_PERIOD.search("what happened with iran in june")
     assert _NAMED_PERIOD.search("news from last month")
     assert not _NAMED_PERIOD.search("what's the latest news on iran")
+
+
+@pytest.mark.parametrize("q, newest", [
+    ("thoughts on the news kaia", True), ("seen the news?", True), ("what do you make of the headlines", True),
+    ("any big news?", True), ("anything new on iran", True),
+    ("what do you make of the news in march", False), ("the news from last month", False),
+    ("good news, the cable works", False), ("fake news lol", False),
+])
+def test_thoughts_on_the_news_asks_for_the_newest(q, newest):
+    """It says neither "latest" nor "today", found no brief at all, and she made the headlines up."""
+    assert _asks_for_newest(q) is newest
 
 
 class _Rag(RAGQueryMixin, RAGIndexerMixin):
@@ -73,6 +84,7 @@ def test_the_newest_briefs_on_the_topic_join_a_news_pool(monkeypatch):
     # asked on 28 Nov she was offered none of the week's briefs.
     assert len(rag._latest_news_candidates(pool, "anything interesting in the news today?")) == 2
     assert len(rag._latest_news_candidates(pool, "any big news out there lately?")) == 2
+    assert len(rag._latest_news_candidates(pool, "kaia, thoughts on the news? have you read it")) == 2
 
 
 @pytest.mark.parametrize("q,strategy", [

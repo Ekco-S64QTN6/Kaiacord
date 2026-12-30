@@ -34,7 +34,7 @@ words: neon sign, the neon, neon outside, blinds
 - solid blinds on the window keep most of it out.
 
 ## Dreamer
-words: dreamer, raspberry pi, raspberry pis, the pi, the pis, your pi, pi cluster, pi session, computer of your own, your own computer, your own little computer
+words: dreamer, raspberry pi, raspberry pis, the pi, the pis, your pi, your own pi, pi cluster, pi session, computer of your own, your own computer, your own little computer, your little computer, that little computer
 unless: a dreamer, the dreamer, day dreamer, pi day
 - Dreamer is a small computer of your own: a Raspberry Pi, a bare green board about the size of a bank card.
 - late at night, after your dreams, you sit down at it and write a small Python program, a few steps a night, and carry on with it the next.

@@ -63,11 +63,22 @@ class RetrievalResults(list):
 LATEST_NEWS_FILES = 3
 # A news turn asking for what is current, not for a period it names.
 _FRESH_NEWS = re.compile(r"\b(?:latest|today|tonight|recent(?:ly)?|current|this week|now|new|yesterday|breaking)\b", re.I)
+# "Thoughts on the news": the news as such is what is new, unless a period is named.
+_THE_NEWS = re.compile(r"\b(?:the|any|this|that)\s+(?:\w+\s+)?(?:news|headlines?)\b", re.I)
 # A question that names when, so age is not a reason to rank news down.
 _NAMED_PERIOD = re.compile(
     r"\b(?:january|february|march|april|may|june|july|august|september|october|"
     r"november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|"
     r"last (?:week|month|year|spring|summer|autumn|fall|winter)|20\d\d|\d+ (?:days|weeks|months) ago)\b", re.I)
+
+
+def _asks_for_newest(query_lower: str) -> bool:
+    """Whether a news turn wants the newest briefs. Without them "thoughts on the news"
+    found nothing to read, and the headlines in the answer were invented."""
+    return bool(_FRESH_NEWS.search(query_lower)
+                or (_THE_NEWS.search(query_lower) and not _NAMED_PERIOD.search(query_lower)))
+
+
 _QUESTION_OPENER = re.compile(r"\s*(?:kaia[,\s]+)?(?:who|what|when|where|why|how|which|tell me|explain|define|describe)\b")
 # Words of five letters or more that are small talk, not a topic.
 _CHATTER = frozenset("""
@@ -85,6 +96,7 @@ yesterday breaking what what's whats about any anything happening happened going
 tell give show and for are there has have been kaia you your me some from over
 interesting good big cool notable noteworthy important major exciting worth else lately
 out there's stuff things much really world
+thoughts thought think opinion take make did does seen see read heard hear brief briefs
 """.split())
 
 
@@ -1717,7 +1729,7 @@ class RAGQueryMixin:
                 if i >= own_from:
                     own_found.extend(sublist)
                     routing.setdefault("own_rank", {}).update({n.node.node_id: at for at, n in enumerate(sublist)})
-            if include_news and _FRESH_NEWS.search(query_lower):
+            if include_news and _asks_for_newest(query_lower):
                 all_node_results.extend(await asyncio.to_thread(self._latest_news_candidates, list(all_node_results), query_lower))
             # Cache raw results BEFORE filtering for !explain
             self._last_raw_results = all_node_results

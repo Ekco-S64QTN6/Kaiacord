@@ -107,7 +107,7 @@ flowchart TD
 - **Someone speaking of themselves by name** ("starkind thinks…") is not asking about the documents
   that hold it: the speaker's names are left out of the search of the knowledge index.
 - **News** is left out unless the turn is about news; a turn asking for what is current is also
-  offered the newest briefs on its topic.
+  offered the newest briefs on its topic. "Thoughts on the news" asks for them too, unless it names a period.
 - **A recap** ("what did i miss", "recap yesterday") does not use the index. It reads the logs
   themselves through `chat_turns`, for exactly the time asked about (`recap.window`), in passages with
   a new one after an hour's pause. An index chunk has one time for six turns, so it cannot say what
