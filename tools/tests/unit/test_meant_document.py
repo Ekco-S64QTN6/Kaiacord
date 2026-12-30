@@ -45,6 +45,35 @@ def test_its_own_words_name_one_of_any_age():
     assert md.find(asked, ["the tides are late today"], GIVEN, NOW).path == OLD
 
 
+EPISODES = {f"{KB}Transcript - Harbour Radio Episode {n}.md": NOW - age * DAY for n, age in ((12, 60), (13, 50))}
+
+
+@pytest.mark.parametrize("typed", [
+    "did you read the lighthouse podcast?", "have you read that transcript about lighthouses in the north",
+    "did you listen to that long lighthouse keepers episode yet", "you have the transcript on the keepers now, thoughts?"])
+def test_one_word_that_names_an_old_one_is_enough(typed):
+    # The tides came in this morning; the room even talks of them.
+    assert md.find(typed, ["why the tides are late, what a title"], {**GIVEN, **EPISODES}, NOW).path == OLD
+
+
+def test_one_that_names_none_she_has_is_not_the_newest():
+    meant = md.find("did you read the gardening podcast?", ["the tides are late, why"], GIVEN, NOW)
+    assert not meant.path and not meant.among and md.note(meant) == ""
+
+
+def test_two_of_one_name_are_told_apart_by_number_or_she_asks():
+    given = {**GIVEN, **EPISODES}
+    assert set(md.find("did you read the harbour radio podcast", [], given, NOW).among) == set(EPISODES)
+    assert "Episode 13" in md.find("did you read that podcast about harbour radio 13", [], given, NOW).path
+
+
+@pytest.mark.parametrize("typed", [
+    "did you read that long podcast transcript yet", "have you finished the latest transcript",
+    "you have the transcript from a video about her in your data banks now", "did you read the transcript i gave you yesterday"])
+def test_a_word_said_of_any_document_names_none(typed):
+    assert md.find(typed, [], {TIDES: NOW - DAY, OLD: NOW - 90 * DAY}, NOW).path == TIDES
+
+
 def test_two_given_together_are_both_named_and_neither_is_opened():
     meant = md.find(ASKED, ["the power dips are gone"], GIVEN, NOW)
     assert not meant.path and set(meant.among) == {LOCKS, TIDES}

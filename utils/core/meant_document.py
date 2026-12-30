@@ -2,7 +2,8 @@
 
 Somebody who gave her something to read asks about it by its kind, not by its name, and a
 search for "podcast", "read" and "chance" finds whichever transcripts use those words. What
-is meant is what the room has been talking about, or else the newest of that kind.
+is meant is the one its words name ("the lighthouse podcast"), or what the room has been
+talking about, or else the newest of that kind.
 
 Pure Python, no model call.
 """
@@ -11,7 +12,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Set
 
 #: The words for a kind of document, and the folder of the library it is filed under.
 KINDS = {
@@ -20,6 +21,22 @@ KINDS = {
 }
 _KIND = {folder: re.compile(
     rf"\b(?:that|the|this|those|these|my)\s+(?:[\w'’-]+\s+){{0,3}}?(?:{words})\b", re.I) for folder, words in KINDS.items()}
+
+#: What stands where a name would: "the LIGHTHOUSE podcast", "that transcript about LIGHTHOUSES".
+_BEFORE = {folder: re.compile(
+    rf"\b(?:that|the|this|those|these|my)\s+((?:[\w'’-]+\s+){{1,4}}?)(?:{words})\b", re.I) for folder, words in KINDS.items()}
+_AFTER = {folder: re.compile(
+    rf"\b(?:{words})\s+(?:about|on|with|by|called|named|titled)\s+([^.,;:!?\n]{{1,70}})", re.I) for folder, words in KINDS.items()}
+#: Said of any document, these name none.
+_DESCRIBES = frozenset("""
+    last latest newest recent recently current other another same first second next old older whole full entire long longer
+    short quick big little small great awesome amazing cool crazy weird wild funny interesting fascinating excellent nice best
+    favorite favourite random actual damn fucking whole youtube video videos audio channel link show episode episodes interview
+    interviews podcasts articles papers essay essays reports pdf pdfs docs documents whitepaper whitepapers write ups writeup
+    writeups her him them me us you yours mine ours his your ours today yesterday tonight week month morning night earlier
+    before after yet again already lately while ago gave sent dropped added uploaded downloaded shared posted linked mentioned
+    told talked talking listened watched finished started request purpose
+""".split())
 
 #: She is asked whether she read it, or told that she has it.
 _HERS_TO_READ = re.compile(
@@ -60,6 +77,18 @@ def kind_asked_for(own_words: str) -> str:
     return next((folder for folder, kind in _KIND.items() if kind.search(text)), "")
 
 
+def _title_words(text: str) -> Set[str]:
+    """What tells one title from the next, an episode's number included."""
+    from utils.core.kaia_rag_query import _name_words
+    return (_name_words(text) | set(re.findall(r"\d+", text))) - _DESCRIBES
+
+
+def named_in(own_words: str, folder: str) -> Set[str]:
+    """The words a turn names the document by, or none: "that long podcast" names nothing."""
+    spans = [m.group(1) for pattern in (_BEFORE[folder], _AFTER[folder]) for m in pattern.finditer(own_words or "")]
+    return set().union(*(_title_words(span) for span in spans))
+
+
 def find(own_words: str, said_lately: Iterable[str], given: Dict[str, float], now: float) -> Meant:
     """`given`: when each document of the library was filed, by path."""
     from utils.core.kaia_rag_query import _name_words
@@ -76,10 +105,28 @@ def find(own_words: str, said_lately: Iterable[str], given: Dict[str, float], no
         most = max(shared.values(), default=0)
         return [path for path, n in shared.items() if n == most] if most >= least else []
 
+    def one(found: List[str]) -> Meant:
+        return Meant(found[0], days[found[0]])
+
     # Its own words may name one of any age; the room's talk, only one it was given lately.
-    for named in (best(own_words, 1, lately), best(own_words, 2, names), best(" ".join(said_lately), 2, lately)):
-        if len(named) == 1:
-            return Meant(named[0], days[named[0]])
+    named = named_in(own_words, folder)
+    if named:
+        shared = {path: len(named & _title_words(title_of(path))) for path in days}
+        most = max(shared.values(), default=0)
+        fit = sorted((path for path, n in shared.items() if n == most and n), key=lambda path: days[path])
+        if len(fit) == 1:
+            return one(fit)
+        if fit:     # several of that name: the one it was given lately, or she asks
+            new = [path for path in fit if path in lately]
+            return one(new) if len(new) == 1 else Meant(among=(new or fit)[:4])
+    for found in (best(own_words, 1, lately), best(own_words, 2, names)):
+        if len(found) == 1:
+            return one(found)
+    if named:       # it names one she has none of: the newest is not it
+        return Meant()
+    spoken_of = best(" ".join(said_lately), 2, lately)
+    if len(spoken_of) == 1:
+        return one(spoken_of)
     newest = sorted((path for path, age in days.items() if age <= UNSPOKEN_DAYS), key=lambda path: days[path])
     together = [path for path in newest if (days[path] - days[newest[0]]) * 24 <= TOGETHER_HOURS]
     return Meant(together[0], days[together[0]]) if len(together) == 1 else Meant(among=together[:4])
@@ -119,6 +166,6 @@ def note(meant: Meant) -> str:
                 "don't ask what it was about, and don't put it off.]")
     if meant.among:
         titles = "; ".join(f"\"{title_of(path)}\"" for path in meant.among)
-        return (f"[you were given these lately: {titles}. you can't tell which one they mean: ask, naming them shortly. "
+        return (f"[you have these, and it could be any of them: {titles}. you can't tell which one they mean: ask, naming them shortly. "
                 "don't say what is in them.]")
     return ""
