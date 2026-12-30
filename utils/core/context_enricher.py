@@ -42,6 +42,16 @@ _SHELL_PAGE = re.compile(
 def _is_shell_page(text: str) -> bool:
     """True when a fetched page is only a browser-required or bot-check notice."""
     return len(text) < SHELL_PAGE_CHARS and bool(_SHELL_PAGE.search(text))
+
+
+# The answers of a site that is up, has the page, and will not give it to a program.
+REFUSED_STATUSES = frozenset({401, 403, 429, 451})
+
+
+class PageRefused(Exception):
+    """The site answered and turned the request away; the link itself is good."""
+
+
 # A quoted or linked message's embeds are kept up to this many characters:
 # a !help page is a few thousand, and the quote is context, not the subject.
 QUOTED_EMBED_CHARS = 4000
@@ -663,7 +673,7 @@ class ContextEnricher:
                 resolved_texts.append(res)
                 log_info(f"[links] read {_pt(url)}: {len(res):,} characters")
             else:
-                failed_urls.append(url)
+                failed_urls.append((url, isinstance(res, PageRefused)))
                 why = f": {type(res).__name__}: {_pt(res)}" if isinstance(res, Exception) else ""
                 log_warning(f"[links] could not read {_pt(url)}{why}; she is told the page did not load")
                 
@@ -671,7 +681,10 @@ class ContextEnricher:
         if resolved_texts:
             context_parts.append("\n\n".join(_neutralise_markers(t) for t in resolved_texts))
         if failed_urls:
-            failed_info = "\n".join(f"- {url}" for url in failed_urls)
+            failed_info = "\n".join(
+                f"- {url}" + (" (the site is up and turned the request away, as some do with every program: "
+                              "the link is good, and a person can still open it in a browser)" if refused else "")
+                for url, refused in failed_urls)
             context_parts.append(
                 f"[SYSTEM WARNING: The following URLs could not be scraped or retrieved:\n{failed_info}\n"
                 "You have NO access to their contents. Do not pretend to have read them, and do not hallucinate "
@@ -770,6 +783,8 @@ class ContextEnricher:
                 async with response:
                     if response.status != 200:
                         log_debug(f"URL {_pt(url)} returned status {response.status}")
+                        if response.status in REFUSED_STATUSES:
+                            raise PageRefused(f"the site answered {response.status}")
                         return ""
                         
                     content_type = response.headers.get('Content-Type', '').lower()
@@ -834,6 +849,8 @@ class ContextEnricher:
                     return final_result
 
                     
+        except PageRefused:
+            raise
         except asyncio.TimeoutError:
             log_warning(f"URL fetch timed out: {_pt(url)}")
         except Exception as e:

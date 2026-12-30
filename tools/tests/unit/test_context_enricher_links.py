@@ -550,6 +550,35 @@ def test_a_real_page_that_mentions_javascript_is_still_read():
     assert _serve_and_scrape(body).startswith("Source:")
 
 
+@pytest.mark.parametrize("status, refused", [(403, True), (429, True), (404, False), (500, False)])
+def test_she_is_told_when_the_site_refused_and_the_link_is_good(status, refused):
+    """Told only that a page did not load, she called a working link broken."""
+    from aiohttp import web
+
+    async def handler(request):
+        return web.Response(status=status, text="<h1>Access Denied</h1>", content_type="text/html")
+
+    async def run():
+        app = web.Application()
+        app.router.add_get("/", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        msg = MagicMock()
+        msg.content = f"parse this http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}/ please"
+        try:
+            with patch.object(ce, "is_safe_url", return_value=True), \
+                 patch.object(ce, "public_only_connector", return_value=None):
+                return await ContextEnricher(MagicMock()).resolve_external_urls(msg)
+        finally:
+            await runner.cleanup()
+
+    out = asyncio.run(run())
+    assert "could not be scraped" in out and "NO access to their contents" in out
+    assert ("the link is good" in out) is refused
+
+
 def test_a_shell_page_becomes_the_could_not_load_note():
     enricher = ContextEnricher(MagicMock())
     enricher._scrape_single_url = AsyncMock(return_value="")
