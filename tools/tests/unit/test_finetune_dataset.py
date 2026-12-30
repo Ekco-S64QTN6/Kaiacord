@@ -228,6 +228,25 @@ def test_nothing_logged_after_the_cut_off_is_trained_on(builder, tmp_path, monke
     assert report["stages"]["dropped_after_the_cut_off"] == 6
 
 
+def test_a_reply_rewritten_in_review_trains_whatever_day_it_was_said(builder, tmp_path, monkeypatch):
+    """What a person put in its place is not the adapter's, and it is never held out."""
+    later = LOG.replace("2026-09-20", "2026-09-21").replace("cron job. it ran twice", "timer. it fired twice")
+    files = {"Ekco_1/interactions_20260920.md": LOG, "Ekco_1/interactions_20260921.md": later}
+    train, evaluation, _ = _build(builder, tmp_path, monkeypatch, files)
+    said = next(t for t in _targets(train + evaluation) if "it fired twice" in t)
+    better = "the timer went off twice last night, so i've got two copies of everything now."
+    (tmp_path / "review.jsonl").write_text(
+        json.dumps({"key": q.review_key(said), "decision": "edit", "text": better}) + "\n", encoding="utf-8")
+    monkeypatch.setattr(q, "REVIEW_FILE", tmp_path / "review.jsonl")
+    monkeypatch.setattr(builder, "EVAL_SHARE", 100)
+    train, evaluation, report = builder.build(until="20260920")
+    assert _targets(train) == [better] and better not in _targets(evaluation)
+    alone = next(ex for ex in train if better in _targets([ex]))
+    assert [m["role"] for m in alone["messages"]] == ["system", "user", "assistant"]
+    assert alone["sources"][0]["file"] == "interactions_20260921.md"
+    assert report["stages"]["rewritten_after_the_cut_off"] == 1
+
+
 def test_a_session_goes_wholly_to_train_or_to_eval(builder, tmp_path, monkeypatch):
     files = {f"P{i}_{i}/interactions_20260920.md": LOG.replace("patch", f"patch {i}") for i in range(40)}
     train, evaluation, _ = _build(builder, tmp_path, monkeypatch, files)

@@ -102,6 +102,8 @@ flowchart TD
   ("transcript", "report"), single letters and small words name nothing, a name that fits several files
   names none, and her reflections on a person or a book need their file name. Otherwise the ordinary
   search answers. "The transcript about it", in reply to a line of hers, is looked up with that line.
+- **"Did you read that transcript?" names none, and means one.** A document spoken of as hers to have read
+  is found by the room's talk or by its date (`meant_document`), and read whole (`retrieve(document=…)`).
 - **Someone speaking of themselves by name** ("starkind thinks…") is not asking about the documents
   that hold it: the speaker's names are left out of the search of the knowledge index.
 - **News** is left out unless the turn is about news; a turn asking for what is current is also

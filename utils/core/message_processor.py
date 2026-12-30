@@ -1638,6 +1638,7 @@ class MessageProcessor:
             # The mark was stripped with the rest of the punctuation, and it is what tells
             # "neuromancer?" from small talk: which index is searched, and what is kept.
             asks = re.search(r"\?\W*$", re.sub(r"\S+://\S+", " ", ctx.own_words or ""))
+            ctx.meant_document = self._document_meant(ctx)
             tasks['rag'] = asyncio.create_task(self.run_rag(
                 self.rag.retrieve, 
                 f"{clean_query}?" if asks and "?" not in clean_query else clean_query,
@@ -1650,7 +1651,8 @@ class MessageProcessor:
                 # turn ever retrieved a brief however it was asked.
                 include_news=(ctx.category == 'news' or bool(_NEWS_CUE.search(clean_query))),
                 category=ctx.category,
-                intent=ctx.intent
+                intent=ctx.intent,
+                document=getattr(ctx.meant_document, "path", ""),
             ))
 
         # News triggers - Strict list to avoid false positives on small talk (e.g. "what's new")
@@ -1687,6 +1689,27 @@ class MessageProcessor:
                     self.rag.retrieve, expansion, top_k=2, include_news=True, category='news'))
 
         return tasks, ask_whats_new, is_news_query, clean_query
+
+    def _document_meant(self, ctx: MessageContext):
+        """The document this turn speaks of as hers to have read, without naming it
+        (utils/core/meant_document.py); None when it speaks of none."""
+        try:
+            from utils.core import meant_document
+            if ctx.pointed_at or not meant_document.kind_asked_for(ctx.own_words or ""):
+                return None
+            files = dict(getattr(self.rag, "indexed_files", None) or {})
+            said = [str(t.get("content") or "") for t in self.bot_state.channel_memory_snapshot(ctx.channel_id)[-24:]]
+            said.append(ctx.parent_context or "")
+            sent = getattr(ctx.message, "created_at", None)
+            meant = meant_document.find(ctx.own_words, said, {
+                path: float(entry.get("mtime") or 0) for path, entry in files.items() if isinstance(entry, dict)},
+                sent.timestamp() if isinstance(sent, datetime) else time.time())
+            log_info(f"[meant_document] {'found' if meant.path else f'one of {len(meant.among)}' if meant.among else 'nothing lately'}"
+                     + (f": {os.path.basename(meant.path)}" if meant.path else ""))
+            return meant
+        except Exception as _lost:
+            swallowed(_lost)
+            return None
 
     async def _process_retrieval_results(self, ctx: MessageContext, results: dict, ask_whats_new, is_news_query, clean_query):
         """Handle RAG results, persona adaptation, and news diversification."""
@@ -2056,6 +2079,22 @@ class MessageProcessor:
                 if _ground:
                     messages[-1]["content"] += f"\n\n{_ground}"
                     log_info(f"[grounding_notes] {_private_text(_ground[:60])}…")
+        except Exception as _lost:
+            swallowed(_lost)
+
+        # 2.65 A document spoken of without its name, or by its name alone: that
+        # she has it is said beside the message, or she asks what it was about with its
+        # text in front of her (utils/core/meant_document.py).
+        try:
+            if messages and messages[-1].get("role") == "user":
+                from utils.core import meant_document
+                _meant = meant_document.in_hand(getattr(ctx, "meant_document", None), ctx.own_words or "",
+                                                getattr(ctx, "raw_nodes", None))
+                _doc_note = meant_document.note(_meant)
+                if _doc_note:
+                    messages[-1]["content"] += f"\n\n{_doc_note}"
+                    log_info("[meant_document] told her " + ("she has the document they mean" if _meant.path else
+                                                            "which documents it could be"))
         except Exception as _lost:
             swallowed(_lost)
 
@@ -2620,7 +2659,8 @@ class MessageProcessor:
         try:
             if not ctx.pointed_at and "[ATTACHED_FILE_CONTEXT]" not in (ctx.sanitized_content or ""):
                 from utils.core import turn_shape
-                _shared = "http" in (ctx.own_words or "")
+                from utils.core.meant_document import names_a_file
+                _shared = "http" in (ctx.own_words or "") or names_a_file(ctx.own_words or "")
                 try:
                     from utils.core.sanitizer import attachment_citations
                     _shared = _shared or bool(attachment_citations(ctx.message))
@@ -2735,6 +2775,7 @@ class MessageProcessor:
         model = (self.config.chat_model
                  if getattr(ctx.message, 'platform', 'discord') in UNADDRESSED_PLATFORMS
                  else self.config.replies_model)
+        ctx.model = model
         options = self.reply_options(ctx)
         base_temp = options['temperature']
         max_attempts = self.config.generation_max_retry_attempts
@@ -3477,6 +3518,7 @@ class MessageProcessor:
                 if not is_private_dm:
                     # ── Generation Quality Logging (Item 11) ──────────────────────
                     try:
+                        from utils.infrastructure.gpu.model_digest import digest_of
                         gen_log_path = telemetry_path("memory/generation_log.jsonl")
                         log_entry = {
                             "ts": time.time(),
@@ -3487,6 +3529,8 @@ class MessageProcessor:
                             "retrieval_nodes": getattr(ctx, 'retrieval_node_count', 0),
                             "response_len": len(bot_response),
                             "response_time_s": round(response_time, 2),
+                            "model": ctx.model,
+                            "digest": await digest_of(self.ollama_client, ctx.model) if ctx.model else "",
                         }
                         os.makedirs(os.path.dirname(gen_log_path), exist_ok=True)
                         def _write_and_rotate_gen_log():

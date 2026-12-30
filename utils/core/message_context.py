@@ -37,6 +37,7 @@ class MessageContext:
     #: The persona exactly as loaded: what the prompt opens with and the warm-up caches.
     persona_text: str = ""
     prompt_messages: List[Dict[str, str]] = field(default_factory=list)
+    meant_document: Any = None     # what "that podcast transcript" is (meant_document.Meant)
     from_told: bool = False        # the reply is from what someone told her (told_note)
     is_grounded: bool = False      # the reply was drafted from reference documents
     shown_sources: Optional[set] = None    # files of the passages that fitted in the prompt; None when not known
@@ -55,6 +56,7 @@ class MessageContext:
     
     # Result
     response_text: Optional[str] = None
+    model: str = ""                # the model that wrote it
     
     @property
     def own_words(self) -> str:

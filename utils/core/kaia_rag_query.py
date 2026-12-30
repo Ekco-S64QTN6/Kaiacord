@@ -1538,7 +1538,10 @@ class RAGQueryMixin:
     @thread_safe_rag_operation
     async def retrieve(self, query: str, user_id: Any = None, user_name: str = None, top_k: int = 5, 
                 strict_identity: bool = False, include_news: bool = False,
-                category: str = "general", intent: Optional[Intent] = None) -> List[Dict[str, Any]]:
+                category: str = "general", intent: Optional[Intent] = None,
+                document: str = "") -> List[Dict[str, Any]]:
+        """`document`: the path of the one this turn is known to be about
+        (utils/core/meant_document.py); it is read whole and nothing is searched for."""
         if not self.indices or not query or not query.strip(): return RetrievalResults()
 
         # Reset per-call retrieval metrics
@@ -1565,8 +1568,12 @@ class RAGQueryMixin:
                 routing["is_casual"] = False
                 routing["names_period"] = bool(_NAMED_PERIOD.search(query_lower))
 
-            if routing["strategy"] == "SUMMARIZATION":
+            if document or routing["strategy"] == "SUMMARIZATION":
                 results = self._get_summarization_nodes(
+                    os.path.splitext(os.path.basename(document))[0].lower(), target_path=document,
+                    strict_identity=strict_identity, allowed_user_ids=allowed_summary_ids,
+                    asked=" ".join(_name_words(own_lower)),
+                ) if document else self._get_summarization_nodes(
                     own_lower, strict_identity=strict_identity,
                     allowed_user_ids=allowed_summary_ids,
                 )

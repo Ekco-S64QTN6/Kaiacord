@@ -67,6 +67,11 @@ class Experience:
         """Stable id: the same event reads back with the same key."""
         return f"{self.kind}:{int(self.ts)}"
 
+    @property
+    def told(self) -> str:
+        """The line as a note says it to her: "you dreamed on your own days"."""
+        return "you " + re.sub(r"\bmy own\b", "your own", self.line)
+
 
 def _path() -> str:
     """The growth log (memory/growth_log.jsonl), redirected under tests."""
@@ -296,7 +301,7 @@ def _who(e: Experience) -> list:
 def in_full(e: Experience, records: int = 12) -> str:
     """`e` with what was kept beside it, for her to think or dream about: the
     records of a set and who listened, who a piece was for and what she said of it."""
-    detail, line, who = e.detail or {}, f"you {e.line}", _who(e)
+    detail, line, who = e.detail or {}, e.told, _who(e)
     if e.kind == "set":
         names = [_record_name(r) for r in detail.get("records") or ()]
         if len(names) > 1:
@@ -467,7 +472,7 @@ def status_note(own_words: str, now: Optional[float] = None, told: str = "") -> 
     now = time.time() if now is None else now
     picked = [e for e in highlights(30.0, len(WEIGHT), now, exclude=ABOUT_OTHERS)
               if not already_told(e.line, told)][:4]
-    items = [f"{when(e.ts, now)}, you {e.line}" for e in picked]
+    items = [f"{when(e.ts, now)}, {e.told}" for e in picked]
     reading_said = False
     if not any(e.kind == "book" for e in picked):
         try:

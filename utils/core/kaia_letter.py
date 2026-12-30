@@ -132,7 +132,7 @@ def facts(now: Optional[float] = None) -> list:
                    "of things you had said")
     dreams = by.get("dream", [])
     if dreams:
-        out.append(f"you dreamed on {len(dreams)} thing{'s' * (len(dreams) != 1)}, among them {dreams[0].line[len('dreamed on '):]}")
+        out.append(f"you dreamed on {len(dreams)} thing{'s' * (len(dreams) != 1)}, among them {dreams[0].told[len('you dreamed on '):]}")
     return out
 
 

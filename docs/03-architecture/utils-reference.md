@@ -99,6 +99,7 @@ shows how they fit together.
 | `whos_who.py` | A line that talks about Kaia as "she" or by name is put to her as "you", in the prompt only |
 | `grounding_notes.py`, `followup_note.py` | Notes beside the message for what she cannot see or place, for a question about whether she has a body (a scene gets none), and for a clipped follow-up: one that hands the last question to the speaker, or says they did not follow her last line |
 | `told_note.py` | Asked about the speaker's own life, or somebody else's, the lines that person said nearest it are put beside the question, turned round to speak to them ("your uncle"); the latest last; with none, she is sent to the rest of what she was given, and says so if it isn't there |
+| `meant_document.py` | Which document a message speaks of by its kind ("that transcript") as hers to have read, and the note that she has it |
 | `belief_recall.py` | Which of her beliefs a message actually touches |
 | `self_model.py`, `written_style.py` | What her self-model is written from; the cleaning for everything she writes to herself |
 | `chat_turns.py` | The one reader of the chat logs: each turn with its time, its speaker and whether it was said to her |

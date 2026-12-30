@@ -302,9 +302,17 @@ def cap_person_share(windows_in: list[tuple[str, str, list]], reviewed: set[str]
     return [x for x in windows_in if x[0] not in over or x[1] in keep_ids]
 
 
+def rewritten_since(u, a, reviews: dict, names) -> str | None:
+    """What a review put in place of a reply logged after the cut-off, or None."""
+    shown = q.delivered(q.without_names(a.content, names)) if clean_user(u.content) else None
+    decision = reviews.get(q.review_key(shown)) if shown else None
+    return decision["text"].strip() if decision and decision["decision"] == "edit" else None
+
+
 def build(reviewed_only: bool = False, until: str | None = None) -> tuple[list[dict], list[dict], dict]:
     """`until` (YYYYMMDD): leave out replies logged after that day. Once an adapter
-    writes her replies, the log is its own output, and a run on it learns itself."""
+    writes her replies, the log is its own output, and a run on it learns itself. One
+    rewritten in review is not the adapter's: it trains, by itself, and is never held out."""
     reviews = q.load_reviews()
     stats: Counter = Counter()
     per_person: Counter = Counter()
@@ -328,10 +336,19 @@ def build(reviewed_only: bool = False, until: str | None = None) -> tuple[list[d
                     continue
                 stats["exchanges_read"] += 1
                 if until and u.ts and u.ts.strftime("%Y%m%d") > until:
-                    stats["dropped_after_the_cut_off"] += 1
                     if run:
                         runs.append(run)
                         run = []
+                    rewritten = rewritten_since(u, a, reviews, names)
+                    if rewritten and rewritten.lower() not in exact and not near.seen(rewritten):
+                        exact.add(rewritten.lower())
+                        near.add(rewritten)
+                        reviewed_targets.add(rewritten)
+                        stats["rewritten_after_the_cut_off"] += 1
+                        train_windows.append((person, f"{session_id}/{i}", [Exchange(clean_user(u.content), rewritten,
+                                                                                     log_source(path, u))]))
+                    else:
+                        stats["dropped_after_the_cut_off"] += 1
                     continue
                 user = clean_user(u.content)
                 reply = q.without_names(a.content, names)
@@ -459,7 +476,8 @@ def main() -> int:
     ap.add_argument("--reviewed-only", action="store_true",
                     help="use only targets kept or edited in dataset/review.jsonl")
     ap.add_argument("--until", metavar="YYYYMMDD",
-                    help="leave out replies logged after this day, such as those an adapter wrote")
+                    help="leave out replies logged after this day, such as those an adapter wrote, but for the ones "
+                         "rewritten in review")
     args = ap.parse_args()
     if args.until and not re.fullmatch(r"20\d{6}", args.until):
         ap.error("--until takes a day as YYYYMMDD")

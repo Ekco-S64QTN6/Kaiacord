@@ -143,6 +143,7 @@ own words, and is left out when it has nothing to report:
 | What her post was about | `kaia_proactive.what_started` | An answer to one of her openers: the thing it started from, with who said it and when |
 | A clipped follow-up | `followup_note.py` | "do me next", "huh?": tied to the line it replies to, or with no reply to the last one said |
 | What they told her | `told_note.py` | Asked about somebody's life, the lines that person said nearest the question. Words they quoted keep their speaker |
+| A document she was given | `meant_document.py` | "did you read that podcast transcript?": which one is meant comes from the message, then from what the room spoke of, then from the newest; it is read whole and she is told she has it. When two fit, she is given both names to ask with. A file's name typed alone counts too |
 | A belief | `belief_recall.py` | Only when the message is about it; narrow on purpose |
 | Her apartment | `kaia_home.py` | A message that mentions the tank, Pixel, the sign, the coffee |
 | Her commands | `commands_note.py` | A turn that names one, from the command registry |

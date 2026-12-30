@@ -818,7 +818,7 @@ class ProactiveEngine:
                 cid = f"own:{e.key}"
                 if self.was_content_broadcast(cid):
                     continue
-                return (f"{kaia_day.when(e.ts, now)}, you {e.line}.", "own_experience", cid)
+                return (f"{kaia_day.when(e.ts, now)}, {e.told}.", "own_experience", cid)
         except Exception as e:
             swallowed(e)
         return None
