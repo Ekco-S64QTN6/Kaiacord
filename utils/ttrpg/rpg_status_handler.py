@@ -45,21 +45,26 @@ async def _handle_status(ctx, msg, send, rest, uid, uname, is_owner, *, load_cha
     resume_desc = ""
     chan_id = str(msg.channel.id)
     session = await load_session_fn(chan_id)
-    if session and session.get("combat_active"):
-        # Check if author is in this fight
-        mine = [m for m in session.get("monsters", []) if isinstance(m, dict) and str(m.get("aggro_uid")) == str(uid) and m.get("origin_location") == sheet.get("location", "oakhaven")]
-        if mine:
-            resume_desc = f"\n\n⚔️ **You are currently in combat here!**\nUse `!rpg hunt` to re-open the interface."
-    
-    # Resumption logic
-    dungeon = await load_dungeon_fn(uid)
-    dungeon_in_combat = False
-    if dungeon and dungeon.get("active"):
+    in_combat = bool(session and session.get("combat_active") and any(
+        isinstance(m, dict) and str(m.get("aggro_uid")) == str(uid) and m.get("origin_location") == loc
+        for m in session.get("monsters", [])
+    ))
+    if in_combat:
+        resume_desc = "\n\n⚔️ **You are currently in combat here!**\nUse `!rpg attack` to continue."
+
+    from utils.ttrpg.dungeon import active_at
+    if loc == "aeridor_ruins":
+        from utils.ttrpg.spine_dungeon import load_spine_dungeon
+        dungeon = await load_spine_dungeon(uid)
+    else:
+        dungeon = await load_dungeon_fn(uid)
+    if active_at(dungeon, loc):
+        where = f"Ironvein Deep · Floor {dungeon['floor_num']}" if dungeon.get("is_spine") else "Dungeon"
         if dungeon.get("active_combat"):
-            dungeon_in_combat = True
-            resume_desc += f"\n\n⚔️ **You are currently in a dungeon combat!**\nUse `!rpg dungeon` to resume the fight."
+            in_combat = True
+            resume_desc += f"\n\n⚔️ **{where}**\nUse `!rpg dungeon` to resume the fight."
         else:
-            resume_desc += f"\n\n🏚️ **You are currently in a dungeon!**\nUse `!rpg dungeon` to resume exploring."
+            resume_desc += f"\n\n🏚️ **{where}**\nUse `!rpg dungeon` to resume exploring."
 
     def _eq_display(slot_val, registry, atk=False):
         if not slot_val: return "Unarmed" if atk else "Unarmored"
@@ -103,17 +108,6 @@ async def _handle_status(ctx, msg, send, rest, uid, uname, is_owner, *, load_cha
     hunts = hunts_remaining_fn(sheet)
     
     
-    s = await load_session_fn(str(msg.channel.id))
-    in_combat = False
-    if s and s.get("combat_active"):
-        for m in s.get("monsters", []):
-            if isinstance(m, dict) and str(m.get("aggro_uid")) == str(uid) and m.get("origin_location") == sheet.get("location", "oakhaven"):
-                in_combat = True
-                break
-                
-    if dungeon_in_combat:
-        in_combat = True
-                
     # World State display
     from utils.ttrpg.calendar import get_weather
     weather = get_weather()

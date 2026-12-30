@@ -25,21 +25,23 @@ from utils.ttrpg.session_manager import serialize_user_action
 from utils.commands.stale_view import StaleSafeView
 
 async def _handle_shop(ctx, msg, send, rest, uid, uname, is_owner):
-    from utils.ttrpg.shop import get_shop_inventory
+    from utils.ttrpg.shop import get_shop_inventory, shop_quote
     sheet = await load(uid)
     if not sheet: return await no_character(msg)
     loc = sheet.get("location", "hemlocks_store")
     weapons, armor, headgear, boots, accessories, consumables = get_shop_inventory(loc)
 
+    quote = shop_quote(sheet)
+
     def _fmt_weapon(k, v):
-        return f"**{v['name']}** · +{v['attack_bonus']} ATK d{v['damage_die']} · {v['value']}g"
+        return f"**{v['name']}** · +{v['attack_bonus']} ATK d{v['damage_die']} · {quote(dict(v, key=k))}g"
     def _fmt_defense(k, v):
-        return f"**{v['name']}** · +{v['defense_bonus']} DEF · {v['value']}g"
+        return f"**{v['name']}** · +{v['defense_bonus']} DEF · {quote(dict(v, key=k))}g"
     def _fmt_accessory(k, v):
         parts = []
         if v.get("defense_bonus"): parts.append(f"+{v['defense_bonus']} DEF")
         if v.get("attack_bonus"):  parts.append(f"+{v['attack_bonus']} ATK")
-        return f"**{v['name']}** · {', '.join(parts)} · {v['value']}g"
+        return f"**{v['name']}** · {', '.join(parts)} · {quote(dict(v, key=k))}g"
     def _fmt_consumable(k, v):
         hp = v.get("hp_restore", 0)
         if hp:
@@ -51,7 +53,7 @@ async def _handle_shop(ctx, msg, send, rest, uid, uname, is_owner):
             stat = v["description"].split(".")[0].strip() # Clean up description
         else:
             stat = "misc"
-        return f"**{v['name']}** · {stat} · {v['value']}g"
+        return f"**{v['name']}** · {stat} · {quote(dict(v, key=k))}g"
 
     def _chunk_field(embed, name, arr):
         chunk = ""
@@ -88,7 +90,7 @@ async def _handle_shop(ctx, msg, send, rest, uid, uname, is_owner):
     shop_items = list(consumables.keys()) + list(weapons.keys()) + list(armor.keys()) + list(headgear.keys()) + list(accessories.keys()) + list(boots.keys())
     shop_items = shop_items[:75]
     
-    view = await _make_shop_view(ctx, msg, uid, uname, is_owner, shop_items, sheet=sheet)
+    view = await _make_shop_view(ctx, msg, uid, uname, is_owner, shop_items, sheet=sheet, quote=quote)
     await msg.channel.send(embed=embed, view=view)
 
 
@@ -105,7 +107,7 @@ async def _handle_buy(ctx, msg, send, rest, uid, uname, is_owner):
         return await msg.channel.send(embed=discord.Embed(description="Buy what? Use `!rpg shop` for items.", color=0x888888))
         
     args = rest.strip().split()
-    if len(args) > 1 and args[-1].isdigit() and int(args[-1]) > 0:
+    if len(args) > 1 and args[-1].isdecimal() and int(args[-1]) > 0:
         quantity = int(args[-1])
         item_key = " ".join(args[:-1]).lower()
     else:
@@ -133,8 +135,9 @@ async def _handle_buy(ctx, msg, send, rest, uid, uname, is_owner):
         if can_equip and item and item["category"] in ["weapon", "armor", "head", "boots", "accessory"] and quantity == 1:
             slot = item["category"]
             if not updated_sheet["equipment"].get(slot):
+                from utils.ttrpg.rpg_inventory_handler import set_equipment
                 updated_sheet["inventory"].remove(item["key"])
-                updated_sheet["equipment"][slot] = item
+                set_equipment(updated_sheet, slot, item)
                 final_msg += f"\nAuto-equipped **{item['name']}**."
         
         await save(updated_sheet)
@@ -271,18 +274,15 @@ async def _handle_sell(ctx, msg, send, rest, uid, uname, is_owner):
     cha_mod = (sheet.get("stats", {}).get("cha", 10) - 10) // 2
 
     item_snap = _find_item(item_key)
-    if item_snap:
-        from utils.ttrpg.shop import get_sell_price
-        sell_price = get_sell_price(item_snap["value"], sheet.get("reputation", 0), cha_mod)
-    else:
-        sell_price = 0
+    gil_before = sheet.get("gil", 0)
 
     success, resp_msg, updated_sheet = process_sell(sheet, item_key, sheet.get("reputation", 0), cha_mod=cha_mod)
     
     if success:
         if item_snap:
             buyback = updated_sheet.setdefault("buyback", [])
-            buyback.insert(0, {"key": item_key, "name": item_snap["name"], "repurchase_price": sell_price})
+            buyback.insert(0, {"key": item_snap["key"], "name": item_snap["name"],
+                               "repurchase_price": updated_sheet["gil"] - gil_before})
             updated_sheet["buyback"] = buyback[:25]
 
         await save(updated_sheet)
@@ -299,7 +299,7 @@ async def _handle_sell(ctx, msg, send, rest, uid, uname, is_owner):
 @serialize_user_action
 async def _handle_sell_all_gear(ctx, msg, send, rest, uid, uname, is_owner):
     """Sell all unequipped, non-consumable inventory items at once."""
-    from utils.ttrpg.shop import find_item as _find_item, PROTECTED_SELL_KEYS
+    from utils.ttrpg.shop import find_item as _find_item, PROTECTED_SELL_KEYS, sale_refusal
 
     sheet = await load(uid)
     if not sheet: return await no_character(msg)
@@ -309,6 +309,10 @@ async def _handle_sell_all_gear(ctx, msg, send, rest, uid, uname, is_owner):
             description="You need to be at a merchant to sell.\n`!rpg go hemlocks_store` or `!rpg go caravan`",
             color=0xcc4444
         ))
+
+    refusal = sale_refusal(sheet["location"], sheet.get("reputation", 0))
+    if refusal:
+        return await msg.channel.send(embed=discord.Embed(description=refusal, color=0xcc4444))
 
     eq = sheet.get("equipment", {})
     equipped_keys = set()

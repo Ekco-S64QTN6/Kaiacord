@@ -123,6 +123,7 @@ QUESTS = {
                        "from the ruins) to floor 33 and silence the Crystal Dragon. Report back to the hooded figure "
                        "at the Stone Hearth.",
         "requirements": {"level": 15},
+        "guardian_floor": 33,
         "tasks": ["look_crystals", "kill_crystal_dragon", "talk_hooded_figure"],
         "rewards": {"xp": 6000, "gil": 2000, "item": "aeridor_shard"},
         "completion_msg": "He listens without moving. When you describe the dragon's last note he closes his eyes. "

@@ -152,21 +152,28 @@ def find_item(item_key: str) -> dict | None:
 
     return None
 
-def get_buy_price(item: dict, loc: str = "hemlocks_store", reputation: int = 0,
-                  cha_mod: int = 0, quantity: int = 1) -> int:
-    """The price a player will actually be charged for `item`.
 
-    Extracted from process_purchase so the shop UI can label a dropdown with
-    the same figure the checkout charges. The UI previously computed its own
-    price that applied only the calendar and sale overrides — it ignored
-    reputation, the CHA discount (up to 10%) and the market-glut multiplier, so
-    the label disagreed with the charge for any character with a CHA modifier
-    or during a glut event. Flagged in noon_events_mechanical_audit.md Phase A
-    and unfixed until now; a single shared function is what stops it recurring.
-    """
+def _market():
     from utils.ttrpg.world_state import load_world_state
     from utils.ttrpg.calendar import get_special_day
+    return load_world_state(), get_special_day()
 
+
+def shop_quote(sheet: dict):
+    """Price a whole menu from one market snapshot, including bulk rounding."""
+    from functools import partial
+    return partial(
+        get_buy_price, loc=sheet.get("location", "hemlocks_store"),
+        reputation=sheet.get("reputation", 0),
+        cha_mod=(sheet.get("stats", {}).get("cha", 10) - 10) // 2,
+        market=_market(),
+    )
+
+
+def get_buy_price(item: dict, loc: str = "hemlocks_store", reputation: int = 0,
+                  cha_mod: int = 0, quantity: int = 1, *, market=None) -> int:
+    """Charge the current price at checkout. Menus can supply a shared snapshot."""
+    wstate, special = market if market is not None else _market()
     real_key = item["key"]
 
     # Reputation modifier
@@ -179,12 +186,10 @@ def get_buy_price(item: dict, loc: str = "hemlocks_store", reputation: int = 0,
     price_mult -= cha_discount
 
     # Temporary price multiplier (market glut event)
-    wstate = load_world_state()
     if wstate.get("shop_price_mult", 1.0) != 1.0:
         price_mult *= wstate.get("shop_price_mult", 1.0)
 
     # Calendar shop_special override
-    special = get_special_day()
     base_value = item["value"]
     if special and "shop_special" in special and loc == "hemlocks_store":
         if special["shop_special"].get("item") == real_key:
@@ -236,7 +241,7 @@ def process_purchase(sheet: dict, item_key: str, quantity: int = 1, reputation: 
 
     # Caravan specific logic: 1 gear item limit
     is_caravan_gear = loc == "caravan" and item["category"] in ("weapon", "armor", "head", "boots", "accessory")
-    if is_caravan_gear and sheet.get("flags", {}).get("caravan_gear_bought"):
+    if is_caravan_gear and (quantity != 1 or sheet.get("flags", {}).get("caravan_gear_bought")):
         return False, "*The merchant shakes his head.*\n\n\"One piece of gear, friend. I need stock for the next town.\"", sheet
 
     val = get_buy_price(item, loc, reputation=reputation, cha_mod=cha_mod, quantity=quantity)
@@ -289,13 +294,19 @@ def get_sell_price(item_value: int, reputation: int = 0, cha_mod: int = 0) -> in
     
     return max(1, int(item_value * sell_mult))
 
+def sale_refusal(location: str, reputation: int) -> str:
+    if reputation >= -50:
+        return ""
+    if location == "caravan":
+        return "The merchant shakes his head. 'I don't deal with your kind.'"
+    return "Hemlock spits on the floor. 'I'm not buying your stolen goods.'"
+
+
 def process_sell(sheet: dict, item_key: str, reputation: int = 0, cha_mod: int = 0) -> tuple[bool, str, dict]:
     """Processes a sale. Priced by `get_sell_price`: 20% of value plus reputation and CHA."""
-    loc = sheet.get("location", "hemlocks_store")
-    if reputation < -50:
-        merchant_name = "The merchant" if loc == "caravan" else "Hemlock"
-        refusal_msg = "spits on the floor. 'I'm not buying your stolen goods.'" if loc != "caravan" else "shakes his head. 'I don't deal with your kind.'"
-        return False, f"{merchant_name} {refusal_msg}", sheet
+    refusal = sale_refusal(sheet.get("location", "hemlocks_store"), reputation)
+    if refusal:
+        return False, refusal, sheet
     
     item = find_item(item_key)
     if not item:

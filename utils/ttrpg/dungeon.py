@@ -833,6 +833,13 @@ def render_map(state: dict) -> str:
 
 import asyncio
 
+def active_at(state: Optional[dict], location: str) -> bool:
+    """A saved run can only be played from its entrance. Legacy combat
+    records may predate the active flag and the recorded location."""
+    return bool(state and state.get("active", bool(state.get("active_combat")))
+                and state.get("location", location) == location)
+
+
 async def save_dungeon(user_id: str, state: dict):
     from utils.core.atomic_write import write_atomic
     text = json.dumps(state, indent=2)        # on the caller's thread: the state is live

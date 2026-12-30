@@ -20,7 +20,7 @@ from utils.ttrpg.class_advancement import (
     apply_advanced_class_to_combat, apply_advanced_class_to_sheet,
     get_advanced_options, get_title, ADVANCED_CLASSES
 )
-from utils.ttrpg.dungeon import _scale_boss_to_level, load_dungeon, save_dungeon
+from utils.ttrpg.dungeon import _scale_boss_to_level, active_at, load_dungeon, save_dungeon
 from utils.ttrpg.rpg_ui import TIER_ICONS
 from utils.social.kaia_social_responder import load_persona_async
 from utils.ttrpg.world import LOCATION_DATA
@@ -880,11 +880,10 @@ def _wearable(item: dict, sheet) -> bool:
     return sheet.get("class") in classes or sheet.get("advanced_class") in classes
 
 
-async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
+async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None, *, quote=None):
     """Return a View with categorized Buy (gear / consumable) and Sell select menus."""
-    from utils.ttrpg.shop import find_item
+    from utils.ttrpg.shop import find_item, shop_quote
     from collections import Counter
-    from utils.ttrpg.calendar import get_special_day
 
     view = StaleSafeView(timeout=120)
 
@@ -896,29 +895,8 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
         "accessory": "[Accessory]",
     }
 
-    special = get_special_day()
     sheet = sheet or await load(uid)
-    loc = sheet.get("location", "hemlocks_store") if sheet else "hemlocks_store"
-
-    # Reputation and CHA affect what the player is actually charged, so the
-    # label has to know them — the sell side already does this below.
-    _ui_cha_mod = (sheet.get("stats", {}).get("cha", 10) - 10) // 2 if sheet else 0
-    _ui_reputation = sheet.get("reputation", 0) if sheet else 0
-
-    def _ui_price(item_key, base_value):
-        """Price shown in the dropdown — must match what checkout charges.
-
-        This used to apply only the calendar and sale overrides, ignoring
-        reputation, the CHA discount (up to 10%) and the market-glut
-        multiplier, so the label disagreed with the charge. Both sides now go
-        through shop.get_buy_price.
-        """
-        from utils.ttrpg.shop import get_buy_price, find_item
-        item = find_item(item_key)
-        if not item:
-            return base_value
-        return get_buy_price(item, loc,
-                             reputation=_ui_reputation, cha_mod=_ui_cha_mod)
+    quote = quote or shop_quote(sheet or {})
 
     # ── Separate items into gear vs consumables ───────────────────────────────
     items_sorted = sorted(items, key=lambda k: (find_item(k) or {}).get("name", k))
@@ -946,7 +924,7 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
             item = find_item(item_key)
             if not item:
                 continue
-            price = _ui_price(item_key, item["value"])
+            price = quote(item)
             prefix = SLOT_PREFIX.get(item["category"], "")
             class_tag = _get_class_abbr_string(item)
             label = f"{prefix} {item['name']} ({price}g){class_tag}"
@@ -977,7 +955,7 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
             item = find_item(item_key)
             if not item:
                 continue
-            price = _ui_price(item_key, item["value"])
+            price = quote(item)
             label = f"🧪 {item['name']} ({price}g){_get_item_effect_string(item)}"
             cons_options.append(discord.SelectOption(label=label[:100], value=item_key))
 
@@ -994,7 +972,8 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
                 if item and item.get("category") == "consumable":
                     s = await load(uid)
                     on_hand = s.get("gil", 0) if s else 0
-                    ui_value = _ui_price(chosen, item["value"])
+                    current_quote = shop_quote(s or {})
+                    ui_value = current_quote(item)
                     embed_desc = (
                         f"**{ui_value}g each**\n"
                         f"You have **{on_hand}g** on hand.\n\n"
@@ -1007,7 +986,7 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
                         description=embed_desc,
                         color=0x44aa44
                     )
-                    qty_view = ConsumableQuantityView(ctx, msg, uid, uname, is_owner, chosen, item)
+                    qty_view = ConsumableQuantityView(ctx, msg, uid, uname, is_owner, chosen, item, current_quote)
                     await interaction.response.send_message(embed=embed, view=qty_view, ephemeral=True)
                     return
                 await interaction.response.defer()
@@ -1091,15 +1070,16 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
                 await interaction.response.send_message("No items available for buyback.", ephemeral=True)
                 return
 
+            offers = {str(i): dict(entry) for i, entry in enumerate(buyback_list[:25])}
             bb_options = [
                 discord.SelectOption(
                     label=f"{entry['name']} ({entry['repurchase_price']}g)"[:100],
-                    value=f"{i}|{entry.get('key', str(i))}",
+                    value=token,
                     description="Buyback at original sell price"
                 )
-                for i, entry in enumerate(buyback_list[:25])
+                for token, entry in offers.items()
             ]
-            
+
             bb_sel = discord.ui.Select(
                 placeholder="↩️ Choose item to buyback...",
                 options=bb_options,
@@ -1112,22 +1092,14 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
                     await sel_interaction.response.send_message("not yours.", ephemeral=True)
                     return
                 await sel_interaction.response.defer()
-                raw_val = sel_interaction.data["values"][0]
-                expected_key = raw_val.split("|", 1)[1] if "|" in raw_val else None
+                entry = offers.get(sel_interaction.data["values"][0])
                 fresh_s = await load(uid)
+                if not fresh_s or fresh_s.get("location") not in ("hemlocks_store", "caravan"):
+                    return await sel_interaction.followup.send(
+                        "Return to a merchant to buy back equipment.", ephemeral=True)
+                # The list may have shifted. Honor only the offer shown, including its price.
                 curr_buyback = fresh_s.get("buyback", [])
-                entry = None
-                actual_idx = None
-                if expected_key:
-                    for i, b in enumerate(curr_buyback):
-                        if b.get("key") == expected_key:
-                            entry, actual_idx = b, i
-                            break
-                if entry is None:
-                    fallback = int(raw_val.split("|")[0]) if "|" in raw_val else int(raw_val)
-                    if fallback < len(curr_buyback):
-                        entry, actual_idx = curr_buyback[fallback], fallback
-                if entry is None or actual_idx is None:
+                if not entry or entry not in curr_buyback:
                     await sel_interaction.followup.send(
                         embed=discord.Embed(description="That item is no longer available for buyback.", color=0xcc4444),
                         ephemeral=True
@@ -1156,7 +1128,7 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None):
                     )
                     return
                 fresh_s["gil"] -= cost
-                fresh_s["buyback"].pop(actual_idx)
+                curr_buyback.remove(entry)
                 await save(fresh_s)
                 await sel_interaction.followup.send(embed=discord.Embed(
                     description=f"↩️ **{entry['name']}** returned to your inventory for {cost}g.\nRemaining gil: {fresh_s['gil']}g",
@@ -1225,18 +1197,18 @@ async def _get_active_view(ctx, msg, uid, uname, is_owner):
             if ac:
                 monster = ac.get("monster", {})
                 m_name = ac.get("boss_name") or monster.get("name", "monster")
-                return DungeonCombatView(ctx, uid, uname, is_owner, m_name)
+                return DungeonCombatView(ctx, uid, uname, is_owner, m_name, ac.get("combat_id"))
             return DungeonView(ctx, uid, uname, is_owner, s_state)
         return None
 
     from utils.ttrpg.dungeon import load_dungeon
     d_state = await load_dungeon(uid)
-    if d_state and d_state.get("active") and d_state.get("location", current_location) == current_location:
+    if active_at(d_state, current_location):
         ac = d_state.get("active_combat")
         if ac:
             monster = ac.get("monster", {})
             m_name = ac.get("boss_name") or monster.get("name", "monster")
-            return DungeonCombatView(ctx, uid, uname, is_owner, m_name)
+            return DungeonCombatView(ctx, uid, uname, is_owner, m_name, ac.get("combat_id"))
         else:
             return DungeonView(ctx, uid, uname, is_owner, d_state)
 
@@ -1248,13 +1220,27 @@ def _make_map_view(ctx, msg, uid, uname, is_owner, loc):
     return RPGFullLocationView(ctx, msg, uid, uname, is_owner, loc)
 
 
+async def _dungeon_player(uid):
+    """Finish any interrupted dungeon settlement before a button changes the run.
+    The caller holds the player lock, but may have no channel lock."""
+    sheet = await load(uid)
+    if sheet and sheet.get("pending_combat_outcomes"):
+        from utils.ttrpg.rpg_combat_handler import _recover_pending_combat_outcomes
+        await _recover_pending_combat_outcomes(uid, sheet, dungeon_only=True)
+    return sheet
+
+
+def _room_identity(state):
+    return (state.get("run_id"), state.get("floor_num"), tuple(state["player_pos"]))
+
+
 class BossApproachView(StaleSafeView):
     """
     Warning view shown when the player is about to enter an uncleared boss room.
     Gives them the chance to turn back and clear the rest of the dungeon first.
     """
 
-    def __init__(self, ctx_obj, uid: str, uname: str, is_owner: bool, direction: str, is_spine: bool = False):
+    def __init__(self, ctx_obj, uid: str, uname: str, is_owner: bool, direction: str, is_spine: bool = False, *, origin=None):
         super().__init__(timeout=120)
         self._ctx      = ctx_obj
         self._uid      = uid
@@ -1262,6 +1248,7 @@ class BossApproachView(StaleSafeView):
         self._is_owner = is_owner
         self._direction = direction
         self._is_spine = is_spine
+        self._origin = origin
 
     @discord.ui.button(label="⚔️ Press Forward", style=discord.ButtonStyle.danger, row=0)
     async def press_forward(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1278,7 +1265,7 @@ class BossApproachView(StaleSafeView):
         # boss_warned flag is already set — _dungeon_move will skip the warning and proceed
         await _dungeon_move(
             self._ctx, interaction, self._uid,
-            self._uname, self._is_owner, self._direction
+            self._uname, self._is_owner, self._direction, origin=self._origin
         )
 
     @discord.ui.button(label="↩️ Retreat", style=discord.ButtonStyle.secondary, row=0)
@@ -1369,7 +1356,7 @@ class SpineLiftView(StaleSafeView):
             from utils.ttrpg.character_manager import load, save
             from utils.ttrpg.spine_dungeon import (
                 deepest_reached,
-                generate_spine_floor,
+                enter_spine_floor,
                 load_spine_dungeon,
                 save_spine_dungeon,
             )
@@ -1446,7 +1433,7 @@ class SpineLiftView(StaleSafeView):
                     ephemeral=True,
                 )
 
-            dungeon = generate_spine_floor(target_floor, fresh_sheet.get("level", 1))
+            dungeon = await enter_spine_floor(self._uid, target_floor, fresh_sheet.get("level", 1))
             if not dungeon:
                 self.stop()
                 return await interaction.followup.send(
@@ -1491,6 +1478,7 @@ class DungeonView(StaleSafeView):
 
         px, py = dungeon["player_pos"]
         valid  = dungeon["connections"].get(f"{px},{py}", [])
+        origin = _room_identity(dungeon)
 
         # Direction layout: N row 0, W+E row 1, S row 2
         dir_cfg = [("N","⬆️",0), ("W","⬅️",1), ("E","➡️",1), ("S","⬇️",2)]
@@ -1513,7 +1501,7 @@ class DungeonView(StaleSafeView):
                     except discord.NotFound:
                         pass
                     await _dungeon_move(self._ctx, interaction, self._uid,
-                                        self._uname, self._is_owner, direction)
+                                        self._uname, self._is_owner, direction, origin=origin)
                 btn.callback = _move
             self.add_item(btn)
 
@@ -1565,14 +1553,19 @@ class DungeonView(StaleSafeView):
                 except discord.NotFound: pass
                 return
             await interaction.response.defer()
+            sheet = await _dungeon_player(self._uid)
             if dungeon.get("is_spine"):
                 from utils.ttrpg.spine_dungeon import load_spine_dungeon, save_spine_dungeon
-                # The floor as it is now: this room's copy is from when its message
-                # was posted, and saving it would undo every room cleared since.
                 current = await load_spine_dungeon(self._uid)
-                if current:
-                    current["active"] = False
-                    await save_spine_dungeon(self._uid, current)
+            else:
+                current = await load_dungeon(self._uid)
+            if (not sheet or not active_at(current, sheet.get("location"))
+                    or _room_identity(current) != origin or current.get("active_combat")):
+                return await interaction.followup.send(
+                    "This room has changed. Use `!rpg dungeon` to resume.", ephemeral=True)
+            if dungeon.get("is_spine"):
+                current["active"] = False
+                await save_spine_dungeon(self._uid, current)
             else:
                 from utils.ttrpg.dungeon import clear_dungeon
                 await clear_dungeon(self._uid)
@@ -1582,10 +1575,8 @@ class DungeonView(StaleSafeView):
             )
             # Leaving ends the trip; Kaia tells it once (utils/ttrpg/outing.py).
             from utils.ttrpg import outing
-            sheet = await load(self._uid)
-            if sheet:
-                await outing.close(self._ctx, interaction.channel, self._uid, self._uname, sheet,
-                                   reason=f"left {dungeon.get('theme_name', 'the dungeon')}")
+            await outing.close(self._ctx, interaction.channel, self._uid, self._uname, sheet,
+                               reason=f"left {dungeon.get('theme_name', 'the dungeon')}")
         leave_btn.callback = _leave_cb
         self.add_item(leave_btn)
 
@@ -1603,52 +1594,35 @@ class DungeonView(StaleSafeView):
         self.add_item(status_btn)
 
         if dungeon.get("is_spine"):
+            from utils.ttrpg.spine_dungeon import MAX_FLOOR
             rt = dungeon["rooms"].get(f"{px},{py}", {}).get("type", "empty")
             stairs_floor, stairs_key = dungeon.get("floor_num", 1), f"{px},{py}"
-            if rt == "stairs_down":
-                descend_btn = discord.ui.Button(label="🔽 Descend", style=discord.ButtonStyle.success, row=4)
+            final_gate = stairs_floor == MAX_FLOOR and stairs_key == dungeon.get("boss_key")
+            if rt == "stairs_down" or final_gate:
+                label = "⚔️ Face the Mountain Heart" if final_gate else "🔽 Descend"
+                descend_btn = discord.ui.Button(label=label, style=discord.ButtonStyle.success, row=4)
                 @player_locked(self._uid)
                 async def _descend_cb(interaction: discord.Interaction):
                     if str(interaction.user.id) != self._uid: return
                     await interaction.response.defer()
                     from utils.ttrpg.spine_dungeon import (
                         generate_spine_floor, save_spine_dungeon, load_spine_dungeon,
-                        MAX_FLOOR, STAIR_GUARDIANS, scale_stair_guardian, _xy,
+                        MAX_FLOOR, stair_guardian, _xy,
                     )
-                    dungeon = await _still_on_stairs(interaction, self._uid, stairs_floor, stairs_key)
+                    sheet = await _dungeon_player(self._uid)
+                    dungeon = await _still_on_stairs(interaction, self._uid, sheet, stairs_floor, stairs_key)
                     if not dungeon:
                         return
                     current_floor = dungeon.get("floor_num", 1)
-                    if current_floor >= MAX_FLOOR:
-                        await interaction.followup.send("You have reached the bottom. There is no deeper.", ephemeral=True)
-                        return
-                    
                     # Stair Guardian Check
-                    guardian_key = STAIR_GUARDIANS.get(current_floor)
-                    sheet = await load(self._uid)
-                    defeated_guards = sheet.get("spine_defeated_guards", []) if sheet else []
-                    
-                    if guardian_key and current_floor not in defeated_guards:
-                        # Force into combat with the guardian
-                        g_monster = get_monster(guardian_key)
-                        if not g_monster:
-                            guardian_key = "behemoth"
-                            g_monster = get_monster(guardian_key) # fallback
-                        if not g_monster:
-                            await interaction.followup.send(
-                                "The stair guardian cannot be summoned right now. Please try again.",
-                                ephemeral=True,
-                            )
-                            return
+                    defeated_guards = sheet.get("spine_defeated_guards", [])
 
-                        g_monster = scale_stair_guardian(g_monster, current_floor)
-                        g_monster["key"] = guardian_key
-                        raw_hp = g_monster["hp"]
-                        g_monster["hp"] = {"current": raw_hp, "max": raw_hp}
-                        
+                    if current_floor not in defeated_guards:
+                        g_monster = stair_guardian(current_floor)
                         dungeon["active_combat"] = {
+                            "combat_id": _uuid.uuid4().hex,
                             "monster": g_monster,
-                            "monster_key": guardian_key,
+                            "monster_key": g_monster["key"],
                             "is_boss": g_monster.get("tier") == "boss",
                             "room_key": f"{px},{py}"
                         }
@@ -1657,9 +1631,9 @@ class DungeonView(StaleSafeView):
                         await _send_dungeon_room(self._ctx, interaction.channel, self._uid, self._uname, self._is_owner, dungeon)
                         return
 
-                    # Deactivate current floor before leaving
-                    dungeon["active"] = False
-                    await save_spine_dungeon(self._uid, dungeon)
+                    if current_floor >= MAX_FLOOR:
+                        return await interaction.followup.send(
+                            "The Mountain Heart is silent. There is no deeper floor.", ephemeral=True)
 
                     new_state = await load_spine_dungeon(self._uid, target_floor=current_floor + 1)
                     if not new_state:
@@ -1678,13 +1652,10 @@ class DungeonView(StaleSafeView):
                     if str(interaction.user.id) != self._uid: return
                     await interaction.response.defer()
                     from utils.ttrpg.spine_dungeon import generate_spine_floor, save_spine_dungeon, load_spine_dungeon, _xy
-                    dungeon = await _still_on_stairs(interaction, self._uid, stairs_floor, stairs_key)
+                    sheet = await _dungeon_player(self._uid)
+                    dungeon = await _still_on_stairs(interaction, self._uid, sheet, stairs_floor, stairs_key)
                     if not dungeon:
                         return
-                    
-                    # Deactivate current floor before leaving
-                    dungeon["active"] = False
-                    await save_spine_dungeon(self._uid, dungeon)
                     
                     current_floor = dungeon.get("floor_num", 1)
                     new_state = await load_spine_dungeon(self._uid, target_floor=current_floor - 1)
@@ -1699,14 +1670,15 @@ class DungeonView(StaleSafeView):
                 self.add_item(ascend_btn)
 
 
-async def _still_on_stairs(interaction, uid, floor_num, room_key):
+async def _still_on_stairs(interaction, uid, sheet, floor_num, room_key):
     """The floor as it is now, if the player is still on the staircase this
     message was posted for. The message's own copy is from when it was posted:
     saving it would undo every room cleared since, and an old message would
     take stairs the player has walked away from."""
     from utils.ttrpg.spine_dungeon import load_spine_dungeon
     current = await load_spine_dungeon(uid)
-    if (not current or current.get("floor_num", 1) != floor_num
+    if (not sheet or sheet.get("location") != "aeridor_ruins"
+            or not current or current.get("floor_num", 1) != floor_num
             or current.get("active_combat")
             or "{},{}".format(*current["player_pos"]) != room_key):
         try:
@@ -1720,7 +1692,7 @@ async def _still_on_stairs(interaction, uid, floor_num, room_key):
 class DungeonCombatView(StaleSafeView):
     """Turn-based combat view for dungeon encounters."""
 
-    def __init__(self, ctx_obj, uid, uname, is_owner, monster_name):
+    def __init__(self, ctx_obj, uid, uname, is_owner, monster_name, combat_id=None):
         super().__init__(timeout=300)
         self._ctx = ctx_obj
         self._uid = uid
@@ -1737,7 +1709,8 @@ class DungeonCombatView(StaleSafeView):
                 return
             # Answered by the round's card, not deferred (turn_buttons.answering).
             async with turn_buttons.answering(interaction):
-                await _dungeon_combat_round(self._ctx, interaction, self._uid, self._uname, self._is_owner)
+                await _dungeon_combat_round(self._ctx, interaction, self._uid, self._uname,
+                                            self._is_owner, combat_id=combat_id)
         atk_btn.callback = _atk_cb
         self.add_item(atk_btn)
 
@@ -1753,7 +1726,8 @@ class DungeonCombatView(StaleSafeView):
                 await interaction.response.defer()
             except discord.NotFound:
                 pass
-            await _dungeon_combat_flee(self._ctx, interaction, self._uid, self._uname, self._is_owner)
+            await _dungeon_combat_flee(self._ctx, interaction, self._uid, self._uname,
+                                       self._is_owner, combat_id=combat_id)
         flee_btn.callback = _flee_cb
         self.add_item(flee_btn)
 
@@ -1839,8 +1813,9 @@ class MailMenuView(StaleSafeView):
         from utils.ttrpg.session_manager import get_action_lock
         async with await get_action_lock(f"user:{self.uid}"):
             fresh = await load(self.uid)
-            if fresh:
-                self.sheet = fresh
+            if not fresh:
+                return await interaction.response.send_message("No character found.", ephemeral=True)
+            self.sheet = fresh
             mailbox = self.sheet.get("mailbox", [])
             if not mailbox:
                 return await interaction.response.send_message("Kupo! Nothing here but dust bunnies.", ephemeral=True)
@@ -1890,9 +1865,15 @@ class MailMenuView(StaleSafeView):
         return mail_lines
 
     async def _after_claim(self, interaction, mail_lines: list):
-        res = "Kupo! You received:\n" + "\n".join(mail_lines)
-        
-        embed = discord.Embed(description=res, color=0x44aa44)
+        # A large mailbox can exceed Discord's description limit after the
+        # claim is already saved. Keep each package on one line.
+        page = "Kupo! You received:"
+        for line in mail_lines:
+            if len(page) + len(line) + 1 > 4096:
+                await interaction.followup.send(embed=discord.Embed(description=page, color=0x44aa44))
+                page = "Moogle Mail (continued)"
+            page += "\n" + line
+        embed = discord.Embed(description=page, color=0x44aa44)
         view = _make_status_view(self.ctx, self.msg, self.uid, self.uname, self.is_owner)
         await interaction.followup.send(embed=embed, view=view)
 
@@ -1947,69 +1928,64 @@ class MailMenuView(StaleSafeView):
 
 
 async def recover_pending_mail_dispatches(sender_uid: str) -> tuple[int, int]:
-    """Finish durable outgoing mail transfers without charging or crediting twice.
+    """Finish queued transfers, including packages claimed before sender cleanup.
 
-    The sender's debit and pending record are saved together in one character
-    sheet. Delivery is idempotent on the recipient mailbox's dispatch_id. If
-    the process stops between those writes, the next dispatch retries the
-    queue. Sender and recipient locks are never held at the same time.
+    Take both player locks in ID order and recheck the queue under them. The
+    recipient saves a receipt alongside the attachment, so claiming the mail
+    cannot erase the only evidence of delivery. Prune acknowledged receipts
+    on the next delivery from that sender.
     """
     sender_uid = str(sender_uid)
+    async with await get_action_lock(f"user:{sender_uid}"):
+        sender = await load(sender_uid)
+        pending = (sender or {}).get("pending_mail_dispatches", [])
+    if not pending:
+        return 0, 0
+
     delivered = 0
+    for parcel in pending:
+        dispatch_id = str(parcel.get("dispatch_id") or "")
+        recipient_uid = str(parcel.get("to_user_id") or "")
+        if not dispatch_id or not recipient_uid or recipient_uid == sender_uid:
+            continue
 
-    while True:
-        async with await get_action_lock(f"user:{sender_uid}"):
+        first, second = sorted((sender_uid, recipient_uid))
+        async with await get_action_lock(f"user:{first}"), await get_action_lock(f"user:{second}"):
             sender = await load(sender_uid)
-            if not sender:
-                return delivered, 0
-            pending = list(sender.get("pending_mail_dispatches", []))
-
-        if not pending:
-            return delivered, 0
-
-        progressed = False
-        for entry in pending:
-            dispatch_id = str(entry.get("dispatch_id", ""))
-            recipient_uid = str(entry.get("to_user_id", ""))
-            if not dispatch_id or not recipient_uid or recipient_uid == sender_uid:
+            queue = (sender or {}).get("pending_mail_dispatches", [])
+            if parcel not in queue:
+                continue
+            recipient = await load(recipient_uid)
+            if not recipient:
                 continue
 
-            # A mailbox write can safely be replayed after a crash.
-            async with await get_action_lock(f"user:{recipient_uid}"):
-                recipient = await load(recipient_uid)
-                if not recipient:
-                    continue
-                mailbox = recipient.setdefault("mailbox", [])
+            mailbox = recipient.setdefault("mailbox", [])
+            receipts = recipient.setdefault("mail_dispatch_receipts", {})
+            outstanding = {str(p.get("dispatch_id")) for p in queue}
+            seen = set(receipts.get(sender_uid, ())) & outstanding
+            if dispatch_id not in seen:
+                # Older deliveries predate receipts. Their unclaimed mailbox
+                # entries still prove delivery, even after a partial claim.
                 if not any(str(m.get("dispatch_id", "")) == dispatch_id for m in mailbox):
                     mailbox.append({
                         "dispatch_id": dispatch_id,
-                        "from_name": entry.get("from_name", "Unknown"),
-                        "item": entry.get("item"),
-                        "gil": int(entry.get("gil", 0) or 0),
-                        "timestamp": entry.get("timestamp", time.time()),
+                        "from_name": parcel.get("from_name", "Unknown"),
+                        "item": parcel.get("item"),
+                        "gil": int(parcel.get("gil", 0) or 0),
+                        "timestamp": parcel.get("timestamp", time.time()),
                     })
-                    await save(recipient)
+                receipts[sender_uid] = sorted(seen | {dispatch_id})
+                await save(recipient)
 
-            # Clear the sender's queue only after the recipient's sheet is
-            # durable. If this save fails, the mailbox check above deduplicates
-            # the replay on the next attempt.
-            async with await get_action_lock(f"user:{sender_uid}"):
-                fresh_sender = await load(sender_uid)
-                if not fresh_sender:
-                    return delivered, len(pending)
-                fresh_sender["pending_mail_dispatches"] = [
-                    p for p in fresh_sender.get("pending_mail_dispatches", [])
-                    if str(p.get("dispatch_id", "")) != dispatch_id
-                ]
-                await save(fresh_sender)
+            sender["pending_mail_dispatches"] = [
+                p for p in queue if str(p.get("dispatch_id")) != dispatch_id
+            ]
+            await save(sender)
             delivered += 1
-            progressed = True
 
-        if not progressed:
-            async with await get_action_lock(f"user:{sender_uid}"):
-                fresh_sender = await load(sender_uid)
-                remaining = len((fresh_sender or {}).get("pending_mail_dispatches", []))
-            return delivered, remaining
+    async with await get_action_lock(f"user:{sender_uid}"):
+        sender = await load(sender_uid)
+        return delivered, len((sender or {}).get("pending_mail_dispatches", []))
 
 
 class MailSendView(StaleSafeView):
@@ -2110,7 +2086,7 @@ class MailSendView(StaleSafeView):
                 )
 
             # Confirm the selected recipient still has a character before
-            # debiting the sender. Never hold both players' locks together.
+            # debiting the sender.
             async with await get_action_lock(f"user:{recipient_uid}"):
                 recipient_sheet = await load(recipient_uid)
             if not recipient_sheet:
@@ -2205,7 +2181,7 @@ class GilModal(discord.ui.Modal, title="Enclose Gil"):
         if str(interaction.user.id) != self.parent_view.uid:
             return await interaction.response.send_message("This mail menu belongs to another player.", ephemeral=True)
         val = self.gil_input.value
-        if not val.isdigit():
+        if not val.isdecimal():
             return await interaction.response.send_message("Kupo! That's not a number!", ephemeral=True)
         
         amount = int(val)
@@ -2222,7 +2198,7 @@ class ConsumableQuantityView(StaleSafeView):
     Offers quick-buy amounts and a custom quantity modal.
     """
 
-    def __init__(self, ctx, msg, uid: str, uname: str, is_owner: bool, item_key: str, item_data: dict):
+    def __init__(self, ctx, msg, uid: str, uname: str, is_owner: bool, item_key: str, item_data: dict, quote):
         super().__init__(timeout=60)
         self._ctx       = ctx
         self._msg       = msg
@@ -2232,10 +2208,8 @@ class ConsumableQuantityView(StaleSafeView):
         self._item_key  = item_key
         self._item_data = item_data
 
-        price = item_data.get("value", 0)
-
         for label, qty in [("×1", 1), ("×5", 5), ("×10", 10), ("×20", 20)]:
-            cost = price * qty
+            cost = quote(item_data, quantity=qty)
             btn = discord.ui.Button(
                 label=f"{label}  ({cost}g)",
                 style=discord.ButtonStyle.primary if qty == 1 else discord.ButtonStyle.secondary,
@@ -2292,7 +2266,7 @@ class ConsumablePurchaseModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction):
         val = self.quantity_input.value.strip()
-        if not val.isdigit() or int(val) < 1:
+        if not val.isdecimal() or int(val) < 1:
             await interaction.response.send_message(
                 "```\nEnter a positive whole number.\n```", ephemeral=True
             )
@@ -2550,7 +2524,7 @@ def _make_hunt_status_view(ctx, msg, uid, uname, is_owner):
     return view
 
 @serialize_combat_action      # two moves at once would read and save the same dungeon state
-async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction):
+async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction, *, origin=None):
     from utils.ttrpg.dungeon import (
         DIRECTIONS, R_MONSTER, R_BOSS, R_GUARD, R_TREASURE, R_SHRINE, R_TRAP, R_ANTECHAMBER, _key,
     )
@@ -2558,7 +2532,7 @@ async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction):
     from utils.ttrpg.shop import find_item
     from utils.ttrpg.progression import check_level_up
 
-    sheet = await load(uid)
+    sheet = await _dungeon_player(uid)
     if not sheet:
         return
 
@@ -2572,14 +2546,22 @@ async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction):
         state = await load_dungeon(uid)
         save_func = save_dungeon
 
-    if not state or not state.get("active"):
-        await interaction.followup.send("No active dungeon.", ephemeral=True)
+    if not active_at(state, loc):
+        await interaction.followup.send("No active dungeon here.", ephemeral=True)
+        return
+    if state.get("active_combat"):
+        await interaction.followup.send("Finish the fight or flee first. Use `!rpg dungeon` to resume.", ephemeral=True)
+        return
+    if origin is not None and _room_identity(state) != origin:
+        await interaction.followup.send("That room is behind you. Use `!rpg dungeon` to resume.", ephemeral=True)
         return
 
     is_spine = state.get("is_spine", False)
     resource_kind = "spine_dungeon" if is_spine else "dungeon"
 
     px, py = state["player_pos"]
+    if direction not in state["connections"].get(_key(px, py), []):
+        return await interaction.followup.send("Can't go that way.", ephemeral=True)
     dx, dy = DIRECTIONS[direction]
     nx, ny = px + dx, py + dy
     nk = _key(nx, ny)
@@ -2607,7 +2589,8 @@ async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction):
         )
         embed.set_footer(text="Entering will trigger the boss encounter. The dungeon ends when the boss falls or you fall.")
 
-        view = BossApproachView(ctx_obj, uid, uname, is_owner, direction, is_spine=is_spine)
+        view = BossApproachView(ctx_obj, uid, uname, is_owner, direction,
+                                is_spine=is_spine, origin=_room_identity(state))
         await interaction.followup.send(embed=embed, view=view)
         return   # player stays in current room until they choose
     # ─────────────────────────────────────────────────────────────────
@@ -2633,13 +2616,6 @@ async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction):
 
     if not room.get("cleared", False):
         if rt in (R_MONSTER, R_BOSS, R_GUARD):
-            # [RESUMPTION] Check if we are ALREADY fighting this room
-            ac = state.get("active_combat")
-            if ac and ac.get("room_key") == nk:
-                # Combat already initialized, just send the room (it will auto-resume in _send_dungeon_room)
-                await _send_dungeon_room(ctx_obj, interaction.channel, uid, uname, is_owner, state)
-                return
-
             # Spawn the monster and store it for interactive combat
             monster_key = room.get("monster_key") or "goblin"
             monster = get_monster(monster_key)
@@ -2654,6 +2630,7 @@ async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction):
                 monster["hp"] = {"current": scaled_hp, "max": scaled_hp}
                 monster["key"] = monster_key
                 state["active_combat"] = {
+                    "combat_id": _uuid.uuid4().hex,
                     "monster": monster,
                     "monster_key": monster_key,
                     "is_boss": is_boss,
@@ -2678,7 +2655,8 @@ async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction):
                 embed.add_field(name="❤️ HP", value=str(scaled_hp), inline=True)
                 embed.add_field(name="🗡️ ATK", value=str(monster.get("attack", 0)), inline=True)
                 embed.add_field(name="🛡️ DEF", value=str(monster.get("defense", 0)), inline=True)
-                view = DungeonCombatView(ctx_obj, uid, uname, is_owner, name_used)
+                view = DungeonCombatView(ctx_obj, uid, uname, is_owner, name_used,
+                                         state["active_combat"]["combat_id"])
                 await interaction.followup.send(embed=embed, view=view)
                 return  # Don't fall through to the normal room send
             # monster lookup failed, treat as empty
@@ -2852,8 +2830,8 @@ async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction):
 # Same load / resolve / await / save shape as the overworld handlers,
 # reached from the dungeon view's Attack button — so the same race.
 @serialize_combat_action
-async def _dungeon_combat_flee(ctx_obj, interaction, uid, uname, is_owner):
-    sheet = await load(uid)
+async def _dungeon_combat_flee(ctx_obj, interaction, uid, uname, is_owner, *, combat_id=None):
+    sheet = await _dungeon_player(uid)
     if not sheet: return
 
     loc = sheet.get("location", "whisperwood_edge")
@@ -2866,7 +2844,8 @@ async def _dungeon_combat_flee(ctx_obj, interaction, uid, uname, is_owner):
         state = await load_dungeon(uid)
         resource_kind = "dungeon"
 
-    if not state or not state.get("active_combat"):
+    if (not active_at(state, loc) or not state.get("active_combat")
+            or (combat_id and state["active_combat"].get("combat_id") != combat_id)):
         await interaction.followup.send("No combat to flee from.", ephemeral=True)
         return
 
@@ -2874,6 +2853,8 @@ async def _dungeon_combat_flee(ctx_obj, interaction, uid, uname, is_owner):
     from utils.ttrpg import outing
     await outing.note(uid, "fled", (state["active_combat"].get("monster") or {}).get("name", "something"))
     del state["active_combat"]
+    state.pop("dungeon_combat_log", None)
+    sheet["hunt_streak"] = 0
     for _cb in ["embered", "fortified"]:
         if _cb in sheet.get("conditions", []):
             sheet["conditions"].remove(_cb)

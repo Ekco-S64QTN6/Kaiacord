@@ -10,6 +10,18 @@ from utils.ttrpg.equipment_registry import (
 from utils.ttrpg.shop import find_item
 
 
+def set_equipment(sheet: dict, slot: str, item: dict | None) -> None:
+    """Change max HP by the net gear bonus. Swapping gear never heals."""
+    old = sheet["equipment"].get(slot)
+    old_bonus = old.get("hp_bonus", 0) if isinstance(old, dict) else 0
+    delta = (item or {}).get("hp_bonus", 0) - old_bonus
+    if delta:
+        hp = sheet["hp"]
+        hp["max"] = max(1, hp["max"] + delta)
+        hp["current"] = min(hp["current"], hp["max"])
+    sheet["equipment"][slot] = item
+
+
 async def _handle_inventory(ctx, msg, send, rest, uid, uname, is_owner, *, load_character, no_character_handler, make_status_view, make_inventory_view, get_class_abbr_string, get_item_effect_string):
     from utils.ttrpg.shop import find_item
     from utils.ttrpg.equipment_registry import WEAPONS, ARMOR as ARMOR_REG, HEADGEAR, BOOTS, ACCESSORIES
@@ -238,20 +250,7 @@ async def _handle_equip(ctx, msg, send, rest, uid, uname, is_owner, *, load_char
         ))
     sheet["inventory"] = projected["inventory"]
 
-    if old_val:
-        # Remove old HP bonus if it exists.
-        old_hp_bonus = old_val.get("hp_bonus", 0) if isinstance(old_val, dict) else 0
-        if old_hp_bonus:
-            sheet["hp"]["max"] = max(1, sheet["hp"]["max"] - old_hp_bonus)
-            sheet["hp"]["current"] = min(sheet["hp"]["current"], sheet["hp"]["max"])
-
-    # Equip new and add its HP bonus if it exists.
-    new_hp_bonus = item.get("hp_bonus", 0)
-    if new_hp_bonus:
-        sheet["hp"]["max"] += new_hp_bonus
-        sheet["hp"]["current"] += new_hp_bonus
-
-    sheet["equipment"][slot] = item
+    set_equipment(sheet, slot, item)
     await save_character(sheet)
     
     await msg.channel.send(embed=discord.Embed(description=f"Equipped **{item['name']}** as {slot}.", color=0x44aa44))
@@ -354,13 +353,7 @@ async def _handle_unequip(ctx, msg, send, rest, uid, uname, is_owner, *, load_ch
                 color=0xcc4444,
             ))
 
-    # Remove HP bonus
-    hp_bonus = val.get("hp_bonus", 0) if isinstance(val, dict) else 0
-    if hp_bonus:
-        sheet["hp"]["max"] = max(1, sheet["hp"]["max"] - hp_bonus)
-        sheet["hp"]["current"] = min(sheet["hp"]["current"], sheet["hp"]["max"])
-
-    sheet["equipment"][target_slot] = None
+    set_equipment(sheet, target_slot, None)
     await save_character(sheet)
 
     await msg.channel.send(embed=discord.Embed(

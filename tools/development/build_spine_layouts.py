@@ -184,7 +184,7 @@ def build(lines, meta, name, flavor, zone_pool=None):
                 t = meta[ch]["type"]
                 if t == "stairs_up" and not su: su = f"{x},{y}"
                 elif t == "stairs_down" and not sd: sd = f"{x},{y}"
-                elif t == "boss" and not bk: bk = f"{x},{y}"
+                elif (t == "boss" or meta[ch].get("final_gate")) and not bk: bk = f"{x},{y}"
                 
     visited = set(); q = [su] if su else []
     while q:
@@ -496,7 +496,7 @@ F5M = {
     "K":{"type":"monster","name":"Heart Valve","desc":"The mountain's pulse is loudest here.","monster_key":"iron_giant_ff"},
     "L":{"type":"empty","name":"Resonance Node","desc":"Crystal formations hum at frequencies that hurt."},
     "M":{"type":"monster","name":"Perfect Specimen","desc":"Flawless. Pulsating. Aware.","monster_key":"iron_giant_ff"},
-    "N":{"type":"antechamber","name":"Final Guardpost","desc":"The elite protectors who never left their station."},
+    "N":{"type":"stairs_down","name":"Final Guardpost","desc":"A staircase descends beyond the guardpost. Something stands watch in the dark."},
     "O":{"type":"empty","name":"Side Chamber","desc":"Empty. Waiting."},
     "P":{"type":"guard","name":"The Architect's Prison","desc":"It built the mountain. They buried it inside its own work.","monster_key":"iron_giant_ff"}
 }
@@ -539,6 +539,10 @@ def get_dynamic_lore(floor_num, base_meta, base_flav):
         flav += " The air is heavy with Resonance. The truth is here."
         if "A" in meta:
             meta["A"]["desc"] = "The stairs descend into a fleshy, pulsing abyss. The walls whisper in Elara's voice: 'Thank you for bringing yourselves to the harvest.'"
+        if floor_num == 77:
+            # Trigger the scaled guardian from a button, not an ordinary room fight.
+            meta["N"].update(type="antechamber", final_gate=True,
+                             desc="The floor pulses beneath your feet. The Mountain Heart waits beyond the guardpost.")
 
     return meta, flav
 
@@ -597,9 +601,10 @@ def main(write=False):
 
         floor["floor_num"] = n
 
-        # Override stairs down on floor 77
-        if n == 77:
-            floor["stairs_down_key"] = None
+        if n < 77 and not floor["stairs_down_key"]:
+            raise ValueError(f"Floor {n} has no stairs down")
+        if n == 77 and (floor["stairs_down_key"] or not floor["boss_key"]):
+            raise ValueError("Floor 77 must end at the Mountain Heart")
 
         floors[str(n)] = floor
 

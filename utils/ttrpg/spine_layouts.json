@@ -138732,11 +138732,11 @@
         "room_name": "Final Guardpost"
       },
       "1,10": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "P",
         "room_name": "Final Guardpost"
@@ -140757,7 +140757,7 @@
       ]
     },
     "stairs_up_key": "17,18",
-    "stairs_down_key": null,
+    "stairs_down_key": "1,10",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -141557,11 +141557,11 @@
         "room_name": "Final Guardpost"
       },
       "17,14": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "B",
         "room_name": "Final Guardpost"
@@ -142922,7 +142922,7 @@
       ]
     },
     "stairs_up_key": "13,10",
-    "stairs_down_key": null,
+    "stairs_down_key": "17,14",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -143352,11 +143352,11 @@
         "room_name": "Final Guardpost"
       },
       "10,10": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "G",
         "room_name": "Final Guardpost"
@@ -145087,7 +145087,7 @@
       ]
     },
     "stairs_up_key": "18,10",
-    "stairs_down_key": null,
+    "stairs_down_key": "10,10",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -145837,11 +145837,11 @@
         "room_name": "Final Guardpost"
       },
       "14,9": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "H",
         "room_name": "Final Guardpost"
@@ -147252,7 +147252,7 @@
       ]
     },
     "stairs_up_key": "10,9",
-    "stairs_down_key": null,
+    "stairs_down_key": "14,9",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -147392,11 +147392,11 @@
         "room_name": "Final Guardpost"
       },
       "14,1": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "N",
         "room_name": "Final Guardpost"
@@ -149417,7 +149417,7 @@
       ]
     },
     "stairs_up_key": "14,13",
-    "stairs_down_key": null,
+    "stairs_down_key": "14,1",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -149577,11 +149577,11 @@
         "room_name": "Final Guardpost"
       },
       "6,5": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "C",
         "room_name": "Final Guardpost"
@@ -151582,7 +151582,7 @@
       ]
     },
     "stairs_up_key": "22,4",
-    "stairs_down_key": null,
+    "stairs_down_key": "6,5",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -152912,11 +152912,11 @@
         "room_name": "Final Guardpost"
       },
       "17,13": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "D",
         "room_name": "Final Guardpost"
@@ -153747,7 +153747,7 @@
       ]
     },
     "stairs_up_key": "5,13",
-    "stairs_down_key": null,
+    "stairs_down_key": "17,13",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -154497,11 +154497,11 @@
         "room_name": "Final Guardpost"
       },
       "18,9": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "I",
         "room_name": "Final Guardpost"
@@ -155912,7 +155912,7 @@
       ]
     },
     "stairs_up_key": "18,5",
-    "stairs_down_key": null,
+    "stairs_down_key": "18,9",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -156672,11 +156672,11 @@
         "room_name": "Final Guardpost"
       },
       "13,14": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "E",
         "room_name": "Final Guardpost"
@@ -158077,7 +158077,7 @@
       ]
     },
     "stairs_up_key": "1,14",
-    "stairs_down_key": null,
+    "stairs_down_key": "13,14",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -158307,11 +158307,11 @@
         "room_name": "Final Guardpost"
       },
       "13,10": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "G",
         "room_name": "Final Guardpost"
@@ -160242,7 +160242,7 @@
       ]
     },
     "stairs_up_key": "9,14",
-    "stairs_down_key": null,
+    "stairs_down_key": "13,10",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -160672,11 +160672,11 @@
         "room_name": "Final Guardpost"
       },
       "5,10": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "F",
         "room_name": "Final Guardpost"
@@ -162407,7 +162407,7 @@
       ]
     },
     "stairs_up_key": "13,22",
-    "stairs_down_key": null,
+    "stairs_down_key": "5,10",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -163197,11 +163197,11 @@
         "room_name": "Final Guardpost"
       },
       "18,14": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "I",
         "room_name": "Final Guardpost"
@@ -164572,7 +164572,7 @@
       ]
     },
     "stairs_up_key": "18,18",
-    "stairs_down_key": null,
+    "stairs_down_key": "18,14",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -164782,11 +164782,11 @@
         "room_name": "Final Guardpost"
       },
       "14,5": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "I",
         "room_name": "Final Guardpost"
@@ -166737,7 +166737,7 @@
       ]
     },
     "stairs_up_key": "6,5",
-    "stairs_down_key": null,
+    "stairs_down_key": "14,5",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -168047,11 +168047,11 @@
         "room_name": "Final Guardpost"
       },
       "13,17": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "D",
         "room_name": "Final Guardpost"
@@ -168902,7 +168902,7 @@
       ]
     },
     "stairs_up_key": "8,20",
-    "stairs_down_key": null,
+    "stairs_down_key": "13,17",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -170332,11 +170332,11 @@
         "room_name": null
       },
       "8,20": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "A",
         "room_name": "Final Guardpost"
@@ -171067,7 +171067,7 @@
       ]
     },
     "stairs_up_key": "13,13",
-    "stairs_down_key": null,
+    "stairs_down_key": "8,20",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -171457,11 +171457,11 @@
         "room_name": "Final Guardpost"
       },
       "10,5": {
-        "type": "antechamber",
-        "cleared": false,
+        "type": "stairs_down",
+        "cleared": true,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "A staircase descends beyond the guardpost. Something stands watch in the dark.",
         "is_room": true,
         "label": "M",
         "room_name": "Final Guardpost"
@@ -173232,7 +173232,7 @@
       ]
     },
     "stairs_up_key": "10,13",
-    "stairs_down_key": null,
+    "stairs_down_key": "10,5",
     "boss_key": null,
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
@@ -174046,7 +174046,7 @@
         "cleared": false,
         "monster_key": null,
         "boss_name": null,
-        "description": "The elite protectors who never left their station.",
+        "description": "The floor pulses beneath your feet. The Mountain Heart waits beyond the guardpost.",
         "is_room": true,
         "label": "B",
         "room_name": "Final Guardpost"
@@ -175398,7 +175398,7 @@
     },
     "stairs_up_key": "5,13",
     "stairs_down_key": null,
-    "boss_key": null,
+    "boss_key": "17,9",
     "grid_size": 24,
     "floor_name": "The Heart of the Mountain",
     "floor_flavor": "The deepest point. The mountain has a heartbeat. The air is heavy with Resonance. The truth is here.",

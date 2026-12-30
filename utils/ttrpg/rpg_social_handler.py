@@ -37,6 +37,17 @@ from utils.ttrpg.session_manager import serialize_user_action
 MAX_ACTIVE_QUESTS = 3
 
 
+def _credit_past_guardian(sheet: dict, quest: dict) -> None:
+    """One-time stair fights cannot be repeated after accepting a quest."""
+    floor = quest.get("guardian_floor")
+    if floor and floor in sheet.get("spine_defeated_guards", []):
+        from utils.ttrpg.spine_dungeon import STAIR_GUARDIANS
+        task = f"kill_{STAIR_GUARDIANS[floor]}"
+        progress = sheet.setdefault("quest_progress", {}).setdefault(quest["id"], [])
+        if task in quest["tasks"] and task not in progress:
+            progress.append(task)
+
+
 def _accept_quest_on_sheet(sheet: dict, quest: dict) -> tuple[bool, str | None]:
     """Validate and stage a quest acceptance against a freshly loaded sheet."""
     quest_id = quest["id"]
@@ -51,6 +62,7 @@ def _accept_quest_on_sheet(sheet: dict, quest: dict) -> tuple[bool, str | None]:
     if len(active) >= MAX_ACTIVE_QUESTS:
         return False, f"You already have {MAX_ACTIVE_QUESTS} active quests. Complete or abandon one first."
     active.append(quest_id)
+    _credit_past_guardian(sheet, quest)
     return True, None
 
 
@@ -295,6 +307,7 @@ async def _handle_talk(ctx, msg, send, rest, uid, uname, is_owner):
             if q:
                 if q["npc"] == npc_key:
                     active_quests_info.append(q)
+                    _credit_past_guardian(sheet, q)
                 
                 # Update progress if this is a talk task
                 task_id = f"talk_{npc_key}"
@@ -320,7 +333,7 @@ async def _handle_talk(ctx, msg, send, rest, uid, uname, is_owner):
                     leveled = settlement["leveled"]
                     new_level = settlement["new_level"]
                     from utils.ttrpg.progression import xp_to_next_level
-                    xp_next = xp_to_next_level(sheet["level"])
+                    xp_next = xp_to_next_level(sheet["level"]) or "MAX"
                     completion_lines = [
                         f"**{q['name']}** — complete.",
                         f"+{xp_reward} XP ({sheet['xp']}/{xp_next})  ·  +{gil_reward} Gil",
@@ -624,7 +637,7 @@ async def _handle_mail(ctx, msg, send, rest, uid, uname, is_owner):
         leveled_up, new_level = check_level_up(sheet)
         await save(sheet)
         
-        xp_next = xp_to_next_level(sheet["level"])
+        xp_next = xp_to_next_level(sheet["level"]) or "MAX"
         quest_msg = f"📬 **Mognet letter delivered.**\n*A moogle materialises briefly, takes the letter, says 'kupo' with visible relief, and vanishes.*\n+{reward_xp} XP ({sheet['xp']}/{xp_next})  +{reward_gil} Gil"
         await msg.channel.send(embed=discord.Embed(description=quest_msg, color=0xf4a460))
         if leveled_up:

@@ -244,6 +244,8 @@ Select T3+ weapons possess inherent elemental procs. These trigger independently
 ### Inventory Capacity Cap
 Each character may carry up to **100 unique item types**. Duplicate copies of an item already in the inventory do not use additional capacity; stack quantity is otherwise unlimited by this rule. A purchase, brew, harvest, or loot grant is allowed when it adds no new item type or when a new type keeps the total at 100 or fewer. A grant that would introduce a 101st unique type is refused; combat drops are left behind with an `🎒 [Inventory Full]` message, and full-bag crops remain on their plots until the player makes room. Player-facing event, quest, fishing, and dungeon rewards that cannot fit are preserved in **Moogle Mail**; claim them after making room. Mail claims are partial: attached Gil can be collected immediately while an item that does not fit stays in the mailbox. Buyback, equipment changes, and Starter Kit opening are refused without consuming currency or items when the required inventory change would exceed the cap.
 
+HP bonuses on gear change maximum HP. Equipping an item leaves current HP unchanged unless the new maximum is lower, in which case current HP drops to that maximum. This also applies to gear equipped at purchase.
+
 ### Player vs Player (Duels)
 Players can challenge each other to non-lethal combat using `!rpg duel @user`. Upon acceptance, the duel resolves automatically until one player is reduced to 1 HP. No XP or Gil is lost.
 
@@ -405,6 +407,8 @@ A procedural dungeon's difficulty is 1 to level 4, 2 from 5, 3 from 8, 4 from 11
 
 ### Stair Guardian Progression
 
+On floors 61–76, use **Descend** at the Final Guardpost to challenge the guardian. On floor 77, use **Face the Mountain Heart** at the guardpost to finish the Deep. Only the guardian encounter unlocks progress. An ordinary monster of the same species grants no stair credit. Reentering a floor through the lift preserves spent shrines and looted treasure. If your pack is full, one-time guardian lore drops go to Moogle Mail.
+
 The 77 stair guardians are **floor-scaled progression checks**, not fixed-stat story bosses. The
 bestiary entries remain the narrative/stat templates; the stair path scales a deep copy for that
 floor and never changes the shared registry. The ordinary Spine room path uses difficulty-5
@@ -493,13 +497,15 @@ Recipes are discovered by picking up ingredients. Brewed at Sister Maren's Hut.
 | Frenzy Draught | — | 50g | 3 |
 | Moonwater | 150 (Full) | 150g | 4 |
 
+Healing items stay in your inventory if you already have full HP.
+
 Retired consumables: **Eye Drops** and **Trap Kit** are no longer sold, craftable, or usable. The current status system has no blindness condition and the dungeon system has no trap-placement mechanic. Existing copies remain in inventory and can still be sold to a merchant.
 
 ### Buff Potions & Utility (Crafted)
 | Item | Effect |
 |:--|:--|
 | Experience Tonic | +25% XP on your next hunt / dungeon kill |
-| Hunter's Draught | Instantly refunds 1 daily hunt upon use |
+| Hunter's Draught | Adds one hunt to today's limit. At the eight-hunt cap you keep the draught. |
 | Ironbark Tonic | Grants `Fortified` (+2 DEF for one entire combat encounter) |
 | Firebrew | Grants `Embered` (+2 ATK for one entire combat encounter) |
 | Smoke Bomb | Safely escape your own overworld encounter without spending a hunt or losing XP/Gil |
@@ -549,11 +555,16 @@ to that resource rather than saving each file independently.
   inflation changes share one durable journal. A Bandit Captain victory stores its blockade-clearing
   effect in the pending combat outcome and replays that idempotent world mutation before clearing the
   encounter.
-- **Combat outcomes:** a character-sheet pending-outcome record is written before a dungeon, Spine,
-  or overworld encounter is changed. The next combat action replays any unfinished operation
-  before resolving another round. This covers terminal rewards/penalties, ongoing overworld and
-  dungeon combat rounds, ordinary flee, and Smoke Bomb escape. Replays are idempotent; unknown
-  journal kinds are retained rather than silently discarded.
+- **Combat outcomes** use a pending record on the character sheet. A paid hunt saves its stamina
+  cost, scout queue and rolled monsters together. A retry adds only missing encounter IDs to the
+  original channel. Overworld recovery waits for a combat action holding that channel's lock.
+  Dungeon controls can recover the player's dungeon and Spine records independently. The same
+  journal covers ongoing rounds, victories, defeats, ordinary flee and Smoke Bomb escape.
+  Unrecognized journal entries stay pending.
+- **Player mail** stores the outgoing package with the sender's debit. Delivery locks both
+  characters in ID order and saves the attachment and dispatch receipt together on the recipient.
+  A claim leaves the receipt intact so a retry after a failed sender save cannot duplicate the
+  package. Later deliveries from that sender prune receipts for acknowledged packages.
 - **Shared overworld sessions:** a channel session contains encounters for multiple players. A
   player's recovery must therefore patch or remove only that player's monster IDs. It must not
   restore a stale copy of the whole channel session. Combat-log entries carry an outcome ID so
@@ -667,6 +678,8 @@ NPC dialogue is LLM-generated using `build_npc_prompt()` with context: season, t
 ---
 
 ## Quests
+
+The Darkening Woods counts a hunt once a monster encounter starts. Empty searches and free forest events give no scouting credit. What Sings Below requires the floor-33 guardian. If you already defeated it, the hooded figure credits the victory when you accept the quest.
 
 | Quest | NPC | Level | Tasks | Rewards |
 |:--|:--|:--|:--|:--|

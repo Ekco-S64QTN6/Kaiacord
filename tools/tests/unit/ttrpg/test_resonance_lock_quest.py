@@ -64,8 +64,10 @@ def test_the_floor_33_guardian_counts_for_the_quest(monkeypatch):
              "xp": 0, "gil": 0, "hp": {"current": 100, "max": 100}, "inventory": [], "conditions": [],
              "active_quests": ["resonance_lock"], "quest_progress": {"resonance_lock": ["look_crystals"]},
              "spine_defeated_guards": list(range(1, 33))}
-    monster = dict(MONSTERS["crystal_dragon"], key="crystal_dragon")
+    monster = spine_dungeon.scale_stair_guardian(MONSTERS["crystal_dragon"], 33)
+    monster["key"] = "crystal_dragon"
     state = spine_dungeon.generate_spine_floor(33, 15)
+    state["player_pos"] = list(spine_dungeon._xy(state["stairs_down_key"]))
     state["active_combat"] = {"monster": monster, "monster_key": "crystal_dragon", "is_boss": False,
                               "room_key": spine_dungeon._key(*state["player_pos"])}
     saved = {}

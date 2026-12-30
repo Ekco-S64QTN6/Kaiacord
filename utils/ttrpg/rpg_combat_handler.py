@@ -26,7 +26,7 @@ from utils.ttrpg.progression import (
 from utils.ttrpg.class_advancement import (
     apply_advanced_class_to_sheet, get_advanced_options, get_title, ADVANCED_CLASSES
 )
-from utils.ttrpg.dungeon import load_dungeon, save_dungeon
+from utils.ttrpg.dungeon import active_at, load_dungeon, save_dungeon
 from utils.ttrpg.rpg_ui import TIER_ICONS
 from utils.social.kaia_social_responder import load_persona_async
 from utils.ttrpg.world import LOCATION_DATA
@@ -89,7 +89,7 @@ def _end_blockade(blockade):
     return clear
 
 
-async def _recover_pending_combat_outcomes(uid: str, sheet: dict) -> int:
+async def _recover_pending_combat_outcomes(uid: str, sheet: dict, *, dungeon_only=False, channel_id=None) -> int:
     """Finish encounter-side writes left pending by an interrupted combat result."""
     from utils.ttrpg.combat_outcomes import recover_pending_outcomes
 
@@ -116,17 +116,32 @@ async def _recover_pending_combat_outcomes(uid: str, sheet: dict) -> int:
     async def _recover_overworld_round(outcome):
         await _apply_overworld_combat_update(outcome, remove_monster=False)
 
-    return await recover_pending_outcomes(
-        sheet,
-        save_sheet=save,
-        recoverers={
-            "dungeon": _recover_dungeon,
-            "spine": _recover_spine,
+    recoverers = {"dungeon": _recover_dungeon, "spine": _recover_spine}
+    if not dungeon_only:
+        recoverers.update({
             "overworld": _recover_overworld,
+            "overworld_spawn": _persist_hunt_spawn,
             "overworld_escape": _recover_overworld_escape,
             "overworld_round": _recover_overworld_round,
-        },
-    )
+        })
+    return await recover_pending_outcomes(sheet, save_sheet=save, recoverers=recoverers, channel_id=channel_id)
+
+
+async def _persist_hunt_spawn(outcome: dict) -> None:
+    """Merge a paid hunt into its channel once, retaining other players' fights."""
+    channel_id = outcome["channel_id"]
+    owner = outcome["owner_id"]
+    spawned = outcome["spawned"]
+    if not spawned or any(not m.get("id") or m.get("aggro_uid") != owner for m in spawned):
+        raise ValueError("Invalid pending hunt")
+    session = await load_session(channel_id) or {
+        "channel_id": channel_id, "active": True, "created_at": time.time(),
+    }
+    monsters = session.setdefault("monsters", [])
+    existing = {m.get("id") for m in monsters if isinstance(m, dict) and m.get("aggro_uid") == owner}
+    monsters.extend(m for m in spawned if m["id"] not in existing)
+    session["combat_active"] = True
+    await save_session(session)
 
 
 def _consume_blessing_if_combat_ended(sheet: dict, result: dict) -> None:
@@ -138,7 +153,7 @@ def _consume_blessing_if_combat_ended(sheet: dict, result: dict) -> None:
 
 
 def _apply_overworld_blackout(sheet: dict) -> dict:
-    """Apply the canonical overworld knockout state transition to a character sheet."""
+    """Apply the shared blackout penalty and return the player to the Shrine."""
     xp_loss = int(sheet.get("xp", 0) * 0.10)
     gil_loss = int(sheet.get("gil", 0) * 0.05)
     sheet["hunt_streak"] = 0
@@ -316,7 +331,7 @@ async def _load_dungeon_combat_context(uid: str):
     sheet = await load(uid)
     if not sheet:
         return None
-    await _recover_pending_combat_outcomes(uid, sheet)
+    await _recover_pending_combat_outcomes(uid, sheet, dungeon_only=True)
 
     loc = sheet.get("location", "whisperwood_edge")
     if loc == "aeridor_ruins":
@@ -328,7 +343,7 @@ async def _load_dungeon_combat_context(uid: str):
         state = await load_dungeon(uid)
         save_func = save_dungeon
 
-    if not state or not state.get("active_combat"):
+    if not active_at(state, loc) or not state.get("active_combat"):
         return {"active": False}
 
     combat = state["active_combat"]
@@ -476,19 +491,28 @@ async def _finish_dungeon_victory(ctx_obj, interaction, uid, uname, is_owner,
     loot_text = _roll_dungeon_loot(sheet, state, tier, is_boss)
 
     leveled, new_level = check_level_up(sheet)
+    clear_encounter = is_boss and not state.get("is_spine")
+    completion_rewards = None
+    if clear_encounter:
+        # The bonus is priced at the post-kill level and can cross another
+        # threshold. Settle both before journaling or announcing the victory.
+        completion_rewards = _apply_dungeon_completion_rewards(sheet, state)
+        bonus_leveled, new_level = check_level_up(sheet)
+        leveled = leveled or bonus_leveled
     if leveled:
         level_text = f"\n\n🎉 **Level Up! Now Lv.{new_level}!**"
-        await _log_world_event(f"**{sheet['character_name']}** reached Level {new_level} deep in a dungeon.")
-        lv_embed = discord.Embed(
-            title=f"⬆️ {sheet['character_name']} — Level {new_level}",
-            description=_level_up_flavor(sheet, new_level),
-            color=0xffcc00
-        )
-        lv_embed.set_footer(text=f"{sheet.get('advanced_class') or sheet.get('class', '?')} · Dungeon Run")
-        await _broadcast_world_event(ctx_obj, lv_embed)
 
-    xp_next = xp_to_next_level(sheet["level"])
+    xp_next = xp_to_next_level(sheet["level"]) or "MAX"
     exchange_text += f"\n\n+{xp_gain} XP ({sheet['xp']}/{xp_next}) · +{gil_gain} Gil{loot_text}{level_text}"
+
+    guardian_floor = None
+    if state.get("is_spine"):
+        from utils.ttrpg.spine_dungeon import MAX_FLOOR, STAIR_GUARDIANS
+        current_floor = state.get("floor_num", 1)
+        # Ordinary rooms can draw the same species as the scaled guardian.
+        if (monster.get("guardian_floor") == current_floor
+                and monster_key == STAIR_GUARDIANS.get(current_floor)):
+            guardian_floor = current_floor
 
     # A quest's kill task counts in a dungeon too ("kill_crystal_dragon",
     # the Ironvein Deep's floor-33 guardian). The quest completes at its
@@ -497,6 +521,8 @@ async def _finish_dungeon_victory(ctx_obj, interaction, uid, uname, is_owner,
     for active_id in sheet.get("active_quests", []):
         q = get_quest(active_id)
         task = f"kill_{monster_key}"
+        if q and q.get("guardian_floor") and q["guardian_floor"] != guardian_floor:
+            continue
         if q and task in q["tasks"]:
             prog = sheet.setdefault("quest_progress", {}).setdefault(active_id, [])
             if task not in prog:
@@ -515,14 +541,8 @@ async def _finish_dungeon_victory(ctx_obj, interaction, uid, uname, is_owner,
         item = find_item(key)
         dropped.append(item["name"] if item else key)
 
-    completion_rewards = None
-    clear_encounter = False
-    if is_boss and not state.get("is_spine"):
-        # The full boss-completion bonus is part of this same journaled kill.
-        completion_rewards = _apply_dungeon_completion_rewards(sheet, state)
-        clear_encounter = True
-    else:
-        if is_boss and state.get("is_spine"):
+    if state.get("is_spine"):
+        if is_boss:
             active_ids = sheet.get("active_quests", [])
             if active_ids:
                 from utils.ttrpg.quest_registry import get_quest
@@ -535,35 +555,25 @@ async def _finish_dungeon_victory(ctx_obj, interaction, uid, uname, is_owner,
                             exchange_text += f"\n📜 *Quest Progress: {q['name']}*"
                             await outing.note(uid, "quest", q["name"], start=True)
 
-        if state.get("is_spine"):
-            from utils.ttrpg.spine_dungeon import STAIR_GUARDIANS
-            current_floor = state.get("floor_num", 1)
-            guardian_key = STAIR_GUARDIANS.get(current_floor)
-            if guardian_key and monster_key == guardian_key:
-                if current_floor not in sheet.setdefault("spine_defeated_guards", []):
-                    sheet["spine_defeated_guards"].append(current_floor)
+        if guardian_floor is not None:
+            if current_floor not in sheet.setdefault("spine_defeated_guards", []):
+                sheet["spine_defeated_guards"].append(current_floor)
+            if current_floor == MAX_FLOOR:
+                exchange_text += "\n\n**The Mountain Heart falls silent. You have conquered the Ironvein Deep.**"
 
-                lore_drops = {
-                    10: "shift_log_page",
-                    20: "burial_offering",
-                    30: "forge_manifest",
-                    40: "deep_fragment",
-                    50: "mountain_shard",
-                    60: "spine_memory"
-                }
-                if current_floor in lore_drops:
-                    lore_item = lore_drops[current_floor]
-                    if lore_item not in sheet.setdefault("spine_boss_loots", []):
-                        from utils.ttrpg.inventory_capacity import grant_item
-                        item_data = find_item(lore_item)
-                        i_name = item_data["name"] if item_data else lore_item
-                        # Not marked as taken when left behind: the guardian
-                        # respawns and can drop it again.
-                        if grant_item(sheet, lore_item):
-                            sheet["spine_boss_loots"].append(lore_item)
-                            exchange_text += f"\n\n📜 **Special Drop:** {i_name} added to inventory!"
-                        else:
-                            exchange_text += f"\n\n🎒 **[Inventory Full]** Left behind: {i_name} (it will be there next time)"
+            lore_item = {
+                10: "shift_log_page", 20: "burial_offering", 30: "forge_manifest",
+                40: "deep_fragment", 50: "mountain_shard", 60: "spine_memory",
+            }.get(current_floor)
+            if lore_item and lore_item not in sheet.setdefault("spine_boss_loots", []):
+                from utils.ttrpg.inventory_capacity import grant_item_or_mail
+                name = (find_item(lore_item) or {}).get("name", lore_item)
+                delivery = grant_item_or_mail(sheet, lore_item, "Ironvein Deep")
+                sheet["spine_boss_loots"].append(lore_item)
+                if delivery == "inventory":
+                    exchange_text += f"\n\n📜 **Special Drop:** {name} added to inventory!"
+                else:
+                    exchange_text += f"\n\n📬 **{name}** was sent to Moogle Mail (inventory full)."
 
     from utils.ttrpg.combat_outcomes import commit_outcome
     encounter_kind = "spine" if state.get("is_spine") else "dungeon"
@@ -597,6 +607,16 @@ async def _finish_dungeon_victory(ctx_obj, interaction, uid, uname, is_owner,
                               xp=xp_gain, gil=gil_gain, loot=dropped,
                               level=new_level if leveled else None)
 
+    if leveled:
+        await _log_world_event(f"**{sheet['character_name']}** reached Level {new_level} deep in a dungeon.")
+        lv_embed = discord.Embed(
+            title=f"⬆️ {sheet['character_name']} — Level {new_level}",
+            description=_level_up_flavor(sheet, new_level),
+            color=0xffcc00
+        )
+        lv_embed.set_footer(text=f"{sheet.get('advanced_class') or sheet.get('class', '?')} · Dungeon Run")
+        await _broadcast_world_event(ctx_obj, lv_embed)
+
     if clear_encounter:
         await _dungeon_complete(
             ctx_obj, interaction, uid, uname, is_owner, state, sheet,
@@ -625,13 +645,8 @@ async def _finish_dungeon_defeat(ctx_obj, interaction, uid, uname, is_owner,
         if _cb in sheet.get("conditions", []): sheet["conditions"].remove(_cb)
     # Player defeated in dungeon
     del state["active_combat"]
-    sheet["hp"]["current"] = 1
-    sheet["location"] = "shrine"
-    sheet["deaths"] = sheet.get("deaths", 0) + 1
-    xp_loss = int(sheet["xp"] * 0.10)
-    gil_loss = int(sheet["gil"] * 0.05)
-    sheet["xp"] = max(0, sheet["xp"] - xp_loss)
-    sheet["gil"] = max(0, sheet["gil"] - gil_loss)
+    blackout = _apply_overworld_blackout(sheet)
+    xp_loss, gil_loss = blackout["xp_loss"], blackout["gil_loss"]
     fight_rounds = state.get("dungeon_combat_log", [])
     state["dungeon_combat_log"] = []
     clear_encounter = not bool(state.get("is_spine"))
@@ -725,7 +740,7 @@ async def _continue_dungeon_combat_round(ctx_obj, interaction, uid, uname, is_ow
         description=exchange_text,
         color=0xFF4500
     )
-    view = DungeonCombatView(ctx_obj, uid, uname, is_owner, name_used)
+    view = DungeonCombatView(ctx_obj, uid, uname, is_owner, name_used, combat["combat_id"])
     try:
         await turn_buttons.reply(interaction, embed=embed, view=view)
     except discord.errors.NotFound:
@@ -734,11 +749,11 @@ async def _continue_dungeon_combat_round(ctx_obj, interaction, uid, uname, is_ow
 # The interaction handler coordinates the four phases; outcome helpers are not
 # independently decorated, so the per-character combat lock is acquired once.
 @serialize_combat_action
-async def _dungeon_combat_round(ctx_obj, interaction, uid, uname, is_owner):
+async def _dungeon_combat_round(ctx_obj, interaction, uid, uname, is_owner, *, combat_id=None):
     encounter = await _load_dungeon_combat_context(uid)
     if not encounter:
         return
-    if not encounter["active"]:
+    if not encounter["active"] or (combat_id and combat_id != encounter["combat_id"]):
         try:
             await turn_buttons.reply(interaction, "No active combat.", ephemeral=True)
         except discord.errors.NotFound:
@@ -762,11 +777,11 @@ async def _dungeon_combat_round(ctx_obj, interaction, uid, uname, is_owner):
 
 async def _handle_dungeon(ctx, msg, send, rest, uid, uname, is_owner):
     from utils.ttrpg.dungeon import generate_dungeon, save_dungeon, load_dungeon, DUNGEON_THEMES
-    from utils.ttrpg.spine_dungeon import load_spine_dungeon, save_spine_dungeon, generate_spine_floor
+    from utils.ttrpg.spine_dungeon import enter_spine_floor, load_spine_dungeon
 
     sheet = await load(uid)
     if not sheet: return await no_character(msg)
-    await _recover_pending_combat_outcomes(uid, sheet)
+    await _recover_pending_combat_outcomes(uid, sheet, dungeon_only=True)
     loc = sheet.get("location", "whisperwood_edge")
 
     if loc == "aeridor_ruins":
@@ -780,11 +795,20 @@ async def _handle_dungeon(ctx, msg, send, rest, uid, uname, is_owner):
     else:
         existing = await load_dungeon(uid)
         if existing and existing.get("active"):
+            if not active_at(existing, loc):
+                return await msg.channel.send(embed=discord.Embed(
+                    description=f"Return to the entrance with `!rpg go {existing['location']}`, then use `!rpg dungeon`.",
+                    color=0x888888))
             await msg.channel.send(embed=discord.Embed(
                 description="*You're already in there. Picking up where you left off...*",
                 color=0x7a6a9a))
             await _send_dungeon_room(ctx, msg.channel, uid, uname, is_owner, existing)
             return
+
+    if not LOCATION_DATA.get(loc, {}).get("hunting"):
+        return await msg.channel.send(embed=discord.Embed(
+            description="Dungeons open in hunting grounds. Try `!rpg go whisperwood_edge`.",
+            color=0x888888))
 
     inv = sheet.get("inventory", [])
     has_lightstone = "lightstone" in inv
@@ -796,8 +820,8 @@ async def _handle_dungeon(ctx, msg, send, rest, uid, uname, is_owner):
             description=(
                 "*The entrance yawns open. You can't see your hand in front of your face.*\n\n"
                 "You need a light source:\n"
-                "• **Torch** (2g) — buy from Hemlock. Single use.\n"
-                "• **Lightstone** — rare drop from wisps. Permanent."
+                "• **Torch** — buy from Hemlock. Single use.\n"
+                "• **Lightstone** — buy at the caravan or find one on a wisp. Permanent."
             ),
             color=0x4a4a6a
         ))
@@ -825,10 +849,7 @@ async def _handle_dungeon(ctx, msg, send, rest, uid, uname, is_owner):
             if not has_lightstone and has_torch:
                 sheet["inventory"].remove("torch")
             sheet["hunts_today"] = sheet.get("hunts_today", 0) + ENTRY_HUNTS
-            dungeon = await load_spine_dungeon(uid)
-            if not dungeon:
-                dungeon = generate_spine_floor(1, sheet["level"])
-            dungeon["active"] = True
+            dungeon = await enter_spine_floor(uid, 1, sheet["level"])
             from utils.ttrpg.housing_transactions import commit_character_spine_dungeon
             await commit_character_spine_dungeon(
                 sheet, dungeon, action="spine_floor_entry"
@@ -855,6 +876,7 @@ async def _handle_dungeon(ctx, msg, send, rest, uid, uname, is_owner):
         from utils.ttrpg.dungeon import dungeon_difficulty
         difficulty = dungeon_difficulty(sheet["level"], loc)
         dungeon = generate_dungeon(difficulty, player_level=sheet["level"], location=loc)
+        dungeon["run_id"] = _uuid.uuid4().hex
         from utils.ttrpg.housing_transactions import commit_character_dungeon
         await commit_character_dungeon(sheet, dungeon, action="dungeon_entry")
 
@@ -898,7 +920,7 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
     
     sheet = await load(uid)
     if not sheet: return await no_character(msg)
-    await _recover_pending_combat_outcomes(uid, sheet)
+    await _recover_pending_combat_outcomes(uid, sheet, channel_id=str(msg.channel.id))
 
     # Weather Check (e.g. Blizzard level gate)
     weather = get_weather()
@@ -922,15 +944,7 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
         
     # Engage tracking & Resume Logic
     chan_id = str(msg.channel.id)
-    s = await load_session(chan_id)
-    if not s:
-        s = {
-            "channel_id": chan_id,
-            "active": True,
-            "monsters": [],
-            "combat_active": False,
-            "created_at": time.time(),
-        }
+    s = await load_session(chan_id) or {}
     
     # Overworld fights are personal and location-bound. A player who
     # moved away must explicitly flee the old encounter before hunting again.
@@ -996,67 +1010,10 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
         view = _make_status_view(ctx, msg, uid, uname, is_owner)
         return await msg.channel.send(embed=discord.Embed(description=f"You are far too weak to hunt right now. Go rest.", color=0xcc4444), view=view)
     
-    # Quest Task Tracking: Hunt Location
-    active_ids = sheet.get("active_quests", [])
-    if active_ids:
-        from utils.ttrpg.quest_registry import get_quest
-        for active_id in list(active_ids):
-            q = get_quest(active_id)
-            if q:
-                task_id = f"hunt_{loc}"
-                if task_id in q["tasks"]:
-                    prog = sheet.setdefault("quest_progress", {}).setdefault(active_id, [])
-                    if task_id not in prog:
-                        prog.append(task_id)
-                        await save(sheet)
-                    # Check if this hunt task completed the quest
-                    if all(t in prog for t in q["tasks"]):
-                        # Settle completion, XP, rewards, and every level-up milestone
-                        # in memory first; the following save is the one durable commit.
-                        from utils.ttrpg.quest_completion import apply_quest_completion
-                        settlement = apply_quest_completion(sheet, q)
-                        if settlement is not None:
-                            await save(sheet)
-                            if settlement["awarded"]:
-                                xp_reward = settlement["xp_reward"]
-                                gil_reward = settlement["gil_reward"]
-                                item_delivery = settlement["item_delivery"]
-                                leveled = settlement["leveled"]
-                                new_level = settlement["new_level"]
-                                from utils.ttrpg.progression import xp_to_next_level
-                                xp_next = xp_to_next_level(sheet["level"])
-                                lines = [
-                                    f"**{q['name']}** — complete.",
-                                    f"+{xp_reward} XP ({sheet['xp']}/{xp_next})  ·  +{gil_reward} Gil",
-                                ]
-                                if q["rewards"].get("item"):
-                                    item_name = q["rewards"]["item"].replace("_", " ").title()
-                                    if item_delivery == "mailbox":
-                                        lines.append(
-                                            f"📬 **{item_name}** was sent to Moogle Mail because your inventory is full."
-                                        )
-                                    elif item_delivery == "inventory":
-                                        lines.append(f"🎁 Received: **{item_name}**")
-                                if leveled:
-                                    lines.append(f"🎉 **Level Up! Now Lv.{new_level}!**")
-                                await msg.channel.send(embed=discord.Embed(
-                                    title="✅ Quest Complete",
-                                    description="\n".join(lines),
-                                    color=0x2ecc71
-                                ))
-                                await _log_world_event(
-                                    f"✅ **{sheet['character_name']}** completed '**{q['name']}**'."
-                                )
-
     # Free forest events do not consume hunt stamina, but every roll (hit or
     # miss) uses one of five daily attempts. Reserve and persist before RNG.
     if await _attempt_free_forest_event(ctx, msg, send, sheet, loc, uname, uid=uid, is_owner=is_owner):
         return  # event resolved, hunt NOT consumed
-
-    # Pay hunt cost BEFORE spawn (crash-safe: hunt is consumed even if spawn fails)
-    sheet["hunts_today"] = sheet.get("hunts_today", 0) + 1
-
-    await save(sheet)
 
     # Spawn monsters based on density
     density = ld.get("density", 1)
@@ -1071,8 +1028,7 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
             if spawn_roll < 0.15: num_to_spawn = 3
             elif spawn_roll < 0.40: num_to_spawn = 2
             
-    s.setdefault("channel_id", chan_id)
-    spawned_names = []
+    spawned = []
     
     # Quest-aware encounter nudge
     active_quests = sheet.get("active_quests", [])
@@ -1097,7 +1053,6 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
         scouted_queue = sheet.get("scouted_spawns", {}).get(loc, []) if is_scout_valid else []
         if scouted_queue and not quest_location_override:
             m_key = scouted_queue.pop(0)
-            await save(sheet)
         else:
             m_key = random_encounter(quest_location_override or loc, sheet.get("level", 1))
         m_data = get_monster(m_key)
@@ -1106,7 +1061,7 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
         from utils.ttrpg.encounter_tables import scale_overworld_monster
         monster_instance = scale_overworld_monster(m_data, sheet.get("level", 1), dist_mult)
         monster_instance["key"] = m_key
-        monster_instance["id"] = f"{m_key}_{_uuid.uuid4().hex[:4]}"
+        monster_instance["id"] = f"{m_key}_{_uuid.uuid4().hex}"
         monster_instance["aggro_uid"] = str(uid)  # personal instance
         monster_instance["origin_location"] = loc
         if not quest_location_override:
@@ -1116,20 +1071,79 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
             if _variant:
                 rare_spawns.apply_variant(monster_instance, _variant)
         
-        s["monsters"].append(monster_instance)
-        spawned_names.append(f"**{monster_instance['name']}**")
+        spawned.append(monster_instance)
 
-    if not spawned_names:
-        return await msg.channel.send(embed=discord.Embed(description="You searched the area but found nothing this time.", color=0x888888))
-        
-    s["combat_active"] = True
-    await save_session(s)
-    
+    if not spawned:
+        return await msg.channel.send(embed=discord.Embed(
+            description="You found nothing this time. No hunt stamina spent.", color=0x888888))
+
+    # A free event or an empty search is not a hunt. Stage quest progress
+    # alongside the successful spawn and announce rewards only after commit.
+    from utils.ttrpg.quest_registry import get_quest
+    from utils.ttrpg.quest_completion import apply_quest_completion
+    completions = []
+    task_id = f"hunt_{loc}"
+    for active_id in list(active_quests):
+        q = get_quest(active_id)
+        if not q or task_id not in q["tasks"]:
+            continue
+        progress = sheet.setdefault("quest_progress", {}).setdefault(active_id, [])
+        if task_id not in progress:
+            progress.append(task_id)
+        if all(t in progress for t in q["tasks"]):
+            settlement = apply_quest_completion(sheet, q)
+            if settlement and settlement["awarded"]:
+                completions.append((q, settlement))
+
+    # Spend stamina and consume the scout queue in the same save as the
+    # rolled monsters. Recovery reuses their IDs, stats and rare variants.
+    from utils.ttrpg.combat_outcomes import commit_outcome
+    sheet["hunts_today"] = sheet.get("hunts_today", 0) + 1
+    await commit_outcome(sheet, {
+        "outcome_id": f"hunt:{uid}:{chan_id}:{spawned[0]['id']}",
+        "kind": "overworld_spawn",
+        "owner_id": str(uid),
+        "channel_id": chan_id,
+        "spawned": spawned,
+    }, save_sheet=save, persist_encounter=_persist_hunt_spawn)
+
+    for q, settlement in completions:
+        xp_reward = settlement["xp_reward"]
+        gil_reward = settlement["gil_reward"]
+        item_delivery = settlement["item_delivery"]
+        leveled = settlement["leveled"]
+        new_level = settlement["new_level"]
+        xp_next = xp_to_next_level(sheet["level"]) or "MAX"
+        lines = [
+            f"**{q['name']}** — complete.",
+            f"+{xp_reward} XP ({sheet['xp']}/{xp_next})  ·  +{gil_reward} Gil",
+        ]
+        if q["rewards"].get("item"):
+            item_name = q["rewards"]["item"].replace("_", " ").title()
+            if item_delivery == "mailbox":
+                lines.append(
+                    f"📬 **{item_name}** was sent to Moogle Mail because your inventory is full."
+                )
+            elif item_delivery == "inventory":
+                lines.append(f"🎁 Received: **{item_name}**")
+        if leveled:
+            lines.append(f"🎉 **Level Up! Now Lv.{new_level}!**")
+        await msg.channel.send(embed=discord.Embed(
+            title="✅ Quest Complete",
+            description="\n".join(lines),
+            color=0x2ecc71
+        ))
+        await _log_world_event(
+            f"✅ **{sheet['character_name']}** completed '**{q['name']}**'."
+        )
+
+    num_to_spawn = len(spawned)
+    spawned_names = [f"**{monster['name']}**" for monster in spawned]
     
     rec = ld.get("recommended_level", 1)
     warn = f"⚠️ *{sheet['character_name']} is underleveled for this area.*\n" if sheet["level"] < rec - 1 else ""
     
-    primary_monster = s["monsters"][-len(spawned_names)]
+    primary_monster = spawned[0]
     monster_desc = primary_monster.get("desc", primary_monster.get("description", "A dangerous creature."))
     tier_icon = TIER_ICONS.get(primary_monster.get("tier", "medium"), "🟠")
     m_key = primary_monster.get("key", "monster")
@@ -1140,7 +1154,7 @@ async def _handle_hunt(ctx, msg, send, rest, uid, uname, is_owner):
     else:
         title = f"⚔️ Encounter: {primary_monster.get('name', 'Enemy')} {tier_icon}"
         description = f"{warn}*{monster_desc}*"
-    rare_here = [m for m in s["monsters"][-len(spawned_names):] if m.get("rare_variant")]
+    rare_here = [m for m in spawned if m.get("rare_variant")]
     if rare_here:
         from utils.ttrpg.rare_spawns import VARIANTS
         v = VARIANTS[rare_here[0]["rare_variant"]]
@@ -1197,7 +1211,7 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
     
     sheet = await load(uid)
     if not sheet: return await no_character(msg)
-    await _recover_pending_combat_outcomes(uid, sheet)
+    await _recover_pending_combat_outcomes(uid, sheet, channel_id=str(msg.channel.id))
     loc = sheet.get("location", "oakhaven")
     if sheet["hp"]["current"] <= 0:
         view = _make_status_view(ctx, msg, uid, uname, is_owner)
@@ -1485,7 +1499,7 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
                 if q:
                     monster_id = monster.get("key")
                     task_id = f"kill_{monster_id}"
-                    if task_id in q["tasks"]:
+                    if task_id in q["tasks"] and not q.get("guardian_floor"):
                         prog = sheet.setdefault("quest_progress", {}).setdefault(active_id, [])
                         if task_id not in prog:
                             prog.append(task_id)
@@ -1550,7 +1564,7 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
         await _broadcast_world_event(ctx, lv_embed)
 
     if res["monster_defeated"]:
-        nx = xp_to_next_level(sheet["level"])
+        nx = xp_to_next_level(sheet["level"]) or "MAX"
         m_block += f"\n+{xp_gain} XP ({sheet['xp']}/{nx})  +{gil_gain} Gil{streak_msg}{loot_msg}{level_up_msg}"
     elif not res["player_alive"]:
         blackout = _apply_overworld_blackout(sheet)
@@ -1696,7 +1710,7 @@ async def _handle_flee(ctx, msg, send, rest, uid, uname, is_owner):
     sheet = await load(uid)
     if not sheet:
         return await no_character(msg)
-    await _recover_pending_combat_outcomes(uid, sheet)
+    await _recover_pending_combat_outcomes(uid, sheet, channel_id=str(msg.channel.id))
 
     s = await load_session(str(msg.channel.id))
     if not s or not s.get("combat_active"):
@@ -1716,6 +1730,7 @@ async def _handle_flee(ctx, msg, send, rest, uid, uname, is_owner):
     monster_name = monster.get("name", "something")
     monster_id = str(monster.get("id") or "")
     sheet["hunts_today"] = sheet.get("hunts_today", 0) + 1
+    sheet["hunt_streak"] = 0
     for _cb in ("embered", "fortified"):
         if _cb in sheet.get("conditions", []):
             sheet["conditions"].remove(_cb)
@@ -2059,9 +2074,11 @@ async def _send_dungeon_room(ctx_obj, channel, uid, uname, is_owner, dungeon,
     room   = dungeon["rooms"].get(f"{px},{py}", {})
     rt     = room.get("type", "empty")
 
-    # [RESUMPTION] Check if combat is active in this room
+    # Older saves may have moved past the encounter using a stale button.
+    # Always offer its controls so the player can resolve it or flee.
     ac = dungeon.get("active_combat")
-    if ac and ac.get("room_key") == f"{px},{py}":
+    if ac:
+        room = dungeon["rooms"].get(ac.get("room_key"), room)
         monster = ac["monster"]
         monster_key = ac["monster_key"]
         is_boss = ac.get("is_boss", False)
@@ -2086,7 +2103,7 @@ async def _send_dungeon_room(ctx_obj, channel, uid, uname, is_owner, dungeon,
         if sheet:
             embed.set_footer(text=f"Your HP: {sheet['hp']['current']}/{sheet['hp']['max']}")
 
-        view = DungeonCombatView(ctx_obj, uid, uname, is_owner, name_used)
+        view = DungeonCombatView(ctx_obj, uid, uname, is_owner, name_used, ac.get("combat_id"))
         await channel.send(embed=embed, view=view)
         return
 
@@ -2319,7 +2336,7 @@ async def _apply_and_narrate_event(ctx, msg, send, sheet, result, uname, *, uid=
         await save(sheet)
 
     # Post mechanical result as embed (matches combat log card style)
-    xp_next = xp_to_next_level(sheet["level"])
+    xp_next = xp_to_next_level(sheet["level"]) or "MAX"
 
     event_colors = {
         "sylvan_sprites":    0x88eea8,   # soft green
@@ -2496,7 +2513,7 @@ async def _handle_raid_blockade(ctx, msg, send, rest, uid, uname, is_owner):
     """Assault the Bandit Blockade to eliminate price inflation and loot stolen crates."""
     sheet = await load(uid)
     if not sheet: return await no_character(msg)
-    await _recover_pending_combat_outcomes(uid, sheet)
+    await _recover_pending_combat_outcomes(uid, sheet, channel_id=str(msg.channel.id))
 
     from utils.ttrpg.world_state import load_world_state
     wstate = load_world_state()
@@ -2543,7 +2560,7 @@ async def _handle_raid_blockade(ctx, msg, send, rest, uid, uname, is_owner):
     monster_instance = m_data.copy()
     monster_instance["key"] = "bandit_captain"
     monster_instance["hp"] = {"current": monster_instance["hp"], "max": monster_instance["hp"]}
-    monster_instance["id"] = f"bandit_captain_{secrets.token_hex(2)}"
+    monster_instance["id"] = f"bandit_captain_{secrets.token_hex(16)}"
     monster_instance["aggro_uid"] = str(uid)
     monster_instance["origin_location"] = loc
     monster_instance["is_blockade_raid"] = True
@@ -2577,7 +2594,7 @@ async def _handle_rob_bandits(ctx, msg, send, rest, uid, uname, is_owner):
     """Infiltrate the bandit camp to steal contraband and undermine the blockade."""
     sheet = await load(uid)
     if not sheet: return await no_character(msg)
-    await _recover_pending_combat_outcomes(uid, sheet)
+    await _recover_pending_combat_outcomes(uid, sheet, channel_id=str(msg.channel.id))
 
     from utils.ttrpg.world_state import load_world_state, mutate_world_state
     wstate = load_world_state()

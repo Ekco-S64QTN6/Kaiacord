@@ -7,7 +7,7 @@ async def _handle_use(ctx, msg, send, rest, uid, uname, is_owner, *, load_charac
     sheet = await load_character(uid)
     if not sheet: return await no_character_handler(msg)
     from utils.ttrpg.rpg_combat_handler import _recover_pending_combat_outcomes
-    await _recover_pending_combat_outcomes(uid, sheet)
+    await _recover_pending_combat_outcomes(uid, sheet, channel_id=str(msg.channel.id))
 
     item_key = rest.strip().lower().replace(" ", "_")
     from utils.ttrpg.equipment_registry import ALIASES
@@ -31,6 +31,9 @@ async def _handle_use(ctx, msg, send, rest, uid, uname, is_owner, *, load_charac
         
     if "hp_restore" in item and item["hp_restore"] > 0:
         before = sheet["hp"]["current"]
+        if before >= sheet["hp"]["max"]:
+            return await msg.channel.send(embed=discord.Embed(
+                description=f"You're at full HP. You kept your **{item['name']}**.", color=0x888888))
         # Cleric/High Priest heal_mult bonus
         heal_mult = 1.0
         char_class = sheet.get("class", "")
@@ -70,15 +73,13 @@ async def _handle_use(ctx, msg, send, rest, uid, uname, is_owner, *, load_charac
         # Smoke Bombs are an overworld escape only. Dungeon combat uses a
         # separate persisted dungeon state and retains its normal flee action.
         location = sheet.get("location", "oakhaven")
-        from utils.ttrpg.dungeon import load_dungeon
+        from utils.ttrpg.dungeon import active_at, load_dungeon
         active_dungeon = await load_dungeon(uid)
         active_spine = None
         if location == "aeridor_ruins":
             from utils.ttrpg.spine_dungeon import load_spine_dungeon
             active_spine = await load_spine_dungeon(uid)
-        if (active_dungeon and active_dungeon.get("active")) or (
-            active_spine and active_spine.get("active")
-        ):
+        if active_at(active_dungeon, location) or active_at(active_spine, location):
             return await msg.channel.send(embed=discord.Embed(
                 description=(
                     "Smoke Bombs only clear overworld encounters. Use the dungeon "
@@ -116,6 +117,7 @@ async def _handle_use(ctx, msg, send, rest, uid, uname, is_owner, *, load_charac
                 color=0xcc4444,
             ))
 
+        sheet["hunt_streak"] = 0
         for condition in ("embered", "fortified"):
             if condition in sheet.get("conditions", []):
                 sheet["conditions"].remove(condition)
@@ -190,11 +192,15 @@ async def _handle_use(ctx, msg, send, rest, uid, uname, is_owner, *, load_charac
         else:
             await msg.channel.send(embed=discord.Embed(description=f"You're already buzzing with experience tonic.", color=0xcc4444))
     elif item.get("on_use") == "hunt_bonus":
+        from utils.ttrpg.progression import MAX_HUNTS_CEILING, hunts_remaining as _hr, get_max_hunts as _gmh
+        if _gmh(sheet) >= MAX_HUNTS_CEILING:
+            return await msg.channel.send(embed=discord.Embed(
+                description=f"Today's hunt limit is already {MAX_HUNTS_CEILING}. You kept your **{item['name']}**.",
+                color=0x888888))
         sheet["inventory"].remove(item_key)
         # Grant a bonus hunt condition instead of decrementing to respect the hard ceiling
         sheet.setdefault("conditions", []).append("hunt_bonus")
         await save_character(sheet)
-        from utils.ttrpg.progression import hunts_remaining as _hr, get_max_hunts as _gmh
         combat_view = await active_view_factory(ctx, msg, uid, uname, is_owner)
         view = combat_view if combat_view else status_view_factory(ctx, msg, uid, uname, is_owner)
         await msg.channel.send(embed=discord.Embed(description=f"Used **{item['name']}**. 🏹 Your senses sharpen. (+1 bonus hunt today — {_hr(sheet)}/{_gmh(sheet)} remaining)", color=0x44aa44), view=view)

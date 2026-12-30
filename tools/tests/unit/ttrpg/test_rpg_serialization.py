@@ -219,6 +219,7 @@ def test_leaving_from_an_old_room_message_keeps_the_floor_as_it_is(monkeypatch, 
     import utils.ttrpg.spine_dungeon as sd
     import utils.ttrpg.rpg_views as rv
     monkeypatch.setattr(sd, "SPINE_DIR", str(tmp_path))
+    monkeypatch.setattr(rv, "load", AsyncMock(return_value={"location": "aeridor_ruins"}))
 
     async def go():
         floor = sd.generate_spine_floor(1, 5)
@@ -359,7 +360,8 @@ def test_descending_from_an_old_room_message_keeps_the_floor_as_it_is(monkeypatc
     import utils.ttrpg.rpg_views as rv
     monkeypatch.setattr(sd, "SPINE_DIR", str(tmp_path))
     monkeypatch.setattr(rv, "_send_dungeon_room", AsyncMock())
-    monkeypatch.setattr(rv, "load", AsyncMock(return_value={"spine_defeated_guards": list(range(80))}))
+    monkeypatch.setattr(rv, "load", AsyncMock(return_value={
+        "location": "aeridor_ruins", "spine_defeated_guards": list(range(80))}))
 
     async def go():
         floor = sd.generate_spine_floor(1, 5)
@@ -749,7 +751,7 @@ def _spine_lift_test_context(monkeypatch, fresh_sheet, target_floor="5",
         disk["sheet"] = copy.deepcopy(sheet)
         saved_sheets.append(copy.deepcopy(sheet))
 
-    async def load_dungeon(uid):
+    async def load_dungeon(uid, target_floor=None):
         return copy.deepcopy(active_dungeon)
 
     async def save_dungeon(uid, dungeon):

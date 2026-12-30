@@ -61,7 +61,7 @@ from utils.ttrpg.loot_tables import (                                         # 
 )
 from utils.ttrpg.monster_registry import get as get_monster                   # noqa: E402
 from utils.ttrpg.shop import find_item, get_shop_inventory, get_sell_price, get_buy_price  # noqa: E402
-from utils.ttrpg.spine_dungeon import generate_spine_floor, scale_stair_guardian, MAX_FLOOR  # noqa: E402
+from utils.ttrpg.spine_dungeon import generate_spine_floor, stair_guardian, MAX_FLOOR  # noqa: E402
 from utils.ttrpg.world import LOCATION_DATA                                   # noqa: E402
 
 SLOTS = {"weapon": WEAPONS, "armor": ARMOR, "head": HEADGEAR, "boots": BOOTS, "accessory": ACCESSORIES}
@@ -215,10 +215,10 @@ def level_up(sheet, stats: dict):
     prog.check_level_up(sheet)
     for lvl in range(before + 1, sheet["level"] + 1):
         stats["level_day"].setdefault(lvl, stats["day"])
-    while prog.consume_stat_choice(sheet) or sheet.pop("_stat_choice_pending", False):
+    while sheet.get("_stat_choice_pending"):
         primary = CLASSES[sheet["class"]]["primary"]
         sheet["stats"][primary] += 1
-    sheet.pop("_stat_choice_levels_pending", None)
+        prog.consume_stat_choice(sheet)
     if sheet.pop("_advancement_pending", False) and not sheet.get("advanced_class"):
         apply_advanced_class_to_sheet(sheet, ADVANCE[sheet["class"]])
         sheet["advanced_class"] = ADVANCE[sheet["class"]]
@@ -276,9 +276,10 @@ def fight(sheet, monster, stats, ledger: Ledger, *, xp_gil_mult=1, gear_tier=Non
         stats["wins"] += 1
         sheet["xp"] += int(monster.get("xp", 10) * xp_gil_mult)
         gil = int(monster.get("gil", 5) * xp_gil_mult)
-        sheet["hunt_streak"] = sheet.get("hunt_streak", 0) + 1
-        if sheet["hunt_streak"] > 1:
-            gil += prog.streak_bonus(gil, sheet["hunt_streak"])
+        if kind == "overworld":
+            sheet["hunt_streak"] = sheet.get("hunt_streak", 0) + 1
+            if sheet["hunt_streak"] > 1:
+                gil += prog.streak_bonus(gil, sheet["hunt_streak"])
         ledger.earn(sheet, "kill gil", gil)
         from utils.ttrpg.loot_tables import roll_kill_drops, KILL_GEAR_CHANCE
         tier = gear_tier or monster.get("tier", "medium")
@@ -361,20 +362,21 @@ def run_rooms(sheet, state, stats, ledger) -> bool:
     level = sheet["level"]
     rooms = list(state["rooms"].values())
     order = [r for r in rooms if r.get("type") != R_BOSS] + [r for r in rooms if r.get("type") == R_BOSS]
+    if state.get("is_spine"):
+        # The stairs trigger a separate encounter outside the room table.
+        order.append({"type": "stairs", "guardian": stair_guardian(state["floor_num"])})
     for room in order:
         t = room.get("type")
-        if t in (R_MONSTER, R_GUARD, R_BOSS) and room.get("monster_key"):
+        if "guardian" in room or (t in (R_MONSTER, R_GUARD, R_BOSS) and room.get("monster_key")):
             if sheet["hp"]["current"] < sheet["hp"]["max"] * LEAVE_DUNGEON_AT:
                 return False
-            m = dungeon_monster(room, state, level)
-            if state.get("is_spine") and t == R_GUARD:
-                pass
-            xp, gil = _dungeon_reward_amounts(m, is_boss=(t == R_BOSS), world={})
-            before_xp, before_gil = sheet["xp"], sheet["gil"]
+            m = room.get("guardian") or dungeon_monster(room, state, level)
+            boss = t == R_BOSS or ("guardian" in room and m.get("tier") == "boss")
+            xp, gil = _dungeon_reward_amounts(m, is_boss=boss, world={})
             won = fight(sheet, m, stats, ledger, xp_gil_mult=0,
                         kind="spine" if state.get("is_spine") else "dungeon",
                         gear_tier=m.get("tier", "medium"),
-                        gear_chance=1.0 if t == R_BOSS else DUNGEON_GEAR_CHANCE)
+                        gear_chance=1.0 if boss else DUNGEON_GEAR_CHANCE)
             if not won:
                 return False
             sheet["xp"] += xp
@@ -393,12 +395,15 @@ def dungeon(sheet, stats, ledger):
     stats["dungeons"] += 1
     if loc == "aeridor_ruins":
         floor = stats.setdefault("spine_floor", 1)
-        while floor <= MAX_FLOOR:
+        while not stats.get("spine_complete"):
             state = generate_spine_floor(floor, sheet["level"])
             if not state or not run_rooms(sheet, state, stats, ledger):
                 break
+            if floor == MAX_FLOOR:
+                stats["spine_complete"] = True
+                break
             floor += 1
-            stats["spine_floor"] = max(stats["spine_floor"], floor)
+            stats["spine_floor"] = floor
         return
     from utils.ttrpg.dungeon import dungeon_difficulty
     diff = dungeon_difficulty(sheet["level"], loc)
@@ -429,7 +434,7 @@ def play_day(sheet, stats, ledger, policy):
     sheet["hp"]["current"] = sheet["hp"]["max"]
     ledger.spend(sheet, "inn", rest_cost(sheet))
     while hunts > 0:
-        if policy == "dungeon" and hunts >= 2 and sheet["level"] >= DUNGEON_FROM:
+        if policy == "dungeon" and hunts >= 2 and sheet["level"] >= DUNGEON_FROM and not stats.get("spine_complete"):
             hunts -= 2
             dungeon(sheet, stats, ledger)
         else:

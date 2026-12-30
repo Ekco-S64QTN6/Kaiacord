@@ -60,11 +60,15 @@ async def commit_outcome(
     return True
 
 
-async def recover_pending_outcomes(sheet: dict, *, save_sheet, recoverers: dict) -> int:
+async def recover_pending_outcomes(sheet: dict, *, save_sheet, recoverers: dict, channel_id=None) -> int:
     """Replay pending encounter-side operations and clear committed entries."""
     pending = sheet.get("pending_combat_outcomes", {})
     recovered = 0
     for outcome_id, outcome in list(pending.items()):
+        # Gameplay actions hold only their own channel's lock. A replay for
+        # another table must wait for the next action at that table.
+        if channel_id is not None and "channel_id" in outcome and str(outcome["channel_id"]) != channel_id:
+            continue
         kind = outcome.get("kind")
         recover = recoverers.get(kind)
         if recover is None:

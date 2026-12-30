@@ -210,6 +210,16 @@ def scale_stair_guardian(monster: dict, floor_num: int) -> dict:
     return scaled
 
 
+def stair_guardian(floor: int) -> dict:
+    """The playable encounter used by both the stairs and the simulator."""
+    from utils.ttrpg.monster_registry import get as get_monster
+    key = STAIR_GUARDIANS[floor]
+    monster = scale_stair_guardian(get_monster(key), floor)
+    monster["key"] = key
+    monster["hp"] = {"current": monster["hp"], "max": monster["hp"]}
+    return monster
+
+
 # Loot tier scales with depth
 def _loot_tier(floor_num):
     if floor_num <= 25: return 3
@@ -281,6 +291,7 @@ def respawn_monsters(state: dict) -> dict:
             room["boss_name"] = template.get("boss_name")
     # Clear active combat on respawn
     state.pop("active_combat", None)
+    state.pop("dungeon_combat_log", None)
     return state
 
 
@@ -341,9 +352,14 @@ async def save_spine_dungeon(user_id: str, state: dict):
                 container = json.load(f)
                 
         if "floors" not in container:
-            container["floors"] = {}
+            legacy_floor = str(container.get("floor_num", 1))
+            container = {"floors": {legacy_floor: container} if container else {}, "current_floor": legacy_floor}
             
         floor_num = str(state["floor_num"])
+        # Switching floors is one atomic replacement of the player's file.
+        previous = container["floors"].get(str(container.get("current_floor")))
+        if previous:
+            previous["active"] = False
         container["floors"][floor_num] = state
         
         container["active"] = state.get("active", False)
@@ -395,15 +411,28 @@ async def load_spine_dungeon(user_id: str, target_floor: int = None) -> Optional
         if not state:
             return None
             
-        state["active"] = container["active"]
+        state["active"] = container["active"] and active_fnum == str(container.get("current_floor", 1))
         state["last_respawn_date"] = container["last_respawn_date"]
         
         layout = FLOORS.get(int(active_fnum))
         if layout:
             if "stairs_up_key" not in state:
                 state["stairs_up_key"] = layout.get("stairs_up_key")
-            if "stairs_down_key" not in state:
-                state["stairs_down_key"] = layout.get("stairs_down_key")
+            # Early Heart layouts saved the Final Guardpost as an ordinary
+            # antechamber. Restore its exit without resetting any visited rooms.
+            for field in ("stairs_down_key", "boss_key"):
+                key = layout.get(field)
+                if not key or state.get(field):
+                    continue
+                template = layout["rooms"][key]
+                rooms = state.get("rooms", {})
+                if template.get("room_name") == "Final Guardpost":
+                    # Room locations shuffle whenever layouts are regenerated.
+                    key = next((k for k, r in rooms.items() if r.get("room_name") == "Final Guardpost"
+                                and r.get("type") in ("antechamber", "stairs_down")), None)
+                if key in rooms:
+                    state[field] = key
+                    rooms[key].update(type=template["type"], description=template["description"])
         
 
         return state
@@ -412,4 +441,16 @@ async def load_spine_dungeon(user_id: str, target_floor: int = None) -> Optional
         with _file_lock:
             return _load_unlocked()
     return await asyncio.to_thread(_load)
+
+
+async def enter_spine_floor(uid: str, floor: int, level: int) -> dict:
+    """Enter at the lift without regenerating spent shrines or treasure."""
+    state = await load_spine_dungeon(uid, target_floor=floor)
+    if not state:
+        return generate_spine_floor(floor, level)
+    state["active"] = True
+    state["player_level"] = level
+    if not state.get("active_combat"):
+        state["player_pos"] = list(_xy(state["stairs_up_key"]))
+    return state
 
