@@ -11,6 +11,7 @@ side; this folder is a node's.
 | `farm_run.py` | The only program the farm's key can start: a piece of a sequence in, one frame out |
 | `setup_node.sh` | Makes a Pi a node: Debian's flam3, the account and its key |
 | `check.py` | Run on the desktop: does each node answer, does it draw the same picture, how long does it take? |
+| `long_loop.py` | Run on the desktop: one long, fine loop drawn by the nodes alone, which can be stopped and gone on with |
 
 ## How it shares the work
 
@@ -57,6 +58,12 @@ The last line of the check is the answer to what the farm is good for. A Pi 3B t
 loop (640 pixels, quality 120) and the desktop half a second, so a loop on request gains little: with three nodes the
 desktop still drew 90 of 96 frames. A long, fine one drawn overnight is its real job; three nodes alone draw that loop
 in about six minutes.
+
+For that, `venv/bin/python3 tools/farm/long_loop.py kaia.2` hands a sheep of her flock to the nodes at 1440 pixels and
+quality 300. 360 frames took three of them five and a half hours.
+
+Setting up the boards themselves, a job runner for anything else, and more to do with them is in a project of its own,
+[pi-cluster](https://github.com/Ekco-S64QTN6/pi-cluster).
 
 ## Afterwards
 

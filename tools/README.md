@@ -117,7 +117,8 @@ nobody is talking to her.
 ## farm/
 
 The sheep farm: `farm_run.py` runs on a Raspberry Pi and draws one frame of a loop, `setup_node.sh` makes a Pi a node,
-`check.py` runs here and says whether a node draws the same picture and how fast. [`farm/README.md`](farm/README.md) has the steps.
+`check.py` runs here and says whether a node draws the same picture and how fast, and `long_loop.py` has the nodes
+draw one long loop by themselves. [`farm/README.md`](farm/README.md) has the steps.
 
 ## lab/
 
