@@ -845,9 +845,15 @@ async def assemble(p, row: dict, text: str, served: Optional[List[str]] = None, 
     raise RuntimeError("the pipeline returned without reaching the model call")
 
 
-async def generate(client, model: str, messages: List[dict], seed: int, options: dict):
+async def without_thinking(client, model: str) -> dict:
+    """What a chat call to `model` needs so that it answers at once, as she does."""
+    shown = await client.show(model)
+    return {"think": False} if "thinking" in (getattr(shown, "capabilities", None) or []) else {}
+
+
+async def generate(client, model: str, messages: List[dict], seed: int, options: dict, **extra):
     """One reply, with the options the pipeline would have sent for this turn (`reply_options`)."""
-    r = await client.chat(model=model, messages=messages, options=dict(options, seed=seed), keep_alive=-1)
+    r = await client.chat(model=model, messages=messages, options=dict(options, seed=seed), keep_alive=-1, **extra)
     return r["message"]["content"].strip(), r.get("prompt_eval_count")
 
 
@@ -901,6 +907,7 @@ async def run(args: argparse.Namespace) -> None:
     if args.probes:
         await asyncio.to_thread(index_planted, p.rag, plant(Path("knowledge_base").resolve()))
     client = ollama.AsyncClient(host=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+    at_once = await without_thinking(client, model)
     probes = {pr["id"]: pr for pr in PROBES}
     out_path = Path(args.out) if args.out else Path("logs") / f"replay_{datetime.datetime.now():%Y%m%d_%H%M%S}.json"
     # A comparison never takes half a run for one: the record is written last, for these replies and no others.
@@ -926,7 +933,7 @@ async def run(args: argparse.Namespace) -> None:
             # Two runs compare only where they were shown the same prompt.
             entry["prompt_sha256"][arm] = hashlib.sha256(json.dumps(variant, sort_keys=True).encode()).hexdigest()[:16]
             for seed in seeds:
-                reply, tokens = await generate(client, model, variant, seed, options)
+                reply, tokens = await generate(client, model, variant, seed, options, **at_once)
                 ok = verdict(score(probes[row["probe"]], reply), source_ok) if row.get("probe") else None
                 entry["arms"][arm].append({"seed": seed, "reply": reply, "prompt_tokens": tokens, "ok": ok})
         results.append(entry)

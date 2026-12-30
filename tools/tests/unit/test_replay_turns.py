@@ -1,4 +1,5 @@
 """The replay tool reads the logs right, never runs in the checkout, and still fits the pipeline it hooks."""
+import asyncio
 import datetime as dt
 import importlib.util
 import json
@@ -608,3 +609,22 @@ def test_a_replay_is_generated_as_the_pipeline_would(rt):
             return {"message": {"content": " ruth. "}, "prompt_eval_count": 9}
     assert asyncio.run(rt.generate(Client(), "m", [], 7, {"temperature": 0.35, "num_ctx": 1})) == ("ruth.", 9)
     assert sent["options"] == {"temperature": 0.35, "num_ctx": 1, "seed": 7}
+
+
+@pytest.mark.parametrize("capabilities, extra", [(["completion", "thinking"], {"think": False}), (["completion"], {}), (None, {})])
+def test_a_model_that_can_think_is_asked_to_answer_at_once(rt, capabilities, extra):
+    class Client:
+        async def show(self, model):
+            return types.SimpleNamespace(capabilities=capabilities)
+
+        async def chat(self, **sent):
+            self.sent = sent
+            return {"message": {"content": "ruth."}}
+
+    async def ask():
+        client = Client()
+        await rt.generate(client, "m", [], 7, {}, **await rt.without_thinking(client, "m"))
+        return client.sent
+
+    sent = asyncio.run(ask())
+    assert {k: v for k, v in sent.items() if k == "think"} == extra
