@@ -262,6 +262,30 @@ def ignores_aside_note(messages: list[dict], target: str) -> bool:
             and len(target.split()) > ASIDE_REPLY_WORDS)
 
 
+class PatientEmbeddings:
+    """Her embedding model, asked again when it does not answer. Live, a search falls back to
+    keywords and the reply is still written; a training prompt built that way would show her
+    other passages than she would have been given, so the build stops instead."""
+
+    TRIES, WAIT_S = 3, 20
+
+    def __init__(self, model):
+        self._model, self.failed = model, False
+
+    def __getattr__(self, name):
+        return getattr(self._model, name)
+
+    async def aget_query_embedding(self, text: str):
+        for left in reversed(range(self.TRIES)):
+            try:
+                return await self._model.aget_query_embedding(text)
+            except Exception:
+                if not left:
+                    self.failed = True
+                    raise
+                await asyncio.sleep(self.WAIT_S)
+
+
 def token_count(messages: list[dict]) -> int | None:
     import kaia_quality as q
     import serving
@@ -299,6 +323,7 @@ async def build(args) -> int:
     from utils.core.kaia_rag import KaiaRAG
     p.rag = KaiaRAG()
     await p.rag.initialize_async()
+    p.rag.embed_model = searches = PatientEmbeddings(p.rag.embed_model)
 
     items = list(replies(dataset))
     if not args.apply:
@@ -335,6 +360,9 @@ async def build(args) -> int:
                 except Exception as e:  # one turn the pipeline refuses is a count, not the end of the build
                     stats[f"dropped_assembly_{type(e).__name__}"] += 1
                     continue
+                if searches.failed:
+                    raise SystemExit("the embedding model does not answer, and a prompt built without it is not hers: "
+                                     "run this again when Ollama is free (it carries on from here)")
                 if reply_in_prompt(messages, target):
                     stats["dropped_reply_in_prompt"] += 1
                     continue

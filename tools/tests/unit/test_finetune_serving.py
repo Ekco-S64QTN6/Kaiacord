@@ -530,6 +530,31 @@ def test_written_conversations_happen_when_she_really_was_talking():
     assert sp.start_of({"crafted": 3, "turn": 0}, times) in times
 
 
+def test_a_search_that_fails_is_tried_again_and_then_known():
+    """Live, a reply does without its vector search; a training prompt built that way is not hers."""
+    import asyncio
+    sp = _load("ft_serving_prompts_test11", "01h_serving_prompts.py")
+
+    class Slow:
+        dim = 8
+
+        def __init__(self, failures):
+            self.failures = failures
+
+        async def aget_query_embedding(self, text):
+            self.failures -= 1
+            if self.failures >= 0:
+                raise TimeoutError
+            return [0.0] * self.dim
+
+    sp.PatientEmbeddings.WAIT_S = 0
+    busy, gone = sp.PatientEmbeddings(Slow(2)), sp.PatientEmbeddings(Slow(9))
+    assert asyncio.run(busy.aget_query_embedding("tides")) == [0.0] * 8 and not busy.failed and busy.dim == 8
+    with pytest.raises(TimeoutError):
+        asyncio.run(gone.aget_query_embedding("tides"))
+    assert gone.failed
+
+
 def test_the_probe_tries_the_longest_reply_and_a_real_step(tmp_path, monkeypatch):
     torch, model, trainer, run = _tiny_trainer(tmp_path, monkeypatch)
     rows = [{"context": [0] * c, "target": [0] * t} for c, t in ((90, 5), (80, 6), (10, 40), (20, 7))]
