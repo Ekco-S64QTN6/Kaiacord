@@ -2267,15 +2267,9 @@ class MessageProcessor:
                     user_msg_content = f"{raw_msg_text} [User sent non-content/empty formatting characters with no text. Respond in-character.]"
                 else:
                     user_msg_content = "[User sent an empty message with no text. Respond in-character.]"
-            # "kaiastatus" covers the "kaia status" word order; without it only
-            # "status kaia" got the anti-hallucination hint, leaving the more natural
-            # phrasing unguarded against exactly the "system entropy elevated" failure
-            # this hint exists to prevent.
-            elif (stripped_alpha in ["kaia", "status", "statuskaia", "kaiastatus"]) and not has_attachments:
-                if stripped_alpha == "kaia":
-                    user_msg_content = f"{user_msg_content} [User just called your name to get your attention. Say hi back casually; no probing questions. Do NOT invent technical system errors, diagnostic cycles, or sci-fi malfunction jargon.]"
-                elif stripped_alpha in ["status", "statuskaia", "kaiastatus"]:
-                    user_msg_content = f"{user_msg_content} [User asked for your status ('status kaia'). Give a short, casual update on your mood, what you're up to, or your day like a normal companion. Do NOT invent technical system errors, diagnostic cycles, or sci-fi malfunction jargon.]"
+            # "status kaia" is a check-in: its one note is her day (kaia_day.status_note).
+            elif stripped_alpha == "kaia" and not has_attachments:
+                user_msg_content = f"{user_msg_content} [User just called your name to get your attention. Say hi back casually; no probing questions. Do NOT invent technical system errors, diagnostic cycles, or sci-fi malfunction jargon.]"
         
         # Core Unification: Persona + RAG + History
         rag_block = (
@@ -2666,7 +2660,9 @@ class MessageProcessor:
                     _shared = _shared or bool(attachment_citations(ctx.message))
                 except Exception as _lost:
                     swallowed(_lost)
-                _shape = turn_shape.note_for(ctx.own_words or "", shared=_shared)
+                from utils.core.kaia_day import is_check_in
+                # A check-in's one note is her day, and says its size (kaia_day.status_note).
+                _shape = "" if is_check_in(ctx.own_words or "") else turn_shape.note_for(ctx.own_words or "", shared=_shared)
                 if _shape:
                     held_note += f"\n\n{_shape}"
         except Exception as _lost:

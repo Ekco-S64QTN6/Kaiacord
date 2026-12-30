@@ -92,6 +92,13 @@ def host_for(host_list: list, source: dict) -> tuple[str, str]:
     return _of_conversation(host_list, source, "host")
 
 
+def start_of(source: dict, starts: list) -> datetime.datetime:
+    """When a written conversation begins: the moment it was written for, or one of `starts`."""
+    if source.get("at"):
+        return datetime.datetime.fromisoformat(source["at"])
+    return _of_conversation(starts, source, "time")
+
+
 def moments(readings: list, journal: str) -> list[datetime.datetime]:
     """When she really was talking, on days her journal covers: a written conversation starts at one
     of these, so its clock, mood and journal are ones she had, and differ from the next one's."""
@@ -315,8 +322,7 @@ async def build(args) -> int:
                     replay_row = logged_row(rt, logs, source)
                     kind = "logged"
                 elif source and ("crafted" in source or "identity" in source):
-                    replay_row = written_row(rt, host_for(host_list, source), user, earlier,
-                                             _of_conversation(starts, source, "time"))
+                    replay_row = written_row(rt, host_for(host_list, source), user, earlier, start_of(source, starts))
                     kind = "written"
                 else:
                     replay_row, kind = None, "unknown"

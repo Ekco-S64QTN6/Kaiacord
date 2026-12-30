@@ -524,6 +524,10 @@ def test_written_conversations_happen_when_she_really_was_talking():
     assert len(sp.moments(readings, "")) == 26
     picked = {n: {sp._of_conversation(times, {"crafted": n, "turn": t}, "time") for t in range(3)} for n in range(60)}
     assert all(len(p) == 1 for p in picked.values()) and len(set().union(*picked.values())) == 9
+    # One about her day is put to her on that day.
+    written = {"crafted": 3, "turn": 0, "at": "2026-12-06 08:07:55"}
+    assert sp.start_of(written, times) == datetime.datetime(2026, 12, 6, 8, 7, 55)
+    assert sp.start_of({"crafted": 3, "turn": 0}, times) in times
 
 
 def test_the_probe_tries_the_longest_reply_and_a_real_step(tmp_path, monkeypatch):

@@ -136,6 +136,7 @@ own words, and is left out when it has nothing to report:
 | Note | Module | When |
 |:--|:--|:--|
 | How long to be | `turn_shape.py` | A passing remark or a social check-in gets "a line or two"; a question, something shared or anything offering room gets no note. No other module gives length advice |
+| How she is | `kaia_day.status_note` | "How are you", "status kaia" and nothing more: one note says it wants a line or two and gives her real day. With a second and third note beside it she passed her day over and made one up. In a longer message only the day is given |
 | What she can't see or place | `grounding_notes.py` | No picture loaded, a quote she can't attribute, when someone was last seen, a link that gave no page, her name, her DMs, her having no body |
 | What she has nothing on | `unknown_subject.py` | Nothing she was given mentions what she is asked about |
 | Which line of hers they are answering | `answered_line.py` | A Discord reply to something she said. When it is an earlier line, her other posts nobody answered are left out of that turn's history, retrieval looks the line up too, and the turn is kept with the line it answered |

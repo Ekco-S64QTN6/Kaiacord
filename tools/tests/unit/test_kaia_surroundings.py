@@ -112,7 +112,7 @@ def test_how_are_you_hears_the_weather_and_what_is_ahead(feeds):
     feeds.write_cache(ks.WEATHER_CACHE, {"data": OPEN_METEO["current"]})
     feeds.write_cache(ks.AHEAD_CACHE, {"iss": {"rise": at("2026-12-06 18:42"), "max_alt": 54, "minutes": 6}})
     note = kaia_day.status_note("how are you?", NOW)
-    assert note == ("[right now outside your window it's raining lightly, 8°C (47°F), with a light breeze. "
+    assert note == ("[they want to hear how you are: a line or two. right now outside your window it's raining lightly, 8°C (47°F), with a light breeze. "
                     "coming up: the ISS passes over at 18:42, up to 54° high, for about 6 minutes.]")
 
 

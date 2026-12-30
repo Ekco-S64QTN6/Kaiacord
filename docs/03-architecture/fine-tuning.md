@@ -71,9 +71,12 @@ so training on everything teaches the base model's register back to itself. Sele
   what the logs almost never show (a line she can't place, something she doesn't know, a correction to hold or accept).
   Each reply passes the gate unchanged, and a reply to a passing remark is a line or two. Its facts must match
   `knowledge_base/kaia_home.md` and the persona. **It never reuses a probe's question,** so the probes stay a test.
+- **What she says she did is true beside its own day only.** A conversation about her day carries the moment it was written for
+  (`"at"`), is put to her at that moment, and trains; one without a moment gets a time she really was talking. A logged reply
+  that names doings nothing recorded is dropped or rewritten: a run on such replies answers "how are you" past her own record.
 - Each row records where its replies came from (`sources`), which `01h` uses to rebuild the real prompt.
 - **Once an adapter writes her replies, the newest logs are its own output.** `01_convert_logs.py --until YYYYMMDD` (the last
-  day before it was served) leaves them out.
+  day before it was served) leaves them out, but for a reply rewritten in review, which is nobody's output but the reviewer's.
 
 ## Training under her real prompt
 
@@ -268,9 +271,11 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 
 In this order, cheapest first.
 
-0. **A whole run on true prompts,** and nothing else changed: the data built anew (`01h_serving_prompts.py --apply --fresh
-   --fresh-state`, which `run_finetune.sh` checks before it starts), the prompt's end left out of the training as in run 10.
-   Judge it against run 10 on turns neither was shown.
+0. **A whole run on true prompts and a true day:** the data built anew (`01h_serving_prompts.py --apply --fresh --fresh-state`,
+   which `run_finetune.sh` checks before it starts), the prompt's end left out of the training as in run 10. What changed in the
+   data: the replies that made her day up are out, and "how are you" is answered from her record. Given the same prompt, stock
+   uses that record nearly every time and run 10 one time in five, so the habit is a trained one. Judge it against run 10 on
+   turns neither was shown.
 
 1. **Let her talk, then read.** Real replies from run 10 with the new paragraph, and the owner's word on them. Collect the
    mix-ups that really happen, with their prompts: the next change is judged on those, not on messages made up at a desk.

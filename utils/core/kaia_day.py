@@ -35,7 +35,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
 from utils.infrastructure.logging.swallowed import swallowed
@@ -352,6 +352,9 @@ def left_with(e: Experience, limit: int = 420, kb: str = "knowledge_base") -> st
     return ""
 
 
+_SMALL_HOURS = timedelta(hours=5)
+
+
 def when(ts: float, now: Optional[float] = None) -> str:
     """"an hour ago", "this morning", "last night", "yesterday afternoon"."""
     now = time.time() if now is None else now
@@ -359,17 +362,16 @@ def when(ts: float, now: Optional[float] = None) -> str:
     if ago < 90 * 60:
         return "just now" if ago < 45 * 60 else "an hour ago"
     then, today = datetime.fromtimestamp(ts), datetime.fromtimestamp(now)
-    tonight = "earlier tonight" if today.hour < 5 else "last night"
     days = (today.date() - then.date()).days
+    if then.hour >= 21 or then.hour < 5:
+        # A night is counted from its evening, and the small hours belong to it: at two in
+        # the morning, last night is the one before this one.
+        nights = ((today - _SMALL_HOURS).date() - (then - _SMALL_HOURS).date()).days
+        if nights <= 2:
+            return ("this evening" if today.hour >= 5 else "earlier tonight", "last night", "the night before last")[nights]
     if days == 0:
-        if then.hour < 5:
-            return tonight
         return "this morning" if then.hour < 12 else "this afternoon" if then.hour < 18 else "this evening"
     if days == 1:
-        if then.hour >= 21:
-            return tonight
-        if then.hour < 5:
-            return "the night before last"
         return "yesterday morning" if then.hour < 12 else "yesterday afternoon" if then.hour < 18 else "yesterday evening"
     return f"{days} days ago"
 
@@ -432,7 +434,6 @@ def plans(now: Optional[float] = None, book: bool = True) -> list:
         except Exception as _lost:
             swallowed(_lost)
     try:
-        from datetime import timedelta
         from utils.core import kaia_letter, unprompted
         if unprompted.source_enabled("letter"):
             due = kaia_letter.next_due(today, str(config.get('unprompted.letter_time', '11:00')),
@@ -463,6 +464,10 @@ def status_note(own_words: str, now: Optional[float] = None, told: str = "") -> 
     """Beside a "how are you" or "what have you been up to": the real things from
     her last day, and what she will really do next. "" when it isn't one, or when
     there is nothing to say.
+
+    Asked that and nothing else (`is_check_in`), this is the turn's one note, so it
+    also says how much is wanted. Next to a second note about its size and a third
+    about her status, her day was the one she passed over.
 
     `told` is what she has said in this conversation lately. A thing she has
     already brought up is left out: the book is the weightiest line of every
@@ -497,8 +502,10 @@ def status_note(own_words: str, now: Optional[float] = None, told: str = "") -> 
             around.append("coming up: " + "; ".join(coming) + ".")
     except Exception as _lost:
         swallowed(_lost)
-    if not items and not around and not ahead:
+    wanted = "they want to hear how you are: a line or two." if is_check_in(own_words) else ""
+    if not wanted and not items and not around and not ahead:
         return ""
-    done = ("what you've really done lately, from your own record: " + "; ".join(items) + ".") if items else ""
+    done = ("your day, from your own record: " + "; ".join(items) + ". if you say what you did, it is one of those."
+            if items else "")
     nxt = ("next, from your own schedule: " + "; ".join(ahead) + ".") if ahead else ""
-    return "[" + " ".join(x for x in [done, nxt] + around if x) + "]"
+    return "[" + " ".join(x for x in [wanted, done, nxt, *around] if x) + "]"

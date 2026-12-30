@@ -221,13 +221,16 @@ IDENTITY = [
 CRAFTED_FILE = OUTPUT_DIR / "crafted.jsonl"
 
 
-def crafted() -> list[list[tuple[str, str]]]:
+def crafted() -> list[tuple[list[tuple[str, str]], str | None]]:
+    """The written conversations, each with the moment it was written for, if it has one.
+    A reply about her day is true only beside that day's record, so it names its moment ("at")."""
     if not CRAFTED_FILE.exists():
         return []
     out = []
     for line in CRAFTED_FILE.read_text(encoding="utf-8").splitlines():
         if line.strip():
-            out.append([(u.strip(), a.strip()) for u, a in json.loads(line)["turns"]])
+            row = json.loads(line)
+            out.append(([(u.strip(), a.strip()) for u, a in row["turns"]], row.get("at")))
     return out
 
 
@@ -420,7 +423,7 @@ def build(reviewed_only: bool = False, until: str | None = None) -> tuple[list[d
         stats["targets_train"] += len(w)
         per_person[person] += len(w)
 
-    for n, convo in enumerate(crafted()):
+    for n, (convo, at) in enumerate(crafted()):
         exchanges, why = [], None
         for t_idx, (user, answer) in enumerate(convo):
             cleaned, why = q.clean_target(answer)
@@ -430,14 +433,14 @@ def build(reviewed_only: bool = False, until: str | None = None) -> tuple[list[d
             if answer.lower() in exact or near.seen(answer):
                 why = "duplicate"
                 break
-            exchanges.append(Exchange(user, answer, {"crafted": n, "turn": t_idx}))
+            exchanges.append(Exchange(user, answer, {"crafted": n, "turn": t_idx, **({"at": at} if at else {})}))
         if len(exchanges) != len(convo):
             stats[f"dropped_crafted_{why}"] += len(convo)
             continue
         for _u, answer in exchanges:
             exact.add(answer.lower())
             near.add(answer)
-        held_out = zlib.crc32(f"crafted#{n}#{convo[0][0]}".encode()) % 100 < EVAL_SHARE
+        held_out = not at and zlib.crc32(f"crafted#{n}#{convo[0][0]}".encode()) % 100 < EVAL_SHARE
         for w in windows(exchanges):
             (evaluation if held_out else train).append(row(w))
             stats["crafted_eval" if held_out else "crafted_train"] += len(w)

@@ -562,6 +562,19 @@ def test_a_crafted_conversation_trains_whole_or_not_at_all(builder, tmp_path, mo
     assert report["stages"]["crafted_train"] == 2
 
 
+def test_a_conversation_written_for_a_moment_keeps_it_and_trains(builder, tmp_path, monkeypatch):
+    """What she says of her day is true beside that day's record only."""
+    crafted = tmp_path / "crafted.jsonl"
+    rows = [{"at": "2026-12-06 08:07:55", "turns": [[f"how are you, take {n}", f"take {n} of the book went better, a third in."]]}
+            for n in range(12)] + [{"turns": [["tea?", "second pot already, the grinder's fussy."]]}]
+    crafted.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    monkeypatch.setattr(builder, "CRAFTED_FILE", crafted)
+    monkeypatch.setattr(builder, "EVAL_SHARE", 100)
+    train, evaluation, _ = _build(builder, tmp_path, monkeypatch, {})
+    assert train and all(ex["sources"][0]["at"] == "2026-12-06 08:07:55" for ex in train)
+    assert [ex["sources"][0] for ex in evaluation] == [{"crafted": 12, "turn": 0}]
+
+
 def test_a_crafted_reply_the_filters_would_change_is_refused(builder, tmp_path, monkeypatch):
     """What she is trained to say must be what the runtime would deliver."""
     crafted = tmp_path / "crafted.jsonl"

@@ -83,6 +83,10 @@ def test_highlights_take_one_of_each_kind_weightiest_first(day):
     ("2026-12-05 23:00", "2026-12-06 10:00", "last night"),
     ("2026-12-05 23:00", "2026-12-06 02:30", "earlier tonight"),
     ("2026-12-05 02:00", "2026-12-06 10:00", "the night before last"),
+    ("2026-12-05 03:30", "2026-12-06 02:40", "last night"),              # tonight has not ended yet
+    ("2026-12-04 22:00", "2026-12-06 02:40", "last night"),
+    ("2026-12-04 22:00", "2026-12-06 10:00", "the night before last"),
+    ("2026-12-06 21:10", "2026-12-06 23:30", "this evening"),
     ("2026-12-05 14:00", "2026-12-06 10:00", "yesterday afternoon"),
     ("2026-12-02 14:00", "2026-12-06 10:00", "4 days ago"),
 ])
@@ -99,7 +103,15 @@ def test_a_status_question_gets_her_real_day(day, words):
     now = at("2026-12-06 10:00")
     kaia_day.record("radio", "recorded E11 on 14410 kHz", now=now - 7 * 3600)
     note = kaia_day.status_note(words, now)
-    assert note.startswith("[what you've really done lately") and "you recorded E11 on 14410 kHz" in note
+    assert note.startswith("[they want to hear how you are") and "you recorded E11 on 14410 kHz" in note
+
+
+def test_asked_in_passing_only_her_day_is_given(day):
+    """The rest of the message sets its own size."""
+    now = at("2026-12-06 10:00")
+    kaia_day.record("radio", "recorded E11", now=now - 7 * 3600)
+    note = kaia_day.status_note("how are you? my server caught fire last night and i need ideas", now)
+    assert note.startswith("[your day, from your own record: ") and "you recorded E11" in note
 
 
 @pytest.mark.parametrize("words", ["how are you supposed to fix this", "how are you going to do that",
@@ -111,10 +123,18 @@ def test_other_messages_get_no_note(day, words):
     assert kaia_day.status_note(words, now) == ""
 
 
-def test_nothing_done_means_no_note(day, monkeypatch):
+def test_with_nothing_done_no_day_is_claimed(day, monkeypatch):
     import utils.core.kaia_reading as reading
     monkeypatch.setattr(reading, "progress_line", lambda: "")
-    assert kaia_day.status_note("how are you", at("2026-12-06 10:00")) == ""
+    now = at("2026-12-06 10:00")
+    assert kaia_day.status_note("how are you", now) == "[they want to hear how you are: a line or two.]"
+    assert kaia_day.status_note("how are you? the server caught fire", now) == ""
+
+
+def test_her_own_days_are_told_to_her_as_hers(day):
+    now = at("2026-12-06 10:00")
+    kaia_day.record("dream", "dreamed on my own days", now=now - 6 * 3600)
+    assert "you dreamed on your own days" in kaia_day.status_note("how are you", now)
 
 
 def test_the_status_note_leaves_out_who_came_back(day):
