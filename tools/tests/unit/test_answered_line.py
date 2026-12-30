@@ -104,8 +104,15 @@ def _processor(history):
     return p
 
 
-@pytest.mark.parametrize("line, wanted", [(LINE, True), (LATER, False)])
-def test_retrieval_looks_up_the_line_when_it_is_an_earlier_one(line, wanted):
+DOCUMENT_ON_IT = "kaia, have you read the transcript about it yet? worth it"
+
+
+@pytest.mark.parametrize("typed, line, wanted", [
+    (TYPED, LINE, "bicycle parts"), (TYPED, LATER, ""),
+    # "It" is in her line, even in the last thing she said.
+    (DOCUMENT_ON_IT, LATER, "brave little toasters"),
+    ("did you read the transcript about lighthouses yet?", LATER, "")])
+def test_retrieval_looks_up_the_line_that_holds_the_subject(typed, line, wanted):
     from utils.core.message_context import MessageContext
 
     class Rag:
@@ -116,9 +123,9 @@ def test_retrieval_looks_up_the_line_when_it_is_an_earlier_one(line, wanted):
         return {}
 
     who = types.SimpleNamespace(display_name="Robin", name="Robin", id=7, bot=False)
-    msg = types.SimpleNamespace(author=who, content=TYPED, attachments=[], embeds=[], stickers=[], reference=None,
+    msg = types.SimpleNamespace(author=who, content=typed, attachments=[], embeds=[], stickers=[], reference=None,
                                 channel=types.SimpleNamespace(id=1, name="den"), guild=None, platform="discord")
-    ctx = MessageContext(message=msg, sanitized_content=TYPED, is_social=False, is_mention=True, is_dm=False,
+    ctx = MessageContext(message=msg, sanitized_content=typed, is_social=False, is_mention=True, is_dm=False,
                          parent_context=f"Kaia: {line}", start_time=0.0)
     ctx.replies_to_her, ctx.category, ctx.intent = True, "GENERAL", None
     p = _processor(_history())
@@ -129,8 +136,8 @@ def test_retrieval_looks_up_the_line_when_it_is_an_earlier_one(line, wanted):
         await asyncio.gather(*tasks.values(), return_exceptions=True)
         return query
     query = asyncio.run(go())
-    assert "check back up on that" in query
-    assert ("bicycle parts" in query) is wanted
+    assert query.startswith(typed.removeprefix("kaia, ").rstrip("?"))
+    assert wanted in query and (wanted or line[:20] not in query)
 
 
 @pytest.mark.parametrize("typed, asked", [

@@ -246,6 +246,16 @@ def _is_kb_query(text: str) -> bool:
     return False
 
 
+_ON_IT = re.compile(r"\b(?:about|on|of)\s+(?:it|that|this|them|those)\b(?=\W*(?:$|yet\b|already\b|now\b|[,.?!;]))", re.I)
+
+
+def _asks_for_a_document_on_it(own_words: str) -> bool:
+    """Whether a document is asked for whose subject is only "it": the line answered has it."""
+    from utils.core.kaia_rag_query import RAGQueryMixin
+    text = (own_words or "").lower()
+    return bool(_ON_IT.search(text)) and RAGQueryMixin._is_document_request(text)
+
+
 def unwrap_thread(text: str) -> Tuple[Optional[str], Optional[str], str]:
     """(the thread's first post, the post being answered, the message) of an enriched
     message. Each ends where the next marker begins, whichever of them is there."""
@@ -1465,7 +1475,9 @@ class MessageProcessor:
             try:
                 from utils.core import answered_line
                 _line = answered_line.quoted(ctx.parent_context)
-                if answered_line.is_older(self.bot_state.channel_memory_snapshot(ctx.channel_id), _line):
+                # So is that of "did you read the transcript about it?" under her last one.
+                if (answered_line.is_older(self.bot_state.channel_memory_snapshot(ctx.channel_id), _line)
+                        or _asks_for_a_document_on_it(ctx.own_words)):
                     clean_query = f"{clean_query} {_line[:300].lower()}"
             except Exception as _line_err:
                 swallowed(_line_err)

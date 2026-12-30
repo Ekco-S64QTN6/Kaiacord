@@ -327,8 +327,23 @@ _FNAME_STOPS = {
 #: shares four words with "have you thought about everything yet", and a filename match
 #: is worth more than anything else a chunk can score.
 _FILENAME_NOISE = _QUERY_STOPS | _FNAME_STOPS | {
-    "book", "transcript", "blog", "one", "two", "new", "there", "thing", "things", "people", "good", "real",
+    "book", "books", "transcript", "transcripts", "podcast", "blog", "report", "article", "paper",
+    "one", "two", "new", "there", "thing", "things", "people", "good", "real",
     "could", "never", "every", "more", "most", "behind", "entire", "day", "days", "part", "time", "back", "re"}
+
+
+#: Her own reflections are filed under the person or book they are about, so a name alone
+#: does not ask for one: "Robin will report back" is no request for "Robin.md".
+_REFLECTIONS = "/kaia_dreams/"
+
+
+def _name_words(text: str) -> Set[str]:
+    """The words of a file's name, or of a request for one, that tell it from the next.
+
+    Not what kind of file it is ("Transcript -", "Blog -"), nor a single letter or a number.
+    """
+    return {w for w in re.findall(r"[^\W_]+", text.lower())
+            if len(w) > 1 and not w.isdigit()} - _FILENAME_NOISE
 
 
 #: Words that ask and name nothing: a question made of them alone has no keywords.
@@ -428,14 +443,10 @@ class RAGQueryMixin:
         """
         best_path, best_score, best_overlap = None, 0.0, set()
         for mpath in list(self.indexed_files):   # concurrent-mutation safe copy
-            if not self._summary_path_allowed(mpath, strict_identity, allowed_user_ids):
+            if (_REFLECTIONS in mpath
+                    or not self._summary_path_allowed(mpath, strict_identity, allowed_user_ids)):
                 continue
-            fname = os.path.splitext(os.path.basename(mpath))[0].lower()
-            # Date prefixes dilute the score; strip them before tokenising.
-            fname_clean = re.sub(r'^\d{4}[-_]\d{2}[-_]\d{2}[-_]', '', fname)
-            words = {w for w in re.findall(r'\w+', fname_clean) if not w.isdigit() and len(w) > 1} - fname_stops
-            if not words:
-                words = {w for w in re.findall(r'\w+', fname) if not w.isdigit() and len(w) > 1} - fname_stops
+            words = _name_words(os.path.splitext(os.path.basename(mpath))[0]) - fname_stops
             if not words:
                 continue
             overlap = query_words & words
@@ -595,6 +606,7 @@ class RAGQueryMixin:
 
             target_file_path = None
             best_match_score = 0
+            fits_several = False
             
             # Strip all reference phrasing and bot name so only filename/title tokens remain
             query_cleaned = query_lower
@@ -615,9 +627,13 @@ class RAGQueryMixin:
             # better signal for filename matching than the raw query.
             raw_query_tokens = set(re.findall(r'\w+', query_cleaned)) - stopwords
             query_words = {re.sub(r"'s$", "", t) for t in raw_query_tokens if not t.isdigit()}
-            
+            naming_words = _name_words(query_cleaned)
+
             def _tokens_match(qt, ft):
-                return qt == ft or ft.startswith(qt) or qt.startswith(ft)
+                # The same word with another ending ("model", "models"). "d", all that is
+                # left of "You'd", began every "did" and "discussion", and "over" "Overtime".
+                return qt == ft or (min(len(qt), len(ft)) >= 4 and abs(len(qt) - len(ft)) <= 3
+                                    and (ft.startswith(qt) or qt.startswith(ft)))
 
             # Snapshot: background indexing mutates this dict concurrently, which
             # raised "dictionary changed size during iteration" and aborted the
@@ -629,6 +645,9 @@ class RAGQueryMixin:
                 fname_no_ext = os.path.splitext(fname)[0]
                 clean_slug = re.sub(r'^\d{4}[-_]\d{2}[-_]\d{2}[-_]', '', fname_no_ext)
                 doc_title = (meta.get("title", "") if isinstance(meta, dict) else "").lower()
+
+                if _REFLECTIONS in path and fname not in query_cleaned:
+                    continue
 
                 score = 0.0
                 # 1. Hierarchical exact and substring matches (highest priority)
@@ -649,26 +668,28 @@ class RAGQueryMixin:
                 
                 # 2. Token overlap matching (fallback if no direct filename or title match)
                 if score < 20.0:
-                    fname_words = {w for w in re.findall(r'\w+', clean_slug) if not w.isdigit()} - stopwords
-                    if not fname_words:
-                        fname_words = {w for w in re.findall(r'\w+', fname_no_ext) if not w.isdigit()} - stopwords
-                    if fname_words:
-                        common_tokens = {
-                            qt for qt in query_words
-                            for ft in fname_words
-                            if _tokens_match(qt, ft)
-                        }
-                        if len(common_tokens) >= 2 or (len(common_tokens) >= 1 and any(len(t) >= 8 for t in common_tokens)):
-                            fname_coverage = len(common_tokens) / len(fname_words)
-                            long_common = {t for t in common_tokens if len(t) >= 8}
-                            qualifies = (len(common_tokens) >= 2 and fname_coverage > 0.4) or \
-                                        (len(long_common) >= 1 and fname_coverage > 0.15)
-                            if qualifies:
-                                score = fname_coverage + (0.3 if long_common else 0)
+                    fname_words = _name_words(clean_slug)
+                    # Counted in words of the name: five typed words that all resemble
+                    # one word of it are still one word of it.
+                    common = {ft for ft in fname_words
+                              if any(_tokens_match(qt, ft) for qt in naming_words)}
+                    if common:
+                        fname_coverage = len(common) / len(fname_words)
+                        long_common = any(len(t) >= 8 for t in common)
+                        if (len(common) >= 2 and fname_coverage > 0.4) or \
+                                (long_common and fname_coverage > 0.5):
+                            score = fname_coverage + (0.3 if long_common else 0)
 
                 if score > best_match_score:
                     best_match_score = score
                     target_file_path = path
+                    fits_several = False
+                elif score and score == best_match_score and score < 20.0:
+                    fits_several = True
+
+            # "The daily news brief" fits every brief in the archive and names none.
+            if fits_several:
+                target_file_path, best_match_score = None, 0
 
             # A file named outright that the index has not reached yet — dropped
             # in minutes ago — is read from disk. Without this the overlap
@@ -769,7 +790,9 @@ class RAGQueryMixin:
                 stem = os.path.splitext(f)[0].lower()
                 if len(stem) < 8 or not f.lower().endswith((".md", ".txt")):
                     continue
-                if (f.lower() in query_lower or stem in query_lower or stem in query_cleaned) and len(stem) > best_len:
+                named = f.lower() in query_lower or (
+                    _REFLECTIONS not in f"{dirpath}/" and (stem in query_lower or stem in query_cleaned))
+                if named and len(stem) > best_len:
                     full = os.path.abspath(os.path.join(dirpath, f))
                     if (not RAGIndexerMixin._is_excluded_path(full)
                             and self._summary_path_allowed(
@@ -1582,8 +1605,7 @@ class RAGQueryMixin:
             # about something else.
             _skip_fast_path = (_skip_fast_path or not self._is_document_request(own_lower)
                                or len(own_lower.split()) > self.FAST_PATH_MAX_WORDS)
-            # One-letter tokens are the tail of a possessive ("kaia's" -> "s").
-            _query_words = {w for w in re.findall(r'\w+', own_lower) if len(w) > 1} - _QUERY_STOPS
+            _query_words = _name_words(own_lower)
             if len(_query_words) >= 2 and not _skip_fast_path:
                 _best_path, _best_overlap = self._title_match(
                     _query_words, _FNAME_STOPS,

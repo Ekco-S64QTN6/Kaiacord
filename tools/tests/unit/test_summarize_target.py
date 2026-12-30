@@ -6,6 +6,8 @@ word-overlap fallback matched "transcript" + "linux" to a different
 transcript, and she summarised a document she had never read under the name
 asked for.
 """
+import pytest
+
 import utils.core.kaia_rag_query as rq
 from utils.core.context_optimizer import ContextOptimizer
 
@@ -67,3 +69,58 @@ def test_reference_words_are_stripped_whole_not_out_of_names(tmp_path):
     finally:
         rq.log_action = orig
     assert seen == [f"Summarization target identified: {f}"]
+
+
+def _picked(kb, names, asked, monkeypatch):
+    seen = []
+    monkeypatch.setattr(rq, "log_action", seen.append)
+    files = {str(kb / n): {"itype": "knowledge", "nodes": ["x"]} for n in names}
+    _query(kb, files)._get_summarization_nodes(asked)
+    return [s.rsplit("/", 1)[-1] for s in seen]
+
+
+NAMES = ["transcripts/Transcript - What You d Actually See During an AI Takeover.md",
+         "transcripts/Transcript - Dual_EC_DRBG with Justin Schuh and Matthew Green.md",
+         "transcripts/Transcript - Off The Hook Overtime 2026-09-16.md",
+         "documents/Blog - Hailey I Am Becoming.md",
+         "documents/AI - AI's Impact on Mathematical Research.md",
+         "kaia_dreams/consolidated/people/Robinson.md",
+         "news/archive/news_brief_20260220.md", "news/archive/news_brief_20260221.md"]
+
+
+@pytest.mark.parametrize("asked", [
+    # "d" (from "You'd") began did, decent, debate and discussion.
+    "did you get round to that podcast transcript, it was a decent debate, a real discussion",
+    # "i" of "I Am Becoming", and "over" of "Overtime".
+    "kaia summarize what i said over the last two days",
+    # The "s" of "AI's".
+    "that report on the storm sounded silly",
+    # A person is not a document.
+    "robinson has begun his research and robinson will report back",
+    # Any of the archive's briefs would do, so it is none of them.
+    "summarize the daily news brief kaia",
+])
+def test_ordinary_words_name_no_document(tmp_path, monkeypatch, asked):
+    assert _picked(tmp_path, NAMES, asked, monkeypatch) == []
+
+
+@pytest.mark.parametrize("asked, name", [
+    ("summarize the dual ec drbg transcript", "Transcript - Dual_EC_DRBG with Justin Schuh and Matthew Green.md"),
+    ("can you review the paper on ai's impact on mathematics research", "AI - AI's Impact on Mathematical Research.md"),
+    ("kaia read robinson.md", "Robinson.md"),
+])
+def test_a_document_is_found_by_its_own_words(tmp_path, monkeypatch, asked, name):
+    assert _picked(tmp_path, NAMES, asked, monkeypatch) == [name]
+
+
+@pytest.mark.parametrize("asked, name", [
+    ("did you get round to that podcast transcript, it was a decent debate, a real discussion", None),
+    ("kaia, the system report is done", None),
+    ("kaia, thoughts on the justin schuh and matthew green transcript?", "Transcript - Dual_EC_DRBG with Justin Schuh and Matthew Green.md"),
+])
+def test_the_title_shortcut_goes_by_the_same_words(tmp_path, asked, name):
+    names = NAMES + ["transcripts/Transcript - Claude Opus 4.6 Technical Discussion.md",
+                     "documents/AI - Claude Opus 4.6 System Card Report.md"]
+    q = _query(tmp_path, {str(tmp_path / n): {} for n in names})
+    path, _ = q._title_match(rq._name_words(asked), rq._FNAME_STOPS)
+    assert (path and path.rsplit("/", 1)[-1]) == name

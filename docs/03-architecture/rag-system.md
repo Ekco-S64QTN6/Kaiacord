@@ -98,6 +98,10 @@ flowchart TD
   A post of her own (her feed, the overnight log, the Sunday letter) has no asker. Its primary and
   news searches leave out personal recall notes, logs, profiles and conversation snapshots
   (`message_processor.without_peoples_words`).
+- **A document is picked whole only when its own words name it.** What kind of file it is
+  ("transcript", "report"), single letters and small words name nothing, a name that fits several files
+  names none, and her reflections on a person or a book need their file name. Otherwise the ordinary
+  search answers. "The transcript about it", in reply to a line of hers, is looked up with that line.
 - **Someone speaking of themselves by name** ("starkind thinks…") is not asking about the documents
   that hold it: the speaker's names are left out of the search of the knowledge index.
 - **News** is left out unless the turn is about news; a turn asking for what is current is also
