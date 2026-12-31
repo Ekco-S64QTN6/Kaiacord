@@ -232,3 +232,67 @@ def test_monologue_and_observation_posts_do_not_count_toward_opener_diversity(tm
 
     openers = [h for h in history if not _is_broadcast_only(h)]
     assert engine._is_source_allowed("belief_musing", openers)
+
+
+def test_an_openers_history_that_cannot_be_read_is_kept(tmp_path, monkeypatch):
+    """It was read as empty, and the next opener wrote that over it."""
+    from types import SimpleNamespace
+    engine, path = _engine(tmp_path, monkeypatch)
+    path.write_text('{"history": [{"summary": "cut off he')
+    engine.record_sent(_BotState(), SimpleNamespace(trigger_type="mood_reflection", channel_id=7, content_id="",
+                                                    target_user=None), "a new one.")
+    assert [h["summary"] for h in json.loads(path.read_text())["history"]] == ["a new one."]
+    kept = [p for p in tmp_path.iterdir() if p != path]
+    assert len(kept) == 1 and "cut off he" in kept[0].read_text()
+
+
+def test_a_digest_filed_while_another_airs_is_not_lost(tmp_path, monkeypatch):
+    """Both rewrote the whole file, so the one that finished last won."""
+    import threading
+    from utils.core import atomic_write, kaia_proactive as kp
+    (tmp_path / "memory").mkdir()
+    monkeypatch.chdir(tmp_path)
+    now = time.time()
+    kp.add_digest({"timestamp": now - 60, "text": "first"})
+    real, reading = atomic_write.write_atomic, threading.Event()
+
+    def slow(path, text, *a, **k):
+        reading.set()
+        time.sleep(0.1)
+        return real(path, text, *a, **k)
+    monkeypatch.setattr(atomic_write, "write_atomic", slow)
+    airing = threading.Thread(target=kp.mark_digest_broadcast, args=(kp.build_digest_content_id(now - 60),))
+    airing.start()
+    assert reading.wait(2)
+    kp.add_digest({"timestamp": now, "text": "second"})
+    airing.join()
+    held = json.loads((tmp_path / "memory" / "observation_digest.json").read_text())
+    assert [e["text"] for e in held] == ["first", "second"] and len(held[0]) > 2, "aired, and said so"
+
+
+def test_digests_older_than_a_week_go_and_five_are_kept(tmp_path):
+    from utils.core import kaia_proactive as kp
+    path, now = str(tmp_path / "d.json"), time.time()
+    kp.add_digest({"timestamp": now - 8 * 86400, "text": "old"}, path)
+    for n in range(6):
+        kp.add_digest({"timestamp": now + n, "text": str(n)}, path)
+    assert [e["text"] for e in json.loads(open(path).read())] == ["1", "2", "3", "4", "5"]
+
+
+def test_a_check_in_that_came_to_nothing_lets_the_others_speak(tmp_path, monkeypatch):
+    """It stands before every other source, so one whose draft was thrown away each time
+    kept all of them silent for as long as that person stayed away."""
+    from utils.core import kaia_proactive as kp
+    engine, _ = _engine(tmp_path, monkeypatch)
+    clock = [1_790_000_000.0]
+    monkeypatch.setattr(kp.time, "time", lambda: clock[0])
+    state = _BotState()
+    state.relationships = {"5": {"display_name": "Ada", "last_seen": clock[0] - 4 * 86400, "interaction_count": 40,
+                                 "last_channel_id": 7, "last_proactive_checkin": 0}}
+    state.channel_last_activity = {7: clock[0]}
+    trigger = engine._check_absence(state)
+    assert trigger and trigger.content_id == "absence:5"
+    engine.pass_over(trigger)
+    assert engine._check_absence(state) is None
+    clock[0] += kp.ABSENCE_RETRY_S + 60
+    assert engine._check_absence(state).content_id == "absence:5"

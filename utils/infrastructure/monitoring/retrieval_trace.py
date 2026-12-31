@@ -20,7 +20,9 @@ from __future__ import annotations
 import os
 import threading
 import time
+import uuid
 from collections import deque
+from contextvars import ContextVar
 from typing import Any, Dict, List
 from utils.infrastructure.logging.swallowed import swallowed
 
@@ -32,8 +34,21 @@ MAX_TRACES = 25
 #: enough to be a copy of it.
 HEAD_CHARS = 300
 
+#: How long a passage's whole text is kept for `fitted` to compare with: a reply's
+#: prompt is put together within seconds of its searches.
+TEXT_KEPT_S = 120
+
 _traces: deque = deque(maxlen=MAX_TRACES)
 _lock = threading.Lock()
+
+#: The turn a search belongs to. Two people can be answered at once in one channel,
+#: and one turn can search more than once.
+_turn: ContextVar = ContextVar("retrieval_turn", default="")
+
+
+def begin_turn() -> None:
+    """Searches from here on, in this task and what it starts, belong to one turn."""
+    _turn.set(uuid.uuid4().hex)
 
 
 def _source_of(metadata: Dict[str, Any]) -> str:
@@ -72,6 +87,7 @@ def record(query: str, confidence: float, nodes: List[Dict[str, Any]], channel: 
     try:
         entry = {
             "ts": time.time(),
+            "turn": _turn.get(),
             "channel": str(channel) if channel not in (None, "", "global") else None,
             "query": str(query or "")[:300],
             "confidence": round(float(confidence or 0.0), 3),
@@ -95,13 +111,14 @@ def record(query: str, confidence: float, nodes: List[Dict[str, Any]], channel: 
         return
     with _lock:
         for older in _traces:
-            for node in older["nodes"]:
-                node.pop("_text", None)
+            if entry["ts"] - older["ts"] > TEXT_KEPT_S:
+                for node in older["nodes"]:
+                    node.pop("_text", None)
         _traces.appendleft(entry)
 
 
 def fitted(channel: Any, passages: Any, since: float) -> None:
-    """Which passages of the latest search (made after `since`) had room in the prompt, as
+    """Which passages of this turn's searches (made after `since`) had room in the prompt, as
     [(path, the text as it went in)]: what was only found is not behind the reply, and of
     one that was cut to size, what is shown is what she read."""
     shown: Dict[str, List[str]] = {}
@@ -111,8 +128,11 @@ def fitted(channel: Any, passages: Any, since: float) -> None:
         shown.setdefault(_source_of({"file_path": path}), []).append(
             _flat(rest if first.startswith("[") and first.endswith("]") else text))
     with _lock:
-        entry = next((t for t in _traces if t.get("channel") == str(channel)), None)
-        if entry is not None and entry["ts"] >= since:
+        turn = _turn.get()
+        here = [t for t in _traces if t.get("channel") == str(channel)]
+        for entry in [t for t in here if t["turn"] == turn] if turn else here[:1]:
+            if entry["ts"] < since:
+                continue
             for node in entry["nodes"]:
                 found = node.pop("_text", None) or node["head"]
                 read = next((t for t in shown.get(node["source"], ())

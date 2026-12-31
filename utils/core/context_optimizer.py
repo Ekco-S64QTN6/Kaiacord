@@ -21,7 +21,7 @@ from typing import List, Dict
 
 from utils.infrastructure.logging.log_sanitize import summarize_payload
 from utils.infrastructure.logging.kaia_logger import (
-    log_info, log_success, log_error, log_debug
+    log_info, log_success, log_error, log_debug, log_warning
 )
 
 # Pre-compiled hot-path regex patterns
@@ -41,8 +41,8 @@ RE_DATE_FROM_PATH = re.compile(r'(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)')
 # Monthly rollup archives (`interactions_202608_archive.md`) carry no day.
 RE_MONTH_FROM_PATH = re.compile(r'(?<!\d)(20\d{2})(\d{2})(?!\d)')
 
-# Strip stale time-anchored status responses from history
-TIME_ANCHOR_PATTERN = re.compile(r"\bit'?s\s+\d+:\d+\b", re.IGNORECASE)
+#: A closing tag inside a passage would end the record it is quoted in.
+RE_RECORD_TAG = re.compile(r"<(/?)\s*recorded_knowledge", re.IGNORECASE)
 
 
 def ratio_model(name):
@@ -104,6 +104,7 @@ class ContextOptimizer:
         self.min_rag_tokens = config.min_rag_tokens if hasattr(config, 'min_rag_tokens') else 1024
         self.min_history_tokens = 512
         self.summarization_tokens = config.summarization_context_tokens
+        self.num_ctx = max(config.max_context_tokens, self.max_tokens)
         self._token_cache = OrderedDict() # LRU
         self._max_cache_size = 500
         # Precompiled prompt segments
@@ -123,6 +124,9 @@ class ContextOptimizer:
         if strategy == "SUMMARIZATION":
             effective_max_tokens = self.summarization_tokens # Boost for full transcript processing (Safe for 12GB VRAM)
             log_info(f"Summarization strategy detected. Boosting context window to {effective_max_tokens} tokens.")
+        # What the model is served with (`gpu_manager.gpu_options`) is the ceiling
+        # whatever the turn: past it Ollama drops the oldest messages itself.
+        effective_max_tokens = min(effective_max_tokens, self.num_ctx)
 
         # Size only. Interpolating a 150-char slice of the persona still spilled
         # the injected constitution across six log lines per message, because
@@ -144,6 +148,10 @@ class ContextOptimizer:
 
         # 4. Calculate available budget for RAG and History combined
         remaining_budget = max(effective_max_tokens - current_tokens - fixed_overhead, 0)
+        if remaining_budget < self.min_history_tokens:
+            log_warning(f"[TOKEN_BUDGET] {remaining_budget} tokens left for what she remembers and what was said: "
+                        f"persona and notes {current_tokens}, this message {user_msg_tokens}, reserved "
+                        f"{self.system_reserve + response_reserve}, of {effective_max_tokens}.")
 
         # 5. Allocate remainder based on model ratios
         model_ratios = self.ratios.get(ratio_model(self.model_name), self.ratios['default']).copy()
@@ -157,18 +165,14 @@ class ContextOptimizer:
         total_weight = rag_weight + hist_weight
         
         rag_budget = int((rag_weight / total_weight) * remaining_budget)
-        history_budget = remaining_budget - rag_budget
-        
-        # Ensure safe minimums when remaining budget allows
+
+        # Each has its minimum while there is room for both, and half of what there
+        # is when there is not. Neither is given room the window does not have.
+        # What retrieval leaves unused goes to history, below.
         if remaining_budget >= (self.min_rag_tokens + self.min_history_tokens):
-            rag_budget = max(rag_budget, self.min_rag_tokens)
-            history_budget = max(history_budget, self.min_history_tokens)
-        elif remaining_budget > 0:
-            rag_budget = max(int(remaining_budget * 0.5), 256)
-            history_budget = max(remaining_budget - rag_budget, 256)
+            rag_budget = min(max(rag_budget, self.min_rag_tokens), remaining_budget - self.min_history_tokens)
         else:
-            rag_budget = 256
-            history_budget = 256
+            rag_budget = remaining_budget // 2
         
         # Group and label RAG nodes by source type for structural attribution
         history_nodes = []
@@ -191,9 +195,12 @@ class ContextOptimizer:
                 user_name = speaker_from_log_path(metadata.get('file_path', '')).upper()
             path_raw = metadata.get('file_path', '')
             path = path_raw.lower()
-            
+            # Hers by where it is kept, never by how it reads: a book with a
+            # dream's two headings in it is still a book.
+            is_dream = "/kaia_dreams/" in "/" + path.replace("\\", "/") or source_type in ('dream', 'kaia_reflection')
+
             # COMPOSITE NODE SPLITTING (Specifically for Dream Interactions)
-            if "## original fragment" in content_raw.lower() and "## kaia's reflection" in content_raw.lower():
+            if is_dream and "## original fragment" in content_raw.lower() and "## kaia's reflection" in content_raw.lower():
                 # Split the composite node
                 content_lower = content_raw.lower()
                 orig_start = content_lower.find("## original fragment")
@@ -224,7 +231,7 @@ class ContextOptimizer:
             # A dream chunk holding only part of the composite, or a
             # consolidated synthesis. The fragment half is what she read; the
             # rest is what she thought, and went in as recorded knowledge.
-            if "/kaia_dreams/" in "/" + path.replace("\\", "/") or source_type in ('dream', 'kaia_reflection'):
+            if is_dream:
                 if RE_ORIGINAL_FRAG_HEADER.search(content_raw):
                     fragment = RE_ORIGINAL_FRAG_HEADER.sub("", content_raw)
                     file_origin = os.path.basename(path_raw or 'Dream Source')
@@ -301,7 +308,11 @@ class ContextOptimizer:
         def _wrapped(text, source):
             """Tagged after it is cut to size: trimmed in its tags, a passage lost its
             opening one and with it the name of the file."""
-            return text if source is None else f"<recorded_knowledge source=\"{source}\">\n{text}\n</recorded_knowledge>"
+            if source is None:
+                return text
+            source = source.replace('"', "'")
+            text = RE_RECORD_TAG.sub(r"<\1 recorded_knowledge", text)
+            return f"<recorded_knowledge source=\"{source}\">\n{text}\n</recorded_knowledge>"
 
         def _cut(text, room, talk):
             """Talk is cut at its older end; a document or a brief reads from its start.
@@ -372,7 +383,7 @@ class ContextOptimizer:
         # 4. Append History (Pruned list to preserve role metadata)
         optimized_history = []
         if history:
-            history_budget = max(effective_max_tokens - current_tokens - fixed_overhead, self.min_history_tokens)
+            history_budget = max(effective_max_tokens - current_tokens - fixed_overhead, 0)
             hist_current = 0
             
             for turn in reversed(history):
@@ -381,8 +392,6 @@ class ContextOptimizer:
                     
                 t_count = self._estimate_tokens(turn.get('content', ''))
                 if hist_current + t_count <= history_budget:
-                    if turn.get('role') == 'assistant' and TIME_ANCHOR_PATTERN.search(turn.get('content', '')):
-                        continue
                     optimized_history.insert(0, turn.copy())
                     hist_current += t_count
                 else:
@@ -509,14 +518,32 @@ class PersonalizationEngine:
         self.dirty_profiles = set() # user_id
         self.max_profiles = max_profiles
         self._profiles_lock = threading.Lock()
-        
+        # uid -> the profile on disk, or None. Set by PersistentStateManager: memory
+        # holds the most recent people, the disk everybody.
+        self.read_saved = None
+
+    def _trim_locked(self):
+        """Drop the least recently used beyond the limit; one not yet on disk is kept
+        until it is, or what was learned of that person would be gone."""
+        extra = len(self.user_profiles) - self.max_profiles
+        if extra > 0:
+            for uid in [u for u in self.user_profiles if u not in self.dirty_profiles][:extra]:
+                del self.user_profiles[uid]
+
     async def get_user_traits(self, user_id):
         uid = str(user_id)
         with self._profiles_lock:
             if uid in self.user_profiles:
                 self.user_profiles.move_to_end(uid)  # Touch for LRU
                 return {**self._DEFAULT_TRAITS, **self.user_profiles[uid]}
-        return self._DEFAULT_TRAITS.copy()
+        saved = await asyncio.to_thread(self.read_saved, uid) if self.read_saved else None
+        if saved is None:
+            return self._DEFAULT_TRAITS.copy()
+        with self._profiles_lock:
+            traits = self.user_profiles.setdefault(uid, saved)     # a turn may have put a newer one in
+            self.user_profiles.move_to_end(uid)
+            self._trim_locked()
+            return {**self._DEFAULT_TRAITS, **traits}
 
     def adapt_prompt(self, system_prompt, traits):
         """Inject lightweight behavioral hints based on learned user traits."""
@@ -558,10 +585,7 @@ class PersonalizationEngine:
                 self.user_profiles.move_to_end(canonical_id)  # LRU touch
                 self.dirty_profiles.add(canonical_id)
                 log_debug(f"Updated profile for {canonical_id}: T={traits['technicality']:.2f}")
-
-                # LRU eviction: pop oldest entries when over capacity
-                while len(self.user_profiles) > self.max_profiles:
-                    self.user_profiles.popitem(last=False)  # Evict least-recently-used
+                self._trim_locked()
 
 class PersistentStateManager:
     """Save and load system state to survive restarts."""
@@ -571,6 +595,25 @@ class PersistentStateManager:
         self.profiles_dir = os.path.join(self.state_dir, "profiles")
         os.makedirs(self.profiles_dir, exist_ok=True)
         
+    def _profile_path(self, user_id) -> str:
+        safe_id = "".join(c for c in str(user_id) if c.isalnum() or c in ('-', '_'))
+        return os.path.join(self.profiles_dir, f"{safe_id}.json")
+
+    @staticmethod
+    def _read_profile(path: str, defaults: dict):
+        """A saved profile, or None for one that is missing or not a profile."""
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                profile = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(profile, dict):
+            return None
+        if any(type(profile.get(key, default)) not in (int, float)
+               or not 0 <= profile.get(key, default) <= 1 for key, default in defaults.items()):
+            return None
+        return {**defaults, **profile}
+
     async def save_state_async(self, personalization):
         """Async wrapper for save_state."""
         await asyncio.to_thread(self.save_state, personalization)
@@ -591,12 +634,11 @@ class PersistentStateManager:
                     dirty.intersection_update(profiles)
                     pending = {uid: profiles[uid].copy() for uid in dirty}
                 for user_id, profile in pending.items():
-                    safe_id = "".join(c for c in str(user_id) if c.isalnum() or c in ('-', '_'))
-                    write_atomic(os.path.join(self.profiles_dir, f"{safe_id}.json"),
-                                 json.dumps(profile))
+                    write_atomic(self._profile_path(user_id), json.dumps(profile))
                     with personalization._profiles_lock:
                         if profiles.get(user_id) == profile:
                             dirty.discard(user_id)
+                        personalization._trim_locked()
                     saved_count += 1
 
             if saved_count:
@@ -611,29 +653,26 @@ class PersistentStateManager:
         return await asyncio.to_thread(self.load_state, personalization)
 
     def load_state(self, personalization):
-        """Load every saved user profile. True if any were loaded."""
+        """Load the most recently saved profiles, as many as memory holds; the
+        others are read when their person speaks. True if any were loaded."""
         try:
-            profile_files = os.listdir(self.profiles_dir)
+            defaults = personalization._DEFAULT_TRAITS
+            personalization.read_saved = lambda uid: self._read_profile(self._profile_path(uid), defaults)
+            with os.scandir(self.profiles_dir) as found:
+                newest = sorted((e for e in found if e.name.endswith(".json")),
+                                key=lambda e: e.stat().st_mtime, reverse=True)[:personalization.max_profiles]
             loaded_count = 0
-            for filename in profile_files:
-                if filename.endswith(".json"):
-                    user_id = filename[:-5] # Strip .json
-                    path = os.path.join(self.profiles_dir, filename)
-                    try:
-                        with open(path, 'r') as f:
-                            profile = json.load(f)
-                        if not isinstance(profile, dict):
-                            continue
-                        defaults = personalization._DEFAULT_TRAITS
-                        if any(type(profile.get(key, default)) not in (int, float)
-                               or not 0 <= profile.get(key, default) <= 1 for key, default in defaults.items()):
-                            continue
-                        with personalization._profiles_lock:
-                            # A turn can already have updated this user during startup.
-                            if user_id not in personalization.user_profiles:
-                                personalization.user_profiles[user_id] = {**defaults, **profile}
-                                loaded_count += 1
-                    except Exception: continue
+            for entry in newest:
+                user_id, profile = entry.name[:-5], self._read_profile(entry.path, defaults)
+                if profile is None:
+                    continue
+                with personalization._profiles_lock:
+                    # A turn can already have updated this user during startup.
+                    if user_id not in personalization.user_profiles:
+                        personalization.user_profiles[user_id] = profile
+                        personalization.user_profiles.move_to_end(user_id, last=False)   # newest first: the oldest ends up in front
+                        personalization._trim_locked()
+                        loaded_count += 1
             
             if loaded_count > 0:
                 log_success(f"Loaded {loaded_count} user profiles from persistent storage.")

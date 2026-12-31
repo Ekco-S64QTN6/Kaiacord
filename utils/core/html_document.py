@@ -51,7 +51,7 @@ def convert(raw: bytes, url: str) -> tuple:
         html = raw.decode("latin-1")
     soup = BeautifulSoup(html, "html.parser")
 
-    meta = {}
+    meta: dict = {}
     if summary := _meta(soup, ("name", "description"), ("property", "og:description")):
         meta["summary"] = summary
     if author := _meta(soup, ("name", "author"), ("property", "article:author"), ("name", "twitter:creator")):

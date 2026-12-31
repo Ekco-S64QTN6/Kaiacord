@@ -342,3 +342,27 @@ def test_category_news_requests_all_six_items_it_renders():
     manager.get_news_async.assert_awaited_once_with("technology", limit=6)
     embed = msg.channel.send.call_args.kwargs["embed"]
     assert "Technology headline 6" in embed.description
+
+
+def test_two_turns_at_once_each_mark_their_own_searches():
+    """The newest search in the channel was marked, whoever it was made for, and of one turn's
+    searches only the last."""
+    from utils.infrastructure.monitoring import retrieval_trace as rt
+    rt.clear()
+    node = lambda p: {"content": f"text of {p}", "metadata": {"file_path": p, "source_type": "general_knowledge"}}
+    given = lambda *paths: [(p, f"text of {p}") for p in paths]
+
+    async def turn(name, searched, asked):
+        rt.begin_turn()
+        for p in (f"/k/{name}1.md", f"/k/{name}2.md"):
+            rt.record(name, 0.8, [node(p)], channel=7)
+        searched.set()
+        await asked.wait()
+        await asyncio.to_thread(rt.fitted, 7, given(f"/k/{name}1.md", f"/k/{name}2.md"), 0)
+
+    async def both():
+        a, b = asyncio.Event(), asyncio.Event()
+        await asyncio.gather(turn("ada", a, b), turn("bea", b, a))
+    asyncio.run(both())
+    assert [n["fitted"] for t in rt.recent(4) for n in t["nodes"]] == [True] * 4
+    rt.clear()

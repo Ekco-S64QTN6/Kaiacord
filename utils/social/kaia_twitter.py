@@ -14,14 +14,14 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from utils.infrastructure.logging.kaia_logger import log_info, log_success, log_warning, log_error, log_debug
 
 # Twikit Client is imported lazily to prevent massive startup stalls
-Client = None
+Client: Any = None
 
 # Lazy client instance
-_client = None
+_client: Any = None
 _client_lock = asyncio.Lock()
 _cookies_path = Path("memory/x_cookies.json")
 
@@ -87,7 +87,7 @@ def is_x_configured() -> bool:
     if not config.x_enabled:
         return False
         
-    username = os.getenv("X_USERNAME")
+    username = os.getenv("X_USERNAME", "")
     password = os.getenv("X_PASSWORD")
     return bool(username and password)
 
@@ -142,7 +142,7 @@ async def get_x_client(force_new: bool = False):
     async with _client_lock:
         if _client is None:
             try:
-                username = os.getenv("X_USERNAME")
+                username = os.getenv("X_USERNAME", "")
                 password = os.getenv("X_PASSWORD")
                 
                 # Lazy import twikit to avoid 20s+ event loop stalls during module load

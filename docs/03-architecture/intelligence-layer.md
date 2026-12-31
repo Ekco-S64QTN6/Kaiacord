@@ -64,6 +64,9 @@ The `gemma3:12b` split is `persona 0.10 / rag 0.40 / history 0.45 / system 0.05`
 history enough room to recall the day before. `kaia-lora` takes the same split
 (`ratio_model`): its training prompts were built with it.
 
+No turn gets more than the model is served with (`max_context_tokens`), a summary included. When little is
+left, retrieval and history share it and the log says so (`[TOKEN_BUDGET]`).
+
 `optimize_context` is the only token budget in the path. A post-assembly clamp does not work: a
 words-to-tokens ratio is per turn and depends on the content, so every version of one overshoots
 and cuts history that fits. The real count is logged as `[TOKEN_DEBUG]`; if replies hit the

@@ -58,3 +58,13 @@ def test_a_named_language_is_code_from_the_draft_to_the_message(block):
     assert not code_blocks.boxed_prose(block)
     assert code_blocks.boxed_prose("```\nhey, just a thought about the night.\n```")
     assert code_blocks.boxed_prose("```text\nhey, just a thought about the night.\n```")
+
+
+def test_code_the_reply_ran_out_inside_is_kept_and_closed():
+    """The filters took it for prose: the indentation went, and whole lines with it."""
+    cut = "```python\ndef f(x):\n    if x:\n        return 1\n    return"
+    out, reason = P.process_attempt(content=f"here is the start of it.\n\n{cut}", attempt=1, query="write me a function")
+    assert reason is None and out.endswith(cut + "\n```")
+    prose = "```\nhonestly the book is better than the film, and i"
+    out, _ = P.process_attempt(content=prose, attempt=1, query="book or film?")
+    assert "book is better" in out and "```" not in out

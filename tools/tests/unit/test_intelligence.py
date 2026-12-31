@@ -189,3 +189,38 @@ def test_failed_profile_writes_are_retried(tmp_path, monkeypatch):
     assert engine.dirty_profiles == {"7"}
     manager.save_state(engine)
     assert not engine.dirty_profiles and (tmp_path / "profiles" / "7.json").exists()
+
+
+# ── More people than memory holds ────────────────────────────────────
+
+def _saved(manager, uid, value, when):
+    path = os.path.join(manager.profiles_dir, f"{uid}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('{"technicality": %s}' % value)
+    os.utime(path, (when, when))
+
+
+def test_a_start_loads_the_newest_people_and_reads_the_others_when_they_speak(tmp_path):
+    import asyncio
+    manager = PersistentStateManager(state_dir=str(tmp_path / "state"))
+    for n in range(6):
+        _saved(manager, f"u{n}", 0.1 * n, 1000 + n)
+    people = PersonalizationEngine(max_profiles=3)
+    assert manager.load_state(people) is True
+    assert list(people.user_profiles) == ["u3", "u4", "u5"], "the oldest is the first to go"
+    assert asyncio.run(people.get_user_traits("u1"))["technicality"] == 0.1
+    assert list(people.user_profiles) == ["u4", "u5", "u1"]
+    assert asyncio.run(people.get_user_traits("nobody")) == people._DEFAULT_TRAITS
+
+
+def test_what_was_learned_of_somebody_is_not_let_go_before_it_is_saved(tmp_path):
+    manager = PersistentStateManager(state_dir=str(tmp_path / "state"))
+    people = PersonalizationEngine(max_profiles=2)
+    for n in range(4):
+        people.user_profiles[f"u{n}"] = {"technicality": 0.9}
+        people.dirty_profiles.add(f"u{n}")
+        people._trim_locked()
+    assert len(people.user_profiles) == 4
+    manager.save_state(people)
+    assert len(people.user_profiles) == 2 and not people.dirty_profiles
+    assert len(os.listdir(manager.profiles_dir)) == 4

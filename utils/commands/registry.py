@@ -307,7 +307,9 @@ async def dispatch_command(ctx, msg, load_persona_async, send_kaia_response):
         # A failing command must not fall through to the chat pipeline, which
         # would answer "!reindex --full" as if it were conversation.
         import traceback
-        log_error(f"Command !{cmd.name} raised: {e}\n{traceback.format_exc()}")
+        from utils.core.private_turn import diagnostic_detail
+        log_error(f"Command !{cmd.name} raised: {type(e).__name__}: {diagnostic_detail(e)}\n"
+                  f"{diagnostic_detail(traceback.format_exc())}")
         try:
             await msg.channel.send(embed=notice(f"`!{cmd.name}` failed. check the logs.", error=True))
         except Exception:

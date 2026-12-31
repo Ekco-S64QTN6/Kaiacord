@@ -123,3 +123,54 @@ def test_a_claim_its_source_had_nothing_on_is_tried_again_once_the_source_change
     book.write_text("# Neuromancer\n\n" + PASSAGE + "\n")
     os.utime(book, (time.time() + 60, time.time() + 60))
     assert verdicts() == ["no_passage", "unproven"] == verdicts()
+
+
+def _wrong(tmp_path, monkeypatch, asked):
+    """One claim that its book contradicts, posting switched on."""
+    book = tmp_path / "Book - Neuromancer by William Gibson.md"
+    book.write_text("# Neuromancer\n\n" + PASSAGE + "\n")
+    monkeypatch.setattr(sc, "CLAIMS", str(tmp_path / "claims.jsonl"))
+    monkeypatch.setattr(sc, "CORRECTIONS", str(tmp_path / "corrections.jsonl"))
+    sc.record_claim(5, "Ekco", "when?", "neuromancer, the science fiction novel, came out in 1986.", [str(book)])
+    rows = [dict(json.loads(line), ts=time.time() - 3600) for line in open(sc.CLAIMS)]
+    open(sc.CLAIMS, "w").write("".join(json.dumps(r) + "\n" for r in rows))
+
+    async def chat(**kw):
+        asked.append(1)
+        return {"message": {"content": json.dumps({"contradicts": True, "quote": "a 1984 science fiction novel"})}}
+
+    async def guard(model_name, priority, coro, task_id):
+        return await coro()
+    from utils.infrastructure.gpu import gpu_manager
+    monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
+    on = {"features.self_correction": True}
+    return SimpleNamespace(config=SimpleNamespace(chat_model="m", get=lambda k, d=None: on.get(k, d)), bot_state=None,
+                           ollama_client=SimpleNamespace(chat=chat), bot=SimpleNamespace(get_channel=lambda _id: object()))
+
+
+def test_a_correction_waits_its_turn_and_is_recorded_when_it_is_said(tmp_path, monkeypatch):
+    """It was posted past the day's limit and the quiet hours, and one Discord refused was
+    written down as made, so it never was."""
+    import os
+    from utils.core import kaia_day, unprompted
+    asked, spoken = [], []
+    ctx = _wrong(tmp_path, monkeypatch, asked)
+    monkeypatch.setattr(kaia_day, "record", lambda *a, **k: None)
+    answer = {"open": False, "posted": False}
+    monkeypatch.setattr(unprompted, "gate", lambda *a, **k: (answer["open"], "quiet hours"))
+
+    async def speak(_ctx, _channel, source, text, **kw):
+        spoken.append((source, kw["cross_post"]))
+        if answer["posted"]:
+            await kw["on_sent"]()
+        return SimpleNamespace(posted=answer["posted"], queued=False, reason="refused")
+    monkeypatch.setattr(unprompted, "speak", speak)
+
+    assert asyncio.run(sc.check(ctx)) == 0 and not asked, "a closed gate costs no model call"
+    answer["open"] = True
+    asyncio.run(sc.check(ctx))
+    assert spoken == [("correction", False)] and not os.path.exists(sc.CORRECTIONS)
+    answer["posted"] = True
+    asyncio.run(sc.check(ctx))
+    [entry] = [json.loads(line) for line in open(sc.CORRECTIONS)]
+    assert len(spoken) == 2 and entry["verdict"] == "contradicted"

@@ -511,6 +511,7 @@ def make(intent=None, *, seed: Optional[int] = None, lut=None, loop: bool = Fals
     rng = random.Random(seed)
     names = [n for n in (names or ()) if n]
     if action == "morph":
+        assert out_path                                      # made above when the caller had none
         a = names[0] if names else kaia_flock.pick(rng, intent)
         b = names[1] if len(names) > 1 else kaia_flock.pick(rng, intent, exclude=(a,))
         ga, gb = kaia_flock.genome_of(a), kaia_flock.genome_of(b)
@@ -550,6 +551,7 @@ def make(intent=None, *, seed: Optional[int] = None, lut=None, loop: bool = Fals
               "recoloured": lut is not None, "credit": kaia_flock.credit([name]),
               **describe(genome)}
     if loop:
+        assert out_path
         params.update(render_loop(genome, out_path))
         # A still of the first frame, for her to look at and for the archive.
         image, _ = render_still(genome, width=900, quality=400)

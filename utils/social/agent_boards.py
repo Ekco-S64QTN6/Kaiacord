@@ -475,7 +475,7 @@ def _retry_wait(header: Optional[str], attempt: int) -> float:
         wait = float(header or 0)
     except ValueError:
         try:
-            wait = parsedate_to_datetime(header).timestamp() - time.time()
+            wait = parsedate_to_datetime(header or "").timestamp() - time.time()
         except (TypeError, ValueError):
             log_debug("[boards] a Retry-After that is neither a number nor a date")
     if not 0 < wait < float("inf"):

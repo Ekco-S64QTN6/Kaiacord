@@ -22,7 +22,7 @@ async def _fight_here(uid: str, channel_id: str, location: str) -> str:
     if location == "aeridor_ruins":
         runs.append(await load_spine_dungeon(uid))
     for run in runs:
-        if active_at(run, location) and run.get("active_combat"):
+        if run and active_at(run, location) and run.get("active_combat"):
             return (run["active_combat"].get("monster") or {}).get("name") or "something"
     for monster in (await load_session(channel_id) or {}).get("monsters", []):
         if (isinstance(monster, dict) and str(monster.get("aggro_uid")) == str(uid)

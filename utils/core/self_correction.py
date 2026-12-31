@@ -244,6 +244,12 @@ async def check(ctx, now: Optional[float] = None) -> int:
     if made_today >= MAX_PER_DAY:
         return 0
     post = ctx.config.get("features.self_correction", False) is True
+    if post:
+        from utils.core import unprompted
+        open_now, why = unprompted.gate(getattr(ctx, "bot_state", None), "correction", waiting_ok=True)
+        if not open_now:                # before the model is asked; the claims are still there next time
+            log_debug(f"[SELF_CORRECTION] not now: {why}")
+            return 0
     model = ctx.config.chat_model
     checked = made = 0
     for c in claims:
@@ -278,7 +284,10 @@ async def check(ctx, now: Optional[float] = None) -> int:
             unproven = not isinstance(verdict, dict) or verdict.get("contradicts") is not False
             entry.update(source=source, verdict="contradicted" if quote else "unproven" if unproven else "consistent",
                          quote=quote or "")
-        await asyncio.to_thread(_append_jsonl, CORRECTIONS, entry)
+        # A correction is recorded when it is said: held, or lost with the queue, the
+        # claim is still to be corrected.
+        if entry["verdict"] != "contradicted" or not post:
+            await asyncio.to_thread(_append_jsonl, CORRECTIONS, entry)
         if entry["verdict"] != "contradicted":
             continue
         text = correction_text(entry)
@@ -290,22 +299,20 @@ async def check(ctx, now: Optional[float] = None) -> int:
                 if channel is None:
                     log_warning("Self-correction not posted: its channel is gone.")
                     continue
-                from utils.core import unprompted
-                from utils.infrastructure.system.messaging import send_kaia_response
-                delivered = False
-                for message in unprompted.compose(unprompted.pick_label("correction"), text):
-                    delivered = await send_kaia_response(channel, message) or delivered
-                if not delivered:
-                    log_warning("Self-correction not posted: Discord refused the message.")
-                    continue
-                log_info(f"[SELF_CORRECTION] posted: {text[:160]}")
-                try:
+
+                async def _said(entry=entry, text=text):
+                    await asyncio.to_thread(_append_jsonl, CORRECTIONS, entry)
+                    log_info(f"[SELF_CORRECTION] posted: {text[:160]}")
                     from utils.core import kaia_day
                     on, _ = kaia_day.source_title(entry["source"])
                     await asyncio.to_thread(kaia_day.record, "correction",
                                             f"corrected something said earlier, from {on}")
-                except Exception as _lost:
-                    swallowed(_lost)
+
+                spoken = await unprompted.speak(ctx, channel, "correction", text, brief=c["claim"],
+                                                cross_post=False, on_sent=_said)
+                if not (spoken.posted or spoken.queued):
+                    log_info(f"Self-correction not posted: {spoken.reason}.")
+                    continue
             except Exception as e:
                 log_warning(f"Self-correction not posted: {type(e).__name__}: {e}")
                 continue

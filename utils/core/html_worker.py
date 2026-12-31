@@ -43,6 +43,7 @@ def child_main(job: str) -> None:
     """In the child: one line of JSON, then the page, on stdin; JSON on stdout."""
     head, _, body = sys.stdin.buffer.read().partition(b"\n")
     url = json.loads(head)["url"]
+    out: str | list
     if job == "page":
         from utils.core import link_readers
         out = link_readers.page_text(url, body.decode("utf-8", errors="replace"))[:MAX_TEXT_CHARS]

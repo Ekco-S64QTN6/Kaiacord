@@ -207,3 +207,53 @@ def test_scheduled_maintenance_runners_share_the_cancellable_cleanup_helper():
     )
     for method in methods:
         assert "self._communicate_or_kill(" in inspect.getsource(method)
+
+
+# ── A loop goes on ───────────────────────────────────────────────────
+
+@pytest.mark.swallows
+def test_a_pass_that_fails_does_not_end_its_loop(monkeypatch):
+    """discord.py stops a loop for good at the first error it has no name for: one bad file
+    ended the ingress, the dawn or her openers until the next restart."""
+    from discord.ext import tasks
+    said, ran = [], []
+    monkeypatch.setattr(bg, "log_error", said.append)
+
+    @tasks.loop(seconds=0.01)
+    @bg.outlives_errors
+    async def sweep():
+        ran.append(1)
+        if len(ran) >= 4:
+            sweep.stop()
+        raise TypeError("a bad file")
+
+    async def go():
+        await asyncio.wait_for(asyncio.shield(sweep.start()), 5)
+    asyncio.run(go())
+    assert len(ran) >= 4
+    assert len(said) == 1 and "sweep" in said[0] and "a bad file" in said[0]
+
+
+def test_every_loop_outlives_its_errors():
+    tree = ast.parse(inspect.getsource(bg))
+    loops = [n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)
+             and any("tasks.loop" in ast.unparse(d) for d in n.decorator_list)]
+    assert len(loops) >= 15
+    assert [n.name for n in loops if ast.unparse(n.decorator_list[-1]) != "outlives_errors"] == []
+
+
+@pytest.mark.parametrize("make", ["_make_dream_curation_task", "_make_corpus_hygiene_task"])
+def test_a_weekly_job_that_could_not_run_comes_round_the_next_day(monkeypatch, make):
+    from types import SimpleNamespace
+    from utils.audio import voice_busy
+    manager = _manager()
+    manager.ctx = SimpleNamespace(bot_state=SimpleNamespace(boot_complete=True))
+    monkeypatch.setattr(bg.config, "get", lambda key, default=None: default)
+
+    async def music(*a, **k):
+        return False
+    monkeypatch.setattr(voice_busy, "wait_until_quiet", music)
+    job = getattr(manager, make)()
+    assert job.hours == 24 * 7
+    asyncio.run(job.coro())
+    assert job.hours == 24

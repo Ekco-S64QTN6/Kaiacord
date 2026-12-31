@@ -18,6 +18,7 @@ sets at the mixer otherwise pinned her valence at its ceiling for hours.
 """
 from __future__ import annotations
 
+import threading
 from typing import Optional
 
 from utils.infrastructure.logging.kaia_logger import log_debug
@@ -45,6 +46,7 @@ HABITUATION_S = 6 * 3600
 
 #: kind -> when each of the recent ones was felt (this process only).
 _felt_at: dict = {}
+_felt_lock = threading.Lock()
 
 
 def habituation(kind: str, now: Optional[float] = None) -> float:
@@ -52,8 +54,9 @@ def habituation(kind: str, now: Optional[float] = None) -> float:
     each of that kind felt in the last HABITUATION_S. Counts this one."""
     import time
     now = time.time() if now is None else now
-    recent = [t for t in _felt_at.get(kind, []) if 0 <= now - t < HABITUATION_S]
-    _felt_at[kind] = recent + [now]
+    with _felt_lock:
+        recent = [t for t in _felt_at.get(kind, []) if 0 <= now - t < HABITUATION_S]
+        _felt_at[kind] = recent + [now]
     return 0.5 ** len(recent)
 
 

@@ -22,8 +22,9 @@ Decay: all dimensions decay toward baseline with a ~6 hour half-life.
 import json
 import math
 import os
+import threading
 import time
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 
 from utils.infrastructure.logging.kaia_logger import log_debug, log_info, log_warning
 from utils.infrastructure.logging.swallowed import swallowed
@@ -50,6 +51,13 @@ ENERGY_REGEN_PER_HOUR = 0.15
 
 # Maximum history entries to keep (prune oldest)
 MAX_HISTORY_ENTRIES = 500
+
+# A reply moves her mood, and so do the things she does in the background, each
+# from a thread of its own. The vector changes under the first lock. A write
+# holds the second and copies the vector inside it, so the last file written is
+# always the newest mood; nobody reading how she feels waits for the disk.
+_state_lock = threading.RLock()
+_file_lock = threading.Lock()
 
 
 @dataclass
@@ -99,7 +107,10 @@ class EmotionalArc:
         try:
             os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
             from utils.core.atomic_write import write_atomic
-            write_atomic(STATE_PATH, json.dumps(asdict(self._mood), indent=2))
+            with _file_lock:
+                with _state_lock:
+                    mood = asdict(self._mood)
+                write_atomic(STATE_PATH, json.dumps(mood, indent=2))
         except Exception as e:
             log_warning(f"Failed to save mood state: {e}")
 
@@ -107,26 +118,24 @@ class EmotionalArc:
         """Append a snapshot to the mood history log."""
         try:
             os.makedirs(os.path.dirname(HISTORY_PATH), exist_ok=True)
-            entry = {
-                'ts': time.time(),
-                'v': round(self._mood.valence, 3),
-                'a': round(self._mood.arousal, 3),
-                'e': round(self._mood.social_energy, 3),
-            }
-            with open(HISTORY_PATH, 'a', encoding='utf-8') as f:
-                f.write(json.dumps(entry) + '\n')
+            with _file_lock:
+                with _state_lock:
+                    entry = {
+                        'ts': time.time(),
+                        'v': round(self._mood.valence, 3),
+                        'a': round(self._mood.arousal, 3),
+                        'e': round(self._mood.social_energy, 3),
+                    }
+                with open(HISTORY_PATH, 'a', encoding='utf-8') as f:
+                    f.write(json.dumps(entry) + '\n')
 
-            # Periodic pruning — check file size, prune if too large
-            try:
-                size = os.path.getsize(HISTORY_PATH)
-                if size > 200_000:  # ~200KB, roughly 2000+ entries
+                # Periodic pruning — check file size, prune if too large
+                if os.path.getsize(HISTORY_PATH) > 200_000:  # ~200KB, roughly 2000+ entries
                     with open(HISTORY_PATH, 'r', encoding='utf-8') as f:
                         lines = f.readlines()
                     if len(lines) > MAX_HISTORY_ENTRIES:
                         from utils.core.atomic_write import write_atomic
                         write_atomic(HISTORY_PATH, "".join(lines[-MAX_HISTORY_ENTRIES:]))
-            except Exception as _lost:
-                swallowed(_lost)
         except Exception as e:
             swallowed(e)
 
@@ -156,6 +165,16 @@ class EmotionalArc:
 
     def _apply_decay(self):
         """Decay all dimensions toward baseline based on elapsed time."""
+        with _state_lock:
+            self._decay_locked()
+
+    def _now(self) -> MoodVector:
+        """Her mood at this moment, a copy: every reading of it goes through here."""
+        with _state_lock:
+            self._decay_locked()
+            return replace(self._mood)
+
+    def _decay_locked(self):
         now = time.time()
         if self._mood.last_updated <= 0:
             self._mood.last_updated = now
@@ -201,8 +220,18 @@ class EmotionalArc:
              sentiment_score: 0.0–1.0 from estimate_sentiment() (0.5 = neutral).
              message_length: length of the user's message (longer = more arousal).
         """
-        self._apply_decay()
+        with _state_lock:
+            self._decay_locked()
+            self._shift_locked(sentiment_score, message_length)
+            mood = replace(self._mood)
+        self._save()
+        self._log_snapshot()
+        log_info(
+            f"🎭 Emotional Arc updated: valence={mood.valence:.2f}, "
+            f"arousal={mood.arousal:.2f}, energy={mood.social_energy:.2f}"
+        )
 
+    def _shift_locked(self, sentiment_score: float, message_length: int) -> None:
         now = time.time()
 
         # Valence shift: sentiment pushes valence
@@ -232,25 +261,20 @@ class EmotionalArc:
         self._mood.interaction_count_today += 1
         self._mood.last_updated = now
 
-        self._save()
-        self._log_snapshot()
-        log_info(
-            f"🎭 Emotional Arc updated: valence={self._mood.valence:.2f}, "
-            f"arousal={self._mood.arousal:.2f}, energy={self._mood.social_energy:.2f}"
-        )
-
     def feel(self, valence_delta: float, arousal_delta: float, reason: str = "") -> None:
         """Something happened to her (`kaia_feelings`): move valence and arousal
         by the appraised amounts. Arousal moves toward its bound, not onto it."""
-        self._apply_decay()
-        self._mood.valence = max(-1.0, min(1.0, self._mood.valence + valence_delta))
-        room = (1.0 - self._mood.arousal) if arousal_delta > 0 else self._mood.arousal
-        self._mood.arousal = max(0.0, min(1.0, self._mood.arousal + arousal_delta * room))
-        self._mood.last_updated = time.time()
+        with _state_lock:
+            self._decay_locked()
+            self._mood.valence = max(-1.0, min(1.0, self._mood.valence + valence_delta))
+            room = (1.0 - self._mood.arousal) if arousal_delta > 0 else self._mood.arousal
+            self._mood.arousal = max(0.0, min(1.0, self._mood.arousal + arousal_delta * room))
+            self._mood.last_updated = time.time()
+            mood = replace(self._mood)
         self._save()
         self._log_snapshot()
-        log_info(f"🎭 Felt {reason or 'something'}: valence={self._mood.valence:.2f}, "
-                 f"arousal={self._mood.arousal:.2f}")
+        log_info(f"🎭 Felt {reason or 'something'}: valence={mood.valence:.2f}, "
+                 f"arousal={mood.arousal:.2f}")
 
     def get_prompt_injection(self) -> str:
         """One consistent line on how she feels, for the system prompt.
@@ -260,19 +284,16 @@ class EmotionalArc:
         both how talked out she is. Worded one per signal they contradicted
         each other ("energized … fatigued/sleepy", "socially fresh … very busy
         day"), so each pair is read together and said once."""
-        self._apply_decay()
         from datetime import datetime
-        return mood_line(self._mood.valence, self._mood.arousal, self._mood.social_energy,
-                         self.circadian_energy(), self._mood.interaction_count_today,
+        mood = self._now()
+        return mood_line(mood.valence, mood.arousal, mood.social_energy,
+                         self.circadian_energy(), mood.interaction_count_today,
                          datetime.now().hour)
 
     def get_summary_for_dream(self) -> str:
         """Return a richer mood summary for the dream engine's nightly context."""
-        self._apply_decay()
-        v = self._mood.valence
-        a = self._mood.arousal
-        e = self._mood.social_energy
-        count = self._mood.interaction_count_today
+        mood = self._now()
+        v, a, e, count = mood.valence, mood.arousal, mood.social_energy, mood.interaction_count_today
 
         lines = []
         if count > 0:
@@ -301,18 +322,15 @@ class EmotionalArc:
     # The decay advances its own clock, so reading more often changes nothing.
     @property
     def valence(self) -> float:
-        self._apply_decay()
-        return self._mood.valence
+        return self._now().valence
 
     @property
     def arousal(self) -> float:
-        self._apply_decay()
-        return self._mood.arousal
+        return self._now().arousal
 
     @property
     def social_energy(self) -> float:
-        self._apply_decay()
-        return self._mood.social_energy
+        return self._now().social_energy
 
 
 #: Mood shaping generation, tightly bounded. Arousal moves

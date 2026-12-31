@@ -285,6 +285,7 @@ unprompted:
     overnight: true       # her overnight log of the radio and the sky
     letter: true
     glance: true
+    correction: true      # needs features.self_correction as well
 
   # Her Sunday letter (utils/core/kaia_letter.py): the last seven days from
   # what she really did (sets, the book, the radio and scanner, pieces and their

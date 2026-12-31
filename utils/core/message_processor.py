@@ -765,6 +765,8 @@ class MessageProcessor:
         """Stage 2, with the turn's privacy known to the diagnostic loggers."""
         from utils.core import private_turn
         token = private_turn.enter(getattr(ctx, "is_dm", False) or private_turn.active())
+        from utils.infrastructure.monitoring import retrieval_trace
+        retrieval_trace.begin_turn()
         try:
             return await self._run_intelligence_pipeline_inner(ctx)
         finally:
@@ -2954,7 +2956,7 @@ class MessageProcessor:
                 log_warning(f"[CONSISTENCY_WATCHDOG] Contradiction detected! Reasons: {_private_diagnostic_detail(reasons)}")
                 log_path = telemetry_path("memory/generation_log.jsonl")
                 def _log_to_disk():
-                    with open(log_path, 'a', encoding='utf-8') as lf:
+                    with _gen_log_lock, open(log_path, 'a', encoding='utf-8') as lf:
                         lf.write(json.dumps({
                             'timestamp': time.time(),
                             'channel_id': ctx.channel_id,
@@ -3390,7 +3392,8 @@ class MessageProcessor:
                     # ── Emotional Arc Update ───────────────────────────────────────
                     try:
                         from utils.core.kaia_mood import emotional_arc
-                        emotional_arc.update(
+                        await asyncio.to_thread(
+                            emotional_arc.update,
                             sentiment_score=valence,
                             message_length=len(_own),
                         )
@@ -3403,7 +3406,8 @@ class MessageProcessor:
                     # Without this the needs vector would only ever rise.
                     try:
                         from utils.core.kaia_desires import desire_engine
-                        desire_engine.observe_exchange(
+                        await asyncio.to_thread(
+                            desire_engine.observe_exchange,
                             grounded=bool(getattr(ctx, "is_grounded", False)),
                             length=len(bot_response or ""),
                         )

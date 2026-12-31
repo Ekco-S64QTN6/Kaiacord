@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from dataclasses import dataclass, asdict, field
 
@@ -138,6 +139,11 @@ class DesireEngine:
 
     def __init__(self, path: str = STATE_PATH):
         self.path = path
+        # A reply meets a need and so does what she makes in the background, from
+        # threads of their own: the needs change under the first lock, and a write
+        # copies them inside the second, so the last file written is the newest.
+        self._state_lock = threading.RLock()
+        self._file_lock = threading.Lock()
         self.state = self._load()
 
     # ── Persistence ─────────────────────────────────────────────────
@@ -153,26 +159,31 @@ class DesireEngine:
     def save(self) -> None:
         try:
             from utils.core.atomic_write import write_atomic
-            write_atomic(self.path, json.dumps(asdict(self.state), indent=2))
+            with self._file_lock:
+                with self._state_lock:
+                    needs = asdict(self.state)
+                write_atomic(self.path, json.dumps(needs, indent=2))
         except Exception as e:
             swallowed(e)
 
     # ── Dynamics ────────────────────────────────────────────────────
     def _accrue(self, now: float | None = None) -> None:
         """Let unmet needs rise with elapsed time."""
-        accrue(self.state, time.time() if now is None else now)
+        with self._state_lock:
+            accrue(self.state, time.time() if now is None else now)
 
     def satisfy(self, need: str, amount: float | None = None) -> None:
         """Discharge a need after an event that met it, by a share of what is left."""
         if need not in NEEDS:
             return
-        self._accrue()
-        amount = SATISFACTION[need] if amount is None else amount
-        left = getattr(self.state, need)
-        setattr(self.state, need, max(0.0, left - left * amount))
-        # Being social costs rest; resting costs nothing else.
-        if need in ("social", "creative"):
-            self.state.rest = min(1.0, self.state.rest + amount * 0.4)
+        with self._state_lock:
+            self._accrue()
+            amount = SATISFACTION[need] if amount is None else amount
+            left = getattr(self.state, need)
+            setattr(self.state, need, max(0.0, left - left * amount))
+            # Being social costs rest; resting costs nothing else.
+            if need in ("social", "creative"):
+                self.state.rest = min(1.0, self.state.rest + amount * 0.4)
         self.save()
 
     def observe_exchange(self, *, grounded: bool = False, length: int = 0) -> None:
@@ -195,8 +206,9 @@ class DesireEngine:
 
     # ── Read-out ────────────────────────────────────────────────────
     def current(self) -> dict:
-        self._accrue()
-        return self.state.as_dict()
+        with self._state_lock:
+            self._accrue()
+            return self.state.as_dict()
 
     def pressure(self) -> float:
         """How much she wants to reach out, 0.0–1.0.

@@ -46,6 +46,7 @@ import inspect
 import random
 import re
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, List, Optional
@@ -88,7 +89,7 @@ KIND_LABELS = {
     # A follow-up to her own reply in the conversation: labelled, but not
     # gated, counted or cross-posted (background_tasks' afterthought task).
     "afterthought": ["afterthought"],
-    "correction": ["correction"],             # self_correction.py; same rules
+    "correction": ["correction"],             # self_correction.py: something she had wrong
     "glance": ["glance"],                     # kaia_webcam.py: what the webcam shows
 }
 
@@ -291,7 +292,7 @@ def compose(label: str, text: str = "", posts: Optional[Iterable[str]] = None,
 
 
 # ── Whether ─────────────────────────────────────────────────────────────────
-SOURCES = ("proactive", "quip", "observation", "monologue", "overnight", "letter", "glance")
+SOURCES = ("proactive", "quip", "observation", "monologue", "overnight", "letter", "glance", "correction")
 
 DEFAULTS = {
     "enabled": True,
@@ -510,19 +511,26 @@ def shared_wait(bot_state, now: Optional[float] = None) -> float:
     return max(0.0, shared - (now - float(getattr(bot_state, "unprompted_last_sent", 0.0) or 0.0)))
 
 
+def _changing(bot_state):
+    """The counters belong together: a snapshot taken between two of them, by a
+    save on another thread, would bring back a day that never was."""
+    return bot_state.changing() if hasattr(bot_state, "changing") else nullcontext()
+
+
 def record(bot_state, now: Optional[float] = None, source: str = "") -> None:
     now = now if now is not None else time.time()
     today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
-    if getattr(bot_state, "unprompted_date", "") != today:
-        bot_state.unprompted_date = today
-        bot_state.unprompted_count = 0
-    bot_state.unprompted_count = getattr(bot_state, "unprompted_count", 0) + 1
-    bot_state.unprompted_last_sent = now
-    if source:
-        mine = _mine(bot_state, source, today)
-        sources = dict(getattr(bot_state, "unprompted_sources", None) or {})
-        sources[source] = {"date": today, "count": mine.get("count", 0) + 1, "last": now}
-        bot_state.unprompted_sources = sources
+    with _changing(bot_state):
+        if getattr(bot_state, "unprompted_date", "") != today:
+            bot_state.unprompted_date = today
+            bot_state.unprompted_count = 0
+        bot_state.unprompted_count = getattr(bot_state, "unprompted_count", 0) + 1
+        bot_state.unprompted_last_sent = now
+        if source:
+            mine = _mine(bot_state, source, today)
+            sources = dict(getattr(bot_state, "unprompted_sources", None) or {})
+            sources[source] = {"date": today, "count": mine.get("count", 0) + 1, "last": now}
+            bot_state.unprompted_sources = sources
     try:
         bot_state.save()
     except Exception as _lost:
@@ -537,9 +545,10 @@ def said(bot_state, body: str) -> None:
     """Keep a post she sent among her recent ones, whichever source wrote it."""
     if bot_state is None or not (body or "").strip():
         return
-    posts = recent_posts(bot_state)
-    posts.append(body.strip()[:200])
-    bot_state.unprompted_recent = posts[-RECENT_POSTS:]
+    with _changing(bot_state):
+        posts = recent_posts(bot_state)
+        posts.append(body.strip()[:200])
+        bot_state.unprompted_recent = posts[-RECENT_POSTS:]
 
 
 def recent_posts(bot_state) -> list:

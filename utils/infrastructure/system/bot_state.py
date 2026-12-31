@@ -15,6 +15,7 @@ import time
 import threading
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Callable, Deque, Dict, Optional
 from collections import deque
 from utils.infrastructure.logging.kaia_logger import log_error, log_info, log_warning
@@ -49,6 +50,7 @@ class BotState:
         self._writer_close_lock = threading.Lock()
         self._writer_closing = False
         self._writer_closed = False
+        self._pending_snapshot: Optional[dict] = None     # the newest state not yet handed to the writer
         self.channel_memory: Dict[int, Deque[Dict[str, str]]] = {}
         self.channel_memory_activity: Dict[int, float] = {}
         self.max_memory_channels = _lifecycle_setting("performance.max_memory_channels", 200)
@@ -335,10 +337,30 @@ class BotState:
                 try: callback(cid)
                 except Exception as exc: log_warning(f"[channel_state] eviction listener failed: {exc}")
 
+    def _prune_people_and_places_locked(self, now: float) -> None:
+        """Let go of what is kept per person and per channel once nothing reads it:
+        clocks after the time a quiet channel's talk is kept, and a reading of
+        somebody's mood after a day (`get_user_state_read` ignores it sooner)."""
+        keep = self.memory_channel_retention_s
+        if keep > 0:
+            for clocks in (self.curiosity_last_sent, self.channel_last_activity, self._dossier_primed_users):
+                for key in [k for k, at in list(clocks.items()) if isinstance(at, (int, float)) and now - at > keep]:
+                    clocks.pop(key, None)
+        for uid in [u for u, read in list(self.user_states.items()) if now - read.get("updated_at", 0) > 86400]:
+            self.user_states.pop(uid, None)
+
+    @contextmanager
+    def changing(self):
+        """Hold the state still for a change to several fields that belong together,
+        so no snapshot is taken half way. Not re-entrant: call `save()` after it."""
+        with self._lock:
+            yield self
+
     def prune_channel_memory(self, now: Optional[float] = None) -> list:
         prune_at = time.time() if now is None else float(now)
         with self._lock:
             evicted = self._prune_channel_memory_locked(prune_at); self._last_channel_prune = prune_at
+            self._prune_people_and_places_locked(prune_at)
         self._notify_channel_evictions(evicted)
         return evicted
 
@@ -368,6 +390,7 @@ class BotState:
                         now = time.time()
                         if now - self._last_channel_prune >= self._channel_prune_interval_s:
                             evicted = self._prune_channel_memory_locked(now)
+                            self._prune_people_and_places_locked(now)
                             self._last_channel_prune = now
                         state = {
                             'last_active_channel_id': self.last_active_channel_id,
@@ -411,10 +434,13 @@ class BotState:
                             raise
                         time.sleep(0)
 
-                # Enqueue while holding _lock so concurrent callers cannot
-                # submit snapshots in the reverse order from their snapshot order.
-                # The executor has one worker, so serialization and writes remain FIFO.
-                self._executor.submit(self._persist_to_disk, state)
+                # A snapshot holds everything, so one that was never written is
+                # replaced by the next: on a stalled disk one waits, not one per
+                # save. Handed over while holding _lock, so they stay in order.
+                waiting = self._pending_snapshot is not None
+                self._pending_snapshot = state
+                if not waiting:
+                    self._executor.submit(self._persist_pending)
             self._notify_channel_evictions(evicted)
         except Exception as e:
             log_warning(f"Failed to initiate bot state save: {e}")
@@ -423,6 +449,13 @@ class BotState:
     def _serialize_snapshot(state: dict) -> str:
         """Serialize a detached snapshot; never pass live BotState containers here."""
         return json.dumps(state, indent=2)
+
+    def _persist_pending(self) -> None:
+        """Write the newest snapshot, on the writer thread."""
+        with self._lock:
+            state, self._pending_snapshot = self._pending_snapshot, None
+        if state is not None:
+            self._persist_to_disk(state)
 
     def _persist_to_disk(self, state: dict):
         """Serialize and atomically write a detached snapshot on the writer thread."""
@@ -454,21 +487,23 @@ class BotState:
     def update_interaction(self, channel_id: Optional[int] = None):
         """Update the interaction clock and, when supplied, the active guild channel."""
         now = time.time()
-        self.last_interaction_time = now
-        if channel_id is None:
-            return
-        self.channel_last_activity[channel_id] = now
-        if self.last_active_channel_id != channel_id:
+        with self.changing():
+            self.last_interaction_time = now
+            if channel_id is None:
+                return
+            self.channel_last_activity[channel_id] = now
+            if self.last_active_channel_id == channel_id:
+                return
             self.last_active_channel_id = channel_id
-            self.save()
+        self.save()
 
     def add_quip(self, quip: str, seed: str = ""):
         """Add a quip to history to avoid repetition, with the id of the dream or line it came from."""
-        self.quip_history.append(quip)
-        if seed:
-            self.quip_seeds.append(seed)
-        self.last_manual_quip_time = time.time()
-        self.last_quip_time = time.time()
+        with self.changing():
+            self.quip_history.append(quip)
+            if seed:
+                self.quip_seeds.append(seed)
+            self.last_manual_quip_time = self.last_quip_time = time.time()
         self.save()
 
     def get_recent_quips(self) -> list:
@@ -508,6 +543,11 @@ class BotState:
                           decays passively toward 0.3 over time via dream_freshness logic.
         coherence_sample: a 0.0–1.0 score from the latest RAG retrieval. Uses EMA.
         """
+        with self.changing():
+            self._update_kaia_state_locked(engagement_delta, coherence_sample)
+        self.save()
+
+    def _update_kaia_state_locked(self, engagement_delta: float, coherence_sample: Optional[float]) -> None:
         # Passive engagement decay: halves over 24 hours of no activity.
         #
         # Measured from whichever is later, the last interaction or the last
@@ -547,8 +587,6 @@ class BotState:
                 self.kaia_dream_freshness = 0.5
         else:
             self.kaia_dream_freshness = 0.0
-
-        self.save()
 
     def get_kaia_state_line(self) -> str:
         """Her head, in her terms: how clearly she is remembering (retrieval

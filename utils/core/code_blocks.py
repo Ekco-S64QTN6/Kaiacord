@@ -5,13 +5,16 @@ sometimes wraps a whole reply in one), lowercases, collapses whitespace and
 drops sentences by pattern. Run over code, that flattens indentation and
 deletes lines. `stash` swaps each fenced block whose body looks like code for
 a one-word placeholder paragraph before the filters run, and `restore` puts
-the block back afterwards, byte for byte. A fence around prose is left in
+the block back afterwards, byte for byte. A block the reply ran out inside is
+closed. A fence around prose is left in
 place for the filters to strip, as before.
 """
 import re
 from typing import List, Tuple
 
 _FENCE = re.compile(r"```([\w+#.-]*)[ \t]*\n(.*?)\n?```", re.S)
+#: A fence that was opened and never closed: the reply ran out inside it.
+_OPEN_FENCE = re.compile(r"(?:\A|(?<=\n))[ \t]*```([\w+#.-]*)[ \t]*\n((?:(?!```).)*)\Z", re.S)
 _PLACEHOLDER = "kaiacodeblock{}"
 _FOUND = re.compile(r"kaiacodeblock(\d+)")
 
@@ -48,10 +51,16 @@ def stash(text: str) -> Tuple[str, List[str]]:
     def _swap(m):
         if not looks_like_code(m.group(2), m.group(1)):
             return m.group(0)
-        blocks.append(m.group(0))
+        block = m.group(0)
+        blocks.append(block if block.rstrip().endswith("```") else block.strip("\n") + "\n```")
         return f"\n\n{_PLACEHOLDER.format(len(blocks) - 1)}\n\n"
 
-    return (_FENCE.sub(_swap, text) if "```" in text else text), blocks
+    if "```" not in text:
+        return text, blocks
+    text = _FENCE.sub(_swap, text)
+    if text.count("```") % 2:              # a fence around prose is left as a pair
+        text = _OPEN_FENCE.sub(_swap, text)
+    return text, blocks
 
 
 def boxed_prose(text: str) -> bool:

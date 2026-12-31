@@ -322,3 +322,61 @@ def test_a_due_afterthought_is_taken_and_a_stale_one_dropped(tmp_path):
                                            {"channel_id": 1, "timestamp": now - 100}]
     assert state.take_due_afterthought(now) == (None, False)
     state.close()
+
+
+def test_a_stalled_disk_holds_one_snapshot_and_writes_the_newest(tmp_path, monkeypatch):
+    """Every save copied everything she remembers into a queue with no end to it."""
+    state = BotState(state_file=str(tmp_path / "s.json"))
+    writing, go_on, written = threading.Event(), threading.Event(), []
+
+    def stalled(snapshot):
+        writing.set()
+        assert go_on.wait(5)
+        written.append(snapshot["unprompted_count"])
+    monkeypatch.setattr(state, "_persist_to_disk", stalled)
+    state.unprompted_count = 1
+    state.save()
+    assert writing.wait(2)
+    for n in range(2, 40):
+        state.unprompted_count = n
+        state.save()
+    assert state._executor._work_queue.qsize() == 1
+    go_on.set()
+    state.close()
+    assert written[0] == 1 and written[-1] == 39 and len(written) <= 3
+
+
+def test_no_snapshot_is_taken_between_two_counters_that_belong_together(tmp_path):
+    from utils.core import unprompted
+    state = BotState(state_file=str(tmp_path / "s.json"))
+    taken = threading.Event()
+    with state.changing():
+        state.unprompted_date = "2026-12-31"
+        saver = threading.Thread(target=lambda: (state.save(), taken.set()))
+        saver.start()
+        assert not taken.wait(0.15), "a save went through half way"
+        state.unprompted_count = 0
+    saver.join()
+    assert taken.is_set()
+    workers = [threading.Thread(target=unprompted.record, args=(state,), kwargs={"now": 1_790_000_000.0, "source": "quip"})
+               for _ in range(12)]
+    for t in workers:
+        t.start()
+    for t in workers:
+        t.join()
+    state.close()
+    saved = json.loads((tmp_path / "s.json").read_text())
+    assert state.unprompted_count == saved["unprompted_count"] == 12 == state.unprompted_sources["quip"]["count"]
+
+
+def test_clocks_of_people_and_places_nobody_reads_are_let_go(tmp_path):
+    state = BotState(state_file=str(tmp_path / "s.json"))
+    now = 1_790_000_000.0
+    old = now - state.memory_channel_retention_s - 60
+    state.curiosity_last_sent = {"gone": old, "here": now - 60}
+    state.channel_last_activity = {1: old, 2: now - 60}
+    state.user_states = {"gone": {"updated_at": now - 2 * 86400}, "here": {"updated_at": now - 60}}
+    state.prune_channel_memory(now)
+    state.close()
+    assert set(state.curiosity_last_sent) == {"here"} == set(state.user_states)
+    assert set(state.channel_last_activity) == {2}

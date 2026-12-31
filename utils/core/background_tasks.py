@@ -1,7 +1,9 @@
 from utils.ttrpg.narration import finish_cleanly
 from contextlib import asynccontextmanager
 import asyncio
+import functools
 import json
+import traceback
 import re
 import time
 import sys
@@ -33,6 +35,26 @@ def seconds_until(hour: int, minute: int = 0, now: datetime | None = None) -> fl
     if target <= now:
         target += timedelta(days=1)
     return (target.astimezone() - now.astimezone()).total_seconds()
+
+
+def outlives_errors(body):
+    """For the body of a `tasks.loop`, which discord.py ends for good on the first
+    error it has no name for: that pass is lost, said once for each kind, and the
+    next one comes round."""
+    said: set = set()
+
+    @functools.wraps(body)
+    async def one_pass(*args, **kwargs):
+        try:
+            return await body(*args, **kwargs)
+        except Exception as error:
+            at = traceback.extract_tb(error.__traceback__)[-1]
+            kind = (type(error).__name__, at.filename, at.lineno)
+            if kind not in said:
+                said.add(kind)
+                log_error(f"{body.__name__} failed and goes on at its next turn: {type(error).__name__}: {error} "
+                          f"({os.path.basename(at.filename)}:{at.lineno})")
+    return one_pass
 
 
 #: A daily task wakes this long after its hour, not on it. A timer that comes up
@@ -327,6 +349,7 @@ class CoreTaskManager:
 
     def _make_news_refresh_task(self):
         @tasks.loop(hours=12)
+        @outlives_errors
         async def news_refresh_task():
             if shutdown_manager.shutting_down: return
             
@@ -351,6 +374,7 @@ class CoreTaskManager:
 
     def _make_afterthought_task(self):
         @tasks.loop(minutes=3)
+        @outlives_errors
         async def afterthought_task():
             if shutdown_manager.shutting_down: return
             if not self.ctx or not self.ctx.bot_state: return
@@ -540,6 +564,7 @@ class CoreTaskManager:
             return seconds_until((start - 2) % 24, 30) + PAST_THE_HOUR_S
 
         @tasks.loop(hours=24)
+        @outlives_errors
         async def metadata_enrichment_task():
             if shutdown_manager.shutting_down:
                 return
@@ -627,17 +652,21 @@ class CoreTaskManager:
         short by the timeout continues next week.
         """
         @tasks.loop(hours=24 * 7)
+        @outlives_errors
         async def dream_curation_task():
             if shutdown_manager.shutting_down:
                 return
             if not config.get("dream_mode.auto_curate", True):
                 return
+            # A day it cannot run is tried again the next, not a week later.
+            dream_curation_task.change_interval(hours=24)
             if not getattr(self.ctx, 'bot_state', None) or \
                     not getattr(self.ctx.bot_state, 'boot_complete', False):
                 return
             from utils.audio import voice_busy
             if not await voice_busy.wait_until_quiet("Dream curation", max_wait_s=6 * 3600):
                 return
+            dream_curation_task.change_interval(hours=24 * 7)
 
             import sys as _sys
             from pathlib import Path as _Path
@@ -733,17 +762,21 @@ class CoreTaskManager:
         so its report describes the corpus *after* the other two.
         """
         @tasks.loop(hours=24 * 7)
+        @outlives_errors
         async def corpus_hygiene_task():
             if shutdown_manager.shutting_down:
                 return
             if not config.get("knowledge_base.auto_hygiene", True):
                 return
+            # A day it cannot run is tried again the next, not a week later.
+            corpus_hygiene_task.change_interval(hours=24)
             from utils.audio import voice_busy
             if not await voice_busy.wait_until_quiet("Corpus audit", max_wait_s=6 * 3600):
                 return
             if not getattr(self.ctx, 'bot_state', None) or \
                     not getattr(self.ctx.bot_state, 'boot_complete', False):
                 return
+            corpus_hygiene_task.change_interval(hours=24 * 7)
 
             import sys as _sys
             from pathlib import Path as _Path
@@ -822,6 +855,7 @@ class CoreTaskManager:
 
     def _make_monologue_task(self):
         @tasks.loop(minutes=15)
+        @outlives_errors
         async def monologue_task():
             if shutdown_manager.shutting_down: return
             if not self.monologue: return
@@ -945,6 +979,7 @@ class CoreTaskManager:
         )
 
         if not message:
+            self.proactive_engine.pass_over(trigger)
             return False
 
         import secrets as _secrets
@@ -983,6 +1018,7 @@ class CoreTaskManager:
         )
         if not (spoken.posted or spoken.queued):
             log_info(f"Proactive opener not posted: {spoken.reason}.")
+            self.proactive_engine.pass_over(trigger)
             return False
         if spoken.queued:
             log_info(f"Proactive opener ({getattr(trigger, 'trigger_type', '')}) {spoken.reason}.")
@@ -992,6 +1028,7 @@ class CoreTaskManager:
 
     def _make_proactive_task(self):
         @tasks.loop(minutes=30)
+        @outlives_errors
         async def proactive_task():
             if shutdown_manager.shutting_down: return
             if not self.proactive_engine: return
@@ -1030,6 +1067,7 @@ class CoreTaskManager:
 
     def _make_dream_engine_task(self):
         @tasks.loop(hours=1)
+        @outlives_errors
         async def dream_engine_task():
             if shutdown_manager.shutting_down: return
             if not self.ctx or not self.ctx.bot_state or not self.ctx.config: return
@@ -1160,6 +1198,7 @@ class CoreTaskManager:
 
     def _make_evening_reflection_task(self):
         @tasks.loop(minutes=30)
+        @outlives_errors
         async def evening_reflection_task():
             if shutdown_manager.shutting_down: return
             if not self.ctx or not self.ctx.bot_state or not self.ctx.config: return
@@ -1207,6 +1246,7 @@ class CoreTaskManager:
         from datetime import datetime, timedelta
 
         @tasks.loop(hours=24)
+        @outlives_errors
         async def aethelgard_dawn_task():
             if shutdown_manager.shutting_down:
                 return
@@ -1402,6 +1442,7 @@ class CoreTaskManager:
         from datetime import datetime, timedelta
 
         @tasks.loop(hours=24)
+        @outlives_errors
         async def noon_raid_task():
             if shutdown_manager.shutting_down: return
             noon_raid_task.change_interval(seconds=seconds_until(12) + PAST_THE_HOUR_S)
@@ -1995,6 +2036,7 @@ class CoreTaskManager:
     def _make_self_correction_task(self):
         """Check recent grounded claims against their sources (utils/core/self_correction.py)."""
         @tasks.loop(hours=3)
+        @outlives_errors
         async def self_correction_task():
             if shutdown_manager.shutting_down or not self.ctx or not self.ctx.ollama_client:
                 return
@@ -2018,6 +2060,7 @@ class CoreTaskManager:
         """Hourly: the weather at her window and the ISS pass ahead
         (utils/core/kaia_surroundings.py), and her Sunday letter in its hours."""
         @tasks.loop(hours=1)
+        @outlives_errors
         async def surroundings_task():
             if shutdown_manager.shutting_down:
                 return
@@ -2053,6 +2096,7 @@ class CoreTaskManager:
         """A chance every ten minutes for her to glance through the webcam
         (utils/core/kaia_webcam.py), which decides whether it is time."""
         @tasks.loop(minutes=10)
+        @outlives_errors
         async def webcam_task():
             if shutdown_manager.shutting_down:
                 return
@@ -2079,6 +2123,7 @@ class CoreTaskManager:
         daemon as chat; a turn that arrives meanwhile waits its turn there.
         """
         @tasks.loop(hours=1)
+        @outlives_errors
         async def voice_check_task():
             if shutdown_manager.shutting_down:
                 return
@@ -2137,6 +2182,7 @@ class CoreTaskManager:
         is reported once a day.
         """
         @tasks.loop(hours=1)
+        @outlives_errors
         async def dated_copies_task():
             if shutdown_manager.shutting_down or config.get("backup.enabled", False) is not True:
                 return
@@ -2190,6 +2236,7 @@ class CoreTaskManager:
         runs — _ingress is skipped by the RAG indexer.
         """
         @tasks.loop(minutes=self.INGRESS_POLL_MINUTES)
+        @outlives_errors
         async def ingress_task():
             if shutdown_manager.shutting_down:
                 return
@@ -2235,6 +2282,7 @@ class CoreTaskManager:
         state = {"last": 0.0}
 
         @tasks.loop(minutes=5)
+        @outlives_errors
         async def agent_boards_task():
             if shutdown_manager.shutting_down or config.get("agent_boards.enabled", False) is not True:
                 return
@@ -2264,6 +2312,7 @@ class CoreTaskManager:
         eam.watch and Priyom are volunteer-run and this is a novelty.
         """
         @tasks.loop(minutes=1)
+        @outlives_errors
         async def radio_task():
             if shutdown_manager.shutting_down:
                 return
@@ -2321,6 +2370,7 @@ class CoreTaskManager:
 
     def _make_observation_digest_task(self):
         @tasks.loop(minutes=self.OBS_DIGEST_POLL_MINUTES)
+        @outlives_errors
         async def observation_digest_task():
             if shutdown_manager.shutting_down: return
             if not self.ctx or not self.ctx.ollama_client: return
@@ -2450,19 +2500,9 @@ class CoreTaskManager:
                 if not digest_text:
                     return
 
-                # Save to memory/observation_digest.json with rolling window
-                digest_path = Path("memory/observation_digest.json")
-                digest_path.parent.mkdir(parents=True, exist_ok=True)
-
-                from utils.core.atomic_write import read_json_store
-                history = read_json_store(digest_path, [], kind=list, label="observation digest history")
-
-                # Filter history to keep only last 7 days
-                cutoff = time.time() - (7 * 86400)
-                history = [item for item in history if isinstance(item, dict) and item.get("timestamp", 0) > cutoff]
-
+                from utils.core.kaia_proactive import add_digest
                 entry_ts = time.time()
-                history.append({
+                await asyncio.to_thread(add_digest, {
                     "timestamp": entry_ts,
                     "date": datetime.now().strftime("%Y-%m-%d"),
                     "theme_digest": digest_text,
@@ -2472,12 +2512,6 @@ class CoreTaskManager:
                     "watermark": new_watermark,
                     "broadcast": False,
                 })
-
-                # Cap at max 5 entries
-                history = history[-5:]
-
-                from utils.core.atomic_write import write_atomic
-                await asyncio.to_thread(write_atomic, digest_path, json.dumps(history, indent=4))
 
                 log_success(f"Generated new passive observation digest: '{digest_text}'")
 

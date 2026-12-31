@@ -24,6 +24,7 @@ import hashlib
 import json
 import re
 import os
+import threading
 import time
 import uuid
 import secrets
@@ -46,6 +47,7 @@ from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 # The daily limit, the gap and the posting hours are the shared unprompted
 # allowance's — see utils/core/unprompted.py and `unprompted:` in config.
 ABSENCE_THRESHOLD_DAYS = 3  # User must be gone this long to trigger
+ABSENCE_RETRY_S = 12 * 3600   # a check-in whose draft was thrown away is tried again after this
 #: Somebody not seen for this long is not brought up in front of everyone else:
 #: to half the channel it is gossip about a name they don't know.
 AROUND_DAYS = 14
@@ -156,6 +158,22 @@ def build_digest_content_id(timestamp) -> str:
         return ""
 
 
+#: The digest's writer and the post that airs one both rewrite the file.
+_digest_lock = threading.Lock()
+DIGEST_DAYS, DIGESTS_KEPT = 7, 5
+
+
+def add_digest(entry: dict, path=os.path.join("memory", "observation_digest.json")) -> None:
+    """Keep one more observation digest beside the last week's few."""
+    from utils.core.atomic_write import read_json_store, write_atomic
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with _digest_lock:
+        history = read_json_store(path, [], kind=list, label="observation digest history")
+        cutoff = time.time() - DIGEST_DAYS * 86400
+        history = [e for e in history if isinstance(e, dict) and e.get("timestamp", 0) > cutoff] + [entry]
+        write_atomic(path, json.dumps(history[-DIGESTS_KEPT:], indent=4))
+
+
 def mark_digest_broadcast(content_id: str) -> None:
     """Flag the observation-digest entry behind `content_id` as aired.
 
@@ -164,6 +182,11 @@ def mark_digest_broadcast(content_id: str) -> None:
     """
     if not content_id or not content_id.startswith("obs_digest:"):
         return
+    with _digest_lock:
+        _mark_digest_broadcast_locked(content_id)
+
+
+def _mark_digest_broadcast_locked(content_id: str) -> None:
     try:
         digest_path = os.path.join("memory", "observation_digest.json")
         if not os.path.exists(digest_path):
@@ -385,13 +408,19 @@ class ProactiveEngine:
     def _load_diversity_log(self) -> list:
         """Load the proactive topic diversity history."""
         try:
-            if os.path.exists(DIVERSITY_LOG_PATH):
-                with open(DIVERSITY_LOG_PATH, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    return data.get('history', [])
+            from utils.core.atomic_write import read_json_store
+            # One that cannot be read is kept beside the new one, not written over.
+            data = read_json_store(DIVERSITY_LOG_PATH, {}, kind=dict, label="openers history")
+            return data.get('history') or []
         except Exception as _lost:
             swallowed(_lost)
         return []
+
+    def pass_over(self, trigger) -> None:
+        """Nothing came of this trigger. A check-in stands before every other source, so
+        one whose draft is thrown away waits a while and lets the others speak."""
+        if getattr(trigger, "trigger_type", "") == "absence":
+            self._passed_over = {**getattr(self, "_passed_over", {}), trigger.content_id: time.time()}
 
     def _save_diversity_log(self, history: list) -> None:
         """Atomically save the diversity log."""
@@ -439,7 +468,8 @@ class ProactiveEngine:
                     if days_absent >= ABSENCE_THRESHOLD_DAYS:
                         # One check-in per absence: it re-arms only when they
                         # are seen again, never on a timer while they stay away.
-                        if (rel.get('last_proactive_checkin') or 0) < last_seen:
+                        tried = getattr(self, "_passed_over", {}).get(f"absence:{user_id}", 0)
+                        if (rel.get('last_proactive_checkin') or 0) < last_seen and now - tried > ABSENCE_RETRY_S:
                             user_name = rel.get('display_name') or f'user {user_id[-4:]}'
                             return ProactiveTrigger(
                                 trigger_type="absence",

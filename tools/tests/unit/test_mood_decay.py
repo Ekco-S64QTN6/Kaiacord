@@ -101,3 +101,33 @@ def test_a_busy_day_tires_her_without_emptying_her(monkeypatch, tmp_path):
     clock[0] += 5 * 3600
     arc.get_prompt_injection()
     assert arc._mood.social_energy > 0.5
+
+
+def test_her_mood_on_disk_is_the_last_one_she_had(monkeypatch, tmp_path):
+    """A reply and what she makes in the background write from threads of their own. An
+    older mood written last was what she woke up with after a restart."""
+    import json
+    import threading
+    from utils.core import atomic_write
+    clock = [1_000_000.0]
+    arc = _arc(monkeypatch, tmp_path, clock)
+    arc._mood.valence = 0.0
+    real, first = atomic_write.write_atomic, threading.Event()
+
+    def slow_once(path, text, *a, **k):
+        if not first.is_set():
+            first.set()
+            threading.Event().wait(0.2)             # the first writer is held up on the disk
+        return real(path, text, *a, **k)
+    monkeypatch.setattr(atomic_write, "write_atomic", slow_once)
+    early = threading.Thread(target=lambda: arc.feel(0.1, 0.0, "one"))
+    early.start()
+    assert first.wait(2)
+    others = [threading.Thread(target=lambda: arc.feel(0.1, 0.0, "more")) for _ in range(4)]
+    for t in others:
+        t.start()
+    for t in [early, *others]:
+        t.join()
+    on_disk = json.loads((tmp_path / "mood_state.json").read_text())
+    assert round(arc._mood.valence, 6) == 0.5 and round(on_disk["valence"], 6) == 0.5
+    assert len((tmp_path / "mood_history.jsonl").read_text().splitlines()) == 5

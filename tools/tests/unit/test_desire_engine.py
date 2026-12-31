@@ -240,3 +240,29 @@ def test_making_something_discharges_the_creative_need(tmp_path, monkeypatch):
     monkeypatch.setattr(kaia_expression, "telemetry_path", lambda p: str(tmp_path / "growth.jsonl"))
     kaia_expression.remember("music", "[i played a trance set]")
     assert engine.state.creative < 0.5
+
+
+def test_needs_on_disk_are_the_last_ones_she_had(engine, monkeypatch):
+    """One writer held up on the disk put its older needs over newer ones."""
+    import threading
+    from utils.core import atomic_write
+    for need in NEEDS:
+        setattr(engine.state, need, 0.8)
+    real, first = atomic_write.write_atomic, threading.Event()
+
+    def slow_once(path, text, *a, **k):
+        if not first.is_set():
+            first.set()
+            threading.Event().wait(0.2)
+        return real(path, text, *a, **k)
+    monkeypatch.setattr(atomic_write, "write_atomic", slow_once)
+    early = threading.Thread(target=engine.satisfy, args=("social",))
+    early.start()
+    assert first.wait(2)
+    late = threading.Thread(target=engine.satisfy, args=("creative",))
+    late.start()
+    early.join()
+    late.join()
+    again = DesireEngine(path=engine.path).state
+    assert again.creative < 0.8 and again.social < 0.8
+    assert abs(again.creative - engine.state.creative) < 1e-3

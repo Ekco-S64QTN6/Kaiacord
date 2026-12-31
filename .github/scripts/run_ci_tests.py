@@ -112,7 +112,17 @@ RELATED_TESTS = {
     "tools/maintenance/youtube_to_kb_md.py": ("tools/tests/unit/test_youtube_handler_limits.py",),
     "utils/commands/audit_handler.py": ("tools/tests/unit/test_rag_executor_lifecycle.py",),
     "utils/commands/news_handler.py": ("tools/tests/unit/test_command_boxes.py",),
-    "tools/maintenance/process_ingress.py": ("tools/tests/unit/test_ingress_now.py",),
+    "tools/maintenance/process_ingress.py": ("tools/tests/unit/test_ingress_now.py",
+                                             "tools/tests/unit/test_corpus_ingress.py"),
+    # Imported inside the tests, so discovery does not see them.
+    **{f"tools/maintenance/{name}.py": ("tools/tests/unit/test_user_log_structure.py",)
+       for name in ("compact_user_logs", "rollup_user_logs")},
+    **{f"tools/maintenance/{name}.py": ("tools/tests/unit/test_dream_curation.py",)
+       for name in ("consolidate_dreams", "triage_dreams")},
+    "finetune/04b_merge_gemma4.py": ("tools/tests/unit/test_finetune_serving.py",),
+    "utils/commands/registry.py": ("tools/tests/unit/test_command_boxes.py",),
+    # Imported there under the name it used to have.
+    "utils/core/context_optimizer.py": ("tools/tests/unit/test_intelligence.py",),
     "tools/maintenance/scrape_tech_news.py": ("tools/tests/unit/test_news_manager.py",),
     "tools/maintenance/update_kaia_news.py": ("tools/tests/unit/test_news_brief.py",),
     "utils/commands/reindex_handler.py": (
@@ -243,10 +253,10 @@ RELATED_TESTS = {
         "tools/tests/unit/test_mixcheck.py",
         "tools/tests/unit/test_audio_cache_identity.py",
     ),
-    "assets/dj/index.html": ("tools/tests/unit/test_dj_dashboard.py",),
-    "assets/rx/index.html": ("tools/tests/unit/test_rx_dashboard.py",),
+    "assets/dj/index.html": ("tools/tests/unit/test_dj_dashboard.py", "tools/tests/unit/test_page_scripts.py"),
+    "assets/rx/index.html": ("tools/tests/unit/test_rx_dashboard.py", "tools/tests/unit/test_page_scripts.py"),
     "assets/admin/index.html": ("tools/tests/unit/test_admin_dashboard.py",),
-    "assets/admin/app.js": ("tools/tests/unit/test_admin_dashboard.py",),
+    "assets/admin/app.js": ("tools/tests/unit/test_admin_dashboard.py", "tools/tests/unit/test_page_scripts.py"),
     "utils/audio/dj_dashboard.py": (
         "tools/tests/unit/test_dj_dashboard.py",
         "tools/tests/unit/test_records.py",
