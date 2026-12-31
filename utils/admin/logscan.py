@@ -19,10 +19,10 @@ import re
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 LINE = re.compile(r"^\[(\d\d):(\d\d):(\d\d)\] ([A-Z]+): ?(.*)$")
 LEVELS = ("DEBUG", "INFO", "SUCCESS", "ACTION", "WARNING", "ERROR", "CRITICAL")
@@ -61,6 +61,8 @@ class Scan:
     """What has been read, as plain lists the server serialises."""
     lines: deque = field(default_factory=lambda: deque(maxlen=TAIL_LINES))   # (seq, ts, level, text)
     seq: int = 0
+    #: Which reading of the files this is: line numbers start again with each.
+    generation: str = field(default_factory=lambda: f"{time.time_ns():x}")
     levels_hour: dict = field(default_factory=dict)       # hour epoch -> {level: n}
     tokens: list = field(default_factory=list)            # (ts, prompt, eval, ctx)
     latency: list = field(default_factory=list)           # (ts, who, seconds)
@@ -203,20 +205,38 @@ class LogScanner:
         scan = Scan()
         live = None
         for p in self.files():
-            st = p.stat()
-            with open(p, "r", encoding="utf-8", errors="replace") as fh:
-                raw = fh.read().split("\n")
+            with open(p, "rb") as fh:
+                st = os.fstat(fh.fileno())
+                data = fh.read()
+            if p == self.live_path:
+                data = data[:data.rfind(b"\n") + 1]      # a line still being written waits for the poll
+            raw = data.decode("utf-8", errors="replace").split("\n")
             if raw and raw[-1] == "":
                 raw.pop()
             dated = date_lines(raw, st.st_mtime)
             extract(scan, dated)
             if p == self.live_path:
                 last = next((d[0] for d in reversed(dated) if d[0] is not None), None)
-                live = (st.st_ino, st.st_size, last)
+                live = (st.st_ino, len(data), last)
         with self._lock:
             self.scan, self._live = scan, live
         self.read_seconds = time.time() - started
         return scan
+
+    def lines(self) -> tuple:
+        """(the lines kept, the newest number, which reading) as they are now: the
+        follower adds to them from its own thread."""
+        with self._lock:
+            return list(self.scan.lines), self.scan.seq, self.scan.generation
+
+    def events(self) -> Scan:
+        """What has been read, without the lines, as it is now."""
+        with self._lock:
+            now: dict[str, Any] = {}
+            for name in (f.name for f in fields(Scan) if f.name != "lines"):
+                held = getattr(self.scan, name)
+                now[name] = held.copy() if isinstance(held, (list, dict)) else held
+            return Scan(lines=deque(), **now)
 
     def poll(self) -> int:
         """Read what was appended to the live log; rescan everything on rotation.

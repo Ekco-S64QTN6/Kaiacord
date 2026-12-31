@@ -459,17 +459,27 @@ function lineHTML(l, q) {
   return `<div class="ll${boot}" data-seq="${seq}"><span class="t">${ts ? Fmt.ts(ts) : ""}</span><span class="l L-${level}">${level}</span><span class="x L-${level === "DEBUG" ? "DEBUG" : ""}">${hl(text, q)}</span></div>`;
 }
 async function loadLogs(x, reset, older) {
+  if (x.loading) { if (!reset) return; await x.loading; }      // one at a time, or a slow answer is shown twice
+  x.loading = fetchLogs(x, reset, older);
+  try { return await x.loading; } finally { x.loading = null; }
+}
+async function fetchLogs(x, reset, older) {
   const p = new URLSearchParams({ limit: older ? 1500 : reset ? 1500 : 500 });
   if (x.q) p.set("q", x.q); if (x.lvl) p.set("level", x.lvl);
   if (x.since) p.set("since", x.since); if (x.until) p.set("until", x.until);
   if (older) p.set("before", x.oldest); else if (!reset && x.newest) p.set("after", x.newest);
   const d = await get("/api/logs?" + p);
+  // The files were read again (the log rotated, the dashboard restarted) and the lines numbered
+  // anew, or more came than is kept: what is shown does not lead on to what there is.
+  if (!reset && (d.generation !== x.generation || (!older && x.newest + 1 < d.kept_from))) return fetchLogs(x, true);
+  x.generation = d.generation;
   const v = x.view, html = d.lines.map(l => lineHTML(l, x.q)).join("");
-  if (reset) { v.innerHTML = html; x.oldest = d.lines.length ? d.lines[0][0] : 0; x.newest = d.lines.length ? d.lines[d.lines.length - 1][0] : d.seq; x.since || x.until ? (v.scrollTop = 0) : (v.scrollTop = v.scrollHeight); }
+  if (reset) { v.innerHTML = html; x.oldest = d.lines.length ? d.lines[0][0] : 0; x.newest = d.seq; x.since || x.until ? (v.scrollTop = 0) : (v.scrollTop = v.scrollHeight); }
   else if (older) { const h0 = v.scrollHeight; v.insertAdjacentHTML("afterbegin", html); if (d.lines.length) x.oldest = d.lines[0][0]; v.scrollTop += v.scrollHeight - h0; }
-  else if (d.lines.length) { v.insertAdjacentHTML("beforeend", html); x.newest = d.lines[d.lines.length - 1][0]; while (v.childElementCount > 6000) v.firstElementChild.remove(); if (x.follow) v.scrollTop = v.scrollHeight; }
-  else x.newest = Math.max(x.newest, d.seq);
-  $("#logcount").textContent = `${Fmt.n(v.childElementCount)} lines shown · viewer holds the newest ${Fmt.n(d.seq - d.kept_from + 1)} of ${Fmt.n(d.seq)}`;
+  else if (d.lines.length) { v.insertAdjacentHTML("beforeend", html); x.newest = d.seq; while (v.childElementCount > 6000) v.firstElementChild.remove(); if (x.follow) v.scrollTop = v.scrollHeight; }
+  else x.newest = d.seq;
+  $("#logcount").textContent = `${Fmt.n(v.childElementCount)} lines shown · viewer holds the newest ${Fmt.n(d.newest - d.kept_from + 1)} of ${Fmt.n(d.newest)}`;
+  if (d.more && !reset && !older) return fetchLogs(x, false);
 }
 
 // ════════════════════════════════════════════════════════════════════

@@ -21,6 +21,7 @@ import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import islice
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from typing import cast
@@ -155,7 +156,7 @@ class State:
         return self.cache.get(name, paths, fn, ttl=TTL.get(name, 0.0))
 
     def logstats(self) -> dict:
-        sc = self.logs.scan
+        sc = self.logs.events()
         errs: dict = {}
         for ts, level, shape, text in sc.errors:
             e = errs.setdefault(shape, {"shape": shape, "level": level, "n": 0, "first": ts, "last": ts, "example": text})
@@ -172,7 +173,10 @@ class State:
                 "source": [S.rel(p) for p in self.logs.files()]}
 
     def log_lines(self, q: dict) -> dict:
-        sc = self.logs.scan
+        """A page of the log. `after` a line: what came next, oldest first, so a page
+        that fills up leaves nothing out; `seq` is then where the next one goes on, and
+        `more` says there is one. Otherwise the newest there are."""
+        kept, newest, generation = self.logs.lines()
         after = int(q.get("after", ["0"])[0] or 0)
         before = int(q.get("before", ["0"])[0] or 0)
         limit = min(int(q.get("limit", ["800"])[0] or 800), 5000)
@@ -187,25 +191,28 @@ class State:
                 rx = re.compile(text, re.I)
             except re.error:
                 rx = re.compile(re.escape(text), re.I)
-        out = []
-        for seq, ts, level, line in reversed(sc.lines):
-            if after and seq <= after:
-                break
+        out: list = []
+        full = False
+        for seq, ts, level, line in (islice(kept, max(0, after + 1 - kept[0][0]), None) if after and kept else reversed(kept)):
             if before and seq >= before:
                 continue
             if until and ts is not None and ts > until:
                 continue
             if since and ts is not None and ts < since:
+                if after:
+                    continue
                 break
             if lvl_ok is not None and level not in lvl_ok:
                 continue
             if rx is not None and not rx.search(line):
                 continue
-            out.append([seq, ts, level, line])
-            if len(out) >= limit:
+            if full := len(out) >= limit:
                 break
-        out.reverse()
-        return {"lines": out, "seq": sc.seq, "kept_from": sc.lines[0][0] if sc.lines else 0,
+            out.append([seq, ts, level, line])
+        if not after:
+            out.reverse()
+        return {"lines": out, "seq": out[-1][0] if after and full else newest, "more": full, "newest": newest,
+                "generation": generation, "kept_from": kept[0][0] if kept else 0,
                 "source": [S.rel(self.logs.live_path)]}
 
     def live(self) -> dict:

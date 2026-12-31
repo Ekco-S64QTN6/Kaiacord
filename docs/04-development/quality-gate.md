@@ -9,7 +9,7 @@ turned on, so the rollout is gradual on purpose.
 | Lint | `quality.yml` | ruff 0.17.4 | whole repository, error rules only | yes |
 | Type ratchet | `quality.yml` | mypy 2.4.1 | changed `utils/*.py` files, against their base | yes |
 | Style count | `quality.yml` | ruff 0.17.4 | `utils`, `tools`, `.github` | no, run summary only |
-| Dependency audit | `dependency-audit.yml` | pip-audit 2.10.1 | `requirements.lock` | yes for requirements-changing PRs; report-only on push, schedule and manual runs |
+| Dependency audit | `dependency-audit.yml` | pip-audit 2.10.1 | `requirements.lock` | yes for requirements-changing PRs, and weekly on an advisory that has a fix; report-only on push and manual runs |
 | Changed-line coverage | `unit-tests.yml` | pytest-cov | added statements in changed `utils/*.py` | yes, 20% floor |
 
 There is no formatter, and no check rewrites a file.
@@ -81,8 +81,10 @@ graph is a **blocking gate on pull requests**: a known advisory, a failed audit 
 JSON result, or an invalid or incomplete report fails the check. The workflow runs pip-audit once,
 preserves its JSON output, and builds the Markdown summary and artifact from that same result.
 
-Pushes, weekly scheduled and manually dispatched runs are explicitly **report-only**. They still publish
-vulnerability findings and scan errors to the summary and artifact, but do not fail the workflow.
+The **weekly run fails when there is something to do**: an advisory a newer version fixes, or a scan
+that could not be verified. An advisory without a fix is shown and does not fail it (pip-audit reports
+no severity to go by). Pushes and manually dispatched runs are explicitly **report-only**: they publish
+findings and scan errors to the summary and artifact, but do not fail the workflow.
 A nonzero scanner exit or invalid report is never described as a clean scan in either mode.
 
 ### Pins that answer advisories
@@ -115,7 +117,8 @@ environment, and not the fine-tuning stack (`torch`, `transformers`, `datasets`,
 - Every requirements-changing PR must produce a valid, non-empty JSON dependency report and a
   successful pip-audit command with zero known advisories. Vulnerabilities and scanner/resolver
   failures both fail the PR check.
-- Pushes, weekly and manually dispatched runs remain report-only, but must distinguish a clean result,
+- The weekly run fails on an advisory with a fixed version and on a failed or invalid scan.
+- Pushes and manually dispatched runs remain report-only, but must distinguish a clean result,
   known advisories, and a failed/invalid scan in their summary and artifact.
 - An advisory against a package that handles untrusted input (`pypdf`, `Pillow`, `aiohttp`,
   `beautifulsoup4`, `markdownify`) is fixed by raising the pin, with the suite run and the path

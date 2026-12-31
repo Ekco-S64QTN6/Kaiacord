@@ -480,3 +480,112 @@ def test_every_switch_on_the_config_card_is_a_real_option():
     """The dream switch was looked up under a name no file has, and showed blank."""
     flags = S.config_summary()["flags"]
     assert flags and [name for name, value in flags.items() if value is None] == []
+
+
+# ── Following the log ────────────────────────────────────────────────
+
+def _state_over(tmp_path):
+    from utils.admin import server
+    state = server.State()
+    state.logs = L.LogScanner(tmp_path)
+    return state
+
+
+def _ask(state, **q):
+    return state.log_lines({k: [str(v)] for k, v in q.items()})
+
+
+def _write(path, first, last, mode="a", level="INFO"):
+    with open(path, mode) as fh:
+        fh.writelines(f"[10:00:00] {level}: line {n}\n" for n in range(first, last + 1))
+
+
+@pytest.mark.parametrize("filters", [{}, {"level": "INFO"}, {"q": "line"}])
+def test_a_burst_longer_than_a_page_is_followed_line_by_line(tmp_path, filters):
+    """A page took the newest lines and the next one went on after them: what did not fit
+    was never shown, though the log had it."""
+    log = tmp_path / "kaiacord.log"
+    _write(log, 1, 1)
+    state = _state_over(tmp_path)
+    state.logs.full_scan()
+    _write(log, 2, 1201)
+    state.logs.poll()
+    seen, after, more = [], 1, True
+    while more:
+        page = _ask(state, after=after, limit=500, **filters)
+        seen += [line[3] for line in page["lines"]]
+        after, more = page["seq"], page["more"]
+        assert page["lines"] and len(page["lines"]) <= 500
+    assert seen == [f"line {n}" for n in range(2, 1202)] and after == 1201
+    assert _ask(state, after=after, limit=500, **filters)["lines"] == []
+    assert [line[3] for line in _ask(state, limit=3)["lines"]] == ["line 1199", "line 1200", "line 1201"]
+    assert [line[3] for line in _ask(state, before=4, limit=2)["lines"]] == ["line 2", "line 3"]
+
+
+def test_a_page_with_nothing_to_show_still_moves_on(tmp_path):
+    log = tmp_path / "kaiacord.log"
+    _write(log, 1, 900)
+    state = _state_over(tmp_path)
+    state.logs.full_scan()
+    page = _ask(state, after=1, limit=500, level="ERROR")
+    assert page["lines"] == [] and page["seq"] == 900 and not page["more"]
+
+
+def test_a_rotated_log_says_its_lines_are_numbered_anew(tmp_path):
+    log = tmp_path / "kaiacord.log"
+    _write(log, 1, 601)
+    state = _state_over(tmp_path)
+    state.logs.full_scan()
+    before = _ask(state, limit=1)["generation"]
+    _write(log, 602, 602)
+    state.logs.poll()
+    assert _ask(state, after=601)["generation"] == before
+    log.rename(tmp_path / "kaiacord.log.1")
+    _write(log, 1, 1, level="ERROR")
+    state.logs.poll()
+    assert _ask(state, after=602)["generation"] != before
+
+
+def test_reading_a_page_while_the_log_grows_is_no_error(tmp_path):
+    """The page was read out of the list the follower was adding to: "deque mutated during
+    iteration", and the log view answered 500."""
+    import threading
+    log = tmp_path / "kaiacord.log"
+    _write(log, 1, 3000)
+    state = _state_over(tmp_path)
+    state.logs.full_scan()
+    stop, wrong = threading.Event(), []
+
+    def grow():
+        n = 3000
+        while not stop.is_set():
+            _write(log, n + 1, n + 20)
+            n += 20
+            state.logs.poll()
+    writer = threading.Thread(target=grow)
+    writer.start()
+    try:
+        for _ in range(150):
+            page = _ask(state, limit=5000)
+            numbers = [line[0] for line in page["lines"]]
+            if numbers != list(range(page["newest"] - len(numbers) + 1, page["newest"] + 1)):
+                wrong.append(page["newest"])
+            state.logstats()
+    finally:
+        stop.set()
+        writer.join()
+    assert wrong == []
+
+
+def test_a_line_being_written_during_a_full_scan_is_read_once_and_whole(tmp_path):
+    log = tmp_path / "kaiacord.log"
+    whole = "[10:00:01] WARNING: café is half written\n".encode()
+    cut = whole.index("é".encode()) + 1                  # in the middle of a character
+    log.write_bytes(b"[10:00:00] INFO: one\n" + whole[:cut])
+    ls = L.LogScanner(tmp_path)
+    ls.full_scan()
+    assert ls.scan.seq == 1
+    with open(log, "ab") as fh:
+        fh.write(whole[cut:])
+    assert ls.poll() == 1
+    assert [(line[2], line[3]) for line in ls.scan.lines] == [("INFO", "one"), ("WARNING", "café is half written")]

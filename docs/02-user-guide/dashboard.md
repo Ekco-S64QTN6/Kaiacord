@@ -95,7 +95,8 @@ content and run down as she goes without. The only thing it runs is the read-onl
 clicked. It logs to `logs/kaia_admin.log`, never to the bot's log.
 
 **Changing it.** `utils/admin/logscan.py` parses the log; `utils/admin/sources.py` reads state, each
-reader cached on its files' mtimes. Nothing is drawn that was not read, and SQLite opens `mode=ro`.
+reader cached on its files' mtimes. The log is followed by line number, and a rotation starts the
+numbers, and the view, again. Nothing is drawn that was not read, and SQLite opens `mode=ro`.
 A new reader goes in `sources.py` and `server.READERS` with a test on a synthetic tree; check a
 page by driving it headless.
 

@@ -111,7 +111,24 @@ def test_invalid_or_empty_dependency_report_fails_closed():
         assert audit.exit_code(result, event_name="pull_request") == 1
 
 
-def test_scheduled_and_manual_runs_are_explicitly_report_only():
+def test_the_weekly_run_fails_when_there_is_something_to_do():
+    """It is the run that finds what was published since, and it was always green."""
+    fixable = audit.assess_report(_vulnerable_report(), audit_outcome="failure")
+    assert fixable.advisories[0].fix_versions
+    report = _vulnerable_report()
+    for dependency in report["dependencies"]:
+        for advisory in dependency["vulns"]:
+            advisory["fix_versions"] = []
+    unfixed = audit.assess_report(report, audit_outcome="failure")
+    broken = audit.assess_report(None, report_error="pip-audit did not create pip-audit.json", audit_outcome="failure")
+    clean = audit.assess_report({"dependencies": [{"name": "a", "version": "1", "vulns": []}]}, audit_outcome="success")
+    assert [audit.exit_code(r, event_name="schedule") for r in (fixable, broken, unfixed, clean)] == [1, 1, 0, 0]
+    assert "does not fail the workflow" not in audit.render_markdown(fixable, event_name="schedule")
+    shown = audit.render_markdown(unfixed, event_name="schedule")
+    assert "PYSEC-2099-123" in shown and "does not fail the workflow" in shown
+
+
+def test_pushed_and_manual_runs_are_explicitly_report_only():
     vulnerable = audit.assess_report(_vulnerable_report(), audit_outcome="failure")
     missing = audit.assess_report(
         None, report_error="pip-audit did not create pip-audit.json",
@@ -119,7 +136,7 @@ def test_scheduled_and_manual_runs_are_explicitly_report_only():
     )
 
     for event_name, result in (
-        ("schedule", vulnerable),
+        ("push", vulnerable),
         ("workflow_dispatch", missing),
     ):
         assert audit.exit_code(result, event_name=event_name) == 0
@@ -127,7 +144,7 @@ def test_scheduled_and_manual_runs_are_explicitly_report_only():
         assert "REPORT ONLY" in markdown
         assert "does not fail the workflow" in markdown
     assert "PYSEC-2099-123" in audit.render_markdown(
-        vulnerable, event_name="schedule"
+        vulnerable, event_name="push"
     )
     assert "AUDIT FAILED" in audit.render_markdown(
         missing, event_name="workflow_dispatch"

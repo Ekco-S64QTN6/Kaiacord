@@ -12,6 +12,9 @@ or minutes of time.
 venv/bin/python3 -m pytest -q -m "not ollama and not gpu and not slow and not network"
 ```
 
+The configuration refuses to load without a Discord token, which most tests reach. A checkout with no
+`.env` (CI, a fresh clone) needs any value there: `export DISCORD_TOKEN=dummy`. No test connects with it.
+
 Use it before every push wider than one module. A bare `pytest -q` can load `gemma3:12b` and evict
 the model she answers with from VRAM. Take the pass count from your own run; totals change as coverage
 grows, and what matters is that nothing failed.

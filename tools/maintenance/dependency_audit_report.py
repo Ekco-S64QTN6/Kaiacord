@@ -1,8 +1,11 @@
 """Validate and render the JSON result produced by pip-audit.
 
-Pull requests that change requirements must fail closed: an advisory, a failed
-audit command, or an absent/invalid report is a failed gate. Scheduled and
-manual runs keep the same evidence but remain explicitly report-only.
+A pull request that changes requirements must fail closed: an advisory, a failed
+audit command, or an absent/invalid report is a failed gate. The weekly run is
+the one that finds an advisory published since, so it fails when there is
+something to do: an advisory a newer version fixes, or a scan that could not be
+verified. One without a fix is shown. pip-audit reports no severity to go by.
+Pushes and manual runs only report.
 """
 from __future__ import annotations
 
@@ -128,12 +131,11 @@ def _markdown_cell(value: str) -> str:
 
 def render_markdown(result: AuditResult, *, event_name: str) -> str:
     """Render one report for both the Actions summary and downloadable artifact."""
-    blocking = event_name == "pull_request"
-    mode = (
-        "BLOCKING — pull-request requirements gate"
-        if blocking
-        else f"REPORT ONLY — {event_name} run (scheduled/manual)"
-    )
+    fails = exit_code(result, event_name=event_name) != 0
+    mode = {
+        "pull_request": "BLOCKING — pull-request requirements gate",
+        "schedule": "WEEKLY — fails on an advisory that has a fix, and on a scan that failed",
+    }.get(event_name, f"REPORT ONLY — {event_name} run")
     if result.status == "clean":
         outcome = f"PASS — {result.dependencies_scanned} dependencies checked; no known advisories."
     elif result.status == "vulnerable":
@@ -170,19 +172,23 @@ def render_markdown(result: AuditResult, *, event_name: str) -> str:
                 "\nThe pip-audit process exited non-zero; inspect the workflow log for "
                 "additional scan diagnostics."
             )
-    if not blocking and result.status != "clean":
+    if not fails and result.status != "clean":
+        why = "No finding here has a fixed version yet" if event_name == "schedule" else "This run is report-only"
         lines.extend([
             "",
-            "This scheduled/manual run is report-only; the result is visible here and in the "
-            "pip-audit artifact, but it does not fail the workflow.",
+            f"{why}; the result is visible here and in the pip-audit artifact, but it does not "
+            "fail the workflow.",
         ])
     return "\n".join(lines) + "\n"
 
 
 def exit_code(result: AuditResult, *, event_name: str) -> int:
-    """Only requirements-changing PR runs are blocking; every other event reports."""
-    if event_name == "pull_request" and result.status != "clean":
-        return 1
+    """1 when this run is to fail: any finding on a pull request; in the weekly run
+    a finding that can be fixed, or a scan nobody can rely on."""
+    if event_name == "pull_request":
+        return int(result.status != "clean")
+    if event_name == "schedule":
+        return int(result.status == "failed" or any(a.fix_versions for a in result.advisories))
     return 0
 
 

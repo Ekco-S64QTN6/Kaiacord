@@ -1076,8 +1076,12 @@ async function startMon() {
     if (on() && ctx.state === "running") {
       Object.assign(me, { ctx, gain, ctl: new AbortController(), at: 0, last: 0, phase: 0 });
       toast("monitoring in this window — silent until something keys up, unless SQL is OPEN (M toggles)");
+      let failed = 0;
       while (on()) {                                   // the server restarting ends a stream, not the monitor
+        const before = me.streams || 0;
         try { await playStream(me, on); } catch (_) {}
+        failed = me.streams > before ? 0 : failed + 1;
+        if (on() && failed === 4) toast("no sound is coming from the receiver — still trying");
         if (on()) await new Promise((r) => setTimeout(r, 1500));
       }
       return;
@@ -1093,7 +1097,14 @@ async function startMon() {
 }
 async function playStream(me, on) {
   const { ctx, gain, ctl } = me;
-  const r = await fetch("/audio", { signal: ctl.signal }), rd = r.body.getReader(); let carry = new Uint8Array(0);
+  const r = await fetch("/audio", { signal: ctl.signal });
+  // Anything else read as samples is a burst of noise in somebody's ears.
+  if (!r.ok || !r.body || !(r.headers.get("Content-Type") || "").startsWith("application/octet-stream")) {
+    if (r.body) r.body.cancel().catch(() => {});
+    throw new Error(`no audio stream: HTTP ${r.status}`);
+  }
+  me.streams = (me.streams || 0) + 1;
+  const rd = r.body.getReader(); let carry = new Uint8Array(0);
   const ratio = 12000 / ctx.sampleRate;
   me.last = me.phase = 0;
   for (;;) {

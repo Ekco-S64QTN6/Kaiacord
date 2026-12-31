@@ -1597,7 +1597,8 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add
 const phonesOn = { 1: false, 2: false }, cueHeld = { 1: false, 2: false };
 let phonesContext = null, phonesNode = null, phonesAbort = null;
 let phonesConnecting = false, phonesDesired = false, phonesPending = false, phonesForcePending = false;
-let phonesRequested = { slot: undefined, id: null, ratio: null, semitones: null, gain: null };
+let phonesRequested = { slot: undefined, id: null, ratio: null, semitones: null, gain: null };   // what the mixer said yes to
+const phonesRetry = { slot: undefined, tries: 0, at: 0 };      // a selection that failed is asked for again, less and less often
 async function phonesStart() {
   phonesDesired = true;
   if (phonesAbort || phonesConnecting) return;
@@ -1690,11 +1691,21 @@ function syncPhones(force = false) {
     phonesRequested.semitones !== semitones || phonesRequested.gain !== gain);
   const rebuild = phonesForcePending || paramsChanged;
   if (phonesPending || (!rebuild && sameDeck)) return;
+  if (phonesRetry.tries && phonesRetry.slot === wantedSlot && performance.now() < phonesRetry.at) return;
   phonesPending = true; phonesForcePending = false;
   post("/phones", { slot: wantedSlot, force: rebuild }).then((response) => {
     phonesPending = false;
-    phonesRequested = { slot: wantedSlot, id, ratio, semitones, gain };
-    if (!response) toast("headphone cue selection failed");
+    if (response) {
+      phonesRequested = { slot: wantedSlot, id, ratio, semitones, gain };
+      phonesRetry.tries = 0;
+      return;
+    }
+    phonesRequested = { slot: undefined, id: null, ratio: null, semitones: null, gain: null };
+    phonesForcePending = phonesForcePending || rebuild;
+    if (phonesRetry.slot !== wantedSlot) phonesRetry.tries = 0;
+    phonesRetry.slot = wantedSlot;
+    phonesRetry.at = performance.now() + Math.min(15000, 1000 * 2 ** phonesRetry.tries++);
+    if (phonesRetry.tries === 1) toast("headphone cue selection failed — trying again");
   });
 }
 window.addEventListener("pagehide", phonesStop);

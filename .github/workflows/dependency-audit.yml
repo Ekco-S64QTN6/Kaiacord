@@ -3,8 +3,8 @@ name: Dependency audit
 # Advisories are published on their own schedule, so this runs weekly and
 # whenever the requirements change, never as a check on an unrelated change.
 on:
-  # Changes are pushed straight to main, so a push audits too (report-only:
-  # dependency_audit_report.py blocks only a pull request).
+  # Changes are pushed straight to main, so a push audits too (report-only).
+  # Which runs fail, and on what, is decided in dependency_audit_report.py.
   push:
     branches: ["main"]
     paths:
@@ -41,17 +41,21 @@ jobs:
       - name: Install pip-audit
         run: python -m pip install --no-input --disable-pip-version-check pip-audit==2.10.1
       # Run once and preserve the structured result. The following step owns
-      # the policy: blocking for PRs, report-only for weekly/manual runs.
+      # the policy: a PR fails on any finding, the weekly run on one with a fix.
       # The audit reads the lock: the exact graph CI and the deployment install,
       # not a fresh resolution that can drift from it.
+      # Ignored, 31 Dec 2026: PYSEC-2026-4217 (fsspec) runs code from the JSON given to
+      # ReferenceFileSystem, which nothing here or in llama-index-core opens; the fix
+      # is above the fsspec that the fine-tune's `datasets` 4.3.0 accepts.
       - name: Audit requirements.lock
         id: audit
         continue-on-error: true
         run: |
           rm -f pip-audit.json
           python tools/maintenance/lock_requirements.py
-          pip-audit -r requirements.lock --no-deps --progress-spinner off --desc off -f json -o pip-audit.json
-      - name: Enforce PR policy and publish summary
+          pip-audit -r requirements.lock --no-deps --progress-spinner off --desc off -f json -o pip-audit.json \
+            --ignore-vuln PYSEC-2026-4217
+      - name: Enforce the policy and publish the summary
         if: always()
         run: |
           python tools/maintenance/dependency_audit_report.py \
