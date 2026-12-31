@@ -628,3 +628,65 @@ def test_a_model_that_can_think_is_asked_to_answer_at_once(rt, capabilities, ext
 
     sent = asyncio.run(ask())
     assert {k: v for k, v in sent.items() if k == "think"} == extra
+
+
+# ── What a sandbox may hold ──────────────────────────────────────────
+
+@pytest.fixture
+def live(rt, tmp_path, monkeypatch):
+    """A small live tree with a session, a key and a private talk in it."""
+    import subprocess
+    repo = tmp_path / "repo"
+    for name, text in {
+        "tracked.py": "x = 1\n", "config/kaia.yaml": "a: 1\n", "knowledge_base/kaia_persona.md": "she",
+        "memory/rag_storage/file_manifest.json": "{}", "memory/mood_state.json": "{}",
+        "memory/x_cookies.json": "session", "memory/twitch/token.json": "token", "memory/dm_logs/1.md": "private",
+        "memory/bot_state.json": json.dumps({"boot_time": 1, "channel_memory": {
+            "7": [{"role": "user", "content": "in the open"}, {"role": "user", "content": "just us", "private": True}],
+            "8": [{"role": "user", "content": "all of it private", "private": True}]}}),
+    }.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "tracked.py"], cwd=repo, check=True)
+    monkeypatch.setattr(rt, "ROOT", repo)
+    return repo
+
+
+def test_the_sandbox_holds_no_session_no_key_and_nothing_private(rt, live, tmp_path, monkeypatch):
+    import stat
+    box = tmp_path / "box"
+    rt.build_sandbox(box, fresh_state=False)
+    held = {str(p.relative_to(box)) for p in (box / "memory").rglob("*") if p.is_file()}
+    assert held == {"memory/rag_storage/file_manifest.json", "memory/mood_state.json", "memory/bot_state.json"}
+    state = json.loads((box / "memory/bot_state.json").read_text())
+    assert state == {"boot_time": 1, "channel_memory": {"7": [{"role": "user", "content": "in the open"}]}}
+    assert stat.S_IMODE(box.stat().st_mode) == 0o700
+    assert "just us" in (live / "memory/bot_state.json").read_text(), "the live file is only read"
+    for name in ("DISCORD_TOKEN", "TWITCH_CLIENT_SECRET", "X_PASSWORD", "NASA_API_KEY", "BLUESKY_APP_PASSWORD"):
+        monkeypatch.setenv(name, "live-value")
+    env = rt.sandbox_env(box, "x.log")
+    assert "live-value" not in env.values() and env["DISCORD_TOKEN"] == "replay-sentinel" and "PATH" in env
+
+
+def test_a_copy_made_by_older_rules_or_cut_off_is_made_again(rt, live, tmp_path):
+    box = tmp_path / "box"
+    rt.build_sandbox(box, fresh_state=False)
+    stamp = box / ".replay_state"
+    first = stamp.read_text()
+    rt.build_sandbox(box, fresh_state=False)
+    assert stamp.read_text() == first
+    stamp.write_text("state copied 2026-12-31 10:00\n")               # as it was before there were rules
+    (box / "memory/x_cookies.json").write_text("left from then")
+    rt.build_sandbox(box, fresh_state=False)
+    assert not (box / "memory/x_cookies.json").exists()
+    assert stamp.read_text().rpartition("copy ")[2] != first.rpartition("copy ")[2], "each copy is one of its own"
+
+
+def test_only_a_replay_sandbox_is_deleted(rt, live, tmp_path):
+    box, other = tmp_path / "box", tmp_path / "other"
+    rt.build_sandbox(box, fresh_state=False)
+    other.mkdir()
+    assert rt.remove_sandbox(box) and not box.exists()
+    assert not rt.remove_sandbox(other) and other.exists()
+    assert not rt.remove_sandbox(live) and live.exists()

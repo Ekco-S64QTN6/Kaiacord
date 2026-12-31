@@ -283,7 +283,7 @@ def main() -> int:
     settings = {"model": base["model"], "train_sha256": sha(TRAIN_FILE), "eval_sha256": sha(EVAL_FILE),
                 "prompt_suffix": args.prompt_suffix, "max_context": args.max_context, "learning_rate": args.lr,
                 "epochs": args.epochs, "r": LORA_R, "alpha": args.alpha, "eval_limit": args.eval_limit,
-                "seed": SEED, "grad_accum": GRAD_ACCUM, "warmup_ratio": WARMUP_RATIO}
+                "seed": SEED, "grad_accum": GRAD_ACCUM, "warmup_ratio": WARMUP_RATIO, "epoch_ends": "with its own"}
     state_path = checkpoints / "state.json"
     if args.resume:
         if not state_path.exists():
@@ -306,14 +306,16 @@ def main() -> int:
         return 1
     state["settings"] = settings
 
-    # One fixed order per epoch, so a resumed run takes the same replies next.
-    order = []
-    epoch = 0
-    while len(order) < total_steps * GRAD_ACCUM:
+    # One fixed order per epoch, so a resumed run takes the same replies next. An epoch's
+    # last step takes what is left of it: filled up from the next, it would teach some
+    # replies twice before others came round again.
+    steps, epoch = [], 0
+    while len(steps) < total_steps:
         idx = list(range(len(train)))
         random.Random(SEED + epoch).shuffle(idx)
-        order += idx
+        steps += [idx[i:i + GRAD_ACCUM] for i in range(0, len(idx), GRAD_ACCUM)]
         epoch += 1
+    del steps[total_steps:]
 
     def save(step: int) -> None:
         loss = evaluate(model, eval_rows)
@@ -333,8 +335,7 @@ def main() -> int:
     started, done = time.time(), 0
     for step in range(state["step"] + 1, last_step + 1):
         skip = set(state.get("out_of_memory", []))
-        group = [r for r in (train[i] for i in order[(step - 1) * GRAD_ACCUM: step * GRAD_ACCUM])
-                 if r["key"] not in skip]
+        group = [r for r in (train[i] for i in steps[step - 1]) if r["key"] not in skip]
         step_loss = 0.0
         while group:
             step_loss, failed = accumulate(model, group, args.prompt_suffix)
@@ -351,7 +352,7 @@ def main() -> int:
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             state["train_loss"].append([step, step_loss])
-        scheduler.step()
+            scheduler.step()             # a step that taught nothing uses up none of the rate
         done += len(group)
         if step % 5 == 0 or step == last_step:
             rate = (time.time() - started) / max(1, done)
@@ -366,12 +367,17 @@ def main() -> int:
         print(f"\nstopped at step {last_step} of {total_steps}, saved in {checkpoints}. The same command with "
               "--resume and without --stop-at finishes the run.")
         return 0
+    if not state["train_loss"]:
+        print(f"\nERROR: every one of the {total_steps} steps ran out of memory, so nothing was learned and no adapter "
+              f"is written; {checkpoints} holds the run as it is. Lower --max-context.")
+        return 1
     save_adapter(model, tokenizer, output)
     best = min(state["eval"], key=lambda e: e[1]) if state["eval"] else None
     record = {
         "model": base["model"], "trainer": "03b_train_serving.py (prompt without gradient, reply with)",
         "dataset": {"train_sha256": settings["train_sha256"], "eval_sha256": settings["eval_sha256"],
-                    "train_replies": len(train), "presented": total_steps * GRAD_ACCUM, "eval_replies": len(evaluation),
+                    "train_replies": len(train), "presented": sum(map(len, steps)),
+                    "steps_learned_from": len(state["train_loss"]), "eval_replies": len(evaluation),
                     "skipped_over_context": skipped_train + skipped_eval, "eval_scored": len(eval_rows)},
         "lora": {"r": LORA_R, "alpha": args.alpha, "dropout": 0.0, "target_modules": base["targets"]},
         "training": {"learning_rate": args.lr, "epochs": args.epochs, "grad_accum": GRAD_ACCUM,

@@ -20,7 +20,9 @@ counts a use in `beliefs.json`, channel memory, mood), so the tool copies the
 code (tracked and untracked files, as they are on disk) and the runtime state
 it reads into a sandbox outside the repository, and re-runs itself there with
 sentinel credentials. Live `memory/` and `knowledge_base/` are only read. The
-sandbox leaves out DMs, radio, records, art and backups.
+sandbox holds only what a reply is made from (`STATE_NEEDED`): no DMs or other
+private turns, no sessions or cookies, no radio, records, art or backups. Only
+its owner can open it, and `--remove-sandbox` deletes it.
 
 The output holds real user messages: it is written inside the sandbox unless
 `--out` names somewhere else, and must not be committed or posted. Generation
@@ -52,6 +54,7 @@ import subprocess
 import sys
 import time
 import types
+import uuid
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -68,9 +71,20 @@ DEFAULT_SANDBOX = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
 #: "today's news" against briefs a fortnight old.
 STATE_MAX_AGE_S = 6 * 3600
 
-#: memory/ entries a replay never needs, or must never see (DMs).
-STATE_SKIP = frozenset({"radio", "records", "art", "backups", "log_rollup_backup",
-                        "log_compaction_backup", "stance_runs", "dm_logs", "diagnostics"})
+#: What a replay reads of memory/: the index, what she holds about the world and
+#: herself, and how she feels. Anything not named stays where it is, so a file with
+#: somebody's session in it is left out without having to be known here.
+STATE_NEEDED = frozenset({
+    "rag_storage", "state", "relationships", "lab", "ttrpg",
+    "anchors.json", "beliefs.json", "belief_arguments.jsonl", "bot_state.json", "closed_threads.json",
+    "belief_arguments_reviewed.json", "desires.json", "grounded_claims.jsonl", "growth_log.jsonl", "identity_stream.md", "kaia_constitution.md", "kaia_self_model.md",
+    "monologue_log.jsonl", "mood_history.jsonl", "mood_state.json", "observation_digest.json",
+    "mentioned_news.json", "post_answers.jsonl", "proactive_topics.json", "reading.json", "self_claims.json",
+    "stats.json"})
+#: Raised when what is copied changes: a copy made under another number is made again.
+STATE_POLICY = 2
+#: Environment variables that hold a key: the copy gets sentinels or none.
+SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|COOKIE|CREDENTIAL|API_?KEY|_KEY$", re.IGNORECASE)
 
 #: A daily log is interactions_YYYYMMDD.md; older ones are compacted into
 #: interactions_YYYYMM_archive.md.
@@ -422,6 +436,29 @@ def _inside(path: Path, parent: Path) -> bool:
         return False
 
 
+def public_state(state: dict) -> dict:
+    """bot_state.json without anything said in private."""
+    talk = {cid: [t for t in turns if not (isinstance(t, dict) and t.get("private"))]
+            for cid, turns in (state.get("channel_memory") or {}).items()}
+    return {**state, "channel_memory": {cid: turns for cid, turns in talk.items() if turns}}
+
+
+def sandbox_env(dest: Path, log: str) -> dict:
+    """The environment a replay runs in: none of the live keys."""
+    env = {k: v for k, v in os.environ.items() if not SECRET_ENV.search(k)}
+    env.update(DISCORD_TOKEN="replay-sentinel", GEMINI_API_KEY="replay-sentinel",
+               KAIACORD_LOG_FILE=str(dest / "logs" / log), KAIA_NO_REEXEC="1", KAIACORD_REPLAY_SANDBOX=str(dest))
+    return env
+
+
+def remove_sandbox(dest: Path) -> bool:
+    """Delete a replay sandbox and the messages in it. False when there is none."""
+    if not (dest / MARKER).exists() or _inside(dest, ROOT):
+        return False
+    shutil.rmtree(dest)
+    return True
+
+
 def build_sandbox(dest: Path, fresh_state: bool) -> None:
     """Copy the code as it is on disk, and the state a replay reads, to `dest`."""
     if _inside(dest, ROOT):
@@ -429,6 +466,7 @@ def build_sandbox(dest: Path, fresh_state: bool) -> None:
     if dest.exists() and not (dest / MARKER).exists():
         raise SystemExit(f"refusing: {dest} exists and is not a replay sandbox")
     dest.mkdir(parents=True, exist_ok=True)
+    dest.chmod(0o700)
     write_atomic(dest / MARKER, "made by tools/maintenance/replay_turns.py\n")
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                             cwd=ROOT, check=True, capture_output=True).stdout.decode().split("\0")
@@ -440,7 +478,10 @@ def build_sandbox(dest: Path, fresh_state: bool) -> None:
             shutil.copy2(src, target)
     copied = dest / ".replay_state"
     age = state_age_s(dest)
-    recopy = fresh_state or age is None or age > STATE_MAX_AGE_S
+    recopy = (fresh_state or age is None or age > STATE_MAX_AGE_S
+              or f"policy {STATE_POLICY}," not in copied.read_text(encoding="utf-8"))
+    if recopy:
+        copied.unlink(missing_ok=True)          # cut off half way, a copy is not one
     for state in ("memory", "knowledge_base", "config"):
         if state != "config" and not recopy:
             continue
@@ -449,11 +490,17 @@ def build_sandbox(dest: Path, fresh_state: bool) -> None:
             # A copy replaces the last one: copied over it, a file moved or removed
             # live (a brief archived out of news/daily/) stayed retrievable here.
             shutil.rmtree(target)
-        skip = STATE_SKIP if state == "memory" else frozenset()
+        only = STATE_NEEDED if state == "memory" else None
         shutil.copytree(ROOT / state, target, symlinks=True, dirs_exist_ok=True,
-                        ignore=lambda d, names, s=skip, top=ROOT / state: [n for n in names if Path(d) == top and n in s])
+                        ignore=lambda d, names, only=only, top=ROOT / state:
+                        [n for n in names if only is not None and Path(d) == top and n not in only])
     if recopy:
-        write_atomic(copied, f"state copied {datetime.datetime.now():%Y-%m-%d %H:%M}\n")
+        held = dest / "memory" / "bot_state.json"
+        if held.exists():
+            write_atomic(held, json.dumps(public_state(json.loads(held.read_text(encoding="utf-8"))), indent=2))
+        # The number makes this copy itself and no other: prompts built from it are kept apart by it.
+        write_atomic(copied, f"state copied {datetime.datetime.now():%Y-%m-%d %H:%M}, "
+                             f"policy {STATE_POLICY}, copy {uuid.uuid4().hex}\n")
     (dest / "logs").mkdir(exist_ok=True)
 
 
@@ -470,9 +517,7 @@ def enter_sandbox(args: argparse.Namespace, argv: List[str]) -> None:
     print(f"copying code and state to {dest} …", flush=True)
     build_sandbox(dest, args.fresh_state)
     print(f"state copied {state_age_s(dest) / 3600:.1f} h ago", flush=True)
-    env = dict(os.environ, DISCORD_TOKEN="replay-sentinel", GEMINI_API_KEY="replay-sentinel",
-               KAIACORD_LOG_FILE=str(dest / "logs" / "replay.log"), KAIA_NO_REEXEC="1",
-               KAIACORD_REPLAY_SANDBOX=str(dest))
+    env = sandbox_env(dest, "replay.log")
     script = dest / "tools" / "maintenance" / "replay_turns.py"
     os.chdir(dest)
     os.execve(sys.executable, [sys.executable, str(script), *argv], env)
@@ -1008,7 +1053,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     ap.add_argument("--out", help="where to write the replies (default: the sandbox's logs/)")
     ap.add_argument("--sandbox", default=str(DEFAULT_SANDBOX), help="where the code and state copy goes")
     ap.add_argument("--fresh-state", action="store_true", help="recopy memory/ and knowledge_base/ (code is always recopied)")
+    ap.add_argument("--remove-sandbox", action="store_true", help="delete the copy, and the messages in it, and stop")
     args = ap.parse_args(argv)
+    if args.remove_sandbox:
+        dest = Path(args.sandbox).expanduser()
+        print(f"deleted {dest}" if remove_sandbox(dest) else f"no replay sandbox at {dest}")
+        return
     args.probes = args.probes or bool(args.only)
     here = Path.cwd().resolve()
     if os.environ.get("KAIACORD_REPLAY_SANDBOX") and (here / MARKER).exists():

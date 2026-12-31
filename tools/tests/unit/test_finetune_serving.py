@@ -12,6 +12,7 @@ import hashlib
 import importlib.util
 import pathlib
 import re
+import subprocess
 import sys
 
 import pytest
@@ -293,6 +294,22 @@ def test_a_logged_reply_gets_its_line_and_the_turns_before_it(tmp_path):
                                         "user": "Ekco"}) is None
 
 
+def test_two_people_in_one_second_are_not_taken_for_each_other(tmp_path):
+    """The first line of that second was taken, whoever had been answered: her reply to one
+    person was taught as what she says to the other."""
+    sp = _load("ft_serving_prompts_test_same", "01h_serving_prompts.py")
+    rt = sp._replay()
+    (tmp_path / "Ekco_1").mkdir()
+    at = "2026-09-20 10:00:00"
+    (tmp_path / "Ekco_1" / "interactions_20260920.md").write_text(
+        f"[{at}] Ekco: did the patch land?\n[{at}] Kaia: it did.\n[{at}] Ada: is pixel asleep?\n[{at}] Kaia: she is.\n",
+        encoding="utf-8")
+    source = {"folder": "Ekco_1", "file": "interactions_20260920.md", "at": at}
+    assert sp.logged_row(rt, tmp_path, source, "Ada: is pixel asleep?")["user"] == "Ada"
+    assert sp.logged_row(rt, tmp_path, source, "Ekco: did the patch land?")["user"] == "Ekco"
+    assert sp.logged_row(rt, tmp_path, source) is None and sp.logged_row(rt, tmp_path, source, "hello") is None
+
+
 def test_a_written_conversation_is_put_to_her_by_a_host_in_order():
     sp = _load("ft_serving_prompts_test2", "01h_serving_prompts.py")
     when = datetime.datetime(2026, 12, 12, 15, 0, 0)
@@ -362,6 +379,8 @@ def _tiny_trainer(tmp_path, monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *_: (20 * 2**30, 24 * 2**30))
     monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda *_: 0)
+    # Asked by torch's checkpointing once a card is said to be there.
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False, raising=False)
     bnb = pytest.importorskip("bitsandbytes")
     monkeypatch.setattr(bnb.optim, "AdamW8bit", torch.optim.AdamW)
 
@@ -624,6 +643,31 @@ def test_the_probe_tries_the_longest_reply_and_a_real_step(tmp_path, monkeypatch
     assert not (tmp_path / "ckpt").exists()
 
 
+def test_each_epoch_teaches_every_reply_once(tmp_path, monkeypatch):
+    """An epoch that did not divide evenly was filled up from the next one: some replies were
+    taught twice before others came round again."""
+    _torch, _model, trainer, run = _tiny_trainer(tmp_path, monkeypatch)
+    monkeypatch.setattr(trainer, "GRAD_ACCUM", 4)
+    seen, real = [], trainer.accumulate
+
+    def noted(model, group, *a):
+        seen.append([r["key"] for r in group])
+        return real(model, group, *a)
+    monkeypatch.setattr(trainer, "accumulate", noted)
+    assert run("--epochs", "2") == 0
+    keys = [key for group in seen for key in group]
+    assert sorted(keys[:10]) == sorted(set(keys[:10])) and sorted(keys[10:20]) == sorted(set(keys[10:20]))
+    assert [len(g) for g in seen] == [4, 4, 2, 4, 4, 2]
+
+
+def test_a_run_that_learned_nothing_publishes_nothing(tmp_path, monkeypatch, capsys):
+    """Every step ran out of memory, and an adapter of random numbers was written as the result."""
+    _torch, _model, trainer, run = _tiny_trainer(tmp_path, monkeypatch)
+    monkeypatch.setattr(trainer, "accumulate", lambda model, group, *a: (0.0, group[0]))       # no room for any
+    assert run("--epochs", "1") == 1
+    assert not (tmp_path / "out").exists() and "nothing was learned" in capsys.readouterr().out
+
+
 # ── Gemma 4's adapter into its weights ────────────────────────────────
 
 def test_a_gemma_4_adapter_is_added_to_its_own_layers_and_to_nothing_else(tmp_path):
@@ -675,6 +719,32 @@ def test_the_picture_input_of_gemma_4_is_never_written_as_f16(tmp_path, monkeypa
     monkeypatch.setattr(merger, "f16_tensors", lambda path, tools: ["v.patch_embd.weight"])
     with pytest.raises(ValueError, match="noise"):
         merger.export(tmp_path / "merged", tmp_path / "out", tmp_path / "tools")
+
+
+def test_an_export_that_fails_leaves_the_last_pair_whole(tmp_path, monkeypatch):
+    """The old files were deleted first, and one new half beside one old half looked like a model."""
+    merger = _load("ft_merge_gemma4_swap_test", "04b_merge_gemma4.py")
+    out = tmp_path / "out"
+    out.mkdir()
+    for name in ("kaia_merged.Q4_K_M.gguf", "mmproj.gguf"):
+        (out / name).write_bytes(b"the last good one")
+    breaks = {"on": True}
+
+    def run(command, check):
+        if "--mmproj" in command and breaks["on"]:
+            raise subprocess.CalledProcessError(1, command)
+        pathlib.Path(command[command.index("--outfile") + 1] if "--outfile" in command else command[2]).write_bytes(b"new")
+    monkeypatch.setattr(merger.subprocess, "run", run)
+    monkeypatch.setattr(merger, "f16_tensors", lambda path, tools: [])
+    with pytest.raises(subprocess.CalledProcessError):
+        merger.export(tmp_path / "merged", out, tmp_path / "tools")
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == {
+        "kaia_merged.Q4_K_M.gguf": b"the last good one", "mmproj.gguf": b"the last good one"}
+    breaks["on"] = False
+    made = merger.export(tmp_path / "merged", out, tmp_path / "tools")
+    assert made == [out / "kaia_merged.Q4_K_M.gguf", out / "mmproj.gguf"]
+    assert sorted(p.name for p in out.iterdir()) == ["kaia_merged.Q4_K_M.gguf", "mmproj.gguf"]
+    assert all(p.read_bytes() == b"new" for p in made)
 
 
 def test_gemma_4_trains_in_folders_of_its_own_at_its_own_rate(tmp_path, monkeypatch):

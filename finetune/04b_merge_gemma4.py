@@ -107,18 +107,23 @@ def export(merged: Path, out: Path, tools: Path) -> list[Path]:
 
     The second is written as BF16, never F16: on the card this model's picture layer runs past the largest
     number F16 holds, and the model is then shown noise. It answers all the same, and wrongly."""
-    out.mkdir(parents=True, exist_ok=True)
-    wide, finished, inputs = out / "bf16.gguf", out / "kaia_merged.Q4_K_M.gguf", out / "mmproj.gguf"
+    # Made beside the last pair, which stays until both of these are whole and checked:
+    # the two belong together, and half of each is no model.
+    new = out / "new"
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir(parents=True)
+    wide, finished, inputs = new / "bf16.gguf", new / "kaia_merged.Q4_K_M.gguf", new / "mmproj.gguf"
     convert = [sys.executable, str(tools / "convert_hf_to_gguf.py"), str(merged)]
-    for path in (wide, finished, inputs):
-        path.unlink(missing_ok=True)
-    subprocess.run([*convert, "--outtype", "bf16", "--outfile", str(wide)], check=True)
-    subprocess.run([str(tools / "build" / "bin" / "llama-quantize"), str(wide), str(finished), "Q4_K_M"], check=True)
-    wide.unlink()
-    subprocess.run([*convert, "--mmproj", "--outtype", "bf16", "--outfile", str(inputs)], check=True)
-    if narrow := f16_tensors(inputs, tools):
-        raise ValueError(f"{inputs.name} holds F16 weights, and pictures would reach her as noise: {narrow[:3]}")
-    return [finished, inputs]
+    try:
+        subprocess.run([*convert, "--outtype", "bf16", "--outfile", str(wide)], check=True)
+        subprocess.run([str(tools / "build" / "bin" / "llama-quantize"), str(wide), str(finished), "Q4_K_M"], check=True)
+        wide.unlink()
+        subprocess.run([*convert, "--mmproj", "--outtype", "bf16", "--outfile", str(inputs)], check=True)
+        if narrow := f16_tensors(inputs, tools):
+            raise ValueError(f"{inputs.name} holds F16 weights, and pictures would reach her as noise: {narrow[:3]}")
+        return [path.replace(out / path.name) for path in (finished, inputs)]
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
 
 
 def f16_tensors(path: Path, tools: Path) -> list[str]:

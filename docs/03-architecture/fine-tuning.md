@@ -116,6 +116,7 @@ its step run again on the other three. `--max-context` leaves out the longest pr
 |:--|:--|
 | Prompts | 870–1,057 train replies, median about 9,100 tokens, 90th percentile about 12,900, longest about 19,900 |
 | One epoch | 218–265 steps, 17–21 s a reply: 5 to 6 hours with evals, plus 20 minutes to merge |
+| Steps | Four replies each, and an epoch ends with its own: what is left over is a smaller step, not carried into the next epoch |
 | Memory | Peak 10.4–10.6 GB. With 1 GB held by the desktop, a long reply on a 16,000-token prompt does not fit |
 | The desktop | The Plasma widgets can freeze. Restarting `plasmashell` does not disturb the run |
 
@@ -158,6 +159,7 @@ venv/bin/python3 tools/maintenance/replay_turns.py --arms shipped --probes --per
 ```
 
 The replay rebuilds real turns through the real `MessageProcessor` in a sandbox and sends the assembled prompt to the model;
+the sandbox holds only the state a reply reads (`STATE_NEEDED`), never a login or a token, and `--remove-sandbox` deletes it;
 the fact probes put fixed questions about her own world into real conversations. Each pair takes about 22 minutes a model.
 `--since` fixes the sample, which otherwise starts two weeks back and changes every day. Run stock and the candidate on the
 same sample and compare:

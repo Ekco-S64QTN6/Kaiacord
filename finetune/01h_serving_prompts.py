@@ -138,8 +138,10 @@ def hosts(dataset: Path) -> list[tuple[str, str]]:
     return [(folder, names[folder]) for folder, _ in counts.most_common(HOSTS)]
 
 
-def logged_row(rt, logs: Path, source: dict) -> dict | None:
-    """The replay row for the log line a reply answered, or None if the line is gone."""
+def logged_row(rt, logs: Path, source: dict, user: str = "") -> dict | None:
+    """The replay row for the log line a reply answered, or None if the line is gone.
+    Of two lines logged in one second it is the one that says `user`, the message as the
+    dataset has it; when that does not tell them apart, neither is taken for the other."""
     folder = logs / source["folder"]
     candidates = [folder / source["file"]] + sorted(p for p in folder.glob("interactions_*.md")
                                                     if p.name != source["file"])
@@ -148,11 +150,17 @@ def logged_row(rt, logs: Path, source: dict) -> dict | None:
         if not path.exists():
             continue
         turns = rt.parse_log(path)
-        for i in range(len(turns) - 1):
-            t = turns[i]
-            if (t[0], t[1]) == (date, time) and t[2].lower() != "kaia" and turns[i + 1][2].lower() == "kaia":
-                return dict(folder=source["folder"], date=date, time=time, user=t[2], text=t[3].strip(),
-                            prior=turns[max(0, i - rt.HISTORY_TURNS):i])
+        at = [i for i, t in enumerate(turns[:-1])
+              if (t[0], t[1]) == (date, time) and t[2].lower() != "kaia" and turns[i + 1][2].lower() == "kaia"]
+        if len(at) > 1:
+            said = _flat(user)
+            at = [i for i in at if said and (_flat(turns[i][3]) in said or said in _flat(turns[i][3]))]
+            if len(at) != 1:
+                return None
+        if at:
+            t = turns[at[0]]
+            return dict(folder=source["folder"], date=date, time=time, user=t[2], text=t[3].strip(),
+                        prior=turns[max(0, at[0] - rt.HISTORY_TURNS):at[0]])
     return None
 
 
@@ -344,7 +352,7 @@ async def build(args) -> int:
                     stats["dropped_social_platform"] += 1
                     continue
                 if source and "folder" in source:
-                    replay_row = logged_row(rt, logs, source)
+                    replay_row = logged_row(rt, logs, source, user)
                     kind = "logged"
                 elif source and ("crafted" in source or "identity" in source):
                     replay_row = written_row(rt, host_for(host_list, source), user, earlier, start_of(source, starts))
@@ -452,9 +460,7 @@ def main(argv=None) -> int:
     print(f"copying code and state to {dest} …", flush=True)
     rt.build_sandbox(dest, args.fresh_state)
     print(f"state copied {rt.state_age_s(dest) / 3600:.1f} h ago", flush=True)
-    env = dict(os.environ, DISCORD_TOKEN="replay-sentinel", GEMINI_API_KEY="replay-sentinel",
-               KAIACORD_LOG_FILE=str(dest / "logs" / "serving_prompts.log"), KAIA_NO_REEXEC="1",
-               KAIACORD_REPLAY_SANDBOX=str(dest))
+    env = rt.sandbox_env(dest, "serving_prompts.log")
     # The dataset is git-ignored, so the sandbox has no copy: it is read and written in place.
     passed = ["--sample", str(args.sample), "--sandbox", str(dest), "--dataset", str(Path(args.dataset).resolve())]
     passed += [flag for flag, on in (("--apply", args.apply), ("--fresh", args.fresh)) if on]
