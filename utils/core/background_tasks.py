@@ -16,7 +16,7 @@ NEWS_FOLLOWUP_STATE_PATH = Path("memory/news_followup_retry.json")
 import discord
 from discord.ext import tasks
 from utils.infrastructure.logging.kaia_logger import log_action, log_success, log_error, log_info, log_warning, log_debug
-from utils.core import chat_turns
+from utils.core import chat_turns, pronouns
 from utils.infrastructure.logging.log_sanitize import summarize_payload
 from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.system.bot_state import bot_state
@@ -533,10 +533,19 @@ class CoreTaskManager:
         Runs before the dream window, when nobody is talking, and caps each pass so a backlog is worked off over several
         nights rather than in one long stall.
         """
+        def _until_the_pass() -> float:
+            # Ninety minutes before the dream window, so the two never share
+            # the GPU and the night's jobs are spread out, not stacked at 3.
+            start = int(config.get('dream_mode.schedule_start_hour', 3))
+            return seconds_until((start - 2) % 24, 30) + PAST_THE_HOUR_S
+
         @tasks.loop(hours=24)
         async def metadata_enrichment_task():
             if shutdown_manager.shutting_down:
                 return
+            # The next one by the clock: a day from the end of this one drifts, and a
+            # pass that waited for the music would move every later one with it.
+            metadata_enrichment_task.change_interval(seconds=_until_the_pass())
             if not config.get("knowledge_base.auto_enrich", True):
                 return
             if not getattr(self.ctx, 'bot_state', None) or \
@@ -591,14 +600,7 @@ class CoreTaskManager:
         @metadata_enrichment_task.before_loop
         async def before_enrichment():
             await self.ctx.bot.wait_until_ready()
-            # Ninety minutes before the dream window, so the two never share
-            # the GPU and the night's jobs are spread out, not stacked at 3.
-            start = int(config.get('dream_mode.schedule_start_hour', 3))
-            now = datetime.now()
-            target = now.replace(hour=(start - 2) % 24, minute=30, second=0, microsecond=0)
-            if target <= now:
-                target = target + timedelta(days=1)
-            await asyncio.sleep(max(60.0, (target - now).total_seconds()))
+            await asyncio.sleep(max(60.0, _until_the_pass()))
 
         @metadata_enrichment_task.error
         async def enrichment_error(error):
@@ -937,7 +939,7 @@ class CoreTaskManager:
         message = await self.proactive_engine.generate_opener(
             trigger=trigger,
             ollama_client=self.ctx.ollama_client,
-            chat_model=config.chat_model,
+            chat_model=config.replies_model,      # said in the same voice as her replies, and already on the card
             persona=persona,
             bot_state=self.ctx.bot_state,
         )
@@ -2359,6 +2361,7 @@ class CoreTaskManager:
                 window = new_turns[-max_turns:]
                 new_watermark = window[-1][0]
                 joined_messages = "\n".join(text for _, text in window)
+                speakers = {text.split(":", 1)[0] for _, text in window}
 
                 # Prepare Ollama prompt
                 prompt = (
@@ -2393,7 +2396,8 @@ class CoreTaskManager:
                         coro=lambda: asyncio.wait_for(_run_digest_chat(), timeout=60.0),
                         task_id=f"obs_digest_{uuid.uuid4().hex[:8]}"
                     )
-                    return finish_cleanly(resp["message"]["content"].strip().replace("`", ""))
+                    text = finish_cleanly(resp["message"]["content"].strip().replace("`", ""))
+                    return pronouns.settle_prose(text, speakers) if '"' not in text else text
 
                 digest_text = await _digest()
                 # These post several times a day, one above the other.

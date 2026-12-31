@@ -31,8 +31,8 @@ class HallucinationDetector:
 
 
         # Admitted Fabrications
-        r"\b(my memory is faulty|was a fabrication|mimicking a conversational style|placeholder for a topic)\b",
-        r"\b(sorry for the confusion|extrapolating from my general observations|no actual thread with that title)\b",
+        r"\b(was a fabrication|mimicking a conversational style|placeholder for a topic)\b",
+        r"\b(extrapolating from my general observations|no actual thread with that title)\b",
         r"\bwas\s+recalling\s+the\s+wrong\s+study\b"
     ]
     

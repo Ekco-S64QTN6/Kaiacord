@@ -17,6 +17,7 @@ import time
 from typing import Optional
 from utils.core import chat_turns
 from utils.core.rag_utils import LINKED_ACCOUNTS, log_owner
+from utils.core.sanitizer import excerpt
 from utils.infrastructure.logging.kaia_logger import log_info
 
 # Something the speaker said *they* would do. The subject has to be them:
@@ -91,7 +92,7 @@ def get_curiosity_prompt(user_id: str, user_name: str, knowledge_base_dir: str,
     # Build the injection prompt (keep it short and soft)
     mention = unresolved[0]  # Take the first unresolved mention
     prompt = (
-        f"[follow-up note: {user_name} mentioned '{mention[:80]}' recently "
+        f"[follow-up note: {user_name} mentioned '{excerpt(mention, 120)}' recently "
         f"— if the conversation allows naturally, ask how it went. "
         f"Don't force it. One sentence only.]"
     )

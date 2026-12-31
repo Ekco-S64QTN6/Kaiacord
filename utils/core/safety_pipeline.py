@@ -335,10 +335,13 @@ class PostGenerationSafetyPipeline:
             return None, "Empty raw response"
 
         # Step 1: Backtick Stripping & Step 3: Time Signature Stripping
+        written = content
         content = cls.sanitize_raw_text(content)
 
-        # Step 2: Dangling Stub Detection
-        if cls.DANGLING_STUB_PATTERN.search(content) and len(content.strip()) < 120:
+        # Step 2: a stub is what taking a span out leaves behind. "hard to say." is
+        # a whole answer when she wrote it like that.
+        if (" ".join(content.split()) != " ".join(written.split()) and len(content.strip()) < 120
+                and cls.DANGLING_STUB_PATTERN.search(content)):
             log_warning(f"Attempt {attempt}: Dangling stub detected after stripping.")
             return None, "Dangling stub detected"
 
@@ -430,13 +433,8 @@ class PostGenerationSafetyPipeline:
                 log_warning(f"Attempt {attempt}: Channel-recall fabrication detected. Returning canned honest response.")
                 return cls.NOTHING_FROM_THERE, None
 
-        # Step 9: don't ask the same closing question twice in a row.
-        #
-        # The bait vocabulary catches a phrasing; it cannot catch the same
-        # question asked again in different words. On 2026-09-21 she closed
-        # 07:02 with "how are things on your end?", was answered, and closed
-        # 07:04 with "how are things progressing on your end?" — two minutes
-        # later, in a reply about the fish tank.
+        # Step 9: don't ask the same closing question twice in a row. The bait
+        # vocabulary catches a phrasing, not the same question in other words.
         content = BotSpeakFilter.drop_repeated_closing_question(content, channel_id)
 
         return content, None

@@ -130,7 +130,7 @@ def test_a_camera_frame_reaches_the_model_on_the_message_with_its_note():
     from utils.core.message_processor import MessageProcessor
     p = MessageProcessor.__new__(MessageProcessor)
     p.ollama_client, p.config = her_model()
-    p.bot_state = types.SimpleNamespace(channel_memory={}, is_generating=False)
+    p.bot_state = types.SimpleNamespace(channel_memory={}, replies_being_written=0)
     p.context_optimizer = types.SimpleNamespace(optimize_context=lambda **k: {})
     p._construct_messages = lambda ctx, opt: [{"role": "system", "content": "persona"},
                                               {"role": "user", "content": "Ekco: what's here?"}]

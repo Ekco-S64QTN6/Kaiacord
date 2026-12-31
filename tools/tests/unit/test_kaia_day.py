@@ -480,3 +480,17 @@ def test_a_passing_thought_is_given_what_was_in_the_set(tmp_path, monkeypatch):
     monkeypatch.setattr(kaia_day, "highlights", lambda *a, **k: [played])
     _key, fact = InnerMonologue()._own_life_pick(played.ts + 60)
     assert "Blue Monday by New Order, Ready to Go by Republica. Ekco listened" in fact
+
+
+def test_what_she_read_is_brought_up_with_what_she_wrote_about_it(day, tmp_path, monkeypatch):
+    """From "you read lost signals" alone she made up what the thing was."""
+    import utils.core.kaia_proactive as proactive
+    monkeypatch.setattr(proactive, "DIVERSITY_LOG_PATH", str(tmp_path / "p.json"))
+    engine = proactive.ProactiveEngine.__new__(proactive.ProactiveEngine)
+    now = time.time()
+    kaia_day.record("dream", "dreamed on Lost Signals", now=now - 600)
+    monkeypatch.setattr(kaia_day, "left_with", lambda e, **kw: "")
+    assert engine._get_own_experience() is None                # nothing came of it, so nothing to tell
+    monkeypatch.setattr(kaia_day, "left_with", lambda e, **kw: "a station nobody answers is still a voice.")
+    context, _, _ = engine._get_own_experience()
+    assert "Lost Signals" in context and "a station nobody answers is still a voice." in context

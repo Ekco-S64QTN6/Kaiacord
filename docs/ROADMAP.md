@@ -1,6 +1,6 @@
 # Roadmap
 
-What is open, and the call on each. Updated 27 December 2026. Closed work is in `git log`, and how a
+What is open, and the call on each. Updated 31 December 2026. Closed work is in `git log`, and how a
 finished thing works is in the [docs](README.md).
 
 | Call | Means |
@@ -22,8 +22,8 @@ finished thing works is in the [docs](README.md).
 ## Her voice
 
 Her replies come from the first Gemma 4 run of the fine-tune since 31 December, those to a picture
-included, together with a paragraph in her persona on what is hers (her avatar, webcam, pictures and sets). Everything else she writes is stock
-`gemma3:12b`. Every run and what it taught: [fine-tuning.md](03-architecture/fine-tuning.md).
+included, together with a paragraph in her persona on what is hers (her avatar, webcam, pictures and sets). It writes her openers and the game's
+scenes too. The rest (quips, thoughts, dreams, the letter) is stock `gemma3:12b`. Every run and what it taught: [fine-tuning.md](03-architecture/fine-tuning.md).
 
 | Item | What | Call |
 |:--|:--|:--|
@@ -31,7 +31,7 @@ included, together with a paragraph in her persona on what is hers (her avatar, 
 | **The second stage** | The run gave back about half of what untrained Gemma 4 understands better. A short stage in which the untouched model writes its own replies and the tuned one grades every word is what others used to get it back. [The order](03-architecture/fine-tuning.md#what-to-try-next). | After some days of her real replies from the new model |
 | **Right reply beside wrong reply** | A run only ever shows right replies. The replies marked wrong in judging, each with a right one to the same prompt, could make pairs for preference training. Memory is the doubt: one reply at a time already peaks at 10.4 GB of 12. | Yes, after the one above; probe the memory first |
 | **False corrections** | Told "Lucky is a calico", she apologises and agrees. No prompt wording fixed it, and no run holds the fact more often than not (the best, Serving 8, 4 times in 8; stock never). | Open: only training data is left to try |
-| **Her own posts in her voice** | Quips, openers, the letter and dreams are stock. Training on posts the owner has kept would give them her voice. | Later: after the owner's review of the existing targets, so it is one retrain |
+| **Her own posts in her voice** | Quips, thoughts, the letter and dreams are stock; her openers come from the replies model since 31 December. Training on posts the owner has kept would give them her voice. | Later: after the owner's review of the existing targets, so it is one retrain |
 | **"That's …"** | A quarter of run 10's replies open with "that's" or "that"; 6 in 100 of the ones it was trained on do, and 2 in 100 of stock's. A higher temperature does not help (7 of 31 replies at 1.0, 8 of 32 at 0.7). The first Gemma 4 run does it in 19 of 162 test replies, run 10 in 35. | Count again in her real replies |
 | **Drift against a baseline** | Once a week she answers the same fact probes and the pass rate is charted. Three runs so far: 38, 35 and 38 of 48. The answers themselves could be compared with the first week's too. The model changed on 15 and 23 December, so a baseline starts now. | Later: four weekly runs on one model |
 | **Human-scored rubric** | Grounding, privacy and tone, scored by the owner on the same cases before and after a model change. | Owner's call (an evening) |

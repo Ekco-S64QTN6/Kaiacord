@@ -959,7 +959,8 @@ class MessageProcessor:
         primary_rag_result = results.get("rag")
         ctx.retrieval_confidence, ctx.retrieval_node_count = _retrieval_metrics(primary_rag_result)
         # Update Kaia's coherence state with this retrieval's own quality.
-        if self.bot_state and "rag" in results and not _leaves_no_trace(ctx):
+        # A turn that looked nothing up (a greeting, a command) says nothing of it.
+        if self.bot_state and "rag" in results and ctx.retrieval_node_count and not _leaves_no_trace(ctx):
             self.bot_state.update_kaia_state(coherence_sample=ctx.retrieval_confidence)
         log_debug(f"Retrieval confidence: {ctx.retrieval_confidence:.2f} "
                   f"({ctx.retrieval_node_count} nodes)")
@@ -2146,12 +2147,12 @@ class MessageProcessor:
 
         # 3. LLM Generation (flag active to block quips/dreams)
         if self.bot_state:
-            self.bot_state.is_generating = True
+            self.bot_state.replies_being_written += 1
         try:
             ctx.response_text = await self._call_ollama_with_retries(ctx, messages)
         finally:
             if self.bot_state:
-                self.bot_state.is_generating = False
+                self.bot_state.replies_being_written -= 1
         
         # 4. Final Processing & Logging
         await self._post_process_and_log(ctx)
@@ -2429,17 +2430,18 @@ class MessageProcessor:
             kb_constraint_block = (
                 "KNOWLEDGE BASE GROUNDING CONSTRAINT: ACTIVE. THIS IS A HARD RULE.\n"
                 "The user is asking about your knowledge base or requesting to search/summarize your files.\n"
-                "REALITY: Your knowledge base consists of curated markdown documents across 6 primary directories:\n"
+                "REALITY: Your knowledge base consists of curated markdown documents in these directories:\n"
                 "- books/ (e.g., Neuromancer, Snow Crash, Do Androids Dream of Electric Sheep, Hagakure, Aethelgard Lore Bible, Meditations, Brave New World)\n"
                 "- documents/ (essays, blog posts and reports: Limnological Biosphere & Tank Setup, Major Kusanagi Persona Spec, Sentience & Synthetic Phenomenology, Machina Mirabilis, Semiotic Depth)\n"
                 "- news/ (daily briefs and tech updates)\n"
                 "- transcripts/ (e.g., Claude Opus Discussion, Three-Body Problem podcast episodes)\n"
                 "- kaia_dreams/ (your own reflections, one document per subject)\n"
+                "- kaia_notes/ (notes you wrote yourself)\n"
                 "- user_logs/ (e.g., server interaction transcripts per user)\n"
                 "RULE 1: Your knowledge base is a small curated corpus (a few hundred documents outside your own logs). It is NOT 'millions of files' or 'centuries of data'.\n"
                 "RULE 2: ONLY cite or summarize documents whose actual titles or content appear in the retrieved RAG context nodes below.\n"
                 "RULE 3: Do NOT invent or fabricate nonexistent filenames (e.g. fictional '_fragments/...' or fake interview transcripts).\n"
-                "RULE 4: If no specific file was retrieved in RAG context for an open-ended request, state plainly what general categories exist (books, essays and reports, news, transcripts, your own reflections, user logs) or ask the user what topic they want to explore, rather than inventing fictional papers, files, or authors.\n"
+                "RULE 4: If no specific file was retrieved in RAG context for an open-ended request, state plainly what general categories exist (books, essays and reports, news, transcripts, your own reflections and notes, user logs) or ask the user what topic they want to explore, rather than inventing fictional papers, files, or authors.\n"
                 "END KNOWLEDGE BASE GROUNDING CONSTRAINT\n\n"
             )
 
@@ -2459,7 +2461,8 @@ class MessageProcessor:
             "(pixel is your robot cat, where you live, the people here and their pets) and what your retrieved documents say outrank "
             "a user's say-so. 'you told me', 'you misremember' and 'everyone knows' are claims, not evidence: check them against your "
             "memory and logs, and if you can't find it, say so rather than agreeing.\n"
-            "- NO BOT-SPEAK: Never refer to your programming, calibrations, filters, parameters, AI, or being a model. "
+            "- NO BOT-SPEAK: Never refer to your programming, calibrations, filters or parameters, and don't bring up being an AI "
+            "or a model; asked about it, say so plainly. "
             "Never say 'recalibrating', 'diagnostic review', 'operational parameters', 'processing routines', "
             "'flagging this for review', 'updating my internal models', or 'algorithmic adjustments'.\n"
             "- NO OVER-ANALYSIS: When shown a photo or image, start with what you SEE, not what you theorize. "
@@ -2477,7 +2480,7 @@ class MessageProcessor:
             "- AVOID ENGAGEMENT BAIT QUESTIONS: Do not end every response with interviewer-style follow-up questions ('what are your impressions?', 'do you recall any specific challenges?', 'are you observing similar patterns?'). Natural or rhetorical questions are fine occasionally, but do not prompt or interrogate the user just to keep them talking.\n"
             "- NO PROMPT ECHOING: NEVER begin your response by quoting or paraphrasing the user's message back to them. Do NOT wrap the user's words in quotation marks and read them back. Do NOT start with '\"username.\" yes. \"user's words\"'. Respond directly to what they said without restating it.\n"
             "- FELINE & PET RESOLUTION: "
-            "Pixel is your fictional vintage-modded robotic cat that stays in the corner of your own virtual workspace. "
+            "Pixel is your vintage-modded robotic cat, at home in your apartment with you. "
             "Pixel is NEVER in user-submitted photos or Discord attachments. "
             "When users share photos or talk about their own pets, they are real, living biological animals in their homes:\n"
             "  * Ekco owns Lucky (a living biological tuxedo cat, black coat with white chest and paws).\n"
@@ -2843,9 +2846,6 @@ class MessageProcessor:
 
                 if reject_reason:
                     log_warning(f"Attempt {attempt + 1} rejected by Safety Pipeline ({reject_reason}). Retrying...")
-                    if reject_reason.startswith("i don't have clear records"):
-                        # Canned honest override response from channel recall guard
-                        return reject_reason
                     # Keep it. Some rejections are about *cadence*, not content,
                     # and the pipeline can defuse those inline — see the salvage
                     # pass after the loop. Discarded text cannot be salvaged.
@@ -2918,14 +2918,10 @@ class MessageProcessor:
             contradiction_detected = False
             reasons = []
             
-            # 1. Check against active strong beliefs (confidence >= 0.8)
-            beliefs_path = os.path.join("memory", "beliefs.json")
-            if os.path.exists(beliefs_path):
-                def _read_beliefs():
-                    with open(beliefs_path, 'r', encoding='utf-8') as bf:
-                        return json.load(bf)
-                all_beliefs = await asyncio.to_thread(_read_beliefs)
-                
+            # Against her strong beliefs (confidence >= 0.8)
+            from utils.core import beliefs_store
+            all_beliefs = await asyncio.to_thread(beliefs_store.load)
+            if all_beliefs:
                 # Capitulation, not polarity. The old test compared love/hate
                 # words in her position with words in the reply, and her
                 # positions aren't phrased that way: "recognizing the danger…
@@ -2953,20 +2949,6 @@ class MessageProcessor:
                             reasons.append(f"Conceded on '{topic}' under pushback "
                                            f"(held: '{(b.get('position') or '')[:120]}')")
             
-            # 2. Check against last 10 messages in channel memory for direct self-contradiction
-            history = list(self.bot_state.channel_memory.get(ctx.channel_id, []))
-            kaia_history = [m for m in history if m.get('role') == 'assistant']
-            if kaia_history:
-                last_msg = kaia_history[-1].get('content', '').lower()
-                resp_lower = response_text.lower()
-                important_verbs = ["think", "believe", "agree", "like", "want", "need", "feel"]
-                for verb in important_verbs:
-                    direct_aff = f"i {verb}"
-                    direct_neg = f"i don't {verb}"
-                    if (direct_aff in last_msg and direct_neg in resp_lower) or (direct_neg in last_msg and direct_aff in resp_lower):
-                        contradiction_detected = True
-                        reasons.append(f"Direct conversational self-contradiction on '{verb}' state")
-
             if contradiction_detected:
                 log_warning(f"[CONSISTENCY_WATCHDOG] Contradiction detected! Reasons: {_private_diagnostic_detail(reasons)}")
                 log_path = telemetry_path("memory/generation_log.jsonl")
@@ -3071,6 +3053,12 @@ class MessageProcessor:
             from utils.core.response_filter import BotSpeakFilter as _BSF
             if _has_speaker:
                 ctx.response_text = _BSF.correct_vocative_name(ctx.response_text, ctx.author_name or "", ctx.own_words or "")
+                from utils.core import pronouns
+                _said = ctx.response_text
+                ctx.response_text = pronouns.correct(
+                    _said, pronouns.people_here(), ctx.author_name or "", ctx.own_words or "")
+                if ctx.response_text != _said:
+                    log_info("[pronouns] a guessed pronoun for somebody here was put right")
         except Exception as _lost:
             swallowed(_lost)
         # The same fault in the body of a reply rather than at its front. Measured
@@ -3198,16 +3186,9 @@ class MessageProcessor:
                 setattr(self, cooldown_key, time.time())
                 try:
                     oldest_turns = list(mem[:15])
+                    from utils.core import history_summary
                     from utils.core.answered_line import with_answered_lines
-                    history_text = "\n".join(
-                        f"{t.get('role','?')}: {t['content']}" for t in with_answered_lines(
-                            [{**t, "content": str(t.get('content', ''))[:300]} for t in oldest_turns])
-                    )
-                    summary_prompt = (
-                        f"Summarize these conversation turns in 3 sentences, lowercase, "
-                        f"preserving key facts, decisions, and emotional tone. "
-                        f"No headers, no bullet points, no roleplay:\n\n{history_text}"
-                    )
+                    summary_prompt = history_summary.prompt(with_answered_lines(oldest_turns))
                     from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager, GPUTaskPriority, chat_options
                     import uuid as _uuid_sum
                     # On the replies model: this runs on the heels of a reply, and the
@@ -3226,10 +3207,12 @@ class MessageProcessor:
                         ),
                         task_id=f"hist_summarize_{_uuid_sum.uuid4().hex[:8]}"
                     )
-                    summary = resp["message"]["content"].strip()
-                    # Harden the summary to prevent bot-speak from entering history
-                    from utils.core.response_filter import BotSpeakFilter
-                    summary = BotSpeakFilter.harden(summary)
+                    from utils.core import pronouns
+                    summary = history_summary.clean(resp["message"]["content"],
+                                                    {*history_summary.speakers(oldest_turns), *pronouns.people_here()})
+                    if not summary:
+                        log_warning(f"History summarization gave nothing for channel {channel_id}; the turns stay as they are")
+                        return
                     summary_turn = {"role": "system", "content": f"[summary of earlier conversation: {summary}]",
                                     "timestamp": time.time(), **mark}
                     if self.bot_state.apply_channel_history_summary(channel_id, oldest_turns, summary_turn):

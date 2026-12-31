@@ -199,6 +199,8 @@ def test_the_watchdog_flags_capitulation_not_word_polarity(tmp_path, monkeypatch
         {"topic": "information verification & online narratives", "confidence": 0.9,
          "position": "recognizing the danger of incorporating unverified information"}]))
     monkeypatch.chdir(tmp_path)
+    from utils.core import beliefs_store
+    monkeypatch.setattr(beliefs_store, "BELIEFS_PATH", tmp_path / "memory" / "beliefs.json")
     mp = MessageProcessor.__new__(MessageProcessor)
     mp.bot_state = NS(channel_memory={})
     def run(own, reply, *, is_dm=False):
@@ -248,6 +250,10 @@ def test_the_watchdog_flags_capitulation_not_word_polarity(tmp_path, monkeypatch
     assert "_private_diagnostic_detail(reasons)" in watchdog_source
     assert "_private_diagnostic_detail(_watchdog_reasons)" in post_process_source
 
+    # Pushback she holds against is fine.
+    assert run("no, online narratives need no verification of information at all.",
+               "i don't agree. unverified information spreads harm.") == []
+
     # A failure inside it is said in public and withheld in private too.
     from utils.infrastructure.logging import kaia_logger, swallowed as swallowed_module
     said = []
@@ -256,8 +262,7 @@ def test_the_watchdog_flags_capitulation_not_word_polarity(tmp_path, monkeypatch
     class Failing:
         def __getattr__(self, name):
             raise ValueError("the codeword is pomegranate")
-    mp.bot_state = Failing()
-    monkeypatch.setattr(mp_module, "log_warning", Failing())
+    monkeypatch.setattr(beliefs_store, "load", lambda: Failing().beliefs)
     for private in (False, True):
         swallowed_module._seen.clear()
         token = private_turn.enter(private)
@@ -267,10 +272,6 @@ def test_the_watchdog_flags_capitulation_not_word_polarity(tmp_path, monkeypatch
             private_turn.leave(token)
     assert len(said) == 2 and "pomegranate" in said[0]
     assert private_turn.WITHHELD in said[1] and "pomegranate" not in said[1]
-
-    # Pushback she holds against is fine.
-    assert run("no, online narratives need no verification of information at all.",
-               "i don't agree. unverified information spreads harm.") == []
 
 def test_layer_two_intent_is_not_dispatched_fire_and_forget():
     """It ran gemma2:2b on the CPU 135 times in one production log and every

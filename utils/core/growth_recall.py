@@ -15,6 +15,7 @@ import json
 import math
 import os
 
+from utils.core.sanitizer import excerpt
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 import re
 import threading
@@ -117,6 +118,6 @@ def belief_revision_for(matching: List[str]) -> str:
         topic = evt.get("topic", "")
         if topic and any(re.search(rf"\b{re.escape(topic.lower())}\b", m) for m in lowered):
             return (f"[your stance on \"{topic}\" has evolved since {_when(_ts(evt))}. "
-                    f"you previously thought: \"{evt.get('old_position', '')[:80]}\". "
+                    f"you previously thought: \"{excerpt(evt.get('old_position', ''), 160)}\". "
                     f"if natural, you may reference this shift.]")
     return ""

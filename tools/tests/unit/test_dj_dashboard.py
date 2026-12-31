@@ -1057,6 +1057,7 @@ def test_the_desktop_window_process_ends_with_the_one_that_opened_it(tmp_path, m
         child = int((tmp_path / "pid").read_text())
         proc.send_signal(sig)
         proc.wait(timeout=10)
+        deadline = time.time() + 10
         while time.time() < deadline and running(child):
             time.sleep(0.02)
         assert not running(child)

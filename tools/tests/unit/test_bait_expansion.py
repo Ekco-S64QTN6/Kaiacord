@@ -62,19 +62,23 @@ def test_contamination_filters():
     
     # Test cases for new contamination patterns (identity breaks and fictional memory)
     contamination_test_cases = [
-        "It's a futile pursuit to explain this.",
-        "That sounds like a ghost chase.",
         "I'm trying to bridge the gap between computation and experience.",
         "It's a constant drive in AIs to understand humans.",
         "I found it listed in the 2012 archive.",
         "I scanned it once, years ago, at the library.",
-        "I kept a paper copy for safekeeping."
     ]
 
     for text in contamination_test_cases:
         result = veracity_guard.filter_response(text)
         print(f"Testing CONTAMINATION: '{text}' -> '{result}'")
         assert result is None, f"Failed to catch contamination: {text}"
+
+
+def test_plain_english_is_not_contamination():
+    from utils.core.response_filter import EmergencyContaminationFilter
+    for text in ("arguing with him about it is a futile pursuit.", "sounds like a ghost chase to me.",
+                 "i'd keep a paper copy of that.", "breaking news: the cat is asleep on the router."):
+        assert EmergencyContaminationFilter.filter_response(text) == text
 
 
 

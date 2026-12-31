@@ -272,3 +272,11 @@ def test_an_episode_cannot_borrow_evidence_from_a_different_part(logs, monkeypat
     monkeypatch.setattr(ep, "_ask", propose)
     assert asyncio.run(ep.nightly(None, now=NOW)) == 0
     assert not Path(ma.ANCHORS_PATH).exists()
+
+
+def test_nights_she_was_off_for_are_looked_back_to(logs):
+    assert ep.hours_missed("2026-12-05", NOW) == ep.hours_missed("", NOW) == ep.hours_missed("nonsense", NOW) == 24.0
+    assert ep.hours_missed("2026-12-04", NOW) == 48.0
+    assert ep.hours_missed("2026-10-01", NOW) == 24.0 * ep.MAX_NIGHTS
+    later = NOW + 86400                                              # the night after, when the 5th is a day too old
+    assert ep.people_today(later) == [] and [n for _, n, _ in ep.people_today(later, 48.0)] == ["Starkind"]

@@ -12,6 +12,12 @@ def _is_repeat_abort(exc: Exception) -> bool:
     return REPEAT_LIMIT in str(exc)
 
 
+def _timed_out(exc: Exception) -> bool:
+    """asyncio's timeout, or the Ollama client's own (`httpx.ReadTimeout`, whose text is empty)."""
+    import httpx
+    return isinstance(exc, (TimeoutError, httpx.TimeoutException))
+
+
 class SelfHealingSystem:
     """Execute functions with fallback strategies."""
     @staticmethod
@@ -22,6 +28,11 @@ class SelfHealingSystem:
         try:
             return await func(*args, **kwargs)
         except Exception as e:
+            if _timed_out(e):
+                # The card was busy or loading: the conversation is fine, and a second
+                # wait with most of it cut away answers something else. The caller's
+                # next attempt has all of it.
+                raise
             if _is_repeat_abort(e):
                 # Keep every message: cutting the history here is what made
                 # her answer "commence." to a request she had just agreed to.
@@ -36,7 +47,7 @@ class SelfHealingSystem:
                         'repeat_last_n': 64,
                     }
             else:
-                log_warning(f"Primary strategy failed: {e}. Trying simplified fallback...")
+                log_warning(f"Primary strategy failed: {type(e).__name__}: {e}. Trying simplified fallback...")
 
                 # Fallback: Reduce context but PRESERVE GPU SETTINGS
                 if 'messages' in kwargs:
@@ -51,5 +62,5 @@ class SelfHealingSystem:
             try:
                 return await func(*args, **kwargs)
             except Exception as e2:
-                log_error(f"Fallback failed: {e2}")
-                raise e2
+                log_error(f"Fallback failed: {type(e2).__name__}: {e2}")
+                raise

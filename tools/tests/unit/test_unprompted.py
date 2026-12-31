@@ -580,3 +580,13 @@ def test_the_provided_clock_controls_the_whole_gate(cfg):
                 "unprompted.quiet_hour_end": 21})
     assert up.gate(_state(), "quip", datetime(2026, 12, 5, 12).timestamp())[0]
     assert not up.gate(_state(), "quip", datetime(2026, 12, 5, 22).timestamp())[0]
+
+
+def test_a_line_somebody_said_is_not_a_rabbit_hole(cfg):
+    """"apparently" in a remembered line made it something she had been reading up on."""
+    text = "ekco said the bridge is apparently older than the town. i keep thinking about that."
+    assert "rabbit_hole" not in up._leans("opener", text, "personal_memory", "", 1)
+    read = "i was reading about the bridge. it's older than the town."
+    assert up._leans("opener", read, "idle_curiosity", "", 1).get("rabbit_hole")
+    for source in up.FROM_THE_SERVER:
+        assert "rabbit_hole" not in up._leans("opener", read, source, "", 1)

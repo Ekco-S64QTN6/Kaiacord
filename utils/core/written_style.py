@@ -25,9 +25,14 @@ def whole_sentences(text: str, limit: int) -> str:
 _GOES_ON = frozenset("the a an and or but nor of because if its my your their our".split())
 
 
+#: The two-letter words a sentence can stop on. Any other is a word cut short.
+_SHORT = frozenset("""me it us up on in so do go no to be is am we he by at if ok ai tv pc id uk eu hi oh ha ah um uh mm vr ny la
+dj cd iq pi ox ad ya yo""".split())
+
+
 def breaks_off(text: str) -> bool:
-    """Whether `text` stops inside a sentence: on a letter that is no word, or on a
-    word that needs another ("a low-level hum of awareness that t")."""
+    """Whether `text` stops inside a sentence: on a letter that is no word, on one cut
+    short ("a reminder that connection co"), or on a word that needs another."""
     last = re.search(r"([^\W_]+)\s*\Z", text or "")
     if not last:
         return False
@@ -35,6 +40,8 @@ def breaks_off(text: str) -> bool:
     before = (text or "")[:last.start()]
     if len(word) == 1 and word.isalpha():
         return word.lower() != "i" and bool(re.search(r"\s\Z", before)) and word.islower()
+    if len(word) == 2 and word.isalpha() and word.islower() and word not in _SHORT | _GOES_ON:
+        return bool(re.search(r"\s\Z", before)) and not re.search(r"[.!?…\"”’)]\s*\Z", text)
     return word.lower() in _GOES_ON and word.islower() and bool(before.strip())
 
 

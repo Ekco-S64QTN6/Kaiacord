@@ -318,7 +318,7 @@ def in_full(e: Experience, records: int = 12) -> str:
 
 
 #: Recorded as having happened and no more, so an entry about one would be made up.
-_BARE = frozenset({"dream", "vote", "look"})
+BARE = frozenset({"dream", "vote", "look"})
 
 
 def for_the_journal(told: Iterable[str] = (), hours: float = 48.0, now: Optional[float] = None) -> Optional[Experience]:
@@ -329,7 +329,7 @@ def for_the_journal(told: Iterable[str] = (), hours: float = 48.0, now: Optional
     told = list(told)
     last = {key.split(":", 1)[0]: n for n, key in enumerate(told)}
     fresh = [e for e in recent(hours, now)
-             if e.kind not in ABOUT_OTHERS | _BARE and e.key not in told]
+             if e.kind not in ABOUT_OTHERS | BARE and e.key not in told]
     return min(fresh, key=lambda e: (last.get(e.kind, -1), -WEIGHT.get(e.kind, 0), -e.ts), default=None)
 
 

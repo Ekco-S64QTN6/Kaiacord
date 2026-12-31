@@ -171,3 +171,13 @@ def test_a_new_view_on_a_full_subject_does_not_push_out_last_nights():
     held.append({"topic": "ai hype", "position": "p", "confidence": 0.6, "last_updated": now})
     gone = beliefs_store.evict_weakest(held, keep_topic="ai hype", now=now)
     assert gone["topic"] in {f"ai {i}" for i in range(9)}
+
+
+@pytest.mark.parametrize("position,loose", [
+    ("The book is probably both funny and deeply disturbing.", True),
+    ("The author seems tired of his own argument.", True),
+    ("The book you keep rereading is a kind of home.", False),
+    ("Radio is better at night.", False)])
+def test_a_view_of_a_book_nobody_named_is_no_position(position, loose):
+    from utils.core import beliefs_store
+    assert bool(beliefs_store.not_a_position(position)) is loose

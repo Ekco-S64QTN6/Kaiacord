@@ -137,7 +137,7 @@ def _stage(told):
     """The messages the model would be given, and the turn, for a search that found `told`."""
     p = MessageProcessor.__new__(MessageProcessor)
     p.ollama_client, p.config = her_model()
-    p.bot_state = types.SimpleNamespace(channel_memory={}, is_generating=False)
+    p.bot_state = types.SimpleNamespace(channel_memory={}, replies_being_written=0)
     p.context_optimizer = types.SimpleNamespace(optimize_context=lambda **k: {})
     asked = "where did my uncle work?"
     p._construct_messages = lambda ctx, opt: [{"role": "system", "content": "persona"},

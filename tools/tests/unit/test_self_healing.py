@@ -1,6 +1,9 @@
 """The generation fallback."""
 import asyncio
 
+import httpx
+import pytest
+
 from utils.infrastructure.system.self_healing import SelfHealingSystem
 
 
@@ -36,3 +39,16 @@ def test_other_failures_still_take_the_short_context_fallback():
     retry = _run("CUDA error: out of memory")
     assert len(retry["messages"]) == 3
     assert "repeat_penalty" not in retry["options"]
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), httpx.ReadTimeout("")])
+def test_a_timeout_is_not_answered_with_half_the_conversation(error):
+    """The card was busy. The caller's next attempt has every message."""
+    class Slow(_Chat):
+        async def __call__(self, **kwargs):
+            self.calls.append(kwargs)
+            raise error
+    chat = Slow("")
+    with pytest.raises(type(error)):
+        asyncio.run(SelfHealingSystem.call_with_fallback(chat, model="m", messages=[{"role": "user", "content": "hi"}] * 5))
+    assert len(chat.calls) == 1

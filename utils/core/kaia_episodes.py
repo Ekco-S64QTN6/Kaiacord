@@ -25,6 +25,7 @@ import json
 import re
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
@@ -38,6 +39,8 @@ PER_PERSON = 3
 MIN_THEIR_TURNS = 3
 MAX_PROMPT_LINES = 60
 MAX_PARTS = 4
+#: Nights that can be caught up on at once.
+MAX_NIGHTS = 3
 _FOLDER = re.compile(r"^(?P<name>.+)_(?P<id>\d{15,20})$")
 _NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
 _QUOTED = re.compile(r"\"([^\"]{4,})\"|“([^”]{4,})”")
@@ -98,14 +101,24 @@ def day_turns(folder: Path, now: float, hours: float = 24.0) -> list:
     return [(t.ts, t.who, t.line) for t in chat_turns.recent(folder, now - hours * 3600, now) if t.text]
 
 
-def people_today(now: float) -> list:
+def hours_missed(last_night: str, now: float) -> float:
+    """How far back to look: to the last night this ran ("2026-12-30"), a day at least
+    and MAX_NIGHTS at most. A night she was off for is a day nobody looks at again."""
+    try:
+        gap = (datetime.fromtimestamp(now).date() - datetime.strptime(last_night or "", "%Y-%m-%d").date()).days
+    except ValueError:
+        gap = 1
+    return 24.0 * min(MAX_NIGHTS, max(1, gap))
+
+
+def people_today(now: float, hours: float = 24.0) -> list:
     """[(user id, name, turns)] for the people she talked with in public over
-    the last day, at most MAX_PEOPLE, the most turns first. The name is the one
+    the last `hours`, at most MAX_PEOPLE, the most turns first. The name is the one
     their messages carry: a folder's has "_" for a space, or is an older one, and
     an episode naming them by it fails the check against what was said."""
     found = []
     for uid, _name, folder in _folders():
-        turns = day_turns(folder, now)
+        turns = day_turns(folder, now, hours)
         theirs = [who for _, who, _ in turns if who != "Kaia"]
         if len(theirs) >= MIN_THEIR_TURNS and len(theirs) < len(turns):
             found.append((uid, max(theirs, key=theirs.count), turns))
@@ -180,7 +193,7 @@ def prompt_for(name: str, turns: list) -> str:
         people_line = f"Refer to {name} by name, or as they/them."
     shown = "\n".join(f"{who}: {text[:400]}" for _, who, text in turns)
     return (
-        f"These are today's messages between you (Kaia) and {name}, in order.\n\n"
+        f"These are the latest messages between you (Kaia) and {name}, in order.\n\n"
         f"{shown}\n\n"
         f"Write down up to {PER_PERSON} things that happened in this conversation that you would "
         "want to remember: something they told you, showed you, asked you for, or did together "
@@ -277,7 +290,8 @@ async def nightly(ctx, now: Optional[float] = None) -> int:
     """Write the day's episodes. Returns how many were kept. Never raises."""
     now = time.time() if now is None else now
     try:
-        people = await asyncio.to_thread(people_today, now)
+        hours = hours_missed(str(getattr(getattr(ctx, "bot_state", None), "last_dream_date", "") or ""), now)
+        people = await asyncio.to_thread(people_today, now, hours)
         known = await asyncio.to_thread(_known_names)
     except Exception as e:
         log_warning(f"Episodes skipped: {type(e).__name__}: {e}")

@@ -63,9 +63,9 @@ def test_threshold_relaxation_does_not_bypass_contamination_checks():
     # Three below-threshold cadence matches are sanitized, but the later
     # per-line contamination check must still reject the result.
     response = (
-        "Breaking news: i'm… processing.\n"
-        "Breaking news: the status is… unsettling.\n"
-        "Breaking news: that seems… troubling."
+        "Project Nightingale: i'm… processing.\n"
+        "Project Nightingale: the status is… unsettling.\n"
+        "Project Nightingale: that seems… troubling."
     )
     _, reason = _run(response)
     assert reason == "Emergency contamination / fiction detected"

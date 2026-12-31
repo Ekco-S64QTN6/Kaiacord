@@ -24,9 +24,10 @@ other model, once for whoever writes to her next. So the rule is who waits:
 - **What someone waits for goes to the replies model,** which is on the card already. Measured on the game's scenes, the same
   prompts on both: 1.3–5 s on the replies model, 10 s for the first one on the chat model and 8 s to come back. The game asks
   through one function, `ttrpg/storyteller.tell`. Condensing a long channel belongs here too: it runs on the heels of a
-  reply, and on the chat model it was behind most replies that had to wait for a swap.
+  reply, and on the chat model it was behind most replies that had to wait for a swap. So does an opener: people answer it,
+  and it is said in the voice they are answered in.
 - **Extraction stays on the chat model.** A model trained on conversation answers a page of notes as if someone had spoken.
-- Other work (a quip, an opener, a night's dreams) evicts the replies model. Once that work has been quiet for 30 s,
+- Other work (a quip, a thought, a night's dreams) evicts the replies model. Once that work has been quiet for 30 s,
   `prompt_prefix.after_model_use` loads it back with the persona (about 5 s), so the background job pays for the swap and the
   next reply does not.
 - A tool the bot runs in its own process (the news, enrichment, dream consolidation) is out of the guard's sight. When one

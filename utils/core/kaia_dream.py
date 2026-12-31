@@ -37,6 +37,9 @@ IDENTITY_RECORD_LINES = 10
 #: A text file up to this size is read whole, and how much of one a dream is given.
 WHOLE_FILE_BYTES = 10000
 EXCERPT_CHARS = 4000
+#: How much of a reflection is read for what it leaves behind: all of one, as a rule, and
+#: whole sentences. Cut inside a word, the stub was copied out and kept as a memory.
+EXTRACT_CHARS = 5000
 
 
 def any_stretch(text: str, chars: int = EXCERPT_CHARS) -> str:
@@ -304,17 +307,14 @@ This is a page out of something you have read.
             pass
         elif consolidation_phase == 'nrem':
             tiered_instructions += """
-NREM PHASE: FACTUAL CONSOLIDATION
-- Focus on absolute clarity, direct facts, and high-fidelity representation of events/relationships.
-- Do not speculate or make abstract, creative analogies. Summarize what actually happened.
-- Evaluate: Does this log challenge or confirm your active beliefs? Be highly logical.
+TONIGHT, STAY WITH WHAT HAPPENED:
+- Say what it was about before what you think of it, and get the facts right.
+- Does it change your mind about anything? If it doesn't, don't say that it does.
 """
         else:
             tiered_instructions += """
-REM PHASE: ASSOCIATIVE DREAMING
-- Allow your mind to drift into abstract analogies, creative connections, and metaphorical parallels.
-- Connect what is in front of you in novel, interesting ways.
-- Focus on emotional undercurrents, feeling vectors, and poetic synthesis.
+TONIGHT, LET IT WANDER:
+- What does it remind you of in the rest of what is above? Follow that, in plain words.
 """
 
         # Emotional arc context for dream reflections
@@ -939,7 +939,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
             from utils.core import pronouns
             extraction_prompt = (
                 f"From this reflection, extract structured insights in JSON:\n\n"
-                f"{reflection[:1500]}\n\n"
+                f"{_whole_sentences(reflection, EXTRACT_CHARS)}\n\n"
                 # Text values are her own sentences, not a paraphrase: the paraphrase came
                 # out in the analyst register her persona bans, and these values are
                 # injected into later turns as hers.

@@ -120,7 +120,7 @@ _REVISION = re.compile(
     r"not so sure anymore|i take (?:that|it) back|rethink\w*|i assumed|"
     r"my (?:earlier|old|previous|first) (?:take|view|stance|read))\b", re.IGNORECASE)
 _READING = re.compile(
-    r"\b(?:i (?:was|been|have been|'ve been) reading|i read|turns out|apparently|"
+    r"\b(?:i (?:was|been|have been|'ve been) reading|i read|"
     r"rabbit hole|the history of|fun fact|did you know|according to|it's documented)\b",
     re.IGNORECASE)
 _WONDERING = re.compile(
@@ -214,6 +214,8 @@ def _leans(kind: str, text: str, source: str, brief: str, posts: int) -> dict[st
         add("train_of_thought", 4.0)
     if len(text) >= 600 or posts >= 3:
         add("long_thought", 5.0)
+    if src in FROM_THE_SERVER:                  # something said to her is nothing she looked up
+        bonus.pop("rabbit_hole", None)
     return bonus
 
 

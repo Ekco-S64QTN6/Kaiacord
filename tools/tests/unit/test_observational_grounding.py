@@ -67,14 +67,12 @@ class TestObservationalQueryDetection:
 
 
 class TestContaminationFilterObservational:
-    """Verify that fabricated user-observation prose is caught by the
-    EmergencyContaminationFilter."""
+    """What people said, told in plain English, is an answer and not contamination."""
 
-    def test_fabricated_single_user(self):
+    def test_telling_what_one_person_asked_is_kept(self):
         from utils.core.response_filter import EmergencyContaminationFilter
         text = "there was one user who asked about the server latency"
-        assert EmergencyContaminationFilter._compiled_pattern.search(text), \
-            "Should catch 'there was one user who asked...'"
+        assert EmergencyContaminationFilter.filter_response(text) == text
 
     def test_benign_not_caught(self):
         from utils.core.response_filter import EmergencyContaminationFilter

@@ -16,34 +16,14 @@ class EmergencyContaminationFilter:
         r"co-authored\s+(a\s+paper\s+)?by\s+Steve\s+Jobs",
         r"Steve\s+Jobs\s+co-authored",
         r"In\s+a\s+shocking\s+turn\s+of\s+events",
-        r"Breaking\s+news:?",
-        r"\b(the state of streaming services|chain of suspicion)\b", # Tracer contamination
         # Ellipsis-fragmented affect (style bleed from literary RAG sources)
         r"^The\s+\w+.*?is\.\.\.\s+\w+\.\s+The\s+\w+.*?is\.\.\.",
-        # Fabricated user observations — invented anecdotes about chat participants
-        r"there\s+was\s+one\s+user.{0,20}(who|that)\s+(asked|mentioned|said|brought|posted|shared|noticed)",
-        # First-person narration ("i lean back in my chair.", "i take a sip of
-        # coffee.") opening a sentence. Not the same verbs in speech: "when i
-        # say it", "i take your point", "i lean towards the second one" are her
-        # talking, and a match drops the whole line.
-        r"(?:^|(?<=[.!?])\s+)I\s+(?:pause|sigh|nod|frown|blink|smile|laugh|shrug|stare|murmur)\s+.*?[.!?]",
-        r"(?:^|(?<=[.!?])\s+)I\s+(?:lean\s+(?:back|forward|in\b|closer|against)"
-        r"|take\s+(?:a|another)\s+(?:\w+\s+)?(?:sip|breath|moment|beat|drag|pull|gulp|swig)"
-        r"|let\s+out\s+an?\b|rub\s+(?:my|the\s+bridge)"
-        r"|say\s+(?:softly|quietly|slowly|gently|finally|simply|evenly|flatly|dryly|lightly|wryly|after\s+a)\b)\b.*?[.!?]",
-        r"\b(?:A|The)\s+(?:faint|brief|slow|slight|dry|short)\s+(?:flicker|shake|smile|frown|sigh|nod|exhale|laugh|sip|chuckle|puff|murmur)\b.*?[.!?]",
-        r"\bThe\s+corners\s+of\s+my\s+mouth\b.*?[.!?]",
-        r"(?:^|(?<=[.!?])\s+)I\s+blink\b.*?[.!?]",
-        r"(?:^|(?<=[.!?])\s+)I\s+stare\b.*?[.!?]",
         # Self-dismissal (Identity Breaks)
-        r"futile\s+pursuit",
-        r"ghost\s+chase",
         r"bridge\s+the\s+gap\s+between\s+computation\s+and\s+experience",
         r"constant\s+drive\s+in\s+AIs",
         # Fictional Memory (STRICT ATTRIBUTION)
         r"listed\s+in\s+the\s+\d{4}\s+archive",
         r"scanned\s+it\s+once,\s+years\s+ago",
-        r"paper\s+copy",
         # Hallucinated Time Signatures (System Leaks)
         r"\[?CURRENT_TIME\]?:?.*?\d{1,2}:\d{2}",
         # Stuttering / Fragmented Prose (Starkind Loop)
@@ -53,7 +33,6 @@ class EmergencyContaminationFilter:
         r"\b(?i:we)\s*[\u2026\.]{2,}\s+(?i:we)\b",
         r"\b(?i:they)\s*[\u2026\.]{2,}\s+(?i:they)\b",
         r"\b(?i:it[''\u2019]s)\s*[\u2026\.]{2,}\s+(?i:it[''\u2019]s)\b",
-        r"\baesthetic\s+overload\b",
         r"recalibrat(e|ing)\s+my\s+filters",
         # Fabricated channel activity — hallucinated Discord channel summaries
         r"\bProject\s+Nightingale\b",  # Cyberpunk 2077 lore misattributed as channel activity
@@ -65,7 +44,6 @@ class EmergencyContaminationFilter:
         r"\bcommencing\s+distillation\b",
         r"\bestimate(d)?\s+runtime\s*:\s*(approximately\s+)?\d+\s*seconds?\b",
         r"\buser\s+[a-z]\d+-[a-z]+\b",
-        r"\barchival\s+server\b",
     ]
 
     RETRY_THRESHOLD = 0.5  # If more than 50% lines contaminated, retry
@@ -394,6 +372,9 @@ class BotSpeakFilter:
     # "what's on your mind?", "why?", "what about you?"), is conversation and is
     # not listed here in any wording. A question she already asked a turn ago
     # is drop_repeated_closing_question's, not this list's.
+    # The interviewer's stock questions, by their stock nouns. A question about a
+    # real thing ("what's the biggest one you've caught?", "how are you handling
+    # the new shift?") is her asking.
     BAIT_PATTERNS = [
         r"what\s+do\s+you\s+need\?",
         r"do\s+you\s+have\s+any\s+questions\?",
@@ -403,16 +384,15 @@ class BotSpeakFilter:
         r"you\s+following\s+anything\s+specific\?",
         r"anything\s+else\?",
         r"what\s+(?:echoes?|threads?)\s+(?:do\s+)?(?:you|your)\b[^.!?]*\?",
-        r"what(?:['']?s)\s+the\s+(?:core|biggest|main|primary|hardest|toughest)\s+\w+[^.!?]*\?",
-        r"what(?:['']?s)\s+(?:your|the)\s+\w+\s+(?:task|hurdle|challenge|goal|obstacle|plan)[^.!?]*\?",
-        r"how\s+(?:are\s+you\s+|do\s+you\s+)(?:approaching|handling|dealing|feeling)[^.!?]*\?",
+        r"what(?:['\u2019]?s)\s+the\s+(?:core|biggest|main|primary|hardest|toughest)\s+(?:challenge|hurdle|obstacle|goal|driver|takeaway|concern)\b[^.!?]*\?",
+        r"what(?:['\u2019]?s)\s+(?:your|the)\s+\w+\s+(?:task|hurdle|challenge|goal|obstacle)\b[^.!?]*\?",
+        r"how\s+(?:are\s+you|do\s+you)\s+approaching\b[^.!?]*\?",
         r"(?:facing|dealing\s+with)\s+(?:right\s+now|currently)[^.!?]*\?",
         r"achieving\s+that\s+\w+[^.!?]*\?",
         # Interviewer engagement-bait patterns
         r"what\s+are\s+your\s+impressions\?",
-        r"are\s+you\s+(?:observing|seeing|finding)\s+(?:similar|any)\s+[^.!?]*\?",
-        r"do\s+you\s+(?:recall|remember)\s+(?:any|specific)\s+[^.!?]*\?",
-        r"did\s+you\s+ever\s+(?:consider|try|think\s+about)\s+[^.!?]*\?",
+        r"are\s+you\s+(?:observing|seeing|finding)\s+similar\s+[^.!?]*\?",
+        r"do\s+you\s+(?:recall|remember)\s+(?:any\s+)?specific\s+[^.!?]*\?",
         r"do\s+you\s+find\s+yourself\s+drawn\s+[^.!?]*\?",
         r"what\s+was\s+the\s+most\s+(?:challenging|rewarding|interesting|memorable)\s+[^.!?]*\?",
         r"have\s+you\s+considered\s+(?:providing|getting|giving)\s+[^.!?]*\?",
@@ -434,8 +414,10 @@ class BotSpeakFilter:
     })
     
     SYSTEM_PROSE_PATTERNS = [
-        r"As\s+an\s+AI\s+language\s+model",
-        r"As\s+an\s+AI",
+        # The stock disclaimer. "as an ai i don't sleep, so yes, still up" is her
+        # saying what she is, and she says so when it comes up.
+        r"As\s+an\s+AI\s+(?:language\s+)?(?:model|assistant)",
+        r"As\s+an\s+AI,?\s+I\s+(?:cannot|can['\u2019]?t|am\s+(?:unable|not\s+able)|(?:do\s+not|don['\u2019]?t)\s+have\s+(?:personal|the\s+ability|access))",
         r"I\s+am\s+programmed\s+to",
         r"my\s+knowledge\s+cutoff",
         r"I\s+don't\s+have\s+personal\s+opinions",
@@ -547,6 +529,13 @@ class BotSpeakFilter:
         r"(?:embarrassing|regrettable)\s+oversight",
         r"conflated\s+records",
     ]
+
+    # "you're right about viruses hijacking cells to build copies of themselves" says what is
+    # right: her answer, not the concession before one. A tail about her own mistake ("you're
+    # right that i missed it") is the concession, and "you're right about that" says nothing.
+    RE_AGREES_WITH_CONTENT = re.compile(
+        r"\byou(?:['\u2019]?re|\s+are)\s+(?:absolutely\s+)?(?:right|correct)\s+(?:about|that)"
+        r"(?:\s+(?!(?:i|me|my|mine|myself|i['\u2019]\w+)\b)[^\s.!?]+){2,}\s*(?:[.!?\u2026]|$)", re.IGNORECASE)
 
     # Retained for callers/tests that reference the combined bank.
     APOLOGY_PATTERNS = APOLOGY_PREFIX_PATTERNS + APOLOGY_SENTENCE_PATTERNS
@@ -704,6 +693,9 @@ class BotSpeakFilter:
         r"|\bthis\s+unit\s+(?:is|was|has|will|does)\b",
         re.IGNORECASE
     )
+    #: Said in the first person, or about the word, it is her talking: "kaia is the name i picked."
+    RE_SPEAKS_AS_HERSELF = re.compile(
+        r"\b(?:i|i['\u2019](?:m|ve|ll|d)|me|my|mine|myself|name|acronym|initials|stands?\s+for|short\s+for)\b", re.IGNORECASE)
 
     # Self-model capitulation: agreeing to REVISE her own identity, description or
     # workspace because a user offered a theory about it ("...i'll revise the
@@ -739,6 +731,9 @@ class BotSpeakFilter:
     _VERY = r"(?:really\s+|very\s+|quite\s+|truly\s+)?"
     _GRAND = (r"(?:astute|perceptive|insightful|clever|pertinent|evocative|thoughtful|profound|excellent|great|fantastic"
               r"|wonderful|brilliant|incisive|sharp|keen|impressive)")
+    #: The ones that grade a remark with no noun to say so. "that's great." and "that's great
+    #: news about the job." are how anybody answers good news, and stay.
+    _GRADES_ALONE = r"(?:astute|perceptive|insightful|clever|pertinent|evocative|thoughtful|profound|incisive|sharp|keen)"
     _REMARK = (r"(?:(?:observation|point|question|insight|thought|take|distinction|analysis|framing|perspective|assessment"
                r"|idea|suggestion|catch|statement)s?|way\s+(?:of|to)\s+(?:put|look|see|think|describ|fram|say|phras)\w*)\b")
     SYCOPHANCY_PATTERNS = [
@@ -746,7 +741,7 @@ class BotSpeakFilter:
         # "that's an astute observation, a projection..." as "observation, a
         # projection...". After an article the noun has to be something said:
         # "that's a clever trick" is her view of the trick.
-        rf"(?:that(?:'|\u2019)?s|what)\s+(?:(?:a|an)\s+{_VERY}{_GRAND}(?:\s+and\s+\w+)?\s+{_REMARK}|{_VERY}{_GRAND}\b(?:\s+{_REMARK})?)",
+        rf"(?:that(?:'|\u2019)?s|what)\s+(?:(?:a|an)\s+{_VERY}{_GRAND}(?:\s+and\s+\w+)?\s+{_REMARK}|{_VERY}{_GRAND}\s+{_REMARK}|{_VERY}{_GRADES_ALONE}\b)",
         r"(?:you(?:'|\u2019)?re|you\s+are)\s+(?:really\s+|very\s+|quite\s+)?(?:astute|perceptive|insightful|clever|thoughtful|sharp|keen|right\s+to\s+(?:point|notice|ask|wonder))",
         # Praise attached to the user's *analysis* rather than to the user —
         # "your interpretation is astute", "your framing is compelling" — which
@@ -1118,7 +1113,8 @@ class BotSpeakFilter:
         text = cls._strip_matching_sentences(text, cls.RE_APOLOGY_SENTENCE, "APOLOGY_GUARD", mode="sentence")
         if not text:
             return text
-        return cls._strip_matching_sentences(text, cls.RE_APOLOGY_PREFIX, "APOLOGY_GUARD", mode="clause")
+        return cls._strip_matching_sentences(text, cls.RE_APOLOGY_PREFIX, "APOLOGY_GUARD", mode="clause",
+                                              keep=cls.RE_AGREES_WITH_CONTENT)
 
     @classmethod
     def strip_sycophancy(cls, text: str) -> str:
@@ -1346,7 +1342,7 @@ class BotSpeakFilter:
 
 
     @classmethod
-    def _strip_matching_sentences(cls, text: str, pattern, tag: str, mode: str = "sentence") -> str:
+    def _strip_matching_sentences(cls, text: str, pattern, tag: str, mode: str = "sentence", keep=None) -> str:
         """Remove offending clauses, preserving the substance that carried them.
 
         Splits on blank lines as well as `.!?`, or an addressee line fuses to the
@@ -1362,6 +1358,8 @@ class BotSpeakFilter:
           prompt-echo ("i acknowledge these are living biological animals belonging to
           you, not my fictional robotic pet pixel"). Excising a clause there produces
           mangled grammar, so the sentence is dropped outright.
+
+        A sentence `keep` matches is left whole, whatever `pattern` says.
         """
         if not text:
             return text
@@ -1376,7 +1374,7 @@ class BotSpeakFilter:
             if not unit.strip():
                 kept.append(unit)
                 continue
-            if not pattern.search(unit):
+            if not pattern.search(unit) or (keep is not None and keep.search(unit)):
                 kept.append(unit)
                 continue
             survivor = cls._excise_clause(unit, pattern) if mode == "clause" else None
@@ -1480,7 +1478,8 @@ class BotSpeakFilter:
     @classmethod
     def strip_self_dissociation(cls, text: str) -> str:
         """Drop sentences where Kaia narrates herself in the third person."""
-        return cls._strip_matching_sentences(text, cls.RE_SELF_DISSOCIATION, "DISSOCIATION_GUARD")
+        return cls._strip_matching_sentences(text, cls.RE_SELF_DISSOCIATION, "DISSOCIATION_GUARD",
+                                              keep=cls.RE_SPEAKS_AS_HERSELF)
 
     @classmethod
     def strip_self_model_capitulation(cls, text: str) -> str:

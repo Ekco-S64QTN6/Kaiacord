@@ -26,5 +26,7 @@ def find(own_words: str) -> str:
             continue
         m = _FIRST_PERSON_FUTURE.search(sentence) or _LUCK.search(sentence)
         if m:
-            return m.group(0).strip().lower()[:120]
+            cut = m.end() < len(sentence) and sentence[m.end()].isalnum() and sentence[m.end() - 1].isalnum()
+            plan = m.group(0).rsplit(None, 1)[0] + "…" if cut else m.group(0)      # never half a word
+            return plan.strip().lower()
     return ""

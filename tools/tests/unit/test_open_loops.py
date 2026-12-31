@@ -110,3 +110,8 @@ def test_someone_elses_plans_are_not_the_speakers():
                  "Opus 5.5 has been working on it"):
         assert not any(p.search(line) for p in _UNRESOLVED_PATTERNS), line
     assert any(p.search("I'm gonna try green beans and spinach") for p in _UNRESOLVED_PATTERNS)
+
+
+def test_a_long_plan_ends_at_a_whole_word():
+    plan = find("i'm going to " + "rebuild the entire greenhouse before the frost comes " * 5)
+    assert plan.endswith("…") and plan[:-1].split()[-1] in "rebuild the entire greenhouse before the frost comes".split()

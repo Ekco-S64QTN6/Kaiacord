@@ -153,7 +153,7 @@ def test_a_guard_does_not_quote_a_dm_reply_into_the_log(monkeypatch):
     "the papers came through. would you like me to call the divorce lawyer?",          # its end is
     "well, would you like me to call the divorce lawyer?",                             # a stub is left
     "do you honestly believe, starkind, that the divorce lawyer will ever call you back?",
-    "you're right about the divorce.",
+    "you're right to bring up the divorce.",
 ])
 def test_no_filter_on_a_dm_reply_writes_it_to_the_log(monkeypatch, reply):
     """The bait filter quoted what it cut, and nobody asked it whose words they were."""

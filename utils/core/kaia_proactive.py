@@ -39,6 +39,7 @@ from utils.infrastructure.logging.swallowed import swallowed
 from utils.core import chat_turns
 from utils.core.kaia_day import when
 from utils.core.sanitizer import excerpt, user_authored_text
+from utils.core.spoken import spoken
 from utils.infrastructure.system.messaging import is_discord_channel_id
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
@@ -483,8 +484,7 @@ class ProactiveEngine:
                 if not is_around(bot_state, user_id=user_dir.name.rsplit('_', 1)[-1], now=now):
                     continue
                 for turn in chat_turns.recent(user_dir, now - 30 * 86400, now):
-                    # The words, without links: something said, not a pasted one.
-                    words = re.sub(r'https?://\S+', '', turn.line).strip()
+                    words = spoken(turn.text)          # something said, not a link or a paste
                     if (not turn.hers and len(words) > 30 and '[REMEMBER_COMMAND]' not in turn.text
                             and _content_id("said", words) not in told):
                         said.append((turn, words, user_dir))
@@ -515,7 +515,8 @@ class ProactiveEngine:
         """Pick a random belief she hasn't mused on lately, for idle musing."""
         try:
             from utils.core import beliefs_store
-            beliefs = [b for b in beliefs_store.load() if beliefs_store.can_recall(b)]
+            beliefs = [b for b in beliefs_store.load() if beliefs_store.can_recall(b)
+                       and not beliefs_store.not_a_position(b.get('position', ''))]
             told = self._broadcast_ids()
             beliefs = [b for b in beliefs if _content_id("belief", b['position']) not in told]
             if not beliefs:
@@ -818,7 +819,13 @@ class ProactiveEngine:
                 cid = f"own:{e.key}"
                 if self.was_content_broadcast(cid):
                     continue
-                return (f"{kaia_day.when(e.ts, now)}, {e.told}.", "own_experience", cid)
+                # With what came of it: from the bare line ("you worked on lost signals")
+                # she makes up what the thing is.
+                left = kaia_day.left_with(e)
+                if e.kind in kaia_day.BARE and not left:
+                    continue
+                context = f"{kaia_day.when(e.ts, now)}, {kaia_day.in_full(e)}."
+                return (context + (f"\nwhat you wrote about it then: \"{left}\"" if left else ""), "own_experience", cid)
         except Exception as e:
             swallowed(e)
         return None
@@ -911,7 +918,7 @@ class ProactiveEngine:
                     # "Author: <enriched message>" — keep only what they typed,
                     # without the quoted post, fetched page or links.
                     author, _, content = msg.get('content', '').partition(': ')
-                    content = re.sub(r'https?://\S+', '', user_authored_text(content)).strip()
+                    content = spoken(user_authored_text(content))
                     # Skip reactions, pasted links, and Kaia's own channel logs
                     if len(content) < 60 or author.lower().startswith('kaia'):
                         continue
@@ -1433,7 +1440,7 @@ class ProactiveEngine:
             ),
             "own_experience": (
                 "Something you did is still on your mind. Mention it the way a person mentions "
-                "their own day, in a sentence or two, and add nothing that didn't happen. "
+                "their own day, in a sentence or two, and add nothing that didn't happen: CONTEXT is all there was. "
             ),
         }
 
@@ -1546,7 +1553,8 @@ class ProactiveEngine:
                 except Exception as _lost:
                     swallowed(_lost)
 
-                raw = pronouns.settle(raw, [n for n in (trigger.target_user, active_user_name) if n])
+                raw = pronouns.settle(raw, {n for n in (trigger.target_user, active_user_name) if n}
+                                      | set(pronouns.people_here()))
                 if trigger.trigger_type in ("absence", "private_thought") or (is_active_user and _SAYS_YOU.search(raw)):
                     raw = addressed_to(raw, trigger.target_user)
                 return raw

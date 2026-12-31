@@ -176,7 +176,7 @@ her own lines in the history, are shown without em dashes (`undash`), which she 
 
 Loads the model of her replies (`models.replies`, else `models.chat`) before the first message, and
 reloads it if an external process evicts it. When the two are
-different models, it is loaded back once other work (a quip, an opener, the dreams) has been
+different models, it is loaded back once other work (a quip, a thought, the dreams) has been
 quiet for 30 s, so a reply does not wait for the swap
 (`prompt_prefix.after_model_use`). All Ollama calls go through `gpu_memory_manager`
 with a `GPUTaskPriority`, which is logged but does not reorder anything: the
@@ -208,6 +208,14 @@ musing paragraphs, greetings and address tags are left out. What she sends goes 
 filters, in one order (`normalize_litany_paragraphs`). `tools/maintenance/clean_kaia_turns.py` applies the same
 filters to her turns in the logs, so retrieval does not bring back what the history leaves out. It
 never touches a person's lines, and it refuses to run while the bot is up.
+
+**A long conversation is condensed, not cut** (`history_summary.py`). When a channel's memory is nearly
+full, its oldest turns become one note that keeps who said what: every line it is made from carries its
+speaker, and hers are "you". The note never goes through the output guards, which are for what she says.
+
+**A person goes by the pronouns they gave** (`people.pronouns`), and by "they" when they gave none
+(`pronouns.correct`). It acts only on a reply about exactly one member of the server, with nobody else in
+it the word could mean.
 
 **Code is left alone from the draft to the message** (`code_blocks.py`). A fence that names a language
 is code however little of it looks like it.

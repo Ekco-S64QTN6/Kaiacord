@@ -273,7 +273,7 @@ class DesireEngine:
         if not line:
             return ""
         if c["rest"] > 0.75:
-            return f"[private: {line}, but you are also depleted — keep it brief]"
+            return f"[private: {line}, but you are also depleted]"
         return f"[private: {line}]"
 
 

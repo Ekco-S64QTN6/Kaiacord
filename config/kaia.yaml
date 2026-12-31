@@ -369,6 +369,8 @@ lab:
   host: "10.0.0.14"
 
 people:
+  pronouns:
+    tenno henka: he/him
   # Accounts elsewhere that belong to someone in the server (see default_config.yaml).
   accounts:
     social_twitch_ekcothewizard: "177011971818782721"

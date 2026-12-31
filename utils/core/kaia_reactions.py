@@ -289,5 +289,6 @@ class KaiaReactions:
         except discord.HTTPException as e:
             log_warning(f"Reaction failed: {e}")
             return False
-        except Exception:
+        except Exception as _lost:
+            swallowed(_lost)
             return False

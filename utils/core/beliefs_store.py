@@ -57,7 +57,8 @@ _NOTE_ABOUT_HER = re.compile(
 #: "it's become a series of walled gardens", "those felt immediate": a sentence
 #: cut from its paragraph, about something only the paragraph named.
 _CUT_LOOSE = re.compile(
-    r"^\s*(?:and|but|so|or|because)?\s*(?:(?:it|they|those|these|he|she)\b|(?:that|this)(?:['’]s|\s+(?:is|was|has|had|felt|feels|seems|makes|made))\b)",
+    r"^\s*(?:and|but|so|or|because)?\s*(?:(?:it|they|those|these|he|she)\b|(?:that|this)(?:['’]s|\s+(?:is|was|has|had|felt|feels|seems|makes|made))\b"
+    r"|(?:the|this|that)\s+(?:book|novel|story|article|text|passage|paper|essay|report|episode|video|author|writer|speaker|narrator)(?:['’]s\b|\s+(?:is|was|has|had|seems|feels|makes|gets)\b))",
     re.IGNORECASE)
 #: "it's easy to lose track of…" names its own subject after the fact.
 _IT_STANDS = re.compile(

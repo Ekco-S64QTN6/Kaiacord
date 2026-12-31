@@ -102,7 +102,7 @@ class _Stop(BaseException):
 def _run_stage(own_words, history, speaker="Cara"):
     p = MessageProcessor.__new__(MessageProcessor)
     p.ollama_client, p.config = her_model()
-    p.bot_state = types.SimpleNamespace(channel_memory={}, is_generating=False)
+    p.bot_state = types.SimpleNamespace(channel_memory={}, replies_being_written=0)
     p.context_optimizer = types.SimpleNamespace(optimize_context=lambda **k: {})
     p._construct_messages = lambda ctx, opt: (
         [{"role": "system", "content": "persona"}] + history

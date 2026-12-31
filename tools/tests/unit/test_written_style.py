@@ -53,3 +53,21 @@ def test_the_self_model_prompt_and_draft(tmp_path):
     assert prompt.startswith("PERSONA") and "[no recent logs found]" in prompt
     assert "the effort feels disproportionate" in prompt
     assert self_model.clean("it all feels… malleable.\n\nstill, 3.5 hours.") == "it all feels malleable. still, 3.5 hours."
+
+
+@pytest.mark.parametrize("text,cut", [
+    ("maybe it's just a reminder that connection co", True),
+    ("a low-level hum of awareness that t", True),
+    ("we stayed up", False), ("it runs on my pc", False), ("that was nice of ed.", False), ("so i let it be", False)])
+def test_a_word_cut_short_is_a_sentence_broken_off(text, cut):
+    from utils.core.written_style import breaks_off
+    assert breaks_off(text) is cut
+
+
+def test_her_page_about_herself_ends_on_a_whole_sentence_and_guesses_nobody(monkeypatch):
+    from utils.core import pronouns
+    monkeypatch.setattr(pronouns, "known", lambda: {"tenno henka": "he/him"})
+    monkeypatch.setattr(pronouns, "people_here", lambda: ["Tenno Henka", "Starkind"])
+    assert self_model.clean("i listen when tenno sings; she means it. starkind paints, and he shows me. lately i") == \
+        "i listen when tenno sings; he means it. starkind paints, and they show me."
+    assert self_model.clean("no end to this one") == "no end to this one"

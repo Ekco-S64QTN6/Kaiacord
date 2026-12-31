@@ -210,12 +210,13 @@ class SimpleBM25Retriever:
     TOPIC_WORD = 0.56
     TOPIC_COVERAGE = 0.4
 
-    def rare_words(self, query: str) -> frozenset:
-        """The words of `query` that few documents hold: the ones that can name something."""
+    def rare_words(self, query: str, share: float = TOPIC_WORD) -> frozenset:
+        """The words of `query` that few documents hold: the ones that can name something.
+        `share` is how rare, against the rarest word there is."""
         if not self.bm25 or not self.bm25.idf:
             return frozenset()
         idf, rarest = self.bm25.idf, max(self.bm25.idf.values())
-        return frozenset(t for t in set(self._tokenize(query)) if idf.get(t, 0.0) >= self.TOPIC_WORD * rarest)
+        return frozenset(t for t in set(self._tokenize(query)) if idf.get(t, 0.0) >= share * rarest)
 
     def on_topic(self, query: str, node) -> bool:
         """Whether `node` holds a topic word of the query and a fair share of what it says.

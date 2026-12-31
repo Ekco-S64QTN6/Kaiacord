@@ -257,3 +257,19 @@ def test_a_dream_is_not_shown_the_last_ones_mood(tmp_path, monkeypatch):
     assert len(sent) == 1 + 2 * len(kinds)
     for wanted in ("other memories", "anyone you talk to", "been on your mind", "noticing lately", "the servers"):
         assert not [s for s in sent if wanted in s], wanted
+
+
+@pytest.mark.parametrize("wondered,asked", [
+    ("raspberry pi, i wonder what the strangest thing built with one is.",
+     "raspberry pi, what the strangest thing built with one is."),
+    ("i've been wondering whether protocols mattered more than brands.", "protocols mattered more than brands."),
+    ("the webcam makes me wonder how many times i've looked around like that.", ""),
+    ("i wonder if i should move the lamp.", ""),
+    ("did they ever put up a tree?", "did they ever put up a tree?")])
+def test_only_the_question_is_looked_up_and_none_about_herself(wondered, asked):
+    assert kaia_curiosity.question_in(wondered) == asked
+
+
+def test_one_rare_word_in_common_is_no_answer(wondering, monkeypatch):
+    monkeypatch.setitem(THREAD, "text", "i wonder what hosting a dinner for forty strangers is like.")
+    assert asyncio.run(kaia_curiosity.tonight(Rag(_library()), {})) is None

@@ -53,8 +53,8 @@ flowchart TD
    versions.
 4. **Generation** uses two temperatures: 0.70 for conversation and 0.35 for answers grounded in
    documents. A reply is written by the replies model (`kaia-lora`, her persona fine-tune of
-   Gemma 4 12B, when `models.replies` names it); her own posts, dreams, extractions and summaries by the chat
-   model, `gemma3:12b`. A reply the guards reject is regenerated; if every attempt is rejected, the best one
+   Gemma 4 12B, when `models.replies` names it), and so is an opener of hers and the note a long
+   conversation is condensed into; quips, thoughts, dreams and extractions are written by the chat model, `gemma3:12b`. A reply the guards reject is regenerated; if every attempt is rejected, the best one
    is repaired and must pass the full pipeline on its own before it is used.
 
 ## What persists between conversations
@@ -135,7 +135,7 @@ day's pace does not hold them back; the daily limit still counts them. A post he
 checks the remaining allowance after Discord acknowledges the preceding one.
 
 Each post carries a short label that fits it (*Unspooling* when she revisits
-an earlier view, *Down the rabbit hole* for something she read), and you choose which kinds also
+an earlier view, *Down the rabbit hole* for something she read, never for something said to her), and you choose which kinds also
 go to her Bluesky and X feeds. A post that names someone from the server, or starts from something said
 there, stays in the server whatever you choose. This includes observation digests and thoughts about
 the room, even when the text names nobody. A thought based on her own day can go to a public feed.

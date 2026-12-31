@@ -71,7 +71,7 @@ class BotState:
         self.boot_complete_time: float = 0.0
         self.recent_ingestions: list = []  # List of filenames recently ingested
         self.last_dream_date: str = ""    # YYYY-MM-DD of last nightly dream
-        self.is_generating: bool = False     # Transient: True while LLM is generating a user response
+        self.replies_being_written: int = 0  # Transient: see is_generating
         self.first_chat_done: bool = False   # Transient: True after first successful LLM response
         self.last_evening_reflection: str = ""  # YYYY-MM-DD, persisted
         self.last_dawn_date: str = ""           # YYYY-MM-DD, persisted
@@ -555,9 +555,9 @@ class BotState:
         confidence) and whether she has slept on things (the dream). How busy
         the day is lives in the mood line beside it; said here as well, from a
         different counter, the two disagreed ("quiet day" against "very busy day")."""
-        if self.kaia_coherence >= 0.75:
+        if self.kaia_coherence >= 0.6:
             memory = "thinking clearly"
-        elif self.kaia_coherence >= 0.5:
+        elif self.kaia_coherence >= 0.4:
             memory = "memory a bit hazy"
         else:
             memory = "memory foggy"
@@ -689,7 +689,8 @@ class BotState:
 
         months = int((time.time() - rel.get('first_seen', time.time())) / 2592000)
         valence = rel.get('emotional_valence', 0.5)
-        mood_word = 'positive' if valence > 0.6 else ('warm' if valence > 0.45 else 'neutral')
+        mood_word = ('positive' if valence > 0.6 else 'warm' if valence > 0.45
+                     else 'neutral' if valence > 0.35 else 'a bit low')
 
         return (
             f"[{user_name}: known {months}mo, {rel['interaction_count']} exchanges, "
@@ -746,7 +747,7 @@ class BotState:
         directives = {
             "stranger": (
                 f"[relationship: you don't know {user_name} well yet. "
-                f"be polite and welcoming but slightly reserved. shorter responses.]"
+                f"be polite and welcoming but slightly reserved.]"
             ),
             "acquaintance": (
                 f"[relationship: you've talked with {user_name} a few times ({count} exchanges). "
@@ -887,15 +888,15 @@ class BotState:
             energy = "moderate"
 
         # 2. Apparent Mood heuristic
-        if has("ugh", "sigh", "dammit", "annoyed", "wrong", "broke", "broken", "error",
+        if has("ugh", "sigh", "dammit", "annoyed", "annoying", "frustrated", "frustrating",
                "hate", "stuck", "fail", "failed", "failing", "angry"):
             mood = "frustrated"
         elif has("lol", "lmao", "haha", "yay", "great", "awesome", "nice", "love",
-                 "thanks", "cool", "good", "happy"):
+                 "thanks", "happy"):
             mood = "upbeat"
         elif has("tired", "exhausted", "sleepy", "bored", "goodnight", "meh", "up late"):
             mood = "tired"
-        elif has("wondering", "curious", "think", "maybe", "perplexed", "why", "how"):
+        elif has("wondering", "curious", "perplexed", "been thinking"):
             mood = "thoughtful"
         else:
             mood = "neutral"
@@ -941,6 +942,12 @@ class BotState:
         if not parts:
             return ""
         return f"[your read on {user_name}: {', '.join(parts)}]"
+
+    @property
+    def is_generating(self) -> bool:
+        """Whether a reply is being written for somebody. A count, not a flag: with
+        two people talking at once, the first to be answered cleared it for both."""
+        return self.replies_being_written > 0
 
     @property
     def boot_complete(self) -> bool:

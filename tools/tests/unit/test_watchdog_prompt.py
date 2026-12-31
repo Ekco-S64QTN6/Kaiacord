@@ -37,19 +37,22 @@ def test_a_picture_is_never_written_with_the_prompt(tmp_path, monkeypatch):
 @pytest.mark.parametrize("asked_in_private,no_persist,kept", [
     (True, True, False), (False, True, False), (True, False, False), (False, False, True)])
 def test_what_is_private_or_a_draft_leaves_no_prompt_behind(tmp_path, monkeypatch, asked_in_private, no_persist, kept):
-    from utils.core import message_processor as mp, private_turn
+    from utils.core import beliefs_store, message_processor as mp, private_turn
+    monkeypatch.setattr(beliefs_store, "load", lambda: [
+        {"topic": "remote work", "confidence": 0.9, "position": "Offices are overrated."}])
     saved = []
     monkeypatch.setattr(mp, "_save_watchdog_prompt", lambda *a: saved.append(a))
     monkeypatch.setattr(mp, "telemetry_path", lambda p: str(tmp_path / "gen.jsonl"))
     proc = object.__new__(mp.MessageProcessor)
-    proc.bot_state = SimpleNamespace(channel_memory={5: [{"role": "assistant", "content": "i like the rain"}]})
-    ctx = SimpleNamespace(channel_id=5, author_name="Ekco", own_words="", sanitized_content="and now?", is_dm=False,
+    proc.bot_state = SimpleNamespace(channel_memory={})
+    pushed = "no, you're wrong about remote work"
+    ctx = SimpleNamespace(channel_id=5, author_name="Ekco", own_words=pushed, sanitized_content=pushed, is_dm=False,
                           message=SimpleNamespace(no_persist=no_persist))
 
     async def turn():
         token = private_turn.enter(asked_in_private)
         try:
-            return await proc._run_consistency_watchdog(ctx, "i don't like the rain")
+            return await proc._run_consistency_watchdog(ctx, "you're right, i take it back.")
         finally:
             private_turn.leave(token)
     assert asyncio.run(turn())                                      # noticed either way

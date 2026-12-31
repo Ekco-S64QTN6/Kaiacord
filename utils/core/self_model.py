@@ -152,6 +152,12 @@ STRICT RULES:
 
 
 def clean(draft: str) -> str:
-    """The draft as it is saved: one run of prose."""
+    """The draft as it is saved: one run of prose that ends on a whole sentence, with
+    nobody given a pronoun they did not give themselves."""
     text = sanitize_repetitive_starts(sanitize_style_artifacts((draft or "").strip()))
-    return re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", text).strip()
+    if not re.search(r"[.!?…][\"”’')]*$", text):
+        ends = [m.end() for m in re.finditer(r"[.!?…][\"”’')]*(?=\s)", text)]
+        text = text[:ends[-1]] if ends else text
+    from utils.core import pronouns
+    return pronouns.settle_prose(text, pronouns.people_here())

@@ -1447,6 +1447,36 @@ def test_her_speech_is_not_taken_for_narration(line):
     "i pause for a moment.",
     "okay. i say softly that it's fine.",
 ])
-def test_narration_is_still_caught(line):
+def test_a_scene_she_plays_is_not_contamination(line):
+    """Her roleplay is wanted: a match here dropped the line, and enough of them the reply."""
     from utils.core.response_filter import EmergencyContaminationFilter
-    assert EmergencyContaminationFilter._compiled_pattern.search(line)
+    assert EmergencyContaminationFilter.filter_response(line) == line
+
+
+@pytest.mark.parametrize("line", [
+    "you're right about viruses hijacking cells to build copies of themselves.",
+    "kaia is the name i picked.",
+    "that's great news about the job.",
+    "as an ai i don't sleep, so yes, still up.",
+    "what's the biggest one you've caught?",
+    "do you remember any of the words?",
+])
+def test_ordinary_talk_passes_the_guards_whole(line):
+    from utils.core.response_filter import BotSpeakFilter
+    assert BotSpeakFilter.harden(line) == line
+
+
+@pytest.mark.parametrize("line", [
+    "you're right that i missed it.",
+    "as an ai language model, i cannot have opinions.",
+    "what's the biggest challenge you're facing with it?",
+    "that's an astute observation.",
+])
+def test_the_stock_lines_are_still_cut(line):
+    from utils.core.response_filter import BotSpeakFilter
+    assert BotSpeakFilter.harden(line) != line
+
+
+def test_a_short_answer_she_wrote_is_not_a_stub():
+    from utils.core.safety_pipeline import PostGenerationSafetyPipeline as P
+    assert P.process_attempt("hard to say.", attempt=1)[0] == "hard to say."

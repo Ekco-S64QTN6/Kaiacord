@@ -1,6 +1,7 @@
 """Memory anchors: matching, the injected line, and concurrent writers."""
 import json
 import threading
+import time
 
 import pytest
 
@@ -305,8 +306,10 @@ def test_a_belief_and_a_quoted_line_are_brought_up_once(tmp_path, monkeypatch):
     monkeypatch.setattr("utils.core.beliefs_store.BELIEFS_PATH", tmp_path / "memory" / "beliefs.json")
     (tmp_path / "memory" / "beliefs.json").write_text(json.dumps(
         [{"topic": f"t{i}", "position": f"old tools outlast new ones, case {i}."} for i in range(3)]))
-    (logs / "interactions_20261201.md").write_text("\n".join(
-        f"[2026-12-01 10:0{i}:00] Jimjam: the concert on saturday was louder than number {i}" for i in range(3)))
+    day = time.localtime(time.time() - 5 * 86400)                    # recent whenever this runs
+    (logs / time.strftime("interactions_%Y%m%d.md", day)).write_text("\n".join(
+        time.strftime(f"[%Y-%m-%d 10:0{i}:00] Jimjam: the concert on saturday was louder than number {i}", day)
+        for i in range(3)))
     engine = kp.ProactiveEngine.__new__(kp.ProactiveEngine)
     for pick in (engine._get_belief_musing, lambda: engine._get_personal_memory(SimpleNamespace())):
         told = []

@@ -79,3 +79,19 @@ def test_the_finding_regex_matches_real_audit_output():
         and "awaiting nightly" not in l
     ]
     assert findings == ["300  no_frontmatter", "3  replacement_char"]
+
+
+def test_the_enrichment_pass_is_timed_by_the_clock_each_night(monkeypatch):
+    """A day counted from the end of the last pass drifts, and one that waited for the
+    music moved every later one with it."""
+    import asyncio
+    import types
+
+    from utils.core import background_tasks as bt
+    monkeypatch.setattr(bt, "seconds_until", lambda hour, minute: 1000.0 * hour + minute)
+    monkeypatch.setattr(bt.config, "get", lambda key, default=None: False if key == "knowledge_base.auto_enrich" else default)
+    manager = object.__new__(CoreTaskManager)
+    manager.ctx = types.SimpleNamespace(bot=None)
+    task = manager._make_metadata_enrichment_task()
+    asyncio.run(task.coro())
+    assert task.seconds == 1030.0 + bt.PAST_THE_HOUR_S and not task.hours

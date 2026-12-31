@@ -8,9 +8,9 @@ thread: the passage in her library that best answers it, found by keyword
 search over the knowledge index (no model call, no network). Then the thread
 closes and her day records what she looked up and where.
 
-What counts as an answer is strict on purpose: the passage must hold the
-thread's topic word and a fair share of what it asks
-(`SimpleBM25Retriever.on_topic`). Nothing in her library on it means she does
+What counts as an answer is strict on purpose: the question must be one a book
+could answer (`question_in`), and the passage must hold two of its rare words
+and a fair share of what it asks (`SimpleBM25Retriever.on_topic`). Nothing in her library on it means she does
 not look it up that night and the thread stays open. Only her own wonderings
 are followed, never a belief someone is arguing with her about, and never
 anyone's conversation: user logs, her dreams, her notes and her home are not
@@ -22,6 +22,7 @@ the wondering often came from it.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -65,6 +66,28 @@ def _recently_dreamed(history: dict, now: float) -> set:
     return out
 
 
+#: What only says that she is wondering: the subject may stand before it ("raspberry pi,
+#: i wonder what…"), and the question comes after.
+_WONDERING = re.compile(
+    r"(?:\b(?:makes?|made|got|has|had)\s+)?\b(?:i(?:['’]m|\s+am|['’]ve\s+been)?|me|always|just|been|still|keep)\s+"
+    r"(?:\w+\s+)?wonder(?:ing|ed|s)?\b\s*(?:if|whether|about)?\s*", re.I)
+_ABOUT_ME = re.compile(r"\b(?:i|i['’](?:m|ve|d|ll)|me|my|mine|myself)\b", re.I)
+#: Words of the question a passage has to hold, and how rare each is at least, as a share
+#: of the rarest. One proves nothing: "webcam" alone found a podcast on cults.
+TOPIC_WORDS, TOPIC_SHARE = 2, 0.4
+
+
+def question_in(text: str) -> str:
+    """What a book could answer in a wondering of hers, or "". Whether she should move
+    the lamp, or how often she has looked round the room, is not in a library."""
+    said = " ".join((text or "").split())
+    m = _WONDERING.search(said)
+    asked = said[m.end():] if m else said
+    if _ABOUT_ME.search(asked):
+        return ""
+    return " ".join(f"{said[:m.start()]} {asked}".split()) if m else said
+
+
 def lead_in(thread: dict, title: str) -> str:
     return (f"(You have wondered about this on {thread.get('days', 2)} different days: "
             f"\"{thread.get('text', '')}\". Tonight you went looking, and this is what you found, "
@@ -90,16 +113,20 @@ async def tonight(rag, history: Optional[dict] = None, now: Optional[float] = No
         return None
     if bm25 is None:
         return None
+    await bm25.initialize_async()
     from utils.core.rag_utils import get_node_metadata, get_node_text
     fresh = _recently_dreamed(history or {}, now)
     for thread in threads:
-        query = thread.get("text") or ""
+        query = question_in(thread.get("text") or "")
+        asked = bm25.rare_words(query, TOPIC_SHARE)
+        if len(asked) < TOPIC_WORDS:
+            continue
         hits = await asyncio.to_thread(bm25.retrieve, query, TOP_K)
         for node, _score in hits:
             path = str((get_node_metadata(node) or {}).get("file_path") or "")
             if not path or not _allowed(path) or _rel(path) in fresh:
                 continue
-            if not bm25.on_topic(query, node):
+            if not bm25.on_topic(query, node) or len(asked & set(bm25._tokenize_node(node))) < TOPIC_WORDS:
                 continue
             text = " ".join(str(get_node_text(node) or "").split())
             if len(text) < 200:

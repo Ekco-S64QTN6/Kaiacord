@@ -488,7 +488,14 @@ class _Captured(BaseException):
         self.messages, self.options = messages, options
 
 
+def _client():
+    import ollama
+    return ollama.AsyncClient(host=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+
+
 def _processor():
+    """The real one, up to the model call. It has a client because the prompt names the
+    model her replies come from, and that is asked of Ollama."""
     from unittest.mock import MagicMock
     from utils.core.message_processor import MessageProcessor
     from utils.core.context_optimizer import ContextOptimizer, PersonalizationEngine
@@ -497,7 +504,7 @@ def _processor():
     from utils.infrastructure.system.bot_state import bot_state
     bot_state.save = lambda *a, **k: None
     app = types.SimpleNamespace(
-        bot=None, ollama_client=None, rag=None, config=config, bot_state=bot_state,
+        bot=None, ollama_client=_client(), rag=None, config=config, bot_state=bot_state,
         intent_parser=IntentParser(), stats_tracker=MagicMock(), rate_limiter=MagicMock(),
         shutdown_manager=MagicMock(), personalization_engine=PersonalizationEngine(),
         news_manager=None, dream_engine=None)
@@ -879,7 +886,6 @@ def summarise(results: List[dict], arms: List[str]) -> str:
 
 
 async def run(args: argparse.Namespace) -> None:
-    import ollama
     from utils.infrastructure.system.yaml_config import config
     model = args.model or config.replies_model
     arms = dict(ARMS)
@@ -906,7 +912,7 @@ async def run(args: argparse.Namespace) -> None:
     await p.rag.initialize_async()
     if args.probes:
         await asyncio.to_thread(index_planted, p.rag, plant(Path("knowledge_base").resolve()))
-    client = ollama.AsyncClient(host=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+    client = _client()
     at_once = await without_thinking(client, model)
     probes = {pr["id"]: pr for pr in PROBES}
     out_path = Path(args.out) if args.out else Path("logs") / f"replay_{datetime.datetime.now():%Y%m%d_%H%M%S}.json"

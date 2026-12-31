@@ -35,7 +35,7 @@ shows how they fit together.
 | `kaia_art.py` | Fractal flame renderer (CPU-only, NumPy/SciPy) |
 | `kaia_art_intent.py` | What she decides to make before a fractal is drawn |
 | `kaia_expression.py` | A set she played or a piece she made, remembered as something she did (marked `event`: a note in her prompt, not a turn of hers) |
-| `pronouns.py` | `people.pronouns`, and they/them for anyone not listed: a line in the prompts, and `settle()`, which puts a guessed he or she right in what she writes to herself and in her openers. `people.accounts` (read by `BotState.known_here_as`) says which logins elsewhere are someone in the server |
+| `pronouns.py` | `people.pronouns`, and they/them for anyone not listed: a line in the prompts, and `settle()`, which puts a guessed he or she right in what she writes to herself and in her openers; `correct()` does it for a reply about one member of the server, and touches nothing when it could mean somebody else. `people.accounts` (read by `BotState.known_here_as`) says which logins elsewhere are someone in the server |
 | `stance_harness.py` | `!stance`: pressure scenarios through the real pipeline |
 | `kaia_reactions.py` | Non-verbal emoji reactions — 11 mood-biased pools of emoji, graded so the heaviest is not as likely as the mildest |
 | `kaia_sheep.py` | `!art`: real Electric Sheep flock genomes rendered by flam3 (an external GPL program); `kaia_art.py` is the NumPy fallback |
@@ -59,7 +59,9 @@ shows how they fit together.
 | `kaia_feelings.py` | What happens to her moves her mood: a fixed valence/arousal amount per kind of experience, overridable in `mood.events` |
 | `kaia_day.py` | Her day: one line per real experience (a set, a piece and its votes, a recording, a dream's source, the book, something she looked up, a correction), written where it happens; read by "how are you" or "status kaia" (with what her schedulers will do next: tonight's reading, the letter when due), her thoughts, openers and the letter |
 | `kaia_reading.py` | The book she is reading: one at a time, in order, two passages a night in the dream cycle; her place in `memory/reading.json`. `note` goes beside a question about it: how far in, and what last night's part left her with |
-| `kaia_curiosity.py` | Curiosity she follows up: one dream source a night is the library passage (keyword search, `on_topic`) that answers her strongest open thread; her day records it and the thread closes |
+| `kaia_curiosity.py` | Curiosity she follows up: one dream source a night is the library passage (keyword search, `on_topic`) that answers her strongest open thread. Only the question in it is looked up, never one about herself, and a passage has to hold two of its rarer words; her day records it and the thread closes |
+| `history_summary.py` | The note that stands for the older half of a channel's talk: who said what, by name, with her as "you" |
+| `spoken.py` | What somebody typed, or nothing when the message is a paste: only that is quoted back at them |
 | `kaia_lab.py` | Her own small computer, a Raspberry Pi nothing depends on (off unless `lab.enabled`): after the dreams she decides on something to make and works on it a night at a time, choosing each step from the menu the Pi gives, then leaves herself a note; her day records what really ran. Setup: `tools/lab/README.md` |
 | `post_answers.py` | Which of her unprompted posts people answer: each post's message ids and kind, and a Discord reply to one with its delay (`memory/post_answers.jsonl`; no names, nothing from a DM); read by KAIA // OPS |
 | `kaia_surroundings.py` | The weather at her window (Open-Meteo, hourly) and what is coming up (ISS pass, meteor shower, a station she has recorded); read from cache on a turn |

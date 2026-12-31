@@ -45,18 +45,15 @@ _ARGUED = re.compile(
     r"that'?s why|which means|if you look at|the data|historically|consider)\b", re.I)
 
 
-def _mentions(belief: dict, text: str) -> bool:
-    """The topic itself, a multi-word alias, or two different one-word aliases.
-
-    One-word aliases are mostly ordinary words ("knowledge", "boundaries",
-    "beauty"); alone, over real user lines, they matched everyday talk 20 times
-    in 24 and would have fed the nightly review arguments nobody made."""
-    def said(n: str) -> bool:
-        return bool(n) and bool(re.search(rf"\b{re.escape(n.lower())}\b", text))
-    aliases = [a for a in belief.get("aliases", []) if len(a) >= 4]
-    if said(belief.get("topic", "")) or any(said(a) for a in aliases if " " in a.strip()):
-        return True
-    return sum(1 for a in aliases if " " not in a.strip() and said(a)) >= 2
+def _touched(text: str, beliefs: List[dict]) -> List[str]:
+    """Topics `text` names: a topic of one word, a phrase of a longer one ("climate change"
+    of "climate change and societal priorities") or an alias of two words or more.
+    Read by the same matcher that recalls a belief into a reply, without its looser
+    half: a few ordinary words shared with a topic is not an argument about it."""
+    from utils.core.belief_recall import relevant
+    named = [b["topic"] for b, _score, why in relevant(text, beliefs, limit=6) if why.startswith("phrase")]
+    said = set(re.findall(r"\w+", text.lower()))
+    return named + [b["topic"] for b in beliefs if (b.get("topic") or "").lower() in said and b["topic"] not in named]
 
 
 def note_argument(user_id, user_name: str, own_words: str, beliefs: Optional[List[dict]] = None) -> List[str]:
@@ -64,9 +61,7 @@ def note_argument(user_id, user_name: str, own_words: str, beliefs: Optional[Lis
     text = (own_words or "").strip()
     if len(text.split()) < 12 or not _ARGUED.search(text):
         return []
-    lowered = text.lower()
-    topics = [b["topic"] for b in (beliefs if beliefs is not None else beliefs_store.load())
-              if b.get("topic") and _mentions(b, lowered)]
+    topics = _touched(text, [b for b in (beliefs if beliefs is not None else beliefs_store.load()) if b.get("topic")])
     if topics:
         with open(ARGUMENTS, "a", encoding="utf-8") as f:
             for t in topics[:2]:

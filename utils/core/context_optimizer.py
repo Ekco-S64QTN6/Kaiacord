@@ -494,8 +494,8 @@ class ContextOptimizer:
         return ""
 
 _TECH_WORDS = re.compile(
-    r"\b(?:how|why|code|implement\w*|system\w*|architecture|errors?|bugs?|"
-    r"terminal|logs?)\b", re.IGNORECASE)
+    r"\b(?:code|coding|implement\w*|architecture|errors?|bugs?|debug\w*|compil\w+|"
+    r"terminal|logs?|script\w*|server\w*|kernel|config\w*|python|linux|gpu|vram)\b", re.IGNORECASE)
 
 
 class PersonalizationEngine:
@@ -548,7 +548,7 @@ class PersonalizationEngine:
         # "error" hit "terror", and the profile drifted technical on small talk.
         has_tech = bool(_TECH_WORDS.search(query))
         target_tech = 0.8 if has_tech else 0.4
-        if abs(traits['technicality'] - (0.9 * traits['technicality'] + 0.1 * target_tech)) > 0.01:
+        if abs(traits['technicality'] - target_tech) > 0.005:
             traits['technicality'] = 0.9 * traits['technicality'] + 0.1 * target_tech
             traits_changed = True
         
