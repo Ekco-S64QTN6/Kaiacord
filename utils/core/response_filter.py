@@ -999,8 +999,9 @@ class BotSpeakFilter:
 
         # Clean robotic/instruction preambles from LLM (e.g., "Okay, here's a reply...")
         # Matches lines starting with okay/sure/here's/etc. containing keywords like reply/post/write/etc.
+        # The spaces are taken whole (`*+`): shared out between three patterns, a run of a thousand hung it.
         cleaned = re.sub(
-            r'^(?:okay|sure|here[\'’]s|here\s+is|as\s+requested)[,\s]*(?:a|my|the|some)?\s*(?:forum\s+|discord\s+)?(?:reply|post|response|thread|ballad|thought|writing|commentary)?[^\n]*?\b(?:reply|post|response|thread|write|writing|commentary|ballad|requested|requirements)\b[^\n]*?(?::|\n)\s*(?:---\s*\n+)?',
+            r'^(?:okay|sure|here[\'’]s|here\s+is|as\s+requested)[,\s]*+(?:a|my|the|some)?\s*+(?:forum\s+|discord\s+)?(?:reply|post|response|thread|ballad|thought|writing|commentary)?[^\n]*?\b(?:reply|post|response|thread|write|writing|commentary|ballad|requested|requirements)\b[^\n]*?(?::|\n)\s*(?:---\s*\n+)?',
             '',
             text,
             flags=re.IGNORECASE

@@ -284,6 +284,14 @@ def test_fsync_tree_syncs_regular_files_and_directories_bottom_up(tmp_path, monk
     assert synced_directories == [nested, root, tmp_path]
 
 
+def test_a_store_with_a_byte_that_is_not_text_is_set_aside_too(tmp_path):
+    from utils.core.atomic_write import read_json_store
+    store = tmp_path / "desires.json"
+    store.write_bytes(b'{"curiosity": "\xff\xfe"}')
+    assert read_json_store(store, {"a": 1}, kind=dict) == {"a": 1}
+    assert len(list(tmp_path.glob("desires.json.unreadable-*"))) == 1
+
+
 def test_read_json_store_sets_an_unreadable_store_aside_instead_of_answering_over_it(tmp_path):
     """Answering {} for a store that would not parse, then saving, replaced the
     whole store; nine of them were fixed by hand on 21 Nov."""

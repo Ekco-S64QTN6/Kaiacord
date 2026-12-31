@@ -34,8 +34,8 @@ MIN_PAGE_WORDS = 8
 MAIN_WORDS = 80
 #: Tags that start a line of their own, and what stands for that line's start
 #: until the page's own white space has been folded.
-_BLOCKS = ["p", "div", "li", "ul", "ol", "dl", "dt", "dd", "tr", "table", "caption", "section", "article",
-           "blockquote", "pre", "figure", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6"]
+_BLOCKS = frozenset(["p", "div", "li", "ul", "ol", "dl", "dt", "dd", "tr", "table", "caption", "section", "article",
+           "blockquote", "pre", "figure", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6"])
 _BREAK = "\x00"
 #: How much of a video's own description is worth the room.
 DESCRIPTION_CHARS = 1500
@@ -239,37 +239,65 @@ def _youtube_text(soup, html: str) -> str:
         "Only the page around the video was read, so what is said and shown in it is not known here.") if part)
 
 
+#: Parts of a page that are not its text.
+_NOISE = frozenset(["script", "style", "nav", "footer", "header", "aside", "form", "noscript", "template"])
+
+
+def _walk(root):
+    """(opening, node) for everything under `root` but the noise, in order. One
+    visit a node: marking or removing them in the tree looks each one up among
+    its siblings, which on a long flat page costs the square of its length."""
+    from bs4.element import Tag
+    stack = [(True, child) for child in reversed(root.contents)]
+    while stack:
+        opening, node = stack.pop()
+        if not isinstance(node, Tag):
+            yield True, node
+        elif not opening:
+            yield False, node
+        elif node.name not in _NOISE:
+            yield True, node
+            stack.append((False, node))
+            stack.extend((True, child) for child in reversed(node.contents))
+
+
 def _lines(root) -> str:
     """The text under `root`, a new line only where the page starts one. A break
     at every tag put "6 / ft 4 / in" on three lines, and a link in a sentence
     cut it in three."""
-    for pre in root.find_all("pre"):
-        for node in pre.find_all(string=True):
-            node.replace_with(str(node).replace("\n", _BREAK))
-    for br in root.find_all("br"):
-        br.replace_with(_BREAK)
-    for block in root.find_all(_BLOCKS):
-        block.insert_before(_BREAK)
-        block.insert_after(_BREAK)
-    for cell in root.find_all(["td", "th"]):
-        cell.append(" ")
-    text = re.sub(r"\s+", " ", root.get_text())
+    from bs4.element import CData, NavigableString, Tag
+    out, pre = [], 0
+    for opening, node in _walk(root):
+        if isinstance(node, Tag):
+            pre += (1 if opening else -1) * (node.name == "pre")
+            if node.name in _BLOCKS or (node.name == "br" and opening):
+                out.append(_BREAK)
+            elif node.name in ("td", "th") and not opening:
+                out.append(" ")
+        elif type(node) in (NavigableString, CData):        # not a comment or a doctype
+            out.append(str(node).replace("\n", _BREAK) if pre else str(node))
+    text = re.sub(r"\s+", " ", "".join(out))
     return re.sub(rf"\s*{_BREAK}[\s{_BREAK}]*", "\n", text).strip()
 
 
 def page_text(url: str, html: str) -> str:
     """The readable text of an HTML page, or "" when there is next to none.
 
-    `url` is where the page was finally served from. Parsing a large tree takes
-    a while: call it off the event loop."""
+    `url` is where the page was finally served from. The page is a stranger's:
+    the bot reads it through `html_worker.page_text`, in a child process."""
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
     if youtube_id(url):
         return _youtube_text(soup, html)
     title, about = _meta(soup, "og:title", "title"), _meta(soup, "og:description", "description")
-    for element in soup(["script", "style", "nav", "footer", "header", "aside", "form", "noscript", "template"]):
-        element.decompose()
-    main = soup.find("main") or soup.find(attrs={"role": "main"})
+    main = role = None
+    for opening, node in _walk(soup):
+        if opening and getattr(node, "attrs", None) is not None:
+            if node.name == "main":
+                main = node
+                break
+            role = role or (node if node.get("role") == "main" else None)
+    main = main or role
     text = _lines(main) if main else ""
     if len(text.split()) < MAIN_WORDS:              # no main part, or the page's text is outside it
         text = _lines(soup)

@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from utils.infrastructure.logging.kaia_logger import log_action, log_error, log_warning, log_debug
 from utils.core.sanitizer import is_safe_url, public_only_connector, redact_url
 from utils.core.atomic_write import write_atomic
+from utils.core.html_document import clean_markdown, title_from_url
 from utils.commands.embed_style import COLOR_INFO, add_field, box, clean, notice
 
 # Max download size: 10MB
@@ -129,11 +130,12 @@ async def handle_download_command(ctx, msg, send_kaia_response):
         await msg.channel.send(embed=notice("already fetching a couple of documents. try again in a minute."))
         return
     _downloading.add(who)
+    from utils.core import ingress, private_turn
     try:
         # Show typing while downloading
         async with msg.channel.typing():
             try:
-                result = await _download_and_convert(url, msg.author.display_name, who)
+                result = await _download_and_convert(url, *ingress.submitter(msg))
             except DownloadError as e:
                 await msg.channel.send(embed=notice(f"download failed: {e}", error=True))
                 return
@@ -148,16 +150,15 @@ async def handle_download_command(ctx, msg, send_kaia_response):
     # Staged outside the indexed tree, then filed straight away; filing
     # requests the reindex. The footer says where it went.
     embed = box(f"📥  {clean(result.get('title') or result['filename'], 200)}",
-                "staged for the knowledge base.", COLOR_INFO,
+                ingress.SHARED_NOTE if private_turn.active() else "staged for the knowledge base.", COLOR_INFO,
                 footer="cleaning it up and filing it…")
     add_field(embed, "Words", f"~{result['word_count']:,}", inline=True)
     add_field(embed, "Type", str(result['content_type']), inline=True)
     add_field(embed, "Destination", f"`{result['folder']}/`", inline=True)
     reply = await msg.channel.send(embed=embed)
-    from utils.core import ingress
     ingress.start_filing(Path(result['filepath']), reply)
     log_action(f"Staged {redact_url(url)} -> {result['filepath']} ({result['word_count']} words) "
-               f"by {msg.author.display_name}")
+               f"by {ingress.submitter(msg)[0]}")
 
 
 class DownloadError(Exception):
@@ -250,10 +251,10 @@ async def _download_and_convert(url: str, username: str, user_id: str) -> dict:
 
     # Convert based on type
     meta_info = {}
+    from utils.core.pdf_worker import run_cancellable_in_thread
     if file_type == 'html':
-        title, markdown_body, meta_info = await asyncio.to_thread(_convert_html, raw_bytes, url)
+        title, markdown_body, meta_info = await run_cancellable_in_thread(_convert_html, raw_bytes, url)
     elif file_type == 'pdf':
-        from utils.core.pdf_worker import run_cancellable_in_thread
         title, markdown_body, meta_info = await run_cancellable_in_thread(_convert_pdf, raw_bytes, url)
     elif file_type == 'text':
         title, markdown_body, meta_info = await asyncio.to_thread(_convert_text, raw_bytes, url)
@@ -262,7 +263,7 @@ async def _download_and_convert(url: str, username: str, user_id: str) -> dict:
     
     _require_text(markdown_body)
 
-    markdown_body = _clean_markdown(markdown_body)
+    markdown_body = await asyncio.to_thread(clean_markdown, markdown_body)
 
     now = datetime.now()
     keywords = meta_info.get('keywords', [])
@@ -327,72 +328,12 @@ async def _download_and_convert(url: str, username: str, user_id: str) -> dict:
 
 
 def _convert_html(raw_bytes: bytes, url: str) -> tuple:
-    """Convert HTML to markdown. Returns (title, markdown_body, meta)."""
-    from bs4 import BeautifulSoup
-    from markdownify import markdownify as md
-    
-    # Try UTF-8, fall back to latin-1
-    try:
-        html_text = raw_bytes.decode('utf-8')
-    except UnicodeDecodeError:
-        html_text = raw_bytes.decode('latin-1')
-    
-    soup = BeautifulSoup(html_text, 'html.parser')
-    
-    # Extract metadata before stripping tags
-    meta = {}
-    meta_desc = soup.find('meta', attrs={'name': 'description'}) or soup.find('meta', attrs={'property': 'og:description'})
-    if meta_desc and meta_desc.get('content'):
-        meta['summary'] = meta_desc['content'].strip()
-        
-    meta_author = (
-        soup.find('meta', attrs={'name': 'author'}) or 
-        soup.find('meta', attrs={'property': 'article:author'}) or 
-        soup.find('meta', attrs={'name': 'twitter:creator'})
-    )
-    if meta_author and meta_author.get('content'):
-        meta['author'] = meta_author['content'].strip()
-        
-    meta_kw = soup.find('meta', attrs={'name': 'keywords'})
-    if meta_kw and meta_kw.get('content'):
-        meta['keywords'] = [k.strip() for k in meta_kw['content'].split(',') if k.strip()]
-    
-    # Extract title
-    title = ''
-    og_title = soup.find('meta', attrs={'property': 'og:title'})
-    if og_title and og_title.get('content'):
-        title = og_title['content'].strip()
-    if not title and soup.title and soup.title.string:
-        title = soup.title.string.strip()
-    if not title:
-        h1 = soup.find('h1')
-        if h1:
-            title = h1.get_text(strip=True)
-    if not title:
-        title = _title_from_url(url)
-    
-    # Remove noise elements
-    for tag in soup.find_all(['script', 'style', 'nav', 'footer', 'header', 
-                               'aside', 'iframe', 'noscript', 'form']):
-        tag.decompose()
-    
-    # Try to find the main content area
-    main = soup.find('main') or soup.find('article') or soup.find(role='main')
-    if main:
-        target = main
-    else:
-        # Fall back to body
-        target = soup.find('body') or soup
-    
-    # Convert to markdown
-    markdown_body = md(str(target), heading_style="ATX", strip=['img', 'a'], 
-                       newline_style="backslash")
-    
-    # Clean up excessive whitespace
-    markdown_body = re.sub(r'\n{3,}', '\n\n', markdown_body)
-    markdown_body = markdown_body.strip()
-    
-    return title, markdown_body, meta
+    """Convert HTML to markdown in a child process. Returns (title, markdown_body, meta)."""
+    from utils.core import html_worker
+    read = html_worker.document(raw_bytes, url)
+    if read is None:
+        raise DownloadError("that page is too large or too tangled to read")
+    return read
 
 
 #: Public downloads allow a larger document budget than inline chat links, but
@@ -446,7 +387,7 @@ def _convert_pdf(raw_bytes: bytes, url: str) -> tuple:
                 break
 
     if not title:
-        title = _title_from_url(url)
+        title = title_from_url(url)
 
     markdown_body = '\n\n'.join(pages_text)
 
@@ -469,85 +410,9 @@ def _convert_text(raw_bytes: bytes, url: str) -> tuple:
             break
     
     if not title:
-        title = _title_from_url(url)
+        title = title_from_url(url)
     
     return title, text, {}
-
-
-def _clean_markdown(text: str) -> str:
-    """Clean up markdown output to improve RAG quality."""
-    lines = text.split('\n')
-    
-    # 1. First pass: count short lines for frequency filtering
-    from collections import Counter
-    short_lines = Counter()
-    for line in lines:
-        stripped = line.strip()
-        if 0 < len(stripped) < 60:
-            short_lines[stripped] += 1
-            
-    filtered_lines = []
-    
-    for line in lines:
-        stripped = line.strip()
-        
-        # Strip HTML artifacts
-        lower_line = line.lower()
-        if any(tag in lower_line for tag in ['<div', '<span', '<script', '<style', '<nav', '<footer', '<header']):
-            continue
-            
-        # If it's pure boilerplate navigation link 
-        if re.match(r'^\[.*?\]\(.*?\)$', stripped):
-            continue
-            
-        # If it's a separator line of just symbols
-        if stripped and re.match(r'^[\s\|\-\*\+\_\#\=]+$', stripped):
-            continue
-            
-        # If it's a repeated short line (>3 times)
-        if 0 < len(stripped) < 60 and short_lines[stripped] > 3:
-            continue
-            
-        filtered_lines.append(line)
-        
-    # 3. Trim document edges (first 5 and last 5 lines)
-    def _is_edge_noise(l: str) -> bool:
-        s = l.strip()
-        if not s: return True
-        if len(s) < 40: return True
-        if re.match(r'^\[.*?\]\(.*?\)$', s): return True
-        return False
-
-    # Trim start
-    trim_start = 0
-    for i in range(min(5, len(filtered_lines))):
-        if _is_edge_noise(filtered_lines[i]):
-            trim_start = i + 1
-        else:
-            break
-            
-    filtered_lines = filtered_lines[trim_start:]
-    
-    # Trim end
-    trim_end = len(filtered_lines)
-    for i in range(min(5, len(filtered_lines))):
-        idx = len(filtered_lines) - 1 - i
-        if idx < 0: break
-        if _is_edge_noise(filtered_lines[idx]):
-            trim_end = idx
-        else:
-            break
-            
-    filtered_lines = filtered_lines[:trim_end]
-    
-    # Reconstruct text
-    cleaned_text = '\n'.join(filtered_lines)
-    
-    # Collapse 3+ consecutive blank lines to a single blank line
-    # A blank line is \n\n, so 3+ blank lines is \n\n\n\n
-    cleaned_text = re.sub(r'\n{4,}', '\n\n', cleaned_text)
-    
-    return cleaned_text.strip()
 
 
 def _classify_folder(url: str, title: str, file_type: str, word_count: int) -> str:
@@ -590,8 +455,10 @@ def _make_filename(title: str, dt: datetime) -> str:
     # Sanitize title
     safe = re.sub(r'[^\w\s-]', '', title.lower())
     safe = re.sub(r'[\s_]+', '-', safe).strip('-')
-    safe = safe[:80]  # Truncate
-    
+    # Eighty characters of Japanese are 240 bytes, and a file name holds 255 with
+    # the date, the id, the sidecar's ending and the writer's own added.
+    safe = safe[:80].encode('utf-8')[:120].decode('utf-8', errors='ignore').strip('-')
+
     if not safe:
         safe = 'untitled'
     
@@ -601,24 +468,6 @@ def _make_filename(title: str, dt: datetime) -> str:
     # A UUID keeps both the Markdown path and its sidecar unique per submission.
     submission_id = uuid.uuid4().hex
     return f"{date_prefix}_{safe}_{submission_id}.md"
-
-
-def _title_from_url(url: str) -> str:
-    """Extract a readable title from a URL path."""
-    path = urlparse(url).path
-    segments = [s for s in path.rstrip('/').split('/') if s]
-    if segments:
-        segment = Path(segments[-1]).stem
-        segment = segment.replace('-', ' ').replace('_', ' ')
-        # If segment is just digits or too short (e.g. "1.pdf" from versioned download), prepend previous segment
-        if (len(segment.strip()) <= 2 or segment.strip().isdigit()) and len(segments) > 1:
-            prev = Path(segments[-2]).stem.replace('-', ' ').replace('_', ' ')
-            if len(prev.strip()) > 2:
-                segment = f"{prev} {segment}".strip()
-        return segment.title()
-    
-    # Fall back to domain
-    return urlparse(url).netloc
 
 
 def _trigger_reindex():

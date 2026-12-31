@@ -34,6 +34,7 @@ import base64
 import io
 import json
 import re
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -448,7 +449,16 @@ async def handle_art_command(ctx, msg, send_kaia_response):
         placeholder = await msg.channel.send(embed=notice("thinking about what to make..."))
     except Exception:
         pass
+    # The video is written into a folder of this command's own: a failed render,
+    # a failed upload and a cancelled command all leave nothing behind.
+    with tempfile.TemporaryDirectory(prefix="kaia_art_") as scratch:
+        await _make_and_post(ctx, msg, opts, names, placeholder, Path(scratch) / "piece.mp4")
 
+
+async def _make_and_post(ctx, msg, opts: dict, names: list, placeholder, video_path: Path) -> None:
+    """Decide, render, title, comment, post, remember."""
+    from utils.core import private_turn
+    channel_id = msg.channel.id
     intent = None
     video = None
     renderer = FractalFlameRenderer()
@@ -464,7 +474,7 @@ async def handle_art_command(ctx, msg, send_kaia_response):
             from utils.core.kaia_art_intent import decide
             lut = await _image_palette(msg)
             intent = await decide(opts["prompt"], ctx=ctx, image_lut=lut, channel_id=channel_id)
-            log_info(f"[art] intent ({intent.chosen_by}): title={intent.title!r} "
+            log_info(f"[art] intent ({intent.chosen_by}): title={private_turn.text(intent.title)!r} "
                      f"palette={intent.palette or ('image' if intent.lut is not None else '-')} "
                      f"symmetry={intent.symmetry} shapes={intent.shapes} complexity={intent.complexity}")
             if placeholder:
@@ -485,10 +495,11 @@ async def handle_art_command(ctx, msg, send_kaia_response):
                             f"rendering *{clean(intent.title, 80) or 'it'}* as a loop — about a minute..."))
                     except Exception:
                         pass
-                async with _render_lock:
-                    image, video, params = await asyncio.to_thread(
+                from utils.core.rag_executor import run_in_default_executor_and_drain
+                async with _render_lock:            # held until the renderer has really stopped
+                    image, video, params = await run_in_default_executor_and_drain(
                         kaia_sheep.make, intent, seed=opts["seed"], lut=intent.lut, loop=opts["loop"],
-                        action=opts["action"], names=names)
+                        out_path=video_path, action=opts["action"], names=names)
             else:
                 if opts["loop"]:
                     await msg.channel.send(embed=notice(
@@ -505,8 +516,12 @@ async def handle_art_command(ctx, msg, send_kaia_response):
             except Exception: pass
         return
 
+    # A piece asked for in private is theirs: not kept in her gallery, not put to
+    # a vote, not remembered outside that conversation (`kaia_expression`).
+    private = private_turn.active()
     try:
-        await asyncio.to_thread(_save, image, params, intent, video)
+        if not private:
+            await asyncio.to_thread(_save, image, params, intent, video)
     except Exception as e:
         log_warning(f"[art] Failed to save art to disk: {e}")
 
@@ -527,12 +542,13 @@ async def handle_art_command(ctx, msg, send_kaia_response):
             posted = await msg.channel.send(embed=embed, file=discord.File(buf, filename="kaia_art.png"))
     except discord.errors.DiscordServerError as e:
         log_warning(f"[art] Discord server error posting art: {e}")
-        await msg.channel.send(embed=notice("discord choked on the upload. it's saved locally though.", error=True))
+        await msg.channel.send(embed=notice("discord choked on the upload. "
+                                            + ("try again?" if private else "it's saved locally though."), error=True))
     except Exception as e:
         log_error(f"[art] Failed to post art to Discord: {e}")
         await msg.channel.send(embed=notice("couldn't post the image. something broke.", error=True))
     else:
-        if params.get("type") == "sheep" and params.get("shown"):
+        if params.get("type") == "sheep" and params.get("shown") and not private:
             await _open_voting(posted, channel_id, params["shown"])
         from utils.core.kaia_expression import remember_async
         asked = f' for "{intent.prompt}"' if intent is not None and intent.prompt else ""
@@ -541,15 +557,10 @@ async def handle_art_command(ctx, msg, send_kaia_response):
                              detail={"seed": params.get("seed"), "palette": params.get("palette"),
                                      "sheep": params.get("shown"),
                                      "requested_by": getattr(msg.author, "display_name", "")})
-        log_debug(f"[art] posted '{title}'")
+        log_debug(f"[art] posted '{private_turn.text(title)}'")
 
     if placeholder:
         try:
             await placeholder.delete()
         except Exception:
-            pass
-    if video is not None:
-        try:
-            video.unlink()
-        except OSError:
             pass

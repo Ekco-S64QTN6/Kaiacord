@@ -113,6 +113,14 @@ def test_harden_removes_roleplay_stage_directions(text, expected):
     assert result == expected
 
 
+def test_a_run_of_spaces_after_sure_does_not_hang_the_filters():
+    import time
+    began = time.monotonic()
+    BotSpeakFilter.harden("sure" + " " * 2000 + "x")                 # over two seconds when the patterns shared it out
+    assert time.monotonic() - began < 0.5
+    assert BotSpeakFilter.harden("okay, here's a reply for the thread:\n\nthe cat is fine.") == "the cat is fine."
+
+
 def test_harden_is_idempotent():
     """Running the filter twice must not keep eating text — the pipeline
     applies harden() after several individual strip_* passes."""

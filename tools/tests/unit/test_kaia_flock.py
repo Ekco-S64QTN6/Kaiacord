@@ -152,6 +152,45 @@ def test_an_unknown_sheep_is_said_so_not_drawn(flocks, monkeypatch):
     assert channel.send.await_count == 1
 
 
+@pytest.mark.parametrize("private, fails", [(False, False), (True, False), (False, True)])
+def test_a_private_piece_is_not_kept_or_voted_on_and_no_render_leaves_a_file(monkeypatch, tmp_path, private, fails):
+    from PIL import Image
+    from utils.commands import art_handler
+    from utils.core import kaia_art_intent, kaia_expression, kaia_sheep, private_turn
+    kept, videos = [], []
+    intent = SimpleNamespace(title="salt", palette="", lut=None, symmetry=0, shapes=[], complexity=0,
+                             chosen_by="words", prompt="a storm")
+
+    def make(_intent, *, out_path, **_k):
+        out_path.write_bytes(b"film")
+        videos.append(out_path)
+        if fails:
+            raise RuntimeError("no frames")
+        return Image.new("RGB", (4, 4)), out_path, {"type": "sheep", "shown": ["k1"], "seed": 1}
+
+    async def note(name, *a, **k):
+        kept.append(name)
+    monkeypatch.setattr(art_handler, "_sheep_ready", lambda: True)
+    monkeypatch.setattr(art_handler, "_last_art_time", {})
+    monkeypatch.setattr(art_handler, "_save", lambda *a: kept.append("saved"))
+    monkeypatch.setattr(art_handler, "_open_voting", lambda *a: note("voting"))
+    monkeypatch.setattr(art_handler, "_comment", AsyncMock(return_value="a storm."))
+    monkeypatch.setattr(kaia_art_intent, "decide", AsyncMock(return_value=intent))
+    monkeypatch.setattr(kaia_expression, "remember_async", lambda *a, **k: note("remembered"))
+    monkeypatch.setattr(kaia_sheep, "make", make)
+    channel = SimpleNamespace(id=5, send=AsyncMock())
+    msg = SimpleNamespace(content="!art a storm loop", channel=channel, attachments=[],
+                          author=SimpleNamespace(display_name="Ekco"))
+    token = private_turn.enter(private)
+    try:
+        asyncio.run(art_handler.handle_art_command(SimpleNamespace(), msg, None))
+    finally:
+        private_turn.leave(token)
+    # `remembered` in private goes no further than the conversation (test_kaia_expression).
+    assert kept == ([] if fails else ["remembered"] if private else ["saved", "voting", "remembered"])
+    assert len(videos) == 1 and not videos[0].exists()
+
+
 def test_the_flock_listing_shows_hers_and_the_loved(flocks):
     from utils.commands.art_handler import flock_embed
     kf.adopt(_genome("x"), ["electricsheep.248.00541", "electricsheep.248.00576"], "bred")

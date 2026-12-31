@@ -167,26 +167,27 @@ def _get_user_time_info(username: Optional[str] = None, now_utc=None):
 # Catches queries asking what Kaia has "seen", "observed", or "noticed"
 # about other users in chat. These require grounded RAG data — if RAG is
 # empty, the LLM must NOT fabricate fictional user interactions.
+# Every gap is bounded: two open ones in a row cost the cube of a long message.
 _OBSERVATIONAL_PATTERNS = [
     re.compile(p, re.IGNORECASE) for p in [
         r"what have you (seen|observed|noticed|heard|watched|witnessed)",
-        r"what('ve| have) (you |)(seen|observed|noticed|heard) .*(chat|users?|people|channel|server|today|tonight|lately|recently)",
-        r"(any|what) (interesting )?(conversations?|interactions?|discussions?) .*(today|tonight|lately|recently|chat|channel)",
-        r"what (are|were|have) (users?|people|everyone|they|others?) .*(saying|talking|discussing|asking|doing|up to|been talking|been discussing|been asking)",
+        r"what('ve| have) (you |)(seen|observed|noticed|heard) .{0,200}(chat|users?|people|channel|server|today|tonight|lately|recently)",
+        r"(any|what) (interesting )?(conversations?|interactions?|discussions?) .{0,200}(today|tonight|lately|recently|chat|channel)",
+        r"what (are|were|have) (users?|people|everyone|they|others?) .{0,200}(saying|talking|discussing|asking|doing|up to|been talking|been discussing|been asking)",
         r"(who|has anyone) (has|have)? ?(been )?(talking|chatting|active|posting|around)",
-        r"(tell me|report) .*(chat activity|user activity|what.* users)",
-        r"what.* (users?|people|members?) .*(knowledge|know about|understanding of|grasp)",
+        r"(tell me|report) .{0,200}(chat activity|user activity|what.{0,200} users)",
+        r"what.{0,200} (users?|people|members?) .{0,200}(knowledge|know about|understanding of|grasp)",
         r"summarize\s+(all\s+)?(user\s+)?(interactions?|conversations?|chat|activity|messages?)\s+(over|in|for|from)?\s*(the\s+)?(past|last)?\s*\d*\s*(hours?|hrs?|days?|minutes?|weeks?)?",
         r"\b(summary|overview|recap|rundown|digest)\s+(of\s+)?(the\s+)?(past|last)\s+\d+\s*(hours?|days?|minutes?|hrs?|weeks?)",
         r"\b(summary|overview|recap|rundown)\s+(of\s+)?(all\s+)?(user\s+)?(interactions?|conversations?|chat|activity|messages?|chatter)\b",
         r"\b(can|could|would)\s+(i|you)\s+(get|give|have)\s+(me\s+)?(a\s+)?(summary|recap|overview|rundown)\b",
-        r"\b(summarize|recap)\b.*?\b(past|last)\s+\d+\s*(hours?|days?|minutes?|hrs?|weeks?)",
+        r"\b(summarize|recap)\b.{0,200}?\b(past|last)\s+\d+\s*(hours?|days?|minutes?|hrs?|weeks?)",
         r"\b(past|last)\s+\d+\s*(hours?|days?|hrs?)\s+(of\s+)?(chat|chatter|messages?|activity|interactions?|conversations?)",
         r"(what|show|tell me)\s+(happened|was said|went on|occurred)\s+(over|in|during|for)?\s*(the\s+)?(past|last)\s+\d+\s*(hour|day|minute|week)",
         r"(recap|summary|overview)\s+(of\s+)?(today'?s?|recent|the\s+last|past)\s+(chat|interactions?|activity|conversations?)",
         r"\brecap\b.{0,40}(past|last)\s+\d+\s*(hour|day|week|hr)",
         # Channel-scoped recall — "anything from kaia-opolis", "what's going on in general", "summary of #general chatter"
-        r"\b(summary|recap|overview)\s+of\s+(#?\w[\w-]*|\<#\d+\>).*(chatter|chat|messages?|conversations?|activity)",
+        r"\b(summary|recap|overview)\s+of\s+(#?\w[\w-]*|\<#\d+\>).{0,200}(chatter|chat|messages?|conversations?|activity)",
         r"(anything|something).{0,30}(aware of|know about|should know|notable|noteworthy).{0,30}(from|in|on)\s+(#?\w[\w-]+)",
         r"(what|anything).{0,30}(going on|happening|been said|discussed|talking about).{0,30}(in|on|from)\s+(#?\w[\w-]+)",
         r"(update|brief|catch).{0,15}(me|us)?.{0,15}(on|from|about)\s+(#?\w[\w-]+)",

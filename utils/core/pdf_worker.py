@@ -87,6 +87,11 @@ async def run_cancellable_in_thread(func, /, *args, **kwargs):
 
 def _acquire_worker_slot(queue_wait_seconds: float) -> bool:
     """Acquire the shared parser slot while remaining responsive to cancellation."""
+    return acquire_slot(_PDF_WORKER_SEMAPHORE, queue_wait_seconds)
+
+
+def acquire_slot(semaphore: threading.BoundedSemaphore, queue_wait_seconds: float) -> bool:
+    """Take `semaphore` within the wait, or give up as soon as the caller is cancelled."""
     try:
         wait = max(0.0, float(queue_wait_seconds))
     except (TypeError, ValueError, OverflowError):
@@ -97,12 +102,12 @@ def _acquire_worker_slot(queue_wait_seconds: float) -> bool:
         if event is not None and event.is_set():
             return False
         remaining = deadline - time.monotonic()
-        acquired = _PDF_WORKER_SEMAPHORE.acquire(
+        acquired = semaphore.acquire(
             timeout=min(_PDF_SEMAPHORE_POLL_SECONDS, max(0.0, remaining))
         )
         if acquired:
             if event is not None and event.is_set():
-                _PDF_WORKER_SEMAPHORE.release()
+                semaphore.release()
                 return False
             return True
         if remaining <= 0:
@@ -254,50 +259,61 @@ def _run_pdf_child(
             return None
         acquired_here = True
 
-    arguments = [sys.executable, "-I", "-c", worker_script]
-    process = None
     try:
-        if event is not None and event.is_set():
-            return None
-        try:
-            process = subprocess.Popen(
-                arguments,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError:
-            return None
-
-        deadline = time.monotonic() + max(0.001, float(timeout_seconds))
-        input_bytes: Optional[bytes] = raw_bytes
-        while True:
-            if event is not None and event.is_set():
-                _kill_and_reap(process)
-                return None
-
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                _kill_and_reap(process)
-                return None
-            try:
-                stdout, _stderr = process.communicate(
-                    input=input_bytes,
-                    timeout=min(_PDF_SEMAPHORE_POLL_SECONDS, remaining),
-                )
-                if event is not None and event.is_set():
-                    return None
-                return subprocess.CompletedProcess(arguments, process.returncode, stdout, None)
-            except subprocess.TimeoutExpired:
-                # communicate() retains the original input after TimeoutExpired;
-                # subsequent calls must omit it while polling for cancellation.
-                input_bytes = None
-            except OSError:
-                _kill_and_reap(process)
-                return None
+        return run_child(raw_bytes, worker_script, timeout_seconds=timeout_seconds)
     finally:
         if acquired_here:
             _PDF_WORKER_SEMAPHORE.release()
+
+
+def run_child(raw_bytes: bytes, script: str, *, timeout_seconds: float, env: Optional[dict] = None):
+    """Run `script` in an isolated interpreter with `raw_bytes` on its stdin.
+
+    The child is killed and collected on a timeout or when the caller is
+    cancelled; None then, or when it could not be started. Used here for PDFs
+    and by `html_worker` for web pages."""
+    event = _cancellation_event()
+    arguments = [sys.executable, "-I", "-c", script]
+    if event is not None and event.is_set():
+        return None
+    try:
+        process = subprocess.Popen(
+            arguments,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+    except OSError:
+        return None
+
+    deadline = time.monotonic() + max(0.001, float(timeout_seconds))
+    input_bytes: Optional[bytes] = raw_bytes
+    while True:
+        if event is not None and event.is_set():
+            _kill_and_reap(process)
+            return None
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _kill_and_reap(process)
+            return None
+        try:
+            stdout, _stderr = process.communicate(
+                input=input_bytes,
+                timeout=min(_PDF_SEMAPHORE_POLL_SECONDS, remaining),
+            )
+            if event is not None and event.is_set():
+                return None
+            return subprocess.CompletedProcess(arguments, process.returncode, stdout, None)
+        except subprocess.TimeoutExpired:
+            # communicate() retains the original input after TimeoutExpired;
+            # subsequent calls must omit it while polling for cancellation.
+            input_bytes = None
+        except OSError:
+            _kill_and_reap(process)
+            return None
+
 
 def extract_pdf_bytes(
     raw_bytes: bytes,

@@ -154,6 +154,25 @@ def test_what_she_makes_reaches_her_history_and_growth_log(tmp_path, monkeypatch
     assert (event["type"], event["kind"], event["title"]) == ("creation", "art", "salt light")
 
 
+def test_what_she_makes_in_private_stays_in_that_conversation(tmp_path, monkeypatch):
+    from collections import deque
+    from utils.core import kaia_expression, kaia_feelings, private_turn
+    from utils.core.kaia_desires import desire_engine
+    from utils.infrastructure.system import bot_state as bs
+    log, moved = tmp_path / "growth.jsonl", []
+    monkeypatch.setattr(kaia_expression, "telemetry_path", lambda p: str(log))
+    monkeypatch.setattr(bs.bot_state, "channel_memory", {7: deque(maxlen=10)})
+    monkeypatch.setattr(desire_engine, "observe_creation", lambda: moved.append("desires"))
+    monkeypatch.setattr(kaia_feelings, "felt", lambda *a, **k: moved.append("mood"))
+    token = private_turn.enter(True)
+    try:
+        kaia_expression.remember("art", "[i made a picture for you.]", channel_id=7, title="salt light")
+    finally:
+        private_turn.leave(token)
+    assert moved == [] and not log.exists()
+    assert bs.bot_state.channel_memory[7][-1]["private"] is True
+
+
 def test_async_creation_reminder_runs_off_event_loop_thread(tmp_path, monkeypatch):
     import asyncio
     import threading

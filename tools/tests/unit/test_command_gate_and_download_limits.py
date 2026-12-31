@@ -171,3 +171,49 @@ def test_a_page_too_short_to_file_is_refused_before_it_is_staged():
     with pytest.raises(dl.DownloadError, match="under 50 words"):
         dl._require_text(" ".join(["word"] * 20))
     dl._require_text(" ".join(["word"] * 50))
+
+
+def _fake_session(content_type: str, body: bytes):
+    """An aiohttp.ClientSession that answers every request with `body`."""
+    class Content:
+        async def iter_chunked(self, _n):
+            yield body
+
+    class Response:
+        status, content, content_length = 200, Content(), len(body)
+
+        def __init__(self):
+            self.content_type, self.headers = content_type, {"Content-Type": content_type}
+
+        def close(self): pass
+        def release(self): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+
+    class Session:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def get(self, *a, **k): return Response()
+
+    return Session
+
+
+def test_a_document_sent_in_private_does_not_say_who_sent_it():
+    from utils.core import ingress, private_turn
+    msg = SimpleNamespace(author=SimpleNamespace(display_name="Ekco", id=42))
+    assert ingress.submitter(msg) == ("Ekco", "42")
+    token = private_turn.enter(True)
+    try:
+        assert ingress.submitter(msg) == ("someone", "")
+    finally:
+        private_turn.leave(token)
+
+
+def test_the_question_pattern_does_not_choke_on_a_long_message():
+    import time
+    began = time.monotonic()
+    for text in ("what are users " * 270, "any conversations " * 220):
+        mp._is_observational_query(text)
+        [p.search(text) for p in mp._OBSERVATIONAL_PATTERNS]
+    assert time.monotonic() - began < 0.6

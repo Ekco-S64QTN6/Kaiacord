@@ -108,16 +108,16 @@ def read_json_store(path: PathLike, default, *, kind=None, label: str = ""):
     import json
     dest = Path(path)
     try:
-        text = dest.read_text(encoding="utf-8")
+        raw = dest.read_bytes()
     except FileNotFoundError:
         return copy.deepcopy(default)
     except OSError as e:
         _store_warning(f"{label or dest.name} could not be read ({e}); using the default")
         return copy.deepcopy(default)
     try:
-        data = json.loads(text)
+        data = json.loads(raw.decode("utf-8"))
         ok = kind is None or isinstance(data, kind)
-    except ValueError:
+    except ValueError:                       # not JSON, or not even text
         ok = False
     if not ok:
         _store_warning(f"{label or dest.name} is not readable JSON; kept as {set_aside(dest)}")

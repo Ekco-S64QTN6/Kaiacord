@@ -123,6 +123,11 @@ the consistency watchdog's prompts), and the memory phrases ("kaia remember …"
 know") and `!snapshot` do nothing there. Anything she reads aloud from outside, such as a forwarded
 message or a scraped page, has the pipeline's own markers neutralised before it reaches the prompt.
 
+Two commands work differently there. A picture made with `!art` in private stays in that conversation:
+it is not kept in her gallery, put to a vote or remembered elsewhere. A document sent with `!download`
+or `!youtube` still goes into the shared knowledge base, because that is what the command is for; the
+reply says so, and the document does not say who sent it.
+
 ## Speaking first
 
 Kaia sometimes speaks without being asked: an opener when she has something on her mind, an

@@ -14,7 +14,7 @@ from utils.core.sanitizer import (
     redact_urls_in_text,
 )
 from utils.core.private_turn import text as _private_text   # a DM's links stay out of the log
-from utils.core import link_readers, pdf_worker
+from utils.core import html_worker, link_readers, pdf_worker
 
 
 def _pt(value) -> str:
@@ -627,7 +627,9 @@ class ContextEnricher:
         # Check cache first
         if message_id in self._message_cache:
             timestamp, cached_msg = self._message_cache[message_id]
-            if now - timestamp < self._cache_ttl:
+            # The permission checked above is for the channel the link names; a
+            # link can name one the asker reads and a message from another.
+            if now - timestamp < self._cache_ttl and getattr(cached_msg.channel, "id", None) == channel.id:
                 author = cached_msg.author.display_name
                 return f"Message from {author} in #{channel.name}:\n{self._with_embeds(cached_msg.content, cached_msg)}"
 
@@ -825,11 +827,15 @@ class ContextEnricher:
                     except LookupError:          # a charset Python does not know
                         html = raw.decode("utf-8", errors="replace")
                     
-                    # 3. Its readable text, off the loop: a large tree takes a while
+                    # 3. Its readable text, from a child process with limits
                     if "text/plain" in content_type:
                         parsed_text = html.strip()
                     else:
-                        parsed_text = await asyncio.to_thread(link_readers.page_text, current_url, html)
+                        parsed_text = await pdf_worker.run_cancellable_in_thread(
+                            html_worker.page_text, current_url, html)
+                        if parsed_text is None:
+                            log_warning(f"URL {_pt(url)} took too long or too much memory to read")
+                            return ""
 
                     if not parsed_text:
                         log_debug(f"URL {_pt(url)} answered with a page that has no text on it")

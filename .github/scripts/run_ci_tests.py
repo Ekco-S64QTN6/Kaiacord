@@ -152,6 +152,7 @@ RELATED_TESTS = {
         "tools/tests/unit/test_context_enricher_files.py",
         "tools/tests/unit/test_context_enricher_links.py",
         "tools/tests/unit/test_link_readers.py",
+        "tools/tests/unit/test_html_worker.py",
         "tools/tests/unit/test_enrich_process_lifecycle.py",
     ),
     "utils/core/message_processor.py": (

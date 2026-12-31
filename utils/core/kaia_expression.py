@@ -26,7 +26,12 @@ def remember(kind: str, line: str, *, channel_id: Optional[int] = None,
 
     `line` is written as she would say it ("i made a piece called ..."); it is
     what appears in her conversation history.
+
+    Made in a private turn it stays in that conversation: her mood, her desires
+    and her day are read by everything she does in public.
     """
+    from utils.core import private_turn
+    private = private_turn.active()
     if channel_id is not None:
         try:
             from utils.infrastructure.system.bot_state import bot_state
@@ -34,10 +39,13 @@ def remember(kind: str, line: str, *, channel_id: Optional[int] = None,
             # Marked as an event: the prompt shows it as a note of what she
             # did, not as a turn of hers to copy (`events_as_notes`).
             bot_state.append_channel_turn(channel_id, {"role": "assistant", "content": line,
-                                       "event": True, "timestamp": time.time()},
+                                       "event": True, "timestamp": time.time(),
+                                       **({"private": True} if private else {})},
                                        maxlen=config.max_memory_messages)
         except Exception as e:
             swallowed(e)
+    if private:
+        return
 
     try:
         from utils.core.kaia_desires import desire_engine

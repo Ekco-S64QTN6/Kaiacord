@@ -46,6 +46,24 @@ def test_a_link_into_a_channel_the_requester_cannot_see_is_not():
     channel.fetch_message.assert_not_called()
 
 
+def test_a_link_cannot_name_one_channel_and_fetch_a_message_from_another():
+    """The permission is asked of the channel in the link, so a message looked up
+    earlier is only given for the channel it was posted in."""
+    enricher, msg, channel = _setup(can_read=True)
+    channel.id, elsewhere = 1462239450691145924, MagicMock()
+    elsewhere.content, elsewhere.channel.id = "from the moderators' room", 99
+    elsewhere.author.display_name = "Mod"
+    channel.fetch_message = AsyncMock(side_effect=RuntimeError("no such message here"))
+
+    async def ask():
+        enricher._cache_store(enricher._message_cache, 1552540842374332448, elsewhere,
+                              asyncio.get_running_loop().time())
+        return await enricher.resolve_message_links(msg)
+    assert asyncio.run(ask()) == ""
+    elsewhere.channel.id = channel.id                                  # the honest link still finds it
+    assert "moderators" in asyncio.run(ask())
+
+
 def _private_thread(invited: bool, manage_threads: bool = False, parent_cached: bool = True):
     """The parent channel is readable by the requester; the thread is invitation-only."""
     import discord

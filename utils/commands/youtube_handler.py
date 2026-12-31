@@ -200,6 +200,8 @@ async def _stage_transcript(ctx, msg, video_id: str, convert, safe_filename):
         log_warning(f"[youtube] name correction skipped: {type(e).__name__}: {e}")
 
     reserved_path = None
+    from utils.core import ingress, private_turn
+    by, by_id = ingress.submitter(msg)
     try:
         INGRESS.mkdir(parents=True, exist_ok=True)
         path = _reserve_ingress_path(stats["title"], safe_filename)
@@ -213,8 +215,8 @@ async def _stage_transcript(ctx, msg, video_id: str, convert, safe_filename):
             "title": stats["title"],
             "author": stats.get("channel", ""),
             "source_url": stats["url"],
-            "submitted_by": msg.author.display_name,
-            "submitted_by_id": str(msg.author.id),
+            "submitted_by": by,
+            "submitted_by_id": by_id,
             "submitted_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "folder": "transcripts",
             "category": "Transcript",
@@ -245,7 +247,8 @@ async def _stage_transcript(ctx, msg, video_id: str, convert, safe_filename):
     minutes, seconds = divmod(rem, 60)
     length = f"{hours}h{minutes:02d}m" if hours else f"{minutes}m{seconds:02d}s"
 
-    embed = box(f"🎬  {clean(stats['title'], 200)}", "staged for the knowledge base.",
+    embed = box(f"🎬  {clean(stats['title'], 200)}",
+                ingress.SHARED_NOTE if private_turn.active() else "staged for the knowledge base.",
                 COLOR_INFO, footer="filing it…")
     if stats.get("channel"):
         add_field(embed, "Channel", clean(stats["channel"], 100), inline=True)
@@ -255,11 +258,10 @@ async def _stage_transcript(ctx, msg, video_id: str, convert, safe_filename):
         from tools.maintenance.transcript_names import describe
         add_field(embed, "Fixed misheard names", clean(describe(counts, corrections, limit=4), 900))
     reply = await msg.channel.send(embed=embed)
-    from utils.core import ingress
     ingress.start_filing(path, reply)
     log_action(
         f"Staged YouTube transcript {stats['url']} "
-        f"({stats['words']} words) by {msg.author.display_name}"
+        f"({stats['words']} words) by {by}"
     )
 
 

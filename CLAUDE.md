@@ -169,8 +169,7 @@ it before touching combat.
 - **A user-supplied URL** is fetched through `is_safe_url` and `sanitizer.public_only_connector`. The
   vision path revalidates each redirect and caps size, pixels and count. Discord message links are
   resolved through the API.
-- **Every PDF is parsed out of process** by `utils/core/pdf_worker.py`; never fall back to parsing an
-  untrusted one in the bot.
+- **PDFs and web pages are parsed out of process** (`pdf_worker.py`, `html_worker.py`), never in the bot.
 - **`secrets` for security-relevant randomness** (rolls, loot, tokens); `random` for flavour.
 
 ## 5. Kaia cognitive pipeline

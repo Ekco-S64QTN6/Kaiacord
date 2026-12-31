@@ -99,7 +99,10 @@ an empty shell, so a post is asked for by its number instead: X from the public 
 X's own oEmbed, Bluesky from its public API. A YouTube page gives its title, channel, length and
 description, and says the video itself was not watched. Any other page gives its article. A page with
 almost no text counts as not loaded, and she is told so. A link Discord already shows as a picture is
-left to the picture. The log says how much was read (`[links] read …`).
+left to the picture. The log says how much was read (`[links] read …`). The page itself is read in a
+disposable child process (`html_worker.py`): 10 seconds of processor time, 512 MiB, two at a time. A
+page past those limits counts as unread, and the log says so. `!download` uses the same worker with a
+larger allowance (45 seconds, 1 GiB).
 
 **PDF links are parsed in a disposable child process.** The response is capped at 2 MB;
 the worker enforces a 256 MiB address-space limit, a 3-second CPU limit, a 5-second wall

@@ -496,7 +496,17 @@ def make(intent=None, *, seed: Optional[int] = None, lut=None, loop: bool = Fals
     run it in a thread. `names` are sheep someone named, already resolved
     (`kaia_flock.resolve`); anything not named she picks herself.
 
+    The video goes to `out_path`, which the caller owns; a path made here is
+    removed again when the render fails.
+
     Returns (image or None, video path or None, params)."""
+    if out_path is None and (loop or action == "morph"):
+        out_path = _temp_mp4()
+        try:
+            return make(intent, seed=seed, lut=lut, loop=loop, out_path=out_path, action=action, names=names)
+        except BaseException:
+            out_path.unlink(missing_ok=True)
+            raise
     from utils.core import kaia_flock
     rng = random.Random(seed)
     names = [n for n in (names or ()) if n]
@@ -508,7 +518,6 @@ def make(intent=None, *, seed: Optional[int] = None, lut=None, loop: bool = Fals
             raise RuntimeError(f"no such sheep: {a if not ga else b}")
         if lut is not None:
             ga, gb = recolor(ga, lut), recolor(gb, lut)
-        out_path = out_path or _temp_mp4()
         image, info = render_transition(ga, gb, out_path)
         params = {"type": "sheep", "action": "morph", "seed": seed, "sheep": [a, b], "shown": [a, b],
                   "bred": False, "recoloured": lut is not None, "credit": kaia_flock.credit([a, b]),
@@ -541,7 +550,6 @@ def make(intent=None, *, seed: Optional[int] = None, lut=None, loop: bool = Fals
               "recoloured": lut is not None, "credit": kaia_flock.credit([name]),
               **describe(genome)}
     if loop:
-        out_path = out_path or _temp_mp4()
         params.update(render_loop(genome, out_path))
         # A still of the first frame, for her to look at and for the archive.
         image, _ = render_still(genome, width=900, quality=400)

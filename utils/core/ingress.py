@@ -18,6 +18,19 @@ TIMEOUT = 600
 _lock = asyncio.Lock()
 
 
+#: Said under a document handed over in a private chat, before it is filed.
+SHARED_NOTE = "this goes into the knowledge base everyone's answers draw on. your name stays out of it."
+
+
+def submitter(msg) -> tuple[str, str]:
+    """(name, id) to write into a staged document. The document itself was asked
+    into the shared library; that it was asked for in private is nobody's business."""
+    from utils.core import private_turn
+    if private_turn.active():
+        return "someone", ""
+    return msg.author.display_name, str(msg.author.id)
+
+
 async def _start_child_owned(cmd: list[str]) -> subprocess.Popen:
     """Start the ingress child without abandoning a late-created process on cancellation."""
     starter = asyncio.create_task(asyncio.to_thread(
