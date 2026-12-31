@@ -27,6 +27,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.maintenance.process_ingress import (  # noqa: E402
@@ -46,12 +48,11 @@ def is_conforming(name: str) -> bool:
 
 def read_frontmatter(text: str) -> tuple[str, str]:
     """Return (frontmatter_including_fences, body)."""
-    if not text.startswith("---"):
+    from utils.core.frontmatter import parse_frontmatter
+    header, body = parse_frontmatter(text)
+    if not header:
         return "", text
-    end = text.find("\n---", 3)
-    if end == -1:
-        return "", text
-    return text[: end + 4], text[end + 4:].lstrip("\n")
+    return text[:len(text) - len(body)].rstrip("\n"), body.lstrip("\n")
 
 
 def rewrite_fields(front: str, **fields: str) -> str:
@@ -60,7 +61,6 @@ def rewrite_fields(front: str, **fields: str) -> str:
     It wrote `f'{field}: "{value}"'`, so a title holding a double quote left a
     block no parser reads (CLAUDE.md §10), and it passed that line to re.sub as
     a replacement template, where a backslash in a title is a group reference."""
-    import yaml
     from utils.core.frontmatter import dump_frontmatter
     data = yaml.safe_load(front.strip().strip("-")) or {}
     if not isinstance(data, dict):
@@ -98,7 +98,11 @@ def main() -> int:
     changed = 0
     for path in candidates:
         text = path.read_text(encoding="utf-8", errors="replace")
-        front, body = read_frontmatter(text)
+        try:
+            front, body = read_frontmatter(text)
+        except yaml.YAMLError:
+            print(f"  SKIP  {path.name[:70]}  (its header does not parse: repair_frontmatter.py)")
+            continue
         topic, title, summary, keywords = derive_topic_and_title(body, path.stem.replace("_", " "))
         if not title or topic == "Reference":
             print(f"  SKIP  {path.name[:70]}  (no confident topic)")

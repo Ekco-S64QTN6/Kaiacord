@@ -40,21 +40,13 @@ sys.path.insert(0, str(ROOT))
 
 # After sys.path.insert: `utils` is not importable until that line runs.
 from utils.core.atomic_write import write_atomic  # noqa: E402
+from utils.core.frontmatter import body_of  # noqa: E402
 
 USER_LOGS = ROOT / "knowledge_base" / "user_logs"
 BACKUP = ROOT / "memory" / "log_rollup_backup"
 
 DAILY = re.compile(r"^interactions_(\d{4})(\d{2})(\d{2})\.md$")
 TURN_MARKER = re.compile(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] [^:\n]+: ", re.M)
-
-
-def body_of(text: str) -> str:
-    """Everything after the YAML frontmatter."""
-    if text.startswith("---"):
-        end = text.find("\n---", 3)
-        if end != -1:
-            return text[end + 4:].lstrip("\n")
-    return text
 
 
 def build_archive(user: str, month: str, days: list[Path], existing: str = "") -> tuple[str, int]:

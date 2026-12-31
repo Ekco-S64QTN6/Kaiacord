@@ -64,8 +64,13 @@ answers it writes nothing and exits with an error, which the refresh reports as 
    `knowledge_base/news/daily/` or `knowledge_base/news/weekly/`.
 2. Put the date in its name, for example `NEWS_BRIEF: 2026-02-01.md` or
    `WEEKLY_NEWS_BRIEF: 2026-01-26 to 2026-02-01.md`.
-3. Run `venv/bin/python3 tools/maintenance/ingest_manual_news.py`.
+3. Run `venv/bin/python3 tools/maintenance/ingest_manual_news.py` to see what it would do, and
+   again with `--apply` to do it.
 
 The tool renames and moves the file (`news_brief_YYYYMMDD.md` for a daily brief,
 `weekly_summary_YYYYMMDD.md` for a weekly one), turns category names into `## ` headings, writes
 the quick-reference summary for a daily brief with `gemma3:12b`, and requests a reindex.
+
+Two briefs that say different things for one day are both left where they are, and the tool names
+them. `--apply --replace` puts a new brief in place of the one already filed; the old one is kept in
+`knowledge_base/news/_replaced/`, which is not indexed.

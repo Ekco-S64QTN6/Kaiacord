@@ -38,7 +38,7 @@ nobody is talking to her.
 
 | Script | What it does |
 |:--|:--|
-| `compact_user_logs.py` | Deterministic cleanup of transcripts: link dumps, scrape debris, fragments. |
+| `compact_user_logs.py` | Takes what the bot itself put into transcripts back out; a person's words are never touched. |
 | `rollup_user_logs.py` | Rolls closed months of daily transcripts into one archive each. |
 | `build_user_folder_index.py` | Writes a README into each user folder. |
 | `clean_hallucinations.py` | Reports contaminated phrasing; with `--apply` touches only Kaia's lines. |
@@ -62,7 +62,7 @@ nobody is talking to her.
 
 | Script | What it does |
 |:--|:--|
-| `reindex_rag.py` | `--trigger` asks the running bot to refresh; `--clear` rebuilds from scratch (bot stopped). |
+| `reindex_rag.py` | `--trigger` asks the running bot to refresh; `--clear` rebuilds from scratch (bot stopped); `--prune-missing` lets go of a large part of the library that was removed on purpose (bot stopped). |
 | `health_check.py` | That it runs in the project venv, packages (including `davey`), the GPU from `nvidia-smi`, Ollama models, token, config, permissions. |
 | `fetch_music_assets.py` | Fetches Strudel and the samples `!music` needs. Run once after cloning. |
 | `fetch_art_flock.py` | `!art` setup: `--build-flam3` builds flam3 into `~/.local/bin`, `--count N` fetches Electric Sheep genomes into `memory/art/flock/`, `--gate` preview-checks them. Run once after cloning. |
@@ -80,7 +80,7 @@ nobody is talking to her.
 | `check_md_anchors.py` | Validates in-page Markdown anchors against GitHub's slug rules. |
 | `relocate_records.py` | After the music files were moved or renamed: finds each record again by its audio and carries the catalog, the graph, the planned blends and every cache to the new path. `--from DIR` brings in measurements made in another records folder. Dry run unless `--apply`; refuses while a set plays or a build runs. |
 | `migrate_record_identity.py` | Carries the records caches over when the audio identity changes; dry run unless `--apply`. |
-| `replay_turns.py` | Replays logged turns through the real prompt on the live model, one arm per prompt variant; `--probes` scores the fact probes; `--model` replays on another model (a candidate adapter against stock). |
+| `replay_turns.py` | Replays logged turns through the real prompt on the live model, one arm per prompt variant; `--probes` scores the fact probes; `--model` replays on another model (a candidate adapter against stock); `--remove-sandbox` deletes the private copy of her memory it works in. |
 | `voice_check.py` | Runs the fact probes on the prompt as shipped and keeps the scores in `memory/voice_checks.jsonl` (no reply text); the bot runs it weekly (`voice_check.*`); `--show` lists the runs. |
 | `dated_copies.py` | Makes today's dated copy of her memory, the logs and the training data on another disk (`backup.*`; the bot runs it daily); `--list` shows the copies there are. |
 | `check_review_manifest.py` | Validates `docs/audits/repository-review-ledger.csv` against the tracked files. |

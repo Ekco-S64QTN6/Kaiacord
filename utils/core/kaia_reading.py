@@ -72,12 +72,8 @@ def library(books_dir: Optional[Path] = None) -> list:
 
 def body(path) -> str:
     """The book's text without its frontmatter."""
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
-    if text.startswith("---"):
-        end = text.find("\n---", 3)
-        if end != -1:
-            text = text[end + 4:]
-    return text
+    from utils.core.frontmatter import body_of
+    return body_of(Path(path).read_text(encoding="utf-8", errors="replace"))
 
 
 def _choose(finished: list, books_dir: Optional[Path] = None) -> Optional[Path]:

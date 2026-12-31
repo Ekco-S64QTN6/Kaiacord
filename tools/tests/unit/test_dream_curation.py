@@ -100,20 +100,57 @@ def test_a_header_run_together_is_not_a_title():
 
 
 def test_clipped_titles_fold_into_their_full_spelling():
-    """The engine truncates the source stem to 30 characters and a dream about a
+    """The engine keeps 30 characters of a source's name, and a dream about a
     dream spends 22 of those on the parent's timestamp, so one book arrives
     under three keys. A clipped title is a *prefix* of the full one, which makes
     this exact rather than fuzzy."""
-    m = consol.canonicalise(["Snow Cra", "Snow Crash", "Neuromancer", "Hagakure"])
+    m = consol.canonicalise(["Snow Cra", "Snow Crash", "Neuromancer", "Hagakure"], cut={"Snow Cra"})
     assert m["Snow Cra"] == "Snow Crash"
     assert m["Snow Crash"] == "Snow Crash"
     assert m["Neuromancer"] == "Neuromancer"
     assert m["Hagakure"] == "Hagakure"
 
 
-def test_canonicalise_does_not_merge_unrelated_titles():
-    m = consol.canonicalise(["Neuromancer", "Snow Crash", "Dune"])
-    assert m["Dune"] == "Dune" and m["Snow Crash"] == "Snow Crash"
+def test_a_whole_title_is_no_part_of_a_longer_one():
+    """The second book of a series took the first one in, and both were then one book."""
+    m = consol.canonicalise(["Dune", "Dune Messiah", "Snow Crash"])
+    assert m == {"Dune": "Dune", "Dune Messiah": "Dune Messiah", "Snow Crash": "Snow Crash"}
+    # Cut to where two books begin alike, it could be either.
+    m = consol.canonicalise(["The Hidden Re", "The Hidden Reality", "The Hidden Regiment"], cut={"The Hidden Re"})
+    assert m["The Hidden Re"] == "The Hidden Re"
+    m = consol.canonicalise(["Snow", "Snow Cra", "Snow Crash"], cut={"Snow", "Snow Cra"})
+    assert set(m.values()) == {"Snow Crash"}
+
+
+def test_only_a_name_cut_off_by_the_engine_counts_as_cut():
+    assert consol.is_cut("dream_20260901_030000_dream_20260830_030000_Snow Cra.md")
+    assert consol.is_cut("dream_20260901_030000_Book - The Hidden Reality by B")
+    assert not consol.is_cut("dream_20260901_030000_Book - Dune.md")
+    assert not consol.is_cut("Dune.md")
+
+
+def test_a_merge_that_comes_back_shorter_loses_nothing(tmp_path, monkeypatch):
+    """The model was asked to fold a new night in, answered with a summary of a summary, and
+    that was written over everything she had thought about the book."""
+    import asyncio
+    prior = "what she had already worked out about the tablet. " * 40
+    replies = iter(["a new night's thought, whole and in her words. " * 12, "too short."])
+
+    async def ask(*a, **k):
+        return next(replies)
+    monkeypatch.setattr(consol, "ask_in_her_voice", ask)
+    body = asyncio.run(consol.synthesise(None, "m", "Dune", [("2026-12-01", Path("a.md"), "a reflection " * 60)],
+                                         prior_text=prior))
+    assert prior.strip() in body and "a new night's thought" in body
+
+
+def test_the_document_written_over_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(consol, "OUT", tmp_path / "consolidated")
+    monkeypatch.setattr(consol, "ARCHIVE", tmp_path / ".archive")
+    assert consol.keep_previous("books/Dune", "Dune") is None
+    path = consol.write_document("books/Dune", "Dune", [("2026-01-01", Path("a.md"), "r")], "word " * 60)
+    kept = consol.keep_previous("books/Dune", "Dune")
+    assert kept.read_bytes() == path.read_bytes() and kept.is_relative_to(tmp_path / ".archive")
 
 
 # ── Output hygiene ───────────────────────────────────────────────────

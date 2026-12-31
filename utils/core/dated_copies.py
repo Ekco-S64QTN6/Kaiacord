@@ -202,6 +202,11 @@ def run(where: str, daily: int = 7, weekly: int = 4, monthly: int = 6, root: Pat
         raise NotCopied(f"{type(e).__name__}: {e}") from e
 
 
+def _flush(path: Path) -> None:
+    """Have the disk `path` is on write out all it holds. Raises when it could not."""
+    subprocess.run(["sync", "-f", str(path)], check=True, capture_output=True, timeout=900)
+
+
 def _copy(folder: Path, keep: tuple, root: Path, now: Optional[float]) -> tuple[str, list]:
     today = datetime.fromtimestamp(time.time() if now is None else now).date().isoformat()
     # One set aside for its replacement, and never replaced: it is that day's copy still.
@@ -225,7 +230,7 @@ def _copy(folder: Path, keep: tuple, root: Path, now: Optional[float]) -> tuple[
     files, size, new = _read_back(root, partial)
     if before:
         look += _shrunk(partial, before)
-    subprocess.run(["sync", "-f", str(partial)], check=False, timeout=900)
+    _flush(partial)                               # on the disk, not in memory, before anything older goes
     target = folder / today
     if target.exists():                           # made again by hand today
         target.rename(replaced)
@@ -235,6 +240,7 @@ def _copy(folder: Path, keep: tuple, root: Path, now: Optional[float]) -> tuple[
         if replaced.exists():
             replaced.rename(target)
         raise
+    _flush(folder)                                # and the name it now has
     if replaced.exists():
         shutil.rmtree(replaced)
     for name in to_drop(copies(folder), *keep):

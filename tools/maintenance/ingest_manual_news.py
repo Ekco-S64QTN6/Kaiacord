@@ -10,7 +10,8 @@ Converts manual news briefs into Kaia's standard format.
 - Triggers RAG reindex
 
 Dry run by default: prints what it would change. --apply writes, renames,
-deletes and summarises.
+deletes and summarises. A brief that differs from the one already filed for its
+day is left alone unless --replace is given, which keeps the old one.
 """
 
 import argparse
@@ -30,6 +31,9 @@ from utils.core.frontmatter import parse_frontmatter
 
 KNOWLEDGE_DIR_DAILY = Path("./knowledge_base/news/daily")
 KNOWLEDGE_DIR_WEEKLY = Path("./knowledge_base/news/weekly")
+
+#: Briefs that were replaced; a folder that opens with an underscore is not indexed.
+REPLACED_DIR = Path("./knowledge_base/news/_replaced")
 
 _HEADER_RE = re.compile(r'^([A-Z][A-Z0-9_ ]{3,30})$')
 
@@ -65,110 +69,95 @@ def normalize(content, is_weekly, target_date):
     return front + '\n'.join(normalized_lines)
 
 
-def ingest_manual_news(apply=False):
-    KNOWLEDGE_DIR_DAILY.mkdir(parents=True, exist_ok=True)
-    KNOWLEDGE_DIR_WEEKLY.mkdir(parents=True, exist_ok=True)
-    
-    # Potential source directories
-    search_dirs = [KNOWLEDGE_DIR_DAILY, KNOWLEDGE_DIR_WEEKLY, Path("./news"), Path("./knowledge_base/news")]
-    
-    manual_files = []
-    for sdir in search_dirs:
-        if sdir.exists():
-            # Matches "NEWS_BRIEF: <date>.md", "WEEKLY_NEWS_BRIEF: ...", and kin.
-            manual_files.extend(list(sdir.glob("*NEWS_BRIEF: *.md")))
-            manual_files.extend(list(sdir.glob("news_brief_*.md")))
-            manual_files.extend(list(sdir.glob("weekly_summary_*.md")))
-            manual_files.extend(list(sdir.glob("news_*.json")))
-            manual_files.extend(list(sdir.glob("manual_news_*.md")))
-            manual_files.extend(list(sdir.glob("*.txt")))
-    
-    ingested_count = 0
+def _read_brief(file, is_weekly, target_date):
+    """What a brief says, normalised, or None (said) when it cannot be read."""
+    try:
+        text = file.read_text(encoding="utf-8")
+        if file.suffix.lower() == ".json":
+            data = json.loads(text)
+            if isinstance(data, dict):
+                header_text = "WEEKLY NEWS SUMMARY" if is_weekly else "NEWS_BRIEF"
+                text = f"# {header_text}: {target_date}\n\n" + "".join(
+                    f"## {key.upper()}\n{val}\n\n" for key, val in data.items())
+            else:
+                text = str(data)
+    except (OSError, ValueError) as e:
+        print(f"❌ Failed to read {file.name}: {type(e).__name__}: {e}")
+        return None
+    return normalize(text, is_weekly, target_date)
 
-    # 1. Process and Move manual files
-    for file in manual_files:
+
+def _find_briefs():
+    """{destination: [(file, what it says)]}, the destination's own file among them."""
+    search_dirs = [KNOWLEDGE_DIR_DAILY, KNOWLEDGE_DIR_WEEKLY, Path("./news"), Path("./knowledge_base/news")]
+    patterns = ("*NEWS_BRIEF: *.md", "news_brief_*.md", "weekly_summary_*.md", "news_*.json", "manual_news_*.md", "*.txt")
+    files = dict.fromkeys(f.absolute() for d in search_dirs if d.exists() for p in patterns for f in sorted(d.glob(p)))
+    found = {}
+    for file in files:
         is_weekly = "WEEKLY" in file.name.upper()
-        
-        # Try to extract date
         # Matches YYYY-MM-DD, YYYY.MM.DD, YYYY_MM_DD, and YYYYMMDD
         date_match = re.search(r'(\d{4})[-_\.]?(\d{2})[-_\.]?(\d{2})', file.name)
         if not date_match:
             print(f"⚠️ Could not extract date from filename: {file.name}")
             continue
-            
         year, month, day = date_match.groups()
-        clean_date = f"{year}{month}{day}"
-        target_date = f"{year}-{month}-{day}"
-        
-        if is_weekly:
-            dest_filename = f"weekly_summary_{clean_date}.md"
-            dest_path = KNOWLEDGE_DIR_WEEKLY / dest_filename
-        else:
-            dest_filename = f"news_brief_{clean_date}.md"
-            dest_path = KNOWLEDGE_DIR_DAILY / dest_filename
-        
-        
-        # Handle JSON conversion if needed
-        content = ""
-        if file.suffix.lower() == ".json":
-            try:
-                with open(file, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                if isinstance(data, dict):
-                    header_text = "WEEKLY NEWS SUMMARY" if is_weekly else "NEWS_BRIEF"
-                    content = f"# {header_text}: {target_date}\n\n"
-                    for key, val in data.items():
-                        content += f"## {key.upper()}\n{val}\n\n"
-                else:
-                    content = str(data)
-            except Exception as e:
-                print(f"❌ Failed to parse JSON {file.name}: {e}")
-                continue
-        else:
-            try:
-                with open(file, 'r', encoding='utf-8') as f:
-                    content = f.read()
-            except Exception as e:
-                print(f"❌ Failed to read {file.name}: {e}")
-                continue
-                
-        content = normalize(content, is_weekly, target_date)
-        
-        # Write back to the proper location ONLY if content changed
-        has_changed = True
-        if dest_path.exists():
-            try:
-                with open(dest_path, 'r', encoding='utf-8') as f:
-                    old_content = f.read()
-                if old_content.strip() == content.strip():
-                    has_changed = False
-            except Exception:
-                pass
-        
-        if has_changed and not apply:
+        content = _read_brief(file, is_weekly, f"{year}-{month}-{day}")
+        if content is None:
+            continue
+        dest = (KNOWLEDGE_DIR_WEEKLY / f"weekly_summary_{year}{month}{day}.md" if is_weekly
+                else KNOWLEDGE_DIR_DAILY / f"news_brief_{year}{month}{day}.md")
+        found.setdefault(dest.absolute(), []).append((file, content))
+    return found
+
+
+def _set_aside(path):
+    """Keep a file about to be replaced, where nothing indexes it."""
+    kept = REPLACED_DIR / f"{path.stem}.{datetime.datetime.now():%Y%m%d_%H%M%S}{path.suffix}"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(kept, path.read_text(encoding="utf-8"))
+    path.unlink()
+    return kept
+
+
+def ingest_manual_news(apply=False, replace=False):
+    """File each day's brief. Two that say different things for one day are both left
+    where they are and named: which of them is the day's is not for a tool to say."""
+    KNOWLEDGE_DIR_DAILY.mkdir(parents=True, exist_ok=True)
+    KNOWLEDGE_DIR_WEEKLY.mkdir(parents=True, exist_ok=True)
+
+    ingested_count = conflicts = 0
+    for dest, found in _find_briefs().items():
+        filed = next(((f, c) for f, c in found if f == dest), None)
+        incoming = [(f, c) for f, c in found if f != dest]
+        versions = {c.strip() for _, c in incoming}
+        differs = bool(filed) and bool(versions - {filed[1].strip()})
+        if len(versions) > 1 or (differs and not replace):
+            conflicts += 1
+            print(f"⚠️ {dest.name}: {len(found)} briefs say different things, so none was touched:")
+            for f, _ in found:
+                print(f"     {f}")
+            print("   Keep one of them" + ("." if len(versions) > 1 else
+                  ", or run again with --replace to put the new one in and keep the old one in "
+                  f"{REPLACED_DIR}."))
+            continue
+
+        content = incoming[0][1] if incoming else filed[1]
+        if not filed or filed[0].read_text(encoding="utf-8").strip() != content.strip():
             ingested_count += 1
-            print(f"would ingest {file.name} -> {dest_path}")
-        elif not apply:
-            if file.absolute() != dest_path.absolute():
-                print(f"would remove {file.name} (same content as {dest_filename})")
-        elif has_changed:
-            ingested_count += 1
-            print(f"\n📄 Ingesting: {file.name}")
-            # Atomic, per §4 — this lands in the indexed news corpus.
-            write_atomic(dest_path, content)
-            
-            # Delete original if different
-            if file.absolute() != dest_path.absolute():
+            print(f"{'📄' if apply else 'would ingest'} {', '.join(f.name for f, _ in found)} -> {dest.name}")
+            if apply:
+                if differs:
+                    print(f"   the earlier brief is kept as {_set_aside(dest)}")
+                    summary = dest.with_name(dest.name.replace("news_brief_", "news_summary_"))
+                    if summary != dest and summary.exists():         # it sums up the other one
+                        _set_aside(summary)
+                write_atomic(dest, content)                          # it lands in the indexed corpus
+        for file, _ in incoming:
+            if apply:
                 file.unlink()
-                print(f"✓ Moved and normalized as: {dest_filename}")
+                print(f"✓ Filed as {dest.name}: {file.name}")
             else:
-                print(f"✓ Normalized in-place: {dest_filename}")
-        else:
-            # If it's the exact same content, we still delete the temporary 'news_*.json' 
-            # or extra files that match the glob to keep it clean.
-            if file.absolute() != dest_path.absolute():
-                file.unlink()
-                print(f"✓ Content identical, cleaned up source: {file.name}")
+                print(f"would remove {file.name} once it is filed as {dest.name}")
 
     # 2. Check for missing summaries (ONLY for Daily for now, as Weekly IS a summary)
     summarized_count = 0
@@ -206,14 +195,17 @@ def ingest_manual_news(apply=False):
             print(f"❌ Failed to process {brief_path.name}: {e}")
             
     if not apply:
-        print(f"\nDry run: {ingested_count} to ingest, {summarized_count} to summarise. Re-run with --apply.")
-        return
+        print(f"\nDry run: {ingested_count} to ingest, {summarized_count} to summarise, "
+              f"{conflicts} to choose between. Re-run with --apply.")
+        return conflicts
 
     # Trigger reindex if work was done
     if ingested_count > 0 or summarized_count > 0:
         from utils.core.rag_utils import request_reindex
         request_reindex()
         print(f"\n✅ Ingested {ingested_count} files and generated {summarized_count} summaries. RAG reindex triggered.")
+    return conflicts
+
 
 def generate_summary(full_brief, target_date, summary_path):
     summary_prompt = f"""
@@ -295,4 +287,7 @@ def generate_summary(full_brief, target_date, summary_path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--apply", action="store_true", help="write the changes (default: dry run)")
-    ingest_manual_news(apply=parser.parse_args().apply)
+    parser.add_argument("--replace", action="store_true",
+                        help="put a new brief in place of a different one already filed for its day, and keep the old one")
+    args = parser.parse_args()
+    sys.exit(1 if ingest_manual_news(apply=args.apply, replace=args.replace) else 0)

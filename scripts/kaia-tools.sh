@@ -833,7 +833,12 @@ menu_news() {
 
         case "$CHOICE" in
         1) run_tool "Update Today's News" tools/maintenance/update_kaia_news.py ;;
-        2) run_tool "Ingest Manual News Brief" tools/maintenance/ingest_manual_news.py ;;
+        2)
+            run_tool "Ingest Manual News Brief (dry run)" tools/maintenance/ingest_manual_news.py
+            if confirm "File the brief(s) as shown?\n\nTwo different briefs for one day are left alone."; then
+                run_tool "Ingest Manual News Brief" tools/maintenance/ingest_manual_news.py --apply
+            fi
+            ;;
         b|B) return ;;
         esac
     done

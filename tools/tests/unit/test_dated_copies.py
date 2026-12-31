@@ -216,3 +216,30 @@ def test_a_mirror_that_leaves_the_folder_out_does_not_delete_it(home):
     assert (disk / "kaia-copies" / "2026-12-01").is_dir()
     subprocess.run(mirror, check=True)
     assert not (disk / "kaia-copies").exists()
+
+
+@pytest.mark.parametrize("flush", [1, 2])
+def test_a_copy_the_disk_did_not_take_replaces_nothing(home, monkeypatch, flush):
+    """`sync` could fail and the copy was still given its date and the older ones thinned out."""
+    root, disk = home
+    for day in (1, 2):
+        dc.run(str(disk), root=root, now=at(day))
+    before = {d: sorted(str(p.relative_to(disk / d)) for p in (disk / d).rglob("*")) for d in dc.copies(disk)}
+    real, calls = subprocess.run, []
+
+    def run(cmd, *a, **k):
+        if cmd[0] == "sync":
+            calls.append(cmd)
+            if len(calls) == flush:
+                if k.get("check"):
+                    raise subprocess.CalledProcessError(1, cmd)
+                return subprocess.CompletedProcess(cmd, 1)
+        return real(cmd, *a, **k)
+    monkeypatch.setattr(dc.subprocess, "run", run)
+    (root / "memory/beliefs.json").write_text("[1, 2]")
+    with pytest.raises(dc.NotCopied, match="CalledProcessError"):
+        dc.run(str(disk), daily=1, weekly=0, monthly=0, root=root, now=at(3))
+    for day, files in before.items():
+        assert sorted(str(p.relative_to(disk / day)) for p in (disk / day).rglob("*")) == files
+    if flush == 1:
+        assert "2026-12-03" not in dc.copies(disk)

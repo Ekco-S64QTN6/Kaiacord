@@ -37,6 +37,17 @@ def dump_frontmatter(data: Mapping[str, Any]) -> str:
     return f"---\n{body}---\n"
 
 
+def body_of(text: str) -> str:
+    """The text below its header, and all of it when what it opens with is not a header:
+    a document can begin with a rule (`---`) and have another further down, and what is
+    between those is the document."""
+    try:
+        header, body = parse_frontmatter(text)
+    except yaml.YAMLError:
+        return text
+    return body.lstrip("\n") if header else text
+
+
 def parse_frontmatter(text: str) -> tuple[dict, str]:
     """(frontmatter, body). Raises `yaml.YAMLError` if the block does not parse.
 

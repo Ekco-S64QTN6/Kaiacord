@@ -83,9 +83,13 @@ def body_of(text: str) -> str:
     so an anchored `^User:` never matches and 272 plainly-transcript files were
     being filed as "no reflection in the file" instead.
     """
+    from utils.core.frontmatter import body_of as below_header
+    below = below_header(text)
+    if below != text:
+        return below
     t = text.lstrip()
-    if not t.startswith("---"):
-        return text
+    if not t.startswith("---\n") or not re.match(r"---\n[\w-]+:", t):
+        return text                       # a rule across the page, not a header
     end = t.find("\n---", 3)
     if end == -1:
         return text

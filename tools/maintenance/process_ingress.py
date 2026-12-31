@@ -26,6 +26,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -37,6 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from utils.core.atomic_write import write_atomic  # noqa: E402
+from utils.core.frontmatter import body_of  # noqa: E402
 from utils.core.sanitizer import redact_url  # noqa: E402
 from utils.infrastructure.logging.swallowed import swallowed  # noqa: E402
 
@@ -104,6 +106,11 @@ _TITLE_PROMPT = (
 )
 
 
+#: The model is shared with whoever is talking to her, so this can wait its turn; a
+#: daemon that does not answer costs a title, not the filing.
+MODEL_WAITS_S = 300
+
+
 def derive_topic_and_title(body: str, fallback_title: str, client=None,
                            model: str = None) -> tuple:
     """Ask the model for a topic, a real title, a summary and keywords.
@@ -128,12 +135,12 @@ def derive_topic_and_title(body: str, fallback_title: str, client=None,
         from utils.infrastructure.gpu.gpu_manager import chat_options
         from utils.infrastructure.system.yaml_config import config
         model = model or config.chat_model
-        client = client or Client()
+        client = client or Client(timeout=MODEL_WAITS_S)
         prompt = _TITLE_PROMPT.format(
             topics=", ".join(KNOWN_TOPICS), sample=sample)
         resp = client.chat(model=model,
                            messages=[{"role": "user", "content": prompt}],
-                           options=chat_options(temperature=0.2, num_predict=120),
+                           options=chat_options(temperature=0.2, num_predict=400), format="json",
                            keep_alive=-1)
         text = resp["message"]["content"].strip()
         if "```" in text:
@@ -265,14 +272,6 @@ def load_sidecar(md_path: Path) -> dict:
         return {}
 
 
-def strip_existing_frontmatter(text: str) -> str:
-    if text.startswith("---"):
-        end = text.find("\n---", 3)
-        if end != -1:
-            return text[end + 4:].lstrip("\n")
-    return text
-
-
 def normalise(text: str) -> str:
     """The cleanup chain, in the order the ebook converter applies it."""
     text = normalise_unicode(text)
@@ -280,6 +279,46 @@ def normalise(text: str) -> str:
     text = dehyphenate(text)
     text = reflow(text)
     return text.strip()
+
+
+# ── Filing, once ─────────────────────────────────────────────────────
+
+def _write_sidecar(md_path: Path, meta: dict) -> None:
+    write_atomic(md_path.with_suffix(".meta.json"), json.dumps(meta, indent=2, ensure_ascii=False))
+
+
+def _filed_as(meta: dict) -> Path | None:
+    """Where an earlier pass filed this submission before it was cut off, or None.
+    The sidecar names the place before the document is written there, so one that is
+    there but was never said to be finished has to be, word for word, the same."""
+    filing = meta.get("filing") or {}
+    dest = KB / str(filing.get("dest") or "")
+    if not filing or not dest.resolve().is_relative_to(KB.resolve()) or not dest.is_file():
+        return None
+    same = hashlib.sha256(dest.read_bytes()).hexdigest() == filing.get("sha256")
+    return dest if filing.get("written") or same else None
+
+
+def _file(md_path: Path, meta: dict, dest: Path, document: str) -> str:
+    """Put the finished document in its place and clear the staging folder. Cut off
+    anywhere, the next pass goes on from there and files nothing twice."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    meta["filing"] = {"dest": str(dest.relative_to(KB)),
+                      "sha256": hashlib.sha256(document.encode("utf-8")).hexdigest()}
+    _write_sidecar(md_path, meta)
+    write_atomic(dest, document)
+    meta["filing"]["written"] = True
+    _write_sidecar(md_path, meta)
+    return _finish(md_path, meta, dest)
+
+
+def _finish(md_path: Path, meta: dict, dest: Path) -> str:
+    """What is left once the document is in its place; says what could not be done."""
+    if not _record_name_corrections(dest, meta):
+        return "; what was corrected in it is not recorded yet, and is tried again with the next pass"
+    md_path.unlink(missing_ok=True)
+    md_path.with_suffix(".meta.json").unlink(missing_ok=True)
+    return ""
 
 
 def _file_preformatted(md_path: Path, raw: str, meta: dict, dry_run: bool) -> tuple[bool, str]:
@@ -307,40 +346,46 @@ def _file_preformatted(md_path: Path, raw: str, meta: dict, dry_run: bool) -> tu
     if dry_run:
         return True, f"would file as {dest.relative_to(KB)} (preformatted, {len(raw.split())} words)"
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    write_atomic(dest, document)
-    _record_name_corrections(dest, meta)
-
-    md_path.unlink()
-    side = md_path.with_suffix(".meta.json")
-    if side.exists():
-        side.unlink()
-    return True, f"filed as {dest.relative_to(KB)} (preformatted, {len(raw.split())} words)"
+    left = _file(md_path, meta, dest, document)
+    return True, f"filed as {dest.relative_to(KB)} (preformatted, {len(raw.split())} words){left}"
 
 
-def _record_name_corrections(dest: Path, meta: dict) -> None:
-    """Keep what !youtube changed from the captions once the sidecar is gone.
-
-    The sidecar carried `name_corrections` so a bad correction could be found
-    and reversed, and filing deleted it — along with the only record of what
-    had been changed."""
+def _record_name_corrections(dest: Path, meta: dict) -> bool:
+    """Keep what !youtube changed from the captions, so a bad correction can be found
+    and reversed. The sidecar is the only other record of it, so False means that has
+    to stay. Recorded once, however often the filing is taken up again."""
     fixes = meta.get("name_corrections") or {}
     if not fixes:
-        return
-    import json as _json
+        return True
     from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
+    path = Path(telemetry_path("memory/transcript_name_corrections.jsonl"))
+    entry = {"file": str(dest.relative_to(KB)), "source_url": meta.get("source_url", ""), "corrections": fixes}
     try:
-        with open(telemetry_path("memory/transcript_name_corrections.jsonl"), "a", encoding="utf-8") as f:
-            f.write(_json.dumps({"ts": time.time(), "file": str(dest.relative_to(KB)),
-                                 "source_url": meta.get("source_url", ""), "corrections": fixes}) + "\n")
+        for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else ():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and {k: row.get(k) for k in entry} == entry:
+                return True
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.time(), **entry}) + "\n")
+        return True
     except OSError as e:
-        print(f"  ! name corrections for {dest.name} not recorded: {e}")
+        print(f"  ! name corrections for {dest.name} not recorded: {e}", file=sys.stderr)
+        return False
 
 
 def process_one(md_path: Path, dry_run: bool = False) -> tuple[bool, str]:
     """Returns (ok, message)."""
     meta = load_sidecar(md_path)
     raw = md_path.read_text(encoding="utf-8", errors="replace")
+
+    filed = _filed_as(meta)
+    if filed is not None:
+        if dry_run:
+            return True, f"already filed as {filed.relative_to(KB)}; would clear the staged copy"
+        return True, f"filed as {filed.relative_to(KB)} (by an earlier pass){_finish(md_path, meta, filed)}"
 
     # A preformatted document already carries knowledge-base frontmatter,
     # headings and (for transcripts) timestamp anchors. Running the normaliser
@@ -349,7 +394,7 @@ def process_one(md_path: Path, dry_run: bool = False) -> tuple[bool, str]:
     if meta.get("preformatted"):
         return _file_preformatted(md_path, raw, meta, dry_run)
 
-    body = normalise(strip_existing_frontmatter(raw))
+    body = normalise(body_of(raw))
 
     if len(body.split()) < 50:
         return False, f"too short after cleaning ({len(body.split())} words)"
@@ -412,14 +457,8 @@ def process_one(md_path: Path, dry_run: bool = False) -> tuple[bool, str]:
     if dry_run:
         return True, f"would file as {dest.relative_to(KB)} ({len(body.split())} words)"
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    write_atomic(dest, document)
-
-    md_path.unlink()
-    side = md_path.with_suffix(".meta.json")
-    if side.exists():
-        side.unlink()
-    return True, f"filed as {dest.relative_to(KB)} ({len(body.split())} words)"
+    left = _file(md_path, meta, dest, document)
+    return True, f"filed as {dest.relative_to(KB)} ({len(body.split())} words){left}"
 
 
 def _process_lock_path() -> Path:

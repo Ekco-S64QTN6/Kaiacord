@@ -183,6 +183,18 @@ def clean_title(raw: str) -> str:
     return "" if s.lower().startswith("dream") else s
 
 
+#: The dream engine keeps this much of a source's name (`kaia_dream`).
+SOURCE_NAME_CHARS = 30
+
+
+def is_cut(raw: str) -> bool:
+    """Whether a dream file's name was cut off: only then can its title be the start of
+    a longer one. "Dune" is a whole title, and no part of "Dune Messiah"."""
+    name = re.sub(r"\.md$", "", _HEADER_REST.sub("", (raw or "").strip()))
+    rest = re.sub(r"^dream_\d{8}_\d{6}_", "", name)
+    return rest != name and len(rest) >= SOURCE_NAME_CHARS
+
+
 def title_candidates(path: Path, text: str) -> list:
     """Every string in or around a file that might carry the real title.
 
@@ -197,39 +209,37 @@ def title_candidates(path: Path, text: str) -> list:
     inside `## Original Fragment`. Collect every level and let the caller take
     the most informative.
     """
+    return [c for c in (clean_title(c) for c in _raw_titles(path, text)) if c]
+
+
+def cut_titles(path: Path, text: str) -> set:
+    """Those of `title_candidates` that are the start of a title and not the whole of it."""
+    return {clean_title(raw) for raw in _raw_titles(path, text) if is_cut(raw)}
+
+
+def _raw_titles(path: Path, text: str) -> list:
     out = [path.stem]
     out += re.findall(r"^# Dream Reflection: (.+)$", text, re.MULTILINE)
     out += re.findall(r"Dream Reflection: ([^\n]+?)\.md", text)
     out += re.findall(r"Source: ([^\n]+?)\.md", text)
-    return [c for c in (clean_title(c) for c in out) if c]
+    return out
 
 
-def canonicalise(titles) -> dict:
+def canonicalise(titles, cut=()) -> dict:
     """Map every clipped title onto the fullest spelling of the same title.
 
-    `Snow Cra`, `Snow Crash` and `Snow Crash By Neal Stephenson` are one book
-    split three ways by the 30-character truncation. A clipped title is a prefix
-    of its full form, which makes this exact rather than fuzzy: no edit distance,
-    no threshold, and a title that is nobody's prefix stays as it is.
+    `Snow Cra` and `Snow Crash` are one book split by the 30-character
+    truncation. A title in `cut` is a prefix of its full form, which makes this
+    exact rather than fuzzy: no edit distance, no threshold. A whole title stays
+    as it is, whatever else begins with it, and so does a cut one that two
+    different books begin with.
     """
     ordered = sorted(set(titles), key=len, reverse=True)
     mapping = {}
-    for t in ordered:
-        for longer in ordered:
-            if len(longer) > len(t) and longer.lower().startswith(t.lower()):
-                mapping[t] = mapping.get(longer, longer)
-                break
-        else:
-            mapping[t] = mapping.get(t, t)
-    # Collapse any chain left by the single-step hop above.
-    for t in list(mapping):
-        seen = set()
-        while mapping[t] != t and mapping[t] not in seen:
-            seen.add(mapping[t])
-            t2 = mapping[t]
-            if mapping.get(t2, t2) == t2:
-                break
-            mapping[t] = mapping[t2]
+    for t in ordered:                                   # longest first: what a title leads to is known
+        longer = [o for o in mapping if t in cut and len(o) > len(t) and o.lower().startswith(t.lower())]
+        ends = {mapping[o].lower(): mapping[o] for o in longer}
+        mapping[t] = next(iter(ends.values())) if len(ends) == 1 else t
     return mapping
 
 
@@ -267,7 +277,7 @@ def plan(users: list) -> dict:
     """Group every reflection. Two passes, because titles are only knowable
     relative to each other: "Snow Cra" is meaningless until the corpus has shown
     that "Snow Crash By Neal Stephenson" exists."""
-    scanned, all_titles = [], []
+    scanned, all_titles, cut = [], [], set()
     for f in sorted(DREAMS.rglob("*.md")):
         if OUT in f.parents:
             continue
@@ -279,8 +289,9 @@ def plan(users: list) -> dict:
         cands = title_candidates(f, text)
         scanned.append((f, reflection, fragment, date, cands))
         all_titles.extend(cands)
+        cut |= cut_titles(f, text)
 
-    canon = canonicalise(all_titles)
+    canon = canonicalise(all_titles, cut)
 
     groups = defaultdict(list)
     for f, reflection, fragment, date, cands in scanned:
@@ -441,6 +452,10 @@ async def ask_in_her_voice(client, model, prompt: str, tag: str, label: str = ""
     return ""
 
 
+#: A merge shorter than this share of the document it extends has lost some of it.
+KEEPS_OF_PRIOR = 0.8
+
+
 async def synthesise(client, model, subject: str, entries: list,
                      prior_text: str = "") -> str:
     """One document from many reflections, chunking when the group is large.
@@ -479,6 +494,11 @@ async def synthesise(client, model, subject: str, entries: list,
         client, model,
         MERGE_PROMPT.format(count=len(pieces), subject=subject, material=material),
         f"dreammerge_{abs(hash(subject)) % 10**6}", label="merge")
+    if merged and prior_text and len(merged.split()) < KEEPS_OF_PRIOR * len(prior_text.split()):
+        # It was asked to fold more in, and came back with less than there was.
+        print(f"      the merge kept {len(merged.split())} words where there were {len(prior_text.split())}; "
+              "the new nights are added after what she had")
+        merged = ""
     # A merge that drifted twice says the material does not want to be merged.
     # The per-chunk passages have each already passed the same check.
     return merged or "\n\n".join(pieces)
@@ -523,6 +543,17 @@ def write_document(key: str, subject: str, entries: list, text: str,
             f"{text}\n")
     write_atomic(path, front + body)                   # fsynced and per-process (CLAUDE.md §4)
     return path
+
+
+def keep_previous(key: str, subject: str) -> Path | None:
+    """A copy, in the archive, of the document about to be written over."""
+    path, body, _, _ = existing_body(key, subject)
+    if not body:
+        return None
+    dest = ARCHIVE / OUT.name / path.parent.name / f"{path.stem}.{time.strftime('%Y%m%d_%H%M%S')}.md"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, dest)
+    return dest
 
 
 def archive(entries: list) -> int:
@@ -601,6 +632,7 @@ async def run(args) -> int:
         # a group of 42. With --archive the sources are gone and the sum is the
         # true cumulative total.
         carried = prior_n if args.archive else 0
+        keep_previous(k, subject)
         path = write_document(k, subject, v, text, carried,
                               prior_span if carried else "")
         written += 1

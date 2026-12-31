@@ -78,54 +78,33 @@ def _tool():
     return mod
 
 
-def test_a_link_dump_becomes_a_citation():
-    """A pasted URL followed by the scraped article, attributed to whoever
-    pasted it. The title is what survives — a bare URL carries no topic for an
-    embedding."""
+def test_what_a_person_wrote_is_never_a_scrape():
+    """A long message with a link in it was cut off at the link, and short lines beside a
+    citation were taken out: the words were theirs. Only the bot's own markers are."""
     m = _tool()
-    body = ("Kaia, https://home.cern/long-shutdown-3/\n\n"
-            "CERN bids farewell to the LHC and enters Long Shutdown 3\n"
-            "TOPIC:\nAccelerators\n" + "The LHC has pushed the frontiers of science. " * 30)
-    out = m.compact_link_dump(body)
-    assert "https://home.cern/long-shutdown-3/" in out
-    assert "[shared link: CERN bids farewell to the LHC and enters Long Shutdown 3]" in out
-    assert "pushed the frontiers" not in out
-    assert len(out) < 300
-
-
-def test_an_ordinary_message_with_a_link_is_untouched():
-    """Someone writing at length around a link is not a scrape dump."""
-    m = _tool()
-    body = "have a look at https://example.com/x — i think the second half is wrong"
-    assert m.compact_link_dump(body) == body
-
-
-def test_navigation_debris_only_goes_where_a_link_was():
-    """Short lines are normal speech; they are only debris next to a citation."""
-    m = _tool()
-    chat = "yeah\nlol\nRa willing"
-    assert m.drop_fragments(chat) == chat
-    scraped = "[shared link: A Title Goes Here]\nTOPIC:\nAccelerators\nthis sentence is real prose"
-    out = m.drop_fragments(scraped)
-    assert "TOPIC:" not in out and "Accelerators" not in out
-    assert "this sentence is real prose" in out
+    theirs = ("i read https://example.com/x twice.\n\nThe Second Half Is Wrong\nTOPIC:\nmoney\n"
+              + "and here is why i think so, at length. " * 40)
+    log = (f"[2026-10-01 10:00:00] Ekco: {theirs}\n[2026-10-01 10:01:00] Kaia: fair.\n"
+           "[2026-10-01 10:02:00] Ada: [shared link: A Title Goes Here]\nyeah\nlol\n")
+    out, _stats = m.compact_text(log)
+    assert " ".join(out.split()) == " ".join(log.split())
 
 
 def test_compaction_never_loses_a_turn_marker():
     """The format is the contract; a pass that breaks it must refuse."""
     m = _tool()
     text = ("[2026-06-29 00:00:00] Ekco: Kaia, https://home.cern/x\n\n"
-            "CERN bids farewell to the LHC\nTOPIC:\n" + "body text. " * 100 +
+            "[LINKED_WEB_CONTENT]\nCERN bids farewell to the LHC\n" + "body text. " * 100 +
             "\n\n[2026-06-29 00:01:00] Kaia: noted.\n")
     out, stats = m.compact_text(text)
     assert len(m.TURN_MARKER.findall(out)) == 2
-    assert stats["link_dump"] == 1
+    assert stats["scaffolding"] == 1 and "body text" not in out and "https://home.cern/x" in out
 
 
 def test_compaction_is_idempotent():
     m = _tool()
     text = ("[2026-06-29 00:00:00] Ekco: Kaia, https://home.cern/x\n\n"
-            "CERN bids farewell to the LHC\n" + "body text. " * 100 + "\n")
+            "[LINKED_WEB_CONTENT]\nCERN bids farewell to the LHC\n" + "body text. " * 100 + "\n")
     once, _ = m.compact_text(text)
     twice, stats = m.compact_text(once)
     assert twice == once and not stats
@@ -246,32 +225,6 @@ def test_the_index_reports_topics_not_punctuation():
 
 
 # ── Re-running a corpus pass must not cost anything ──────────────────
-
-def test_compaction_is_idempotent_and_keeps_the_citation():
-    """A second run used to delete the page title the first run recovered.
-
-    compact_link_dump truncates the turn at the URL and appends
-    `[shared link: <title>]`. When the text before the URL is itself over
-    MIN_DUMP, the turn still qualifies on a re-run — and by then the line after
-    the URL is that citation, which link_title() skips as a bracket line. The
-    turn came back without it. Both the menu item and the standalone tool are
-    run more than once, so this had to be a no-op, not merely stable-ish.
-    """
-    from tools.maintenance.compact_user_logs import compact_link_dump
-
-    body = ("i keep coming back to this one, it is the clearest thing "
-            "anyone has written on the subject. " * 12 +
-            "\nhttps://example.com/the-quiet-collapse\n"
-            "The Quiet Collapse of Prediction Markets\n"
-            "Share:\nnav\nsome real article body text follows here\n")
-
-    once = compact_link_dump(body)
-    assert "[shared link: The Quiet Collapse of Prediction Markets]" in once
-
-    twice = compact_link_dump(once)
-    assert twice == once, "second pass changed an already-compacted turn"
-    assert "[shared link:" in twice, "the re-run dropped the recovered title"
-
 
 def test_a_rollup_adds_to_an_existing_archive_instead_of_replacing_it(tmp_path):
     import importlib.util
