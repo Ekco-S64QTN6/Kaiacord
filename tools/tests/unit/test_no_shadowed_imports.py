@@ -8,6 +8,8 @@ profile writer's `write_atomic` failed every refresh for ten days.
 import ast
 from pathlib import Path
 
+from tools.tests.own_sources import python_files
+
 ROOT = Path(__file__).resolve().parents[3]
 SCANNED = ("utils", "tools", "finetune")
 
@@ -62,9 +64,7 @@ def test_the_check_catches_the_shape_that_broke_memory_beliefs():
 def test_no_function_shadows_a_module_import_it_uses_earlier():
     bad = []
     for top in SCANNED:
-        for p in (ROOT / top).rglob("*.py"):
-            if "llama.cpp" in p.parts or "venv" in p.parts:
-                continue
+        for p in python_files(ROOT / top):
             try:
                 src = p.read_text(encoding="utf-8")
                 hits = shadowed_uses(src)

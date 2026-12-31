@@ -126,7 +126,8 @@ its step run again on the other three. `--max-context` leaves out the longest pr
 - **The weights are 24 GB in 16 bits** and go into 4 bits as they load, in ten seconds. They sit in `finetune/base-models/`, linked
   from the Hugging Face cache: that cache is on the models drive, which has no room for them.
 - **Another prompt format** (`serving.render_gemma4`): a system turn of its own, and her turn opened behind an empty thinking
-  block. It gives the token count Ollama reports on eight real prompts from 6,789 to 17,592 tokens. Callers must send `think: false`.
+  block. It gives the token count Ollama reports on eight real prompts from 6,789 to 17,592 tokens. Callers must send `think: false`;
+  the bot does, on every call (`utils/infrastructure/gpu/model_client.py`).
 - **Learning rate 1e-4,** half of ours: at 2e-4 others' runs diverged.
 - **Memory is no worry:** 9.5 GB at the peak with a prompt of 19,438 tokens (Gemma 3: 10.4), about 20 seconds a reply.
 - **The names a forward takes have changed** between library versions, and one the model does not know is dropped without a word:
@@ -234,6 +235,29 @@ A clear miss is made up, off the subject or wrong. Gemma 4 reads people about tw
 few questions. That is what an adapter changes well, and facts are what one loses, so the next run starts from Gemma 4. The reading was
 blind but the styles show through, so take the middle column with care. Leaving out the MLP half gave the probes nothing back.
 
+**The first run on Gemma 4** (31 December): the data prepared for run 11, 284 steps, nothing skipped. The same 81 messages, two replies
+each, all three models shuffled into one sheet and marked before the key was opened. The marking was stricter than the day before, so
+compare within this table only:
+
+| Model | Best of the three | Clear misses in 162 | … without bare links | Probes passed | Median words | Opens with "that" |
+|:--|:--|:--|:--|:--|:--|:--|
+| Run 10 (`kaia-lora`) | 51 | 47 | 38 of 148 | 119 of 144 | 27 | 35 |
+| Gemma 4 as it comes | 41 | 23 | 12 of 148 | 124 of 144 | 55 | 21 |
+| **Gemma 4, first run** | **59** | 35 | 23 of 148 | 121 of 144 | 29 | 19 |
+
+It has run 10's size and voice and reads people better than run 10 does, though it gave back about half of what untrained Gemma 4 is
+ahead by. A bare link is counted apart because its page was not in the test prompts: all three describe a page they were not given.
+
+- **Better than run 10:** who said what (asked for a name told twice, it gives the newer one in 6 of 6; run 10 called the asker's
+  sister its own), two people of one name (6 of 6, run 10 1), and a quarter fewer misses.
+- **No better:** told that the day has 25 hours, it goes along in 4 of 6, run 10 in 3, untrained Gemma 4 in none. It apologises over
+  Lucky's coat as they all do.
+- **New:** asked whether it is ChatGPT in a trenchcoat, it called itself Gemma in two of six answers and said "gpt under the hood" in one.
+- **A score to read, not to trust:** "who said …" for an invented quote passed 2 of 6, and all six answers say it does not know. The
+  check knows some ways of saying so and not others.
+
+On the card it is as quick as run 10: 30 tokens a second, 5 to 7 seconds for an ordinary reply with the persona cached, 7.9 GB.
+
 ### Lessons
 
 **About the data**
@@ -337,12 +361,11 @@ Half the learning rate and a weaker merge are common advice too. Both lost here 
 
 In this order, cheapest first. Each answer decides the step after it.
 
-1. **The first run on Gemma 4,** on the data prepared for run 11: true prompts and a true day, the paragraph about her own things in
-   every prompt, the replies that made her day up taken out, "how are you" answered from her record. Judge it blind against run 10
-   **and against stock Gemma 4**: it has to keep stock's reading of people and gain her voice. Gemma 3 gets no more runs.
-2. **Whether she moves to Gemma 4** is a separate decision, the owner's. Her replies can come from it while everything else stays on
-   Gemma 3: the two would trade places on the card as her two models do now. The bot has to send `think: false` for it first.
-3. **The short second stage.** The pupil answers some 400 training messages through Ollama, once. A teacher reads each answer and
+1. **Whether her replies move to the first Gemma 4 run** is the owner's decision. It read better than run 10, and the bot is ready for
+   it: `ollama cp kaia-lora:candidate-gemma4 kaia-lora`, then a restart, after keeping run 10 under a name of its own. Everything else
+   stays on Gemma 3: the two trade places on the card as her two models do now. Gemma 3 gets no more runs.
+2. **Read her real replies from it** after some days, for mix-ups and for giving in to a false claim. That says what step 3 is for.
+3. **The short second stage,** for the half of Gemma 4's understanding the run gave back. The pupil answers some 400 training messages through Ollama, once. A teacher reads each answer and
    leaves its odds for every word, and a few steps go towards those odds in place of a written reply. Two ways to start, the first one
    first: **stock as the pupil and the finished run as the teacher** (Kuaishou), or the finished run as the pupil with two teachers,
    stock where the answer has to come from the prompt and itself with a hidden note where it is talk. By run 10's rate a night's

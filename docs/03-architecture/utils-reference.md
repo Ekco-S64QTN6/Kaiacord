@@ -145,6 +145,7 @@ shows how they fit together.
 |--------|---------|
 | `gpu_manager.py` | Ollama GPU options. `chat_options(**overrides)` is how every chat-model call builds its options — the runner options must match or Ollama reloads the model |
 | `gpu_manager.py` → `gpu_memory_manager` | `run_with_gpu_guard`: one semaphore for model calls, first come first served; the priority is logged, not used to reorder |
+| `model_client.py` | The bot's connection to Ollama. It asks every model for the answer alone: one that can think (Gemma 4) does so otherwise, before each line |
 | `clear_gpu_memory.py` | Unloads models and stops orphaned runners at shutdown |
 | `startup_load.py` | Loads the chat model at start-up and says how it ended: on the GPU, on the CPU, stuck there, not loaded, unknown |
 | `prewarm_recovery.py` | The delayed reload after a failed boot warm-up, registered so shutdown can cancel it |

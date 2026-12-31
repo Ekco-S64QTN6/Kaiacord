@@ -7,7 +7,6 @@ import re
 import random
 import uuid
 import asyncio
-import ollama
 from datetime import datetime, timedelta
 try:
     import docx2txt
@@ -19,6 +18,7 @@ from utils.infrastructure.logging.swallowed import swallowed
 from utils.core.atomic_write import append_lock, write_atomic
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 from utils.infrastructure.gpu.gpu_manager import voice_sampling
+from utils.infrastructure.gpu.model_client import ModelClient
 from utils.core import chat_turns, self_model
 from utils.core.written_style import (sanitize_repetitive_starts as _sanitize_repetitive_starts,
                                       sanitize_style_artifacts as _sanitize_style_artifacts,
@@ -128,7 +128,7 @@ class DreamEngine:
         self.dreams_kb_dir = self.kb_dir / 'kaia_dreams'
         
         self.chat_model = config_instance.chat_model
-        self.ollama_client = getattr(config_instance, 'ollama_client', ollama.AsyncClient(timeout=getattr(config_instance, "llm_request_seconds", 300.0)))
+        self.ollama_client = getattr(config_instance, 'ollama_client', ModelClient(timeout=getattr(config_instance, "llm_request_seconds", 300.0)))
         
         # Ensure directories exist
         self.dreams_kb_dir.mkdir(parents=True, exist_ok=True)

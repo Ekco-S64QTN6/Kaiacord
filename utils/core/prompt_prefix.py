@@ -40,9 +40,9 @@ TRIM_CHARS = 200
 #: English runs about five characters a token here. A warm-up that came back as
 #: fewer tokens than this allows was not the persona.
 CHARS_PER_TOKEN_MOST = 12
-#: Per token of a prompt nothing was reused for: 0.85–0.90 ms. A 16,000-token
-#: turn that picked up the persona averages about 0.63.
-COLD_S_PER_TOKEN = 0.00075
+#: Per token of a prompt nothing was reused for: 0.85–0.90 ms on Gemma 3, 0.97 on
+#: Gemma 4. A 16,000-token turn that picked up the persona averages 0.63–0.80.
+COLD_S_PER_TOKEN = 0.00082
 #: Too short to tell, and not worth a warm-up: a monologue, a short task.
 MIN_TOKENS = 6000
 MIN_GAP_S = 600

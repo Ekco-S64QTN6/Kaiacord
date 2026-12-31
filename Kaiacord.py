@@ -58,6 +58,7 @@ from utils.core.kaia_dream import DreamEngine
 from utils.core.kaia_intelligence import ContextOptimizer, IntentParser
 from utils.core.kaia_rag import KaiaRAG
 from utils.core.message_processor import MessageProcessor
+from utils.infrastructure.gpu.model_client import ModelClient
 from utils.infrastructure.logging.kaia_logger import log_action, log_debug, log_error, log_info, log_success, log_warning
 from utils.infrastructure.logging.unified_logging import logger, replace_all_logging
 from utils.infrastructure.monitoring.async_task_registry import task_registry
@@ -80,7 +81,7 @@ from utils.news.kaia_news import NewsManager, NewsRetrievalEnhancer, RAGEnhancer
 ctx = AppContext()
 ctx.config = config
 ctx.bot_state = bot_state
-ctx.ollama_client = ollama.AsyncClient(timeout=config.llm_request_seconds)
+ctx.ollama_client = ModelClient(timeout=config.llm_request_seconds)
 ctx.stats_tracker = stats_tracker
 ctx.rate_limiter = RateLimiter(config.requests_per_minute)
 ctx.shutdown_manager = shutdown_manager

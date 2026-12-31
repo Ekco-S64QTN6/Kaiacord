@@ -11,15 +11,17 @@ then another back to 32,768 on the next message).
 import ast
 from pathlib import Path
 
+from tools.tests.own_sources import python_files
+
 ROOT = Path(__file__).resolve().parents[3]
 SCANNED = ("utils", "tools", "finetune")
 
 
 def _model_calls():
     for root in SCANNED:
-        for path in (ROOT / root).rglob("*.py"):
+        for path in python_files(ROOT / root):
             rel = str(path.relative_to(ROOT))
-            if rel.startswith("tools/tests/") or "/llama.cpp/" in rel:
+            if rel.startswith("tools/tests/"):
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -65,9 +67,9 @@ def _raw_payloads():
     see these; jspace_probe and the nightly enrich_metadata both sent them, one
     at three different num_ctx and a five-minute keep_alive, one with none."""
     for root in SCANNED:
-        for path in (ROOT / root).rglob("*.py"):
+        for path in python_files(ROOT / root):
             rel = str(path.relative_to(ROOT))
-            if rel.startswith("tools/tests/") or "/llama.cpp/" in rel:
+            if rel.startswith("tools/tests/"):
                 continue
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if not isinstance(node, ast.Dict):
@@ -104,9 +106,9 @@ def test_no_raw_ollama_request_builds_its_runner_options_by_hand():
 
 def _embed_calls():
     for root in SCANNED:
-        for path in (ROOT / root).rglob("*.py"):
+        for path in python_files(ROOT / root):
             rel = str(path.relative_to(ROOT))
-            if rel.startswith("tools/tests/") or "/llama.cpp/" in rel:
+            if rel.startswith("tools/tests/"):
                 continue
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if not isinstance(node, ast.Call):

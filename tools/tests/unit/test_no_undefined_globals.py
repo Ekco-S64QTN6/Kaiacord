@@ -9,6 +9,8 @@ import builtins
 import symtable
 from pathlib import Path
 
+from tools.tests.own_sources import python_files
+
 ROOT = Path(__file__).resolve().parents[3]
 SCANNED = ("utils", "tools", "finetune", "scripts")
 KNOWN = set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__builtins__", "__spec__",
@@ -46,7 +48,7 @@ def test_the_check_sees_a_missing_import():
 def test_no_module_uses_a_global_it_never_defines():
     bad = []
     for top in SCANNED:
-        for path in sorted((ROOT / top).rglob("*.py")):
+        for path in python_files(ROOT / top):
             if "tests" in path.relative_to(ROOT).parts:
                 continue
             for line, scope, name in undefined_globals(path.read_text(encoding="utf-8"), str(path)):
