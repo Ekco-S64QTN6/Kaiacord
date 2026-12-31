@@ -44,6 +44,7 @@ _persona_last_load = 0
 from utils.social.social_bluesky_polling import (              # noqa: F401
     _reconstruct_bluesky_history,
     _get_bluesky_mentions,
+    _already_answered,
     _reply_to_bluesky,
     _bluesky_breaker,
 )
@@ -109,6 +110,31 @@ async def load_persona_async() -> str:
 
 _silenced_replied_ids: set = set()  # Track which IDs have already been logged as skipped this session
 _first_poll_done = False
+
+#: How long a mention waits before each try at answering it, and no try after the last.
+REPLY_WAITS_S = (0, 5 * 60, 20 * 60)
+_reply_tries: Dict[str, tuple] = {}      # mention id -> (tries so far, time of the last)
+
+
+def _due(mention_id: str) -> bool:
+    """Whether a mention may be tried now. A reply that cannot be written or sent
+    is not tried at every poll for as long as the mention is in sight."""
+    now = time.time()
+    for stale in [k for k, (_, last) in _reply_tries.items() if now - last > 86400]:
+        del _reply_tries[stale]
+    tries, last = _reply_tries.get(mention_id, (0, 0.0))
+    return tries < len(REPLY_WAITS_S) and now - last >= REPLY_WAITS_S[tries]
+
+
+def _trying(mention_id: str, who: str) -> None:
+    tries = _reply_tries.get(mention_id, (0, 0.0))[0] + 1
+    _reply_tries[mention_id] = (tries, time.time())
+    if tries == len(REPLY_WAITS_S):
+        log_warning(f"Last try at answering @{who}: {tries - 1} came to nothing.")
+
+
+def _give_up(mention_id: str) -> None:
+    _reply_tries[mention_id] = (len(REPLY_WAITS_S), time.time())
 
 
 
@@ -286,7 +312,7 @@ async def check_and_reply_mentions(on_message_func):
         if mentions:
             log_info(f"Bluesky poll: Found {len(mentions)} unhandled mentions. Processing up to 10.")
         
-        for mention in mentions[:10]:  # Limit to 10 per poll to clear backlog faster
+        for mention in [m for m in mentions if _due(m['id'])][:10]:  # Limit to 10 per poll to clear backlog faster
             if shutdown_manager.shutting_down:
                 break
                 
@@ -310,7 +336,19 @@ async def check_and_reply_mentions(on_message_func):
                 continue
 
             log_info(f"Bluesky mention from @{author}: {text[:50]}...")
-            
+
+            if mention['id'] in _reply_tries:           # a send that failed may have arrived
+                arrived = await _already_answered(mention)
+                if arrived is None:
+                    continue
+                if arrived:
+                    log_info(f"The reply to @{author} had arrived after all.")
+                    await social_tracker.mark_replied(mention['id'], "bluesky", root_uri, author)
+                    _silenced_replied_ids.add(mention['id'])
+                    await _save_replied_ids_async()
+                    continue
+            _trying(mention['id'], author)
+
             response = await generate_response_with_callback(text, author, "bluesky", parent_text=parent_text, root_text=root_text)
             if response:
                 success = await _reply_to_bluesky(mention, response)
@@ -330,7 +368,7 @@ async def check_and_reply_mentions(on_message_func):
         if mentions:
             log_info(f"X poll: Found {len(mentions)} unhandled mentions. Processing up to 3.")
         
-        for mention in mentions[:3]:  # Limit to 3 per poll
+        for mention in [m for m in mentions if _due(m['id'])][:3]:  # Limit to 3 per poll
             if shutdown_manager.shutting_down:
                 break
                 
@@ -351,6 +389,7 @@ async def check_and_reply_mentions(on_message_func):
                 continue
 
             log_info(f"X mention from @{author}: {text[:50]}...")
+            _trying(mention_id, author)
             
             # Fetch context for X (Parent/Root)
             parent_text = None
@@ -380,7 +419,11 @@ async def check_and_reply_mentions(on_message_func):
                     log_success(f"Replied to @{author} on X (User thread count: {social_tracker.get_thread_count(root_id, author)}): {response[:50]}...")
                     await _save_replied_ids_async()  # Async persistence
                     total_replies += 1
+                elif success is None:                    # it may be up, and X cannot be asked
+                    _give_up(mention_id)
     
+    if len(_silenced_replied_ids) > 5000:                # it only keeps a line from being logged twice
+        _silenced_replied_ids.clear()
     if total_replies > 0:
         log_info(f"Social media polling complete: {total_replies} replies sent")
     

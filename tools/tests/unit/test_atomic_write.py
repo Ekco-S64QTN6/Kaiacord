@@ -309,3 +309,20 @@ def test_read_json_store_sets_an_unreadable_store_aside_instead_of_answering_ove
     default = {"x": []}
     got = read_json_store(store, default, kind=dict)
     assert got == default and got is not default and not store.exists()
+
+
+@pytest.mark.parametrize("before", [None, 0o644])
+def test_a_secret_is_never_readable_by_anyone_else(tmp_path, monkeypatch, before):
+    import os
+    from utils.core import atomic_write
+    secret, seen, replace = tmp_path / "session.json", [], os.replace
+    if before:
+        secret.write_text("old")
+        secret.chmod(before)
+    monkeypatch.setattr(atomic_write.os, "replace", lambda a, b: (seen.append(os.stat(a).st_mode & 0o777), replace(a, b)))
+    old = os.umask(0o022)
+    try:
+        atomic_write.write_secret(secret, "token")
+    finally:
+        os.umask(old)
+    assert seen == [0o600] and secret.stat().st_mode & 0o777 == 0o600 and secret.read_text() == "token"

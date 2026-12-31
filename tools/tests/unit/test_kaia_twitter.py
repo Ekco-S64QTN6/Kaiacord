@@ -221,3 +221,86 @@ def test_account_locked_does_not_delete_cookies_or_invalidate_client(monkeypatch
     assert kx._client is client
     assert cookies.exists()
     invalidate.assert_not_awaited()
+
+
+def _x(monkeypatch, tmp_path, *, whose, saved=True, login=None, browser=None):
+    """get_x_client() with a session that X says is `whose` (an exception: X does not answer)."""
+    import json
+    cookies = tmp_path / "x_cookies.json"
+    if saved:
+        cookies.write_text(json.dumps({"auth_token": "a", "ct0": "b"}))
+        cookies.chmod(0o644)
+
+    class Client:
+        def __init__(self, *_a):
+            self.jar = {}
+            self.v11 = SimpleNamespace(settings=self.settings)
+
+        async def settings(self):
+            if isinstance(whose, Exception):
+                raise whose
+            return {"screen_name": whose}, None
+
+        async def login(self, **_k):
+            if login:
+                raise login
+            self.jar = {"auth_token": "fresh"}
+
+        def load_cookies(self, path): self.jar = json.loads(Path(path).read_text())
+        def set_cookies(self, jar, clear_cookies=False): self.jar = dict(jar)
+        def get_cookies(self): return dict(self.jar)
+
+        def save_cookies(self, path): Path(path).write_text(json.dumps(self.jar))
+
+    from pathlib import Path
+    monkeypatch.setenv("X_USERNAME", "@KaiaKuroshi")
+    monkeypatch.setenv("X_PASSWORD", "not a real one")
+    monkeypatch.setattr(kx, "is_x_configured", lambda: True)
+    monkeypatch.setattr(kx, "_cookies_path", cookies)
+    monkeypatch.setattr(kx, "_client", None)
+    monkeypatch.setattr(kx, "Client", Client)
+    monkeypatch.setattr(kx, "_extract_browser_cookies", lambda: browser or {})
+    return asyncio.run(kx.get_x_client()), cookies
+
+
+def test_a_session_of_another_account_is_never_used(monkeypatch, tmp_path):
+    client, cookies = _x(monkeypatch, tmp_path, whose="somebody_else")
+    assert client is None and kx._client is None and cookies.exists()
+
+
+def test_a_session_whose_owner_x_does_not_say_is_not_used(monkeypatch, tmp_path):
+    client, cookies = _x(monkeypatch, tmp_path, whose=ConnectionError("no route"))
+    assert client is None and cookies.exists()
+
+
+def test_the_right_session_is_used(monkeypatch, tmp_path):
+    client, _ = _x(monkeypatch, tmp_path, whose="kaiakuroshi")
+    assert client is not None
+
+
+def test_a_session_found_in_a_browser_is_checked_before_it_is_kept(monkeypatch, tmp_path):
+    found = {"auth_token": "x", "ct0": "y"}
+    blocked = RuntimeError("Cloudflare challenge page")
+    client, cookies = _x(monkeypatch, tmp_path, whose="somebody_else", saved=False, login=blocked, browser=found)
+    assert client is None and not cookies.exists()
+    client, cookies = _x(monkeypatch, tmp_path, whose="KaiaKuroshi", saved=False, login=blocked, browser=found)
+    assert client is not None and cookies.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_fresh_login_is_saved_for_its_owner_only(monkeypatch, tmp_path):
+    client, cookies = _x(monkeypatch, tmp_path, whose="KaiaKuroshi", saved=False)
+    assert client is not None and cookies.stat().st_mode & 0o777 == 0o600
+
+
+def test_the_export_tool_takes_no_secret_as_an_argument(monkeypatch, tmp_path):
+    import getpass
+    import importlib.util
+    import sys
+    spec = importlib.util.spec_from_file_location("export_x_under_test", "tools/social/export_x_cookies.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    monkeypatch.setattr(tool, "OUT", tmp_path / "x_cookies.json")
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": "typed")
+    monkeypatch.setattr(sys, "argv", ["export_x_cookies.py", "--manual"])
+    assert tool.main() == 0
+    assert tool.OUT.stat().st_mode & 0o777 == 0o600 and '"ct0": "typed"' in tool.OUT.read_text()

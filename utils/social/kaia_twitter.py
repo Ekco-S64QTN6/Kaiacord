@@ -9,6 +9,7 @@ Uses username/password authentication, no API keys needed.
 
 import os
 import asyncio
+import json
 import re
 import shutil
 import tempfile
@@ -91,6 +92,23 @@ def is_x_configured() -> bool:
     return bool(username and password)
 
 
+class WrongXAccount(RuntimeError):
+    """The session is not, or cannot be shown to be, the configured account's."""
+
+
+async def _verify_account(client, username: str) -> None:
+    """Raise unless X says this session is `username`'s. Cookies come from a file
+    or from whichever browser had some, and neither says whose they are: she must
+    not post as somebody else."""
+    response, _ = await client.v11.settings()
+    name = str((response or {}).get("screen_name") or "")
+    if not name:
+        raise WrongXAccount("X did not say whose session this is")
+    if name.casefold() != username.strip().lstrip("@").casefold():
+        raise WrongXAccount("the session belongs to another account than X_USERNAME (which must be the "
+                            "handle, not an email); export the right one with tools/social/export_x_cookies.py")
+
+
 async def invalidate_x_session(reason: str = "persistent authentication/challenge failures") -> None:
     """Clear the cached X client and cookie file under the client lifecycle lock.
 
@@ -136,6 +154,7 @@ async def get_x_client(force_new: bool = False):
                         log_error("twikit library not found. X integration disabled.")
                         return None
 
+                from utils.core.atomic_write import write_secret
                 _client = await asyncio.to_thread(Client, 'en-US')
                 
                 # Try to load existing cookies first
@@ -143,10 +162,21 @@ async def get_x_client(force_new: bool = False):
                     try:
                         # Offload the cookie loading as well
                         await asyncio.to_thread(_client.load_cookies, _cookies_path)
-                        log_debug(f"Loaded X session from {_cookies_path}")
-                        return _client
                     except Exception as e:
                         log_warning(f"Failed to load X cookies: {e}")
+                    else:
+                        try:
+                            await _verify_account(_client, username)
+                        except Exception as e:
+                            # A dead session is logged in again below. Anything else
+                            # keeps the file and sends nothing until it is settled.
+                            if not is_x_auth_or_challenge_error(e):
+                                raise
+                            log_warning(f"The saved X session is no longer accepted: {type(e).__name__}")
+                            _client = await asyncio.to_thread(Client, 'en-US')
+                        else:
+                            log_debug(f"Loaded X session from {_cookies_path}")
+                            return _client
                 
                 # Fresh login
                 email = os.getenv("X_EMAIL")
@@ -158,13 +188,7 @@ async def get_x_client(force_new: bool = False):
                         password=password
                     )
                     # Save cookies for future sessions
-                    _cookies_path.parent.mkdir(exist_ok=True)
-                    # Offload the cookie saving as well
-                    await asyncio.to_thread(_client.save_cookies, _cookies_path)
-                    try:
-                        os.chmod(_cookies_path, 0o600)       # a session token: the owner only
-                    except OSError:
-                        pass
+                    await asyncio.to_thread(write_secret, _cookies_path, json.dumps(_client.get_cookies()))
                     log_success(f"X client logged in as @{username}")
                     return _client
                 except Exception as login_err:
@@ -176,24 +200,16 @@ async def get_x_client(force_new: bool = False):
                         cookie_dict = await asyncio.to_thread(_extract_browser_cookies)
                         
                         if cookie_dict:
-                            log_info("Found browser cookies. Injecting session...")
-                            import json
-                            _cookies_path.parent.mkdir(exist_ok=True)
-                            
-                            def _save_injected_cookies():
-                                from utils.core.atomic_write import write_atomic
-                                write_atomic(_cookies_path, json.dumps(cookie_dict, indent=2))
-                            
-                            await asyncio.to_thread(_save_injected_cookies)
-                            
-                            # Try loading the newly written cookies
+                            log_info("Found browser cookies. Checking whose they are...")
                             try:
-                                # Offload the cookie loading as well
-                                await asyncio.to_thread(_client.load_cookies, _cookies_path)
+                                _client.set_cookies(cookie_dict, clear_cookies=True)
+                                await _verify_account(_client, username)
+                                await asyncio.to_thread(write_secret, _cookies_path,
+                                                        json.dumps(cookie_dict, indent=2))
                                 log_success("Successfully injected browser session into X client")
                                 return _client
                             except Exception as e:
-                                log_error(f"Failed to load injected cookies ({type(e).__name__}): {e}")
+                                log_error(f"Browser session not used ({type(e).__name__}): {e}")
                     
                     log_error(f"Failed to create X client ({error_type}): {login_err}")
                     # Not kept: a client that never logged in was being handed to

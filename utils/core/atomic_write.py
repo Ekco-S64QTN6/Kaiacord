@@ -15,7 +15,7 @@ import fcntl
 import os
 import threading
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -52,10 +52,12 @@ def mkdir_durable(directory: PathLike) -> None:
             fsync_directory(path.parent)
 
 
-def write_atomic(path: PathLike, text: str, encoding: str = "utf-8") -> Path:
+def write_atomic(path: PathLike, text: str, encoding: str = "utf-8",
+                 mode: Optional[int] = None) -> Path:
     """Write `text` to `path` so a reader sees either the old file or the new one.
 
-    Creates parent directories. Returns the path written.
+    Creates parent directories. Returns the path written. `mode` is for a secret
+    (`write_secret`): the file has it from the moment it exists.
     """
     dest = Path(path)
     mkdir_durable(dest.parent)
@@ -65,7 +67,12 @@ def write_atomic(path: PathLike, text: str, encoding: str = "utf-8") -> Path:
     # loser's os.replace found it already moved.
     tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
-        with open(tmp, "w", encoding=encoding) as fh:
+        if mode is None:
+            handle = open(tmp, "w", encoding=encoding)
+        else:
+            tmp.unlink(missing_ok=True)
+            handle = os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w", encoding=encoding)
+        with handle as fh:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
@@ -78,6 +85,12 @@ def write_atomic(path: PathLike, text: str, encoding: str = "utf-8") -> Path:
             pass
         raise
     return dest
+
+
+def write_secret(path: PathLike, text: str) -> Path:
+    """`write_atomic` for a token, a cookie or a key: readable by its owner only,
+    whatever the umask and whatever the file it replaces allowed."""
+    return write_atomic(path, text, mode=0o600)
 
 
 def set_aside(path: PathLike) -> Path | None:

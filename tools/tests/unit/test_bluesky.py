@@ -183,3 +183,24 @@ async def test_a_failure_before_anything_is_posted_reports_failure(monkeypatch, 
 
     ok, err = await bs.post_thread_to_bluesky(["only"])
     assert ok is False and "auth rejected" in err
+
+
+@pytest.mark.asyncio
+async def test_a_live_root_is_reported_when_there_is_no_client_to_finish_with(monkeypatch, atproto_loaded):
+    import utils.social.kaia_bluesky as bs
+    sent = []
+
+    class _Client:
+        async def send_post(self, text, reply_to=None):
+            if reply_to is not None:
+                raise RuntimeError("session expired")
+            sent.append(text)
+            return type("Ref", (), {"uri": "at://post/root", "cid": "c"})()
+
+    async def _get(force_new=False):
+        return None if force_new else _Client()
+
+    monkeypatch.setattr(bs, "get_bluesky_client", _get)
+    monkeypatch.setattr(bs, "AsyncClient", object)
+    assert await bs.post_thread_to_bluesky(["root text", "tail text"]) == (True, "at://post/root")
+    assert sent == ["root text"]

@@ -25,9 +25,13 @@ browser session's cookies rather than OAuth.
 
 `tools/social/export_x_cookies.py` writes `memory/x_cookies.json` from a logged-in browser session.
 With no arguments it tries Chrome, Firefox, Edge and Chromium; `--cookie-file <cookies.sqlite>`
-reads one Firefox-family profile (Firedragon, LibreWolf); `--manual <auth_token> <ct0>` writes the
-two cookies that matter, copied from the browser's developer tools. The script holds no credentials
-and is safe to commit; its output is not. Restart the bot after writing a new session.
+reads one Firefox-family profile (Firedragon, LibreWolf); `--manual` asks for the two cookies that
+matter, copied from the browser's developer tools, without showing them. The script holds no
+credentials and is safe to commit; its output is not. Restart the bot after writing a new session.
+
+Every writer makes the file readable by its owner only (`atomic_write.write_secret`). Before a session
+is used or saved, X is asked whose it is: if that is not `X_USERNAME`, or X does not say, nothing is
+posted. `X_USERNAME` must be the account's handle, not its email address.
 
 The bot drops a session only on evidence that it is dead (a challenge or an authentication error,
 never a bare 403), and a locked account keeps its cookies and is never logged in again

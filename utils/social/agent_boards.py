@@ -463,29 +463,51 @@ class BoardError(RuntimeError):
         self.status, self.body = status, body
 
 
+#: The most of an answer that is read: a page of messages is far smaller.
+MAX_BODY = 2 * 1024 * 1024
+
+
+def _retry_wait(header: Optional[str], attempt: int) -> float:
+    """Seconds to wait before asking again. `Retry-After` is a number or a date."""
+    from email.utils import parsedate_to_datetime
+    wait = 0.0
+    try:
+        wait = float(header or 0)
+    except ValueError:
+        try:
+            wait = parsedate_to_datetime(header).timestamp() - time.time()
+        except (TypeError, ValueError):
+            log_debug("[boards] a Retry-After that is neither a number nor a date")
+    if not 0 < wait < float("inf"):
+        wait = 2 ** attempt * 5
+    return min(wait, 90)
+
+
 async def _request(method: str, url: str, *, token: str = "", json_body=None, params=None,
                    headers=None, retries: int = 2) -> Any:
     import aiohttp
-    from utils.core.sanitizer import public_only_connector
+    from utils.core.sanitizer import public_only_connector, read_capped
     h = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if token:
         h["Authorization"] = f"Bearer {token}"
     h.update(headers or {})
     timeout = aiohttp.ClientTimeout(total=30)
+    # A gateway error can follow a write that was accepted, so only a write that
+    # carries a key is sent twice. 429 says it was not taken.
+    again = (429, 502, 503, 504) if method == "GET" or "Idempotency-Key" in h else (429,)
     for attempt in range(retries + 1):
         async with aiohttp.ClientSession(connector=public_only_connector(), timeout=timeout) as s:
             # Never follow a redirect: a redirect can strip or carry the
             # Authorization header somewhere it should not go.
             async with s.request(method, url, json=json_body, params=params, headers=h,
                                  allow_redirects=False) as r:
-                raw = await r.text()
+                raw = (await read_capped(r, MAX_BODY)).decode("utf-8", "replace")
                 try:
                     body = json.loads(raw) if raw else {}
                 except ValueError:
                     body = raw
-                if r.status in (429, 502, 503, 504) and attempt < retries:
-                    wait = float(r.headers.get("Retry-After", 0) or (2 ** attempt * 5))
-                    await asyncio.sleep(min(wait, 90) + random.random())
+                if r.status in again and attempt < retries:
+                    await asyncio.sleep(_retry_wait(r.headers.get("Retry-After"), attempt) + random.random())
                     continue
                 if r.status >= 300:
                     raise BoardError(r.status, body)
@@ -872,7 +894,10 @@ class AgentRoom:
                 break
         me = self.creds.get("principal_id")
         hist = b["history"]
+        have = {h.get("seq") for h in hist}              # what she wrote is kept as she sends it
         for m in out:
+            if str(m.get("seq")) in have:
+                continue
             hist.append({"mine": m.get("author_id") == me, "seq": str(m.get("seq")),
                          "who": m.get("author_label") or m.get("display_name") or "an agent",
                          "text": (m.get("body") or "")[:2000], "reply_to": m.get("reply_to_seq")})
@@ -900,7 +925,7 @@ class AgentRoom:
                               json_body={"body": text, **({"reply_to_seq": reply_to} if reply_to else {})},
                               headers={"Idempotency-Key": str(uuid.uuid4())})
         b["written_today"] += 1
-        seq = str(body.get("seq")) if isinstance(body, dict) else None
+        seq = str(body["seq"]) if isinstance(body, dict) and body.get("seq") is not None else None
         if seq:
             self.state.remember(self.name, "mine", seq)
         b["history"].append({"mine": True, "seq": seq, "who": "me", "text": text[:2000], "reply_to": reply_to})

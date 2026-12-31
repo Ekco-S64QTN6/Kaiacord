@@ -283,7 +283,7 @@ def test_a_drop_after_a_long_session_starts_the_backoff_over(monkeypatch):
 
     class Chat:
         def __init__(self, *a):
-            self.channel = "ekco"
+            self.channel, self.broadcaster_id = "ekco", ""
 
         async def run_once(self, connect, url):
             try:
@@ -398,3 +398,58 @@ def test_switched_on_without_an_app_or_token_it_says_so_and_stops(monkeypatch):
 
     run(go())
     assert said == ["[twitch] not starting: no TWITCH_CLIENT_ID"]
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_trouble_at_twitch_is_not_a_refused_token(monkeypatch, status):
+    """The hourly check met one server error, called it a token to sign in again
+    for, and her chat was over until a restart."""
+    down, up = (status, {"message": "try later"}), (200, VALID)
+    http = FakeHttp({("GET", f"{T.ID_URL}/validate"): [down, up, up, down, up],
+                     ("GET", f"{T.API_URL}/users"): [(200, {"data": [{"id": "42"}]})]})
+    waits, said, runs = [], [], []
+
+    class Session:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return http
+        async def __aexit__(self, *a): return False
+
+    async def run_once(self, connect, url):
+        runs.append(self.broadcaster_id)
+        if len(runs) == 3:
+            raise asyncio.CancelledError
+        await self.twitch.validate()
+
+    async def sleep(s):
+        waits.append(s)
+
+    import aiohttp
+    monkeypatch.setattr(aiohttp, "ClientSession", Session)
+    monkeypatch.setattr(T, "client_id", lambda: "id")
+    monkeypatch.setattr(T, "load_token", lambda: dict(TOKEN, expires_at=9e12))
+    monkeypatch.setattr(T.Chat, "run_once", run_once)
+    monkeypatch.setattr(T, "log_warning", said.append)
+    monkeypatch.setattr(T.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        run(T.run(None, channel="ekco"))
+    assert runs == ["42"] * 3 and waits == [2, 2]
+    assert not any("twitch_login" in line for line in said)
+
+
+def test_a_refused_token_still_ends_it(monkeypatch):
+    http = FakeHttp({("GET", f"{T.ID_URL}/validate"): [(401, {}), (401, {})],
+                     ("POST", f"{T.ID_URL}/token"): [(400, {"message": "Invalid refresh token"})]})
+
+    class Session:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return http
+        async def __aexit__(self, *a): return False
+
+    import aiohttp
+    said = []
+    monkeypatch.setattr(aiohttp, "ClientSession", Session)
+    monkeypatch.setattr(T, "client_id", lambda: "id")
+    monkeypatch.setattr(T, "load_token", lambda: dict(TOKEN, expires_at=9e12))
+    monkeypatch.setattr(T, "log_warning", said.append)
+    run(asyncio.wait_for(T.run(None, channel="ekco"), 5))
+    assert len(said) == 1 and "twitch_login" in said[0]

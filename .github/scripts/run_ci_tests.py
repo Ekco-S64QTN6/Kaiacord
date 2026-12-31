@@ -262,6 +262,8 @@ RELATED_TESTS = {
     "utils/social/agent_board_verify.py": ("tools/tests/unit/test_agent_boards.py",),
     "utils/social/kaia_twitch.py": ("tools/tests/unit/test_twitch.py",),
     "utils/social/social_tasks.py": ("tools/tests/unit/test_twitch.py",),
+    "utils/social/kaia_social_responder.py": ("tools/tests/unit/test_social_reply_retries.py",),
+    "utils/social/social_bluesky_polling.py": ("tools/tests/unit/test_social_reply_retries.py",),
     "tools/maintenance/twitch_login.py": ("tools/tests/unit/test_twitch.py",),
     "utils/core/kaia_dream.py": ("tools/tests/unit/test_memory_anchors.py", "tools/tests/unit/test_beliefs_store.py",
                                  "tools/tests/unit/test_memory_layer_regressions.py",

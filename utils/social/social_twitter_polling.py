@@ -10,7 +10,7 @@ Contains:
 
 import os
 import asyncio
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 from utils.infrastructure.logging.kaia_logger import (
     log_info, log_success, log_warning, log_error, log_debug
@@ -214,8 +214,9 @@ async def _get_x_mentions(_silenced_replied_ids: set) -> List[Dict[str, Any]]:
     return mentions
 
 
-async def _reply_to_x(mention: Dict[str, Any], response_text: str) -> bool:
-    """Reply to an X mention with automatic retry on auth failure."""
+async def _reply_to_x(mention: Dict[str, Any], response_text: str) -> Optional[bool]:
+    """Reply to an X mention with automatic retry on auth failure. None when the
+    answer never came: the reply may be up."""
     async def run_reply(force_new=False):
         from utils.social.kaia_twitter import get_x_client
         client = await get_x_client(force_new=force_new)
@@ -245,5 +246,7 @@ async def _reply_to_x(mention: Dict[str, Any], response_text: str) -> bool:
             except Exception as e2:
                 log_error(f"Failed to reply on X after re-auth: {e2}")
         else:
-            log_error(f"Failed to reply on X: {e}")
+            log_error(f"Failed to reply on X ({type(e).__name__}): {e}")
+            if isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower():
+                return None
         return False

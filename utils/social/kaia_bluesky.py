@@ -254,7 +254,10 @@ async def post_thread_to_bluesky(chunks: list[str]) -> tuple[bool, Optional[str]
         client = await get_bluesky_client(force_new=(attempt > 0))
 
         if client is None:
-            return False, "Bluesky client not available"
+            if root is None:
+                return False, "Bluesky client not available"
+            last_error = f"{last_error}; no client to retry with"
+            break
 
         try:
             if root is None:

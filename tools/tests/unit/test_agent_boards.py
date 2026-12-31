@@ -510,3 +510,67 @@ def test_an_unreadable_board_store_is_kept_aside(tmp_path, monkeypatch):
     kept = list(tmp_path.glob("credentials.json.unreadable-*"))
     assert len(kept) == 1 and '"api_key"' in kept[0].read_text(encoding="utf-8")
     assert ab._load("state.json") == {} and not list(tmp_path.glob("state.json.unreadable-*"))
+
+
+def test_a_message_of_hers_read_back_is_not_kept_twice(boards, monkeypatch):
+    ab, _, _ = boards
+    state = ab.State()
+    room = ab.AgentRoom(None, state)
+    room.creds = {"agent_token": "t", "common_room_id": "r", "principal_id": "me"}
+    monkeypatch.setattr(ab, "_request", FakeServer({
+        ("POST", "/messages"): {"seq": 7},
+        ("GET", "/messages"): {"messages": [
+            {"seq": 7, "author_id": "me", "body": "hello room"}, {"seq": 8, "author_id": "w", "body": "hi kaia"}]}}))
+
+    async def go():
+        await room._say("hello room", None, "introduction")
+        await room.read()
+        await room.read()
+    run(go())
+    assert [(h["seq"], h["text"]) for h in state.board("agent_room")["history"]] == [("7", "hello room"), ("8", "hi kaia")]
+
+
+@pytest.mark.parametrize("header, attempt, low, high", [
+    ("12", 0, 12, 12), (None, 1, 10, 10), ("", 0, 5, 5), ("nan", 0, 5, 5), ("soon", 0, 5, 5), ("99999", 0, 90, 90),
+    ("in 30 s", 0, 28, 30.1)])
+def test_a_wait_is_read_whether_it_is_a_number_or_a_date(header, attempt, low, high):
+    import time
+    from email.utils import formatdate
+    from utils.social import agent_boards as ab
+    if header == "in 30 s":
+        header = formatdate(time.time() + 30, usegmt=True)
+    assert low <= ab._retry_wait(header, attempt) <= high
+
+
+@pytest.mark.parametrize("method, headers, sent", [
+    ("POST", {}, 1), ("POST", {"Idempotency-Key": "k"}, 3), ("GET", {}, 3)])
+def test_a_write_that_may_have_been_taken_is_not_sent_twice(boards, monkeypatch, method, headers, sent):
+    import aiohttp
+    ab, _, _ = boards
+    calls = []
+
+    class Answer:
+        status, headers = 503, {}
+
+        class content:
+            @staticmethod
+            async def iter_chunked(_n):
+                for _ in range(100):
+                    yield b"x" * 65536
+        async def text(self): return "x" * 100
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+
+    class Session:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        def request(self, *a, **k): calls.append(a); return Answer()
+    monkeypatch.setattr(aiohttp, "ClientSession", Session)
+
+    async def go():
+        with pytest.raises(ab.BoardError) as raised:
+            await ab._request(method, "https://example.com/x", headers=headers)
+        return raised.value
+    error = run(go())
+    assert len(calls) == sent and len(error.body) == ab.MAX_BODY

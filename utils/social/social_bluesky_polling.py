@@ -10,7 +10,7 @@ Contains:
 
 import os
 import asyncio
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 from utils.infrastructure.logging.kaia_logger import (
     log_info, log_success, log_warning, log_error, log_debug
@@ -260,6 +260,26 @@ async def _get_bluesky_mentions(_silenced_replied_ids: set, _save_replied_ids_as
             _bluesky_breaker.record_failure()
 
     return mentions
+
+
+async def _already_answered(mention: Dict[str, Any]) -> Optional[bool]:
+    """Whether her reply to this mention is on Bluesky: one whose sending timed
+    out may have arrived. None when Bluesky could not be asked."""
+    try:
+        from utils.social.kaia_bluesky import get_bluesky_client
+        client = await get_bluesky_client()
+        if not client:
+            return None
+        feed = await client.app.bsky.feed.get_author_feed(
+            params=_atproto_models.AppBskyFeedGetAuthorFeed.Params(actor=client.me.did, limit=50))
+    except Exception as e:
+        log_warning(f"Could not check whether a Bluesky reply arrived ({type(e).__name__}); it waits.")
+        return None
+    for item in feed.feed:
+        parent = getattr(getattr(item.post.record, "reply", None), "parent", None)
+        if getattr(parent, "uri", None) == mention["uri"]:
+            return True
+    return False
 
 
 async def _reply_to_bluesky(mention: Dict[str, Any], response_text: str) -> bool:

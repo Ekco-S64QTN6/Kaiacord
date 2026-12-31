@@ -76,18 +76,14 @@ def load_token() -> Optional[dict]:
 
 def save_token(tok: dict) -> None:
     """Written whole and readable by its owner only."""
-    from utils.core.atomic_write import write_atomic
+    from utils.core.atomic_write import write_secret
     path = token_path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
         os.chmod(path.parent, 0o700)
     except OSError:
         pass
-    write_atomic(path, json.dumps(tok, indent=1))
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    write_secret(path, json.dumps(tok, indent=1))
 
 
 def _with_expiry(answer: dict, scopes=SCOPES) -> dict:
@@ -157,7 +153,22 @@ class Pace:
 
 
 class TwitchError(RuntimeError):
-    pass
+    """Twitch did not do what was asked. It may the next time."""
+
+
+class SignInAgain(TwitchError):
+    """The token itself is refused: nothing helps but twitch_login.py."""
+
+    def __init__(self, why: str):
+        super().__init__(f"{why}: run twitch_login.py again")
+
+
+class NoSuchChannel(TwitchError):
+    """The channel she was asked to sit in does not exist."""
+
+
+#: What Twitch answers when the token or the app is wrong. Anything else is Twitch's own trouble.
+REFUSED = (400, 401, 403)
 
 
 class Dropped(RuntimeError):
@@ -200,14 +211,15 @@ class Twitch:
 
     async def refresh(self) -> None:
         if not self.token.get("refresh_token"):
-            raise TwitchError("the token has expired and has no refresh token: run twitch_login.py again")
+            raise SignInAgain("the token has expired and has no refresh token")
         async with self.http.post(f"{ID_URL}/token", data={
                 "client_id": self.cid, "grant_type": "refresh_token",
                 "refresh_token": self.token["refresh_token"]}, **self._kw) as r:
             answer = await _json(r)
+            if r.status in REFUSED:
+                raise SignInAgain(f"refresh refused ({r.status}) {answer.get('message', '')}".rstrip())
             if r.status != 200 or "access_token" not in answer:
-                raise TwitchError(f"refresh refused ({r.status}): {answer.get('message', '')}; "
-                                  "run twitch_login.py again")
+                raise TwitchError(f"token not refreshed ({r.status}): {answer.get('message', '')}")
         self.token.update(_with_expiry(answer, self.token.get("scopes") or SCOPES))
         self._save(self.token)
         log_info("[twitch] token refreshed")
@@ -224,12 +236,13 @@ class Twitch:
                 await self.refresh()
                 continue
             break
+        if status in REFUSED:
+            raise SignInAgain(f"token not valid ({status}) {info.get('message', '')}".rstrip())
         if status != 200:
-            raise TwitchError(f"token not valid ({status}): {info.get('message', '')}; "
-                              "run twitch_login.py again")
+            raise TwitchError(f"token not checked ({status}): {info.get('message', '')}")
         missing = [s for s in SCOPES if s not in (info.get("scopes") or [])]
         if missing:
-            raise TwitchError(f"the token lacks {', '.join(missing)}: run twitch_login.py again")
+            raise SignInAgain(f"the token lacks {', '.join(missing)}")
         self.user_id, self.login = str(info["user_id"]), str(info["login"])
         if self.token.get("user_id") != self.user_id or self.token.get("login") != self.login:
             self.token.update(user_id=self.user_id, login=self.login)
@@ -251,8 +264,10 @@ class Twitch:
     async def user_id_of(self, login: str) -> str:
         status, body = await self.call("GET", "users", params={"login": login})
         rows = body.get("data") or []
-        if status != 200 or not rows:
-            raise TwitchError(f"no Twitch user called {login!r} ({status})")
+        if status != 200:
+            raise TwitchError(f"could not look up {login!r} ({status}): {body.get('message', '')}")
+        if not rows:
+            raise NoSuchChannel(f"no Twitch user called {login!r}")
         return str(rows[0]["id"])
 
     async def subscribe_chat(self, session_id: str, broadcaster_id: str) -> None:
@@ -363,8 +378,9 @@ class Chat:
 
 
 async def run(reply: Reply, *, channel: str, pace: Optional[Pace] = None) -> None:
-    """Sit in `channel`'s chat until cancelled, reconnecting after a drop. Ends
-    (with a warning) when there is no token or app, or Twitch refuses them."""
+    """Sit in `channel`'s chat until cancelled, reconnecting after a drop or an
+    error at Twitch. Ends (with a warning) when there is no token or app, Twitch
+    refuses them, or there is no such channel."""
     import aiohttp
     cid, token = client_id(), load_token()
     if not cid or not token:
@@ -374,27 +390,25 @@ async def run(reply: Reply, *, channel: str, pace: Optional[Pace] = None) -> Non
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, connect=15)) as http:
         twitch = Twitch(http, cid, token, request_timeout=aiohttp.ClientTimeout(total=REQUEST_S))
         chat = Chat(twitch, channel, reply, pace)
-        try:
-            await twitch.validate()
-            chat.broadcaster_id = await twitch.user_id_of(chat.channel)
-        except TwitchError as e:
-            log_warning(f"[twitch] not starting: {e}")
-            return
         url, failures = EVENTSUB_URL, 0
         while True:
             started = time.monotonic()
             try:
+                if not chat.broadcaster_id:
+                    await twitch.validate()
+                    chat.broadcaster_id = await twitch.user_id_of(chat.channel)
                 moved = await chat.run_once(lambda u: http.ws_connect(u, heartbeat=None), url)
                 url, failures = moved or EVENTSUB_URL, 0
             except asyncio.CancelledError:
                 raise
+            except (SignInAgain, NoSuchChannel) as e:
+                log_warning(f"[twitch] {'stopped' if chat.broadcaster_id else 'not starting'}: {e}")
+                return
             except Exception as e:
                 settled = time.monotonic() - started >= SETTLED_S
                 url, failures = EVENTSUB_URL, 1 if settled else failures + 1
                 if isinstance(e, TwitchError):
                     log_warning(f"[twitch] {e}")
-                    if "twitch_login" in str(e):
-                        return
                 else:
                     # One that had been up for a while and ended is ordinary.
                     said = log_info if settled and isinstance(e, Dropped) else log_warning
