@@ -625,18 +625,15 @@ def _filter_to_hard_cap(pool: list[str]) -> list[str]:
     return [k for k in pool if MONSTERS.get(k, {}).get("tier", "trivial") != "deadly"]
 
 def _pick_monster(room_type: str, difficulty: int, theme: dict) -> str:
-    if room_type == R_BOSS:
-        pool = theme["boss_pools"].get(difficulty, theme["boss_pools"].get(1, ["goblin"]))
-    elif room_type == R_GUARD:
-        low_diff = max(1, difficulty - 1)
-        pool = theme["pools"].get(low_diff, theme["pools"].get(1, ["goblin"]))
-    else:
-        pool = theme["pools"].get(difficulty, theme["pools"].get(1, ["goblin"]))
-    
-    filtered_pool = _filter_to_hard_cap(pool)
-    if not filtered_pool:
-        filtered_pool = ["goblin"]  # fallback
-    return filtered_pool[secrets.randbelow(len(filtered_pool))]
+    """One monster for the room. Where every one of a difficulty is too strong for
+    a procedural dungeon, the next difficulty down is asked, never the bottom."""
+    pools = theme["boss_pools"] if room_type == R_BOSS else theme["pools"]
+    wanted = max(1, difficulty - 1) if room_type == R_GUARD else difficulty
+    for level in sorted((d for d in pools if d <= wanted), reverse=True):
+        pool = _filter_to_hard_cap(pools[level])
+        if pool:
+            return pool[secrets.randbelow(len(pool))]
+    return "goblin"
 
 
 # ── Main generator ────────────────────────────────────────────────────────────

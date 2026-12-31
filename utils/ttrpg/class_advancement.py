@@ -53,11 +53,14 @@ _UNDEAD_NAMES = {
 
 
 def is_undead(monster: dict) -> bool:
-    """By name, ignoring a quoted nickname: Felix "Ghost-Hand" Pryce is a man. A
-    player in a duel is a person, whatever the character is called."""
+    """The registry's `undead` flag, or the name, ignoring a quoted nickname: Felix
+    "Ghost-Hand" Pryce is a man. A player in a duel is a person, whatever the
+    character is called."""
     import re
     if monster.get("player"):
         return False
+    if monster.get("undead"):
+        return True
     name = re.sub(r'"[^"]*"', " ", str(monster.get("name", ""))).lower()
     return any(u in name for u in _UNDEAD_NAMES)
 
