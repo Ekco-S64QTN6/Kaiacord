@@ -147,7 +147,7 @@ shows how they fit together.
 | `gpu_manager.py` → `gpu_memory_manager` | `run_with_gpu_guard`: one semaphore for model calls, first come first served; the priority is logged, not used to reorder |
 | `model_client.py` | The bot's connection to Ollama. It asks every model for the answer alone: one that can think (Gemma 4) does so otherwise, before each line |
 | `clear_gpu_memory.py` | Unloads models and stops orphaned runners at shutdown |
-| `startup_load.py` | Loads the chat model at start-up and says how it ended: on the GPU, on the CPU, stuck there, not loaded, unknown |
+| `startup_load.py` | Loads the model of her replies at start-up and says how it ended: on the GPU, on the CPU, stuck there, not loaded, unknown |
 | `prewarm_recovery.py` | The delayed reload after a failed boot warm-up, registered so shutdown can cancel it |
 
 ## Commands (`utils/commands/`)
@@ -317,6 +317,7 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | `session_manager.py` | Per-session file locks plus per-player action locks; combat takes channel then user, owner admin mutations take caller/target locks in sorted UID order |
 | `rpg_views.py`, `rpg_ui.py` | Discord component views, stale-safe controls and RPG display helpers |
 | `dice_engine.py`, `progression.py`, `encounter_tables.py`, `forest_events.py`, `micro_events.py` | Rolls (`secrets`), levelling, encounters and events |
+| `storyteller.py` | The one way the game asks for prose: on the replies model, cut at a whole sentence, "" when it couldn't be written |
 | `rpg_prompt_builder.py`, `narration.py`, `broadcast.py` | What the model is given to narrate; validated world-event log with worker-thread async reads/writes, and Discord broadcasts |
 | `outing.py` | Hunts and events gathered per player into one daily record, told once at midnight |
 | `turn_buttons.py` | Every `!rpg` turn ends on a card with buttons; combat buttons answer with their first card in one call |

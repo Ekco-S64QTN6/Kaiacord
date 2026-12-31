@@ -227,11 +227,11 @@ async def _comment(ctx, prompt: str, image=None) -> str:
             if b64:
                 user["images"] = [b64]
         response = await gpu_memory_manager.run_with_gpu_guard(
-            model_name=ctx.config.chat_model,
+            model_name=ctx.config.pictures_model,       # said to whoever asked, about a picture
             priority=GPUTaskPriority.CHAT,
             coro=lambda: asyncio.wait_for(
                 ctx.ollama_client.chat(
-                    model=ctx.config.chat_model,
+                    model=ctx.config.pictures_model,
                     messages=[{"role": "system", "content": "you are kaia. lowercase only. one or two sentences max. no asterisks."},
                               user],
                     options=chat_options(num_predict=90),

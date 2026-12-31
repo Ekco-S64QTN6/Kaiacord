@@ -89,7 +89,7 @@ The one place shared instances live (retrieval, the dream engine, the Ollama cli
 
 Run modes (curses or simple), startup tasks and shutdown.
 
-- **Phased boot:** the chat model is loaded onto the GPU, the bot comes online, then retrieval
+- **Phased boot:** the model of her replies is loaded onto the GPU, the bot comes online, then retrieval
   and the news start in the background.
 - **Bounded, ordered shutdown:** tasks are cancelled within a deadline, voice and radio stop
   first, then the model is unloaded, the indices are persisted, clients are closed and stray
@@ -214,15 +214,15 @@ reference.
 ## The persona fine-tune (`finetune/`)
 
 A LoRA for Gemma 4 12B trained on her own replies, each under the prompt she is served with, and
-served as `kaia-lora` for her replies only, once it beats the one before on her real turns. Nothing in `utils/`
+served as `kaia-lora` for her replies and what else someone waits for, once it beats the one before on her real turns. Nothing in `utils/`
 imports it. [Fine-tuning](fine-tuning.md) covers the pipeline and every run.
 
 ## The GPU
 
-The chat model stays resident (`keep_alive: -1`), and every call to it sends the same runner
+The model on the card stays resident (`keep_alive: -1`), and every call to it sends the same runner
 options (`gpu_manager.chat_options`), so Ollama never reloads it. Model calls inside the bot pass
 through one semaphore (`run_with_gpu_guard`), first come, first served. Embeddings run on the CPU
-and there is no classifier model, so the whole 12 GB card belongs to the chat model and its
+and there is no classifier model, so the whole 12 GB card belongs to that one model and its
 context (`performance.max_context_tokens`, 16,384 by default). When `models.replies` names another
 model, as it does for her fine-tune, only one of the two is loaded at a time. [GPU and VRAM](gpu-management.md) has the detail.
 

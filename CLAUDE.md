@@ -1,7 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code and any other agent working in this repository. It is the only agent
-directive (§14). Each rule is stated once, with the constraint that gives it its shape. How things
+Guidance for Claude Code and any other agent working in this repository. Each rule is stated once, with the constraint that gives it its shape. How things
 work is in the docs (§15); the incidents behind the rules are kept locally in `docs/reports/`
 (git-ignored).
 
@@ -155,6 +154,7 @@ it before touching combat.
 
 ### The GPU and the model ([detail](docs/03-architecture/gpu-management.md))
 
+- **What someone waits for runs on `replies_model`** (the game: `storyteller.tell`): a swap is ~7 s.
 - **The GPU is Ollama's.** No CUDA, Numba or torch in the bot process. All Ollama calls go through
   `run_with_gpu_guard(model_name, coro, task_id=…, priority=…)` — keywords, and preferably a
   zero-argument factory as `coro`.
@@ -472,8 +472,7 @@ changed blob returns to `not_reviewed`; a file is never marked reviewed for havi
 ## 14. Why one file
 
 **Don't create `AGENTS.md`, `GEMINI.md` or a `.agents/` rules tree:** put it here, and keep this file under
-34,000 characters (`test_docs_current.py` checks): a rule belongs here, how something works belongs
-in the docs.
+34,000 characters (`test_docs_current.py` checks).
 
 ## 15. Reference
 
@@ -495,8 +494,8 @@ Never link to `docs/reports/` (transcripts, telemetry) from a tracked file.
 ## 16. Fine-tuning
 
 `finetune/` trains a persona LoRA (Gemma 4) on her logs and exports a GGUF; nothing in
-`utils/` imports it, and it writes replies only (`models.replies`). **Read
-[fine-tuning.md](docs/03-architecture/fine-tuning.md) before a run:** every run so far and why it lost.
+`utils/` imports it. It writes what someone waits for (`models.replies`). **Read
+[fine-tuning.md](docs/03-architecture/fine-tuning.md) before a run:** every run and why it lost.
 
 - **The dataset is the fine-tune.** Every target passes `finetune/kaia_quality.py`: add a rule
   there, once. `DATASET_REJECT` and `abstract()` are dataset-only and must not move to

@@ -18,16 +18,18 @@
 # Models Configuration
 # ============================================================================
 models:
-  # Main chat model: everything she writes that is not a reply to someone —
-  # her own posts, dreams, extractions, summaries, narration — and her
-  # replies too when `replies` is empty.
+  # Main chat model: everything nobody is waiting for — her own posts, dreams,
+  # extractions, summaries — and her replies too when `replies` is empty.
   chat: "gemma3:12b"
 
-  # The model for her replies to people (chat, social replies, afterthoughts).
+  # The model for her replies to people (chat, social replies, afterthoughts) and
+  # for what else someone waits for: the game's scenes, a drawing's idea and her
+  # line about it, the condensing of a long channel right after a reply.
   # Empty: the chat model. Her persona fine-tune (`kaia-lora`, finetune/) was
-  # trained on replies only, so this is where it goes. On a 12 GB card only one
+  # trained on replies, so this is where it goes. On a 12 GB card only one
   # of the two fits: other work evicts it, and it is loaded back once that work
-  # has been quiet for 30 seconds.
+  # has been quiet for 30 seconds. When Ollama has no model of this name, the chat
+  # model answers.
   replies: ""
 
   # The model for a reply to a message with a picture in it. Empty: the replies

@@ -53,8 +53,7 @@ def test_a_post_of_her_own_is_written_by_the_chat_model(platform, monkeypatch):
 
 
 def test_a_reply_about_a_picture_is_written_by_the_model_that_sees(monkeypatch):
-    """Gemma 4 12B sees with the layers a fine-tune changes: trained on text, it called
-    a woman by a pool a couch with a blanket."""
+    """`models.pictures` is for a replies model that sees badly."""
     assert _model_for("discord", monkeypatch, images=["aGk="]) == "sees"
     assert _model_for("discord", monkeypatch, images=[]) == "kaia-lora"
     assert _model_for("broadcast", monkeypatch, images=["aGk="]) == "gemma3:12b"
@@ -70,3 +69,58 @@ def test_the_replies_model_is_the_chat_model_unless_set(monkeypatch):
     assert config.pictures_model == "kaia-lora"
     values["models.pictures"] = "sees"
     assert config.pictures_model == "sees" and config.replies_model == "kaia-lora"
+
+
+def test_a_reply_still_comes_when_her_own_model_is_gone(monkeypatch):
+    """It is built here and can't be pulled back: a lost tag failed every attempt."""
+    from utils.core.message_processor import MessageProcessor
+    from utils.infrastructure.gpu import gpu_manager
+    from utils.infrastructure.system.yaml_config import config
+    named = {"models.chat": "gemma3:12b", "models.replies": "kaia-lora"}
+    monkeypatch.setattr(config, "get_path", lambda key, default=None: named.get(key, default))
+    asked = []
+
+    class Missing(Exception):
+        status_code = 404
+
+    async def guard(model_name, coro, task_id=None, priority=None):
+        asked.append(model_name)
+        if len(asked) == 1:
+            raise Missing(f"model '{model_name}' not found")
+        raise _Called(model_name)
+
+    monkeypatch.setattr(gpu_manager, "gpu_memory_manager", SimpleNamespace(run_with_gpu_guard=guard))
+    mp = MessageProcessor.__new__(MessageProcessor)
+    mp.config = SimpleNamespace(
+        chat_model="gemma3:12b", replies_model="kaia-lora", pictures_model="kaia-lora", max_context_tokens=4096,
+        generation_max_retry_attempts=3, generation_rag_temperature=0.35, generation_base_temperature=0.7,
+        generation_temperature_scaling=0.15, chat_generation_timeout=5, get=lambda key, default=None: default)
+    ctx = SimpleNamespace(message=SimpleNamespace(platform="discord"), channel_id=1, raw_nodes=[], intent=None)
+    with pytest.raises(_Called):
+        asyncio.run(mp._call_ollama_with_retries(ctx, [{"role": "user", "content": "hi"}]))
+    assert asked == ["kaia-lora", "gemma3:12b"] and ctx.model == "gemma3:12b"
+
+
+def test_condensing_a_channel_does_not_swap_the_model_under_the_next_reply(monkeypatch):
+    from utils.core.message_processor import MessageProcessor
+    from utils.infrastructure.gpu import gpu_manager
+    asked = []
+
+    async def guard(model_name, coro, task_id=None, priority=None):
+        asked.append(model_name)
+        return await coro()
+
+    async def chat(**kwargs):
+        asked.append(kwargs["model"])
+        return {"message": {"content": "they talked about cats."}}
+
+    kept = []
+    monkeypatch.setattr(gpu_manager, "gpu_memory_manager", SimpleNamespace(run_with_gpu_guard=guard))
+    mp = MessageProcessor.__new__(MessageProcessor)
+    mp.config = SimpleNamespace(chat_model="gemma3:12b", replies_model="kaia-lora")
+    mp.ollama_client = SimpleNamespace(chat=chat)
+    turns = [{"role": "user", "content": f"line {i}"} for i in range(30)]
+    mp.bot_state = SimpleNamespace(channel_memory_snapshot=lambda cid: turns,
+                                   apply_channel_history_summary=lambda cid, old, new: kept.append(new) or True)
+    asyncio.run(mp._summarize_history(7, {}))
+    assert asked == ["kaia-lora", "kaia-lora"] and "cats" in kept[0]["content"]

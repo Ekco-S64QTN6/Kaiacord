@@ -164,7 +164,7 @@ from utils.infrastructure.system.external_mention import process_external_mentio
 
 
 # ─────────────────────────────────────────────
-# PHASE 1 — on_ready: claim GPU for chat model
+# PHASE 1 — on_ready: claim GPU for the replies model
 # PHASE 2 — mark bot ready immediately after
 # PHASE 3 — background: CPU models + RAG + tasks
 # ─────────────────────────────────────────────
@@ -185,12 +185,12 @@ async def on_ready():
     if ctx.rag:
         ctx.rag._bot_user_id = bot.user.id
 
-    # ── PHASE 1: Exclusive GPU warm for chat model ──────────────────────────
+    # ── PHASE 1: Exclusive GPU warm for the model that writes her replies ───
     # Runs alone — no other Ollama calls permitted concurrently.
     async with _gpu_startup_lock:
         from utils.infrastructure.gpu.gpu_manager import chat_options
         from utils.infrastructure.gpu.startup_load import load_at_startup
-        await load_at_startup(ctx.ollama_client, config.chat_model, chat_options(),
+        await load_at_startup(ctx.ollama_client, config.replies_model, chat_options(),
                               wait_s=config.model_load_timeout + 120.0, registry=task_registry)
 
     # ── PHASE 1.5: Intent parser ────────────────────────────────────────────
@@ -413,9 +413,9 @@ def main():
     if mode == "curses":
         if config.get('startup.gpu_cleanup', True):
             from utils.infrastructure.gpu.clear_gpu_memory import kill_orphaned_runners, clear_gpu_memory
-            # Optimize: Preserve current chat model to avoid 2-minute reload lag on restart
+            # Keep the replies model if it is already there: it is loaded again next
             kill_orphaned_runners(
-                preserve_model=config.chat_model,
+                preserve_model=config.replies_model,
                 preserve_ctx=config.max_context_tokens,
                 force_all=False
             )

@@ -1,4 +1,4 @@
-"""Getting the chat model onto the GPU when she starts, and saying how it ended.
+"""Getting the model of her replies onto the GPU when she starts, and saying how it ended.
 
 Start-up asks Ollama to load the model and watches `ollama ps` until it is
 there. `StartupLoad.run` ends in one of five ways, told apart because each

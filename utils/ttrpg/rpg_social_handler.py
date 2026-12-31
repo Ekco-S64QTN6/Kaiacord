@@ -1,4 +1,3 @@
-from utils.ttrpg.narration import finish_cleanly
 import asyncio
 import uuid as _uuid
 import discord
@@ -14,7 +13,9 @@ from utils.ttrpg.class_advancement import (
     apply_advanced_class_to_combat, apply_advanced_class_to_sheet,
     get_advanced_options, get_title, ADVANCED_CLASSES
 )
+from utils.core import pronouns
 from utils.social.kaia_social_responder import load_persona_async
+from utils.ttrpg.storyteller import tell
 from utils.ttrpg.world import LOCATION_DATA
 import utils.ttrpg.dice_engine as dice_engine
 from utils.ttrpg.broadcast import (
@@ -82,7 +83,6 @@ async def _accept_quest_for_player(uid: str, quest: dict) -> tuple[bool, str | N
 
 async def _handle_bard_song(ctx, msg, send, rest, uid, uname, is_owner):
     """Request a song from the Bard — generates a ballad about recent Oakhaven events."""
-    from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
 
     sheet = await load(uid)
     if sheet and sheet.get("location") != "stone_hearth":
@@ -110,7 +110,7 @@ async def _handle_bard_song(ctx, msg, send, rest, uid, uname, is_owner):
     prompt = (
         f"You are Caelindra the Bard performing at the Stone Hearth Inn in Oakhaven.\n"
         f"Recent events:\n{events_str}\n\n"
-        f"Notable adventurers: {names_str}\n"
+        f"Notable adventurers: {names_str}\n{pronouns.line(names)}\n"
         f"{scan_note}\n"
         f"Write a ballad (4-10 lines) about these deeds. "
         f"Voice: dry, specific, sardonic — like a journalist who found melody. "
@@ -119,35 +119,11 @@ async def _handle_bard_song(ctx, msg, send, rest, uid, uname, is_owner):
     )
 
     async with msg.channel.typing():
-        song_text = "*The Bard strikes a chord... then shrugs. Nothing comes.*"
-        try:
-            gpu_manager = OllamaGPUManager(config.chat_model)
-            opts = gpu_manager.get_gpu_options(for_chat=True)
-            opts["num_predict"] = 180
-            opts["temperature"] = 0.95
-
-            resp = await gpu_memory_manager.run_with_gpu_guard(
-                model_name=config.chat_model,
-                priority=GPUTaskPriority.CHAT,
-                coro=lambda: asyncio.wait_for(
-                    ctx.ollama_client.chat(
-                        model=config.chat_model,
-                        messages=[
-                            {"role": "system", "content": persona + "\n\n" + prompt},
-                            {"role": "user", "content": "Perform the song."}
-                        ],
-                        options=opts,
-                        keep_alive=-1
-                    ),
-                    timeout=45.0
-                ),
-                task_id=f"bard_song_{_uuid.uuid4().hex[:8]}"
-            )
-            raw = finish_cleanly(resp["message"]["content"].strip().replace("```", ""))
-            if raw:
-                song_text = raw
-        except Exception as e:
-            log_error(f"[bard song] {e}")
+        song_text = await tell(ctx, [
+            {"role": "system", "content": persona + "\n\n" + prompt},
+            {"role": "user", "content": "Perform the song."},
+        ], task="bard_song", num_predict=180, temperature=0.95)
+    song_text = song_text or "The Bard strikes a chord... then shrugs. Nothing comes."
 
     embed = discord.Embed(
         title="🎵 Caelindra Performs",
@@ -165,7 +141,6 @@ async def _handle_bard_song(ctx, msg, send, rest, uid, uname, is_owner):
 async def _handle_talk(ctx, msg, send, rest, uid, uname, is_owner):
     from utils.ttrpg.npc_registry import get_npc, NPCS
     from utils.ttrpg.rpg_prompt_builder import build_npc_prompt
-    from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
     
     sheet = await load(uid)
     
@@ -410,73 +385,57 @@ async def _handle_talk(ctx, msg, send, rest, uid, uname, is_owner):
         {"role": "user", "content": f"The player says: {player_msg}"}
     ]
     
-    gpu_manager = OllamaGPUManager(config.chat_model)
-    opts = gpu_manager.get_gpu_options(for_chat=True)
-    opts["num_predict"] = 300
-    opts["temperature"] = 0.85
-    
     async with msg.channel.typing():
-        try:
-            resp = await gpu_memory_manager.run_with_gpu_guard(
-                model_name=config.chat_model,
-                priority=GPUTaskPriority.CHAT,
-                coro=lambda: asyncio.wait_for(
-                    ctx.ollama_client.chat(model=config.chat_model, messages=messages, options=opts, keep_alive=-1),
-                    timeout=45.0
-                ),
-                task_id=f"rpg_talk_{_uuid.uuid4().hex[:8]}"
+        dialogue = await tell(ctx, messages, task="rpg_talk", num_predict=300)
+    # Quests are taken from this card, so it is sent with or without the words.
+    dialogue = dialogue or f"{npc['name']} nods, but has no words to spare right now."
+    embed = discord.Embed(
+        title=f"🗣️ {npc['name']}",
+        description=f"*{dialogue}*",
+        color=0x4488cc
+    )
+    view = StaleSafeView(timeout=180)
+
+    # Quest accept buttons
+    if available_quests:
+        for i, q in enumerate(available_quests[:2]):
+            btn = discord.ui.Button(
+                label=f"❓ Ask about: {q['name'][:24]}",
+                style=discord.ButtonStyle.primary,
+                row=0
             )
-            dialogue = finish_cleanly(resp["message"]["content"].strip().replace("```", ""))
-            if dialogue: 
-                embed = discord.Embed(
-                    title=f"🗣️ {npc['name']}",
-                    description=f"*{dialogue}*",
-                    color=0x4488cc
-                )
-                view = StaleSafeView(timeout=180)
+            async def _accept(interaction: discord.Interaction, quest=q):
+                if str(interaction.user.id) != uid:
+                    await interaction.response.send_message("not yours.", ephemeral=True)
+                    return
+                await interaction.response.defer()
+                accepted, error = await _accept_quest_for_player(uid, quest)
+                if not accepted:
+                    await interaction.followup.send(embed=discord.Embed(
+                        description=error or "Quest acceptance failed.",
+                        color=0xcc4444), ephemeral=True)
+                    return
+                await interaction.followup.send(embed=discord.Embed(
+                    title="📜 Quest Accepted",
+                    description=f"**{quest['name']}**\n\n*{quest['description']}*\n\n"
+                                f"**Reward:** {quest['rewards'].get('xp',0)} XP · "
+                                f"{quest['rewards'].get('gil',0)} Gil",
+                    color=0x2ecc71),
+                    view=await turn_buttons.buttons_for(ctx, interaction, uid, uname, is_owner))
+            btn.callback = _accept
+            view.add_item(btn)
 
-                # Quest accept buttons
-                if available_quests:
-                    for i, q in enumerate(available_quests[:2]):
-                        btn = discord.ui.Button(
-                            label=f"❓ Ask about: {q['name'][:24]}",
-                            style=discord.ButtonStyle.primary,
-                            row=0
-                        )
-                        async def _accept(interaction: discord.Interaction, quest=q):
-                            if str(interaction.user.id) != uid:
-                                await interaction.response.send_message("not yours.", ephemeral=True)
-                                return
-                            await interaction.response.defer()
-                            accepted, error = await _accept_quest_for_player(uid, quest)
-                            if not accepted:
-                                await interaction.followup.send(embed=discord.Embed(
-                                    description=error or "Quest acceptance failed.",
-                                    color=0xcc4444), ephemeral=True)
-                                return
-                            await interaction.followup.send(embed=discord.Embed(
-                                title="📜 Quest Accepted",
-                                description=f"**{quest['name']}**\n\n*{quest['description']}*\n\n"
-                                            f"**Reward:** {quest['rewards'].get('xp',0)} XP · "
-                                            f"{quest['rewards'].get('gil',0)} Gil",
-                                color=0x2ecc71),
-                                view=await turn_buttons.buttons_for(ctx, interaction, uid, uname, is_owner))
-                        btn.callback = _accept
-                        view.add_item(btn)
+    # Active quest turn-in hint
+    if any("COMPLETED" in msg for msg in quest_progress_msgs):
+        view.add_item(discord.ui.Button(
+            label="Quest Complete ✓", style=discord.ButtonStyle.success,
+            row=0, disabled=True))
 
-                # Active quest turn-in hint
-                if any("COMPLETED" in msg for msg in quest_progress_msgs):
-                    view.add_item(discord.ui.Button(
-                        label="Quest Complete ✓", style=discord.ButtonStyle.success,
-                        row=0, disabled=True))
+    # Sister Maren's seed shop is now on the location HUD.
 
-                # Sister Maren's seed shop is now on the location HUD.
+    view.add_item(_make_status_btn(ctx, uid, uname, is_owner))
 
-                view.add_item(_make_status_btn(ctx, uid, uname, is_owner))
-
-                await msg.channel.send(embed=embed, view=view)
-        except Exception as e:
-            log_error(f"[rpg talk] {e}")
+    await msg.channel.send(embed=embed, view=view)
 
 
 async def _handle_notices(ctx, msg, send, rest, uid, uname, is_owner):
@@ -738,7 +697,6 @@ async def _handle_event(ctx, msg, send, rest, uid, uname, is_owner):
     # Legacy: free-form narrative event
     description = rest.strip()
     from utils.ttrpg.rpg_prompt_builder import build_event_prompt
-    from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
     await _log_world_event(f"📣 **WORLD EVENT:** {description}")
     prompt = build_event_prompt(description)
     persona = await load_persona_async()
@@ -746,22 +704,6 @@ async def _handle_event(ctx, msg, send, rest, uid, uname, is_owner):
         {"role": "system", "content": f"{persona}\n\n{prompt}"},
         {"role": "user", "content": "Narrate the event."}
     ]
-    gpu_manager = OllamaGPUManager(config.chat_model)
-    opts = gpu_manager.get_gpu_options(for_chat=True)
-    opts["num_predict"] = 250
-    opts["temperature"] = 0.85
     async with msg.channel.typing():
-        try:
-            resp = await gpu_memory_manager.run_with_gpu_guard(
-                model_name=config.chat_model,
-                priority=GPUTaskPriority.CHAT,
-                coro=lambda: asyncio.wait_for(
-                    ctx.ollama_client.chat(model=config.chat_model, messages=messages, options=opts, keep_alive=-1),
-                    timeout=60.0
-                ),
-                task_id=f"rpg_event_{_uuid.uuid4().hex[:8]}"
-            )
-            narr = finish_cleanly(resp["message"]["content"].strip().replace("```", ""))
-            if narr: await send(msg.channel, f"🌍 **WORLD EVENT**\n*{narr}*")
-        except Exception as e:
-            log_error(f"[rpg event] {e}")
+        narr = await tell(ctx, messages, task="rpg_event", num_predict=250, timeout=60.0)
+    await send(msg.channel, f"🌍 **WORLD EVENT**\n*{narr or description}*")

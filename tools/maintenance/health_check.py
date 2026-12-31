@@ -103,13 +103,16 @@ class HealthCheck:
                 try:
                     from utils.infrastructure.system.yaml_config import config
                     chat_model = config.chat_model
+                    # Built here, not pulled: without them every reply falls to the chat model.
+                    own_models = {config.replies_model, config.pictures_model} - {chat_model}
                     embedding_model = config.get('models.embedding', 'nomic-embed-text-cpu')
                 except Exception:
                     chat_model = "gemma3:12b"
+                    own_models = set()
                     embedding_model = "nomic-embed-text-cpu"
 
                 output = result.stdout.lower()
-                required_models = [chat_model, embedding_model]
+                required_models = [chat_model, embedding_model, *sorted(own_models)]
                 found_models = []
                 
                 for model in required_models:
@@ -126,8 +129,12 @@ class HealthCheck:
                     # The embedding model's -cpu name is a local copy, not a library tag.
                     pull_cmds = " && ".join(
                         f"ollama pull {m[:-4]} && ollama cp {m[:-4]} {m}" if m.endswith("-cpu")
-                        else f"ollama pull {m}" for m in sorted(missing))
-                    self.warn("Models", f"Run: {pull_cmds}")
+                        else f"ollama pull {m}" for m in sorted(missing - own_models))
+                    if pull_cmds:
+                        self.warn("Models", f"Run: {pull_cmds}")
+                    for m in sorted(missing & own_models):
+                        self.warn("Models", f"{m} was built on this machine and can't be pulled: `ollama cp <a build> {m}`, "
+                                            "or empty `models.replies` in config/kaia.yaml")
             else:
                 self.check("Ollama", False, "Not responding")
                 

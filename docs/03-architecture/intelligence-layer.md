@@ -174,10 +174,10 @@ her own lines in the history, are shown without em dashes (`undash`), which she 
 
 ### 5. Keeping the model loaded
 
-Keeps the chat model (`models.chat`) resident in VRAM before the first message, and reloads it if
-an external process evicts it. When her replies are on another model (`models.replies`), the
-persona warm-up loads that one at boot, and after other work (a quip, an opener, the dreams) has
-been quiet for 30 s it is loaded back, so a reply does not wait for the swap
+Loads the model of her replies (`models.replies`, else `models.chat`) before the first message, and
+reloads it if an external process evicts it. When the two are
+different models, it is loaded back once other work (a quip, an opener, the dreams) has been
+quiet for 30 s, so a reply does not wait for the swap
 (`prompt_prefix.after_model_use`). All Ollama calls go through `gpu_memory_manager`
 with a `GPUTaskPriority`, which is logged but does not reorder anything: the
 semaphore is first come, first served, so a chat turn queued behind a dream waits

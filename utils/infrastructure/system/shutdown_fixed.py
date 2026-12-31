@@ -464,15 +464,10 @@ class CleanShutdown:
 
         # 7. EMERGENCY: Kill orphaned Ollama runners (VRAM retrieval)
         try:
-            from utils.infrastructure.system.yaml_config import config
             from utils.infrastructure.gpu.clear_gpu_memory import kill_orphaned_runners
             try:
                 await asyncio.wait_for(
-                    asyncio.to_thread(
-                        kill_orphaned_runners,
-                        preserve_model=config.chat_model,
-                        preserve_ctx=config.max_context_tokens
-                    ),
+                    asyncio.to_thread(kill_orphaned_runners),      # stopped, she keeps nothing on the card
                     timeout=5.0
                 )
             except asyncio.TimeoutError:

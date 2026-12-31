@@ -408,11 +408,11 @@ async def _ask(ctx, prompt: str, m: dict, image: bool, about: str = "",
     try:
         from utils.infrastructure.gpu.gpu_manager import GPUTaskPriority, chat_options, gpu_memory_manager
         response = await gpu_memory_manager.run_with_gpu_guard(
-            model_name=ctx.config.chat_model,
+            model_name=ctx.config.replies_model,        # someone is waiting, and it is on the card
             priority=GPUTaskPriority.CHAT,
             coro=lambda: asyncio.wait_for(
                 ctx.ollama_client.chat(
-                    model=ctx.config.chat_model,
+                    model=ctx.config.replies_model,
                     messages=[
                         {"role": "system", "content": "you are kaia, choosing how to make a piece of art. json only."},
                         {"role": "user", "content": _menu_prompt(prompt, m, image, about, before)},

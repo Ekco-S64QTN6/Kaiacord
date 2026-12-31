@@ -683,31 +683,21 @@ def _embed(data: dict):
 
 async def _narrate(ctx, data: dict) -> str:
     """The paragraph for one trip, or "" when it could not be written."""
-    from utils.infrastructure.gpu.gpu_manager import GPUTaskPriority, chat_options, gpu_memory_manager
-    from utils.infrastructure.system.yaml_config import config
     from utils.social.kaia_social_responder import load_persona_async
-    from utils.ttrpg.narration import finish_cleanly
     from utils.ttrpg.rpg_prompt_builder import TTRPG_NARRATOR_OVERRIDE, build_outing_summary_prompt
+    from utils.ttrpg.storyteller import tell
 
     sheet, reason, uname = data.get("sheet") or {}, data.get("reason", "came back"), data.get("uname", "someone")
     try:
         persona = await load_persona_async()
-        messages = [
+        text = await tell(ctx, [
             {"role": "system", "content": f"{persona}{TTRPG_NARRATOR_OVERRIDE}"
                                           f"{build_outing_summary_prompt(sheet, data, reason)}"},
             {"role": "user", "content": f"{uname} {reason}."},
-        ]
-        opts = chat_options(num_predict=280, temperature=0.85)
-        resp = await gpu_memory_manager.run_with_gpu_guard(
-            model_name=config.chat_model,
-            coro=lambda: asyncio.wait_for(ctx.ollama_client.chat(model=config.chat_model, messages=messages,
-                                                                 options=opts, keep_alive=-1), timeout=60.0),
-            task_id=f"rpg_outing_{data.get('uid', 'x')}_{int(time.time())}",
-            priority=GPUTaskPriority.CHAT)
-        text = finish_cleanly(resp["message"]["content"].strip().replace("```", ""))
+        ], task="rpg_outing", num_predict=280, timeout=60.0)
     except Exception as e:
         log_error(f"[rpg outing] narration failed (kept for the next boot): {e}")
         return ""
     if not text:
-        log_warning(f"[rpg outing] the model wrote nothing for {uname}'s trip; kept for the next boot")
+        log_warning(f"[rpg outing] nothing written for {uname}'s trip; kept for the next boot")
     return text

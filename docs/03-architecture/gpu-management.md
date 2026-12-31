@@ -8,8 +8,8 @@ an RTX 3060 (12 GB), a Ryzen 5 9600X and 32 GB of RAM.
 
 | Model | Purpose | Runs on | VRAM |
 |:--|:--|:--|:--|
-| **gemma3:12b** (`models.chat`) | Everything but her replies: dreams, posts, summaries, extractions | GPU | 6.8 GiB weights; ~9.5 GiB loaded (table below) |
-| **kaia-lora** (`models.replies`) | Her replies to people, pictures included | GPU | 6.9 GiB weights; 8.1 GiB loaded at 32,768 context |
+| **gemma3:12b** (`models.chat`) | What nobody is waiting for: dreams, posts, extractions, the tools | GPU | 6.8 GiB weights; ~9.5 GiB loaded (table below) |
+| **kaia-lora** (`models.replies`) | What somebody is waiting for: her replies, pictures included, the game's scenes, a drawing's idea and her line about it | GPU | 6.9 GiB weights; 8.1 GiB loaded at 32,768 context |
 | **nomic-embed-text-cpu** | Retrieval embeddings | CPU (`num_gpu: 0`) | 0 GB |
 
 Intent is matched by regex, with no classifier model. `kaia-lora` is Gemma 4 12B with her persona LoRA merged in
@@ -18,14 +18,23 @@ which open model writes them (`model_digest.make_of` asks Ollama), so the prompt
 
 ### Two models, one card
 
-Only one of the two fits in 12 GB, so they trade places:
+Only one of the two fits in 12 GB, so they trade places. A trade costs about 7 s, twice: once for the job that needs the
+other model, once for whoever writes to her next. So the rule is who waits:
 
+- **What someone waits for goes to the replies model,** which is on the card already. Measured on the game's scenes, the same
+  prompts on both: 1.3–5 s on the replies model, 10 s for the first one on the chat model and 8 s to come back. The game asks
+  through one function, `ttrpg/storyteller.tell`. Condensing a long channel belongs here too: it runs on the heels of a
+  reply, and on the chat model it was behind most replies that had to wait for a swap.
+- **Extraction stays on the chat model.** A model trained on conversation answers a page of notes as if someone had spoken.
 - Other work (a quip, an opener, a night's dreams) evicts the replies model. Once that work has been quiet for 30 s,
   `prompt_prefix.after_model_use` loads it back with the persona (about 5 s), so the background job pays for the swap and the
   next reply does not.
 - A tool the bot runs in its own process (the news, enrichment, dream consolidation) is out of the guard's sight. When one
   ends, `prompt_prefix.after_a_tool` asks Ollama what is loaded and does the same. With neither model there, the card was
   freed on purpose and stays free.
+- **A model that is gone** (the tag removed; it is built here and can't be pulled) is stood in for by the chat model, with an
+  error in the log (`gpu/stand_in.py`). `health_check.py` lists it as missing. Any other failure is not: a second model
+  would find the same full card.
 - **The warm-up needs a user turn.** Gemma 3's template writes the system text inside the first user message, so a system
   message alone reaches that model as one token, caches nothing and clears what was cached. Every reply then reads its whole
   prompt (8.5 s for 9,300 tokens against 4.9 s). The warm-up checks the token count that came back and warns when it was not
@@ -114,11 +123,11 @@ A `ContextVar` tracks re-entrancy, so a guarded call inside another does not dea
 ### 4. Boot sequence
 On startup, `on_ready()` goes in order, so nothing competes for the card while the model loads:
 
-- **Phase 1**: the chat model, `gemma3:12b`, is loaded alone, under `_gpu_startup_lock`, for at most `timeouts.model_load_seconds` (300 s by
+- **Phase 1**: the model of her replies is loaded alone, under `_gpu_startup_lock`, for at most `timeouts.model_load_seconds` (300 s by
   default). It waits 5 seconds after the Ollama cleanup.
 - **Phase 1.5**: `IntentParser` (regex, no model) is attached to the message processor.
 - **Phase 2**: the bot is marked ready to serve messages.
-- **Phase 3**: the index is loaded and refreshed in the background, and the replies model takes the card with the persona warmed.
+- **Phase 3**: the index is loaded and refreshed in the background, and the persona is warmed into the model's cache.
 
 Phase 1 in detail (`gpu/startup_load.py`): the model is asked for with `keep_alive=-1`, and `ollama ps` is read
 every 2 seconds for up to `timeouts.model_load_seconds` plus 120. It ends in one of five ways, and the log says

@@ -10,8 +10,8 @@ prompt: 9.7 s, then 6.4 s on each turn after one of these, other calls in
 between or not.
 
 The request needs a user turn. Gemma 3's template writes the system text inside
-the first user message, so there a system message on its own renders to nothing: the model read one token, kept no persona, and threw
-away the checkpoints it had.
+the first user message, so there a system message on its own renders to nothing:
+the model read one token, kept no persona, and threw away the checkpoints it had.
 
 Two things keep it working. Nothing in the persona changes from turn to turn:
 the time went in at token 1,231 and cost the whole prefix, so it lives in the

@@ -3840,10 +3840,9 @@ async def run_caravan_arrival(bot_ctx, channel):
 
 async def run_bard_performance(bot_ctx, channel):
     """Noon event: Caelindra performs an LLM-generated ballad about recent world events."""
-    import discord, asyncio
-    import uuid as _uuid
-    from utils.infrastructure.logging.kaia_logger import log_action, log_error, log_info
-    from utils.infrastructure.system.yaml_config import config
+    import discord
+    from utils.core import pronouns
+    from utils.infrastructure.logging.kaia_logger import log_action
     from utils.ttrpg.character_manager import load_all
     from utils.ttrpg.broadcast import (
         load_world_events,
@@ -3865,46 +3864,20 @@ async def run_bard_performance(bot_ctx, channel):
     prompt = (
         f"You are Caelindra the Bard performing at the Stone Hearth Inn in Oakhaven.\n"
         f"Recent events:\n{events_str}\n\n"
-        f"Notable adventurers: {names_str}\n\n"
+        f"Notable adventurers: {names_str}\n{pronouns.line(names)}\n\n"
         f"Write a ballad (4-10 lines) about these deeds. "
         f"Voice: dry, specific, sardonic — like a journalist who found melody. "
         f"It MUST name at least one adventurer. Reference a specific event. "
         f"Output only the ballad, no preamble."
     )
 
-    song_text = "*Caelindra strums a chord, hums something, then shrugs and orders another drink.*"
-    try:
-        from utils.social.kaia_social_responder import load_persona_async
-        from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
-
-        persona = await load_persona_async()
-        gpu_manager = OllamaGPUManager(config.chat_model)
-        opts = gpu_manager.get_gpu_options(for_chat=True)
-        opts["num_predict"] = 180
-        opts["temperature"] = 0.95
-
-        resp = await gpu_memory_manager.run_with_gpu_guard(
-            model_name=config.chat_model,
-            priority=GPUTaskPriority.CHAT,
-            coro=lambda: asyncio.wait_for(
-                bot_ctx.ollama_client.chat(
-                    model=config.chat_model,
-                    messages=[
-                        {"role": "system", "content": persona + "\n\n" + prompt},
-                        {"role": "user", "content": "Perform the song."}
-                    ],
-                    options=opts,
-                    keep_alive=-1
-                ),
-                timeout=45.0
-            ),
-            task_id=f"bard_noon_{_uuid.uuid4().hex[:8]}"
-        )
-        raw = finish_cleanly(resp["message"]["content"].strip().replace("```", ""))
-        if raw:
-            song_text = raw
-    except Exception as e:
-        log_error(f"[bard noon event] LLM call failed: {e}")
+    from utils.social.kaia_social_responder import load_persona_async
+    from utils.ttrpg.storyteller import tell
+    song_text = await tell(bot_ctx, [
+        {"role": "system", "content": await load_persona_async() + "\n\n" + prompt},
+        {"role": "user", "content": "Perform the song."},
+    ], task="bard_noon", num_predict=180, temperature=0.95)
+    song_text = song_text or "Caelindra strums a chord, hums something, then shrugs and orders another drink."
 
     embed = discord.Embed(
         title="🎵 Caelindra Performs",
@@ -3920,10 +3893,9 @@ async def run_bard_performance(bot_ctx, channel):
 
 
 async def _narrate_raid_summary(ctx, channel, defenders, attackers, combat_results, defenders_won):
+    from utils.core import pronouns
     from utils.social.kaia_social_responder import load_persona_async
     from utils.ttrpg.rpg_prompt_builder import TTRPG_NARRATOR_OVERRIDE
-    from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
-    import uuid as _uuid
     import discord
     
     fight_summaries = []
@@ -3963,6 +3935,7 @@ ATTACKING CREATURES: {attacker_names}
 
 FIGHT DETAILS:
 {fights_str}
+{pronouns.line([sheet['character_name'] for sheet, *_ in combat_results])}
 
 INSTRUCTIONS FOR NARRATION:
 Describe the battle at the town perimeter specifically involving the ATTACKING CREATURES listed above ({attacker_names}).
@@ -3978,47 +3951,21 @@ Speak as Kaia — the GM narrator.
         {"role": "user",   "content": "Narrate the village raid defense battle."}
     ]
     
-    from utils.ttrpg.narration import (
-        finish_cleanly, fit_embed_description, raid_token_budget,
-    )
+    from utils.ttrpg.narration import fit_embed_description, raid_token_budget
+    from utils.ttrpg.storyteller import tell
 
-    gpu_manager = OllamaGPUManager(config.chat_model)
-    opts = gpu_manager.get_gpu_options(for_chat=True)
-    # The prompt asks for a beat per defender, so a fixed budget runs out as
-    # the party grows: a six-defender raid was cut mid-word at "the defenders
-    # of o". Scale it with the cast.
-    opts["num_predict"] = raid_token_budget(len(combat_results))
-    opts["temperature"] = 0.85
-    
     async with channel.typing():
-        try:
-            resp = await gpu_memory_manager.run_with_gpu_guard(
-                model_name=config.chat_model,
-                priority=GPUTaskPriority.CHAT,
-                coro=lambda: asyncio.wait_for(
-                    ctx.ollama_client.chat(
-                        model=config.chat_model,
-                        messages=messages,
-                        options=opts,
-                        keep_alive=-1
-                    ),
-                    timeout=45.0
-                ),
-                task_id=f"rpg_raid_summary_{_uuid.uuid4().hex[:8]}"
-            )
-            narration = resp["message"]["content"].strip().replace("```", "")
-            # Trim back to the last complete sentence if the model was cut off,
-            # then clamp to Discord's embed limit (the asterisks add two chars).
-            narration = fit_embed_description(finish_cleanly(narration))
-            if narration:
-                embed = discord.Embed(
-                    title="⚔️ Battle Narration",
-                    description=f"*{narration}*",
-                    color=0x2D5A27 if defenders_won else 0x8B0000
-                )
-                await channel.send(embed=embed)
-        except Exception as e:
-            log_error(f"[rpg raid summary] {e}")
+        # The prompt asks for a beat per defender, so a fixed budget runs out as
+        # the party grows. Scale it with the cast.
+        narration = await tell(ctx, messages, task="rpg_raid_summary",
+                               num_predict=raid_token_budget(len(combat_results)))
+    if narration:       # the fights themselves are posted already
+        await channel.send(embed=discord.Embed(
+            title="⚔️ Battle Narration",
+            # Clamped to Discord's embed limit (the asterisks add two chars).
+            description=f"*{fit_embed_description(narration)}*",
+            color=0x2D5A27 if defenders_won else 0x8B0000
+        ))
 
 
 async def run_construct_breach(bot_ctx, channel):

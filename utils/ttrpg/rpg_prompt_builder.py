@@ -22,11 +22,19 @@ TTRPG_NARRATOR_OVERRIDE = (
 )
 
 
+def _pronouns(name: str) -> str:
+    """How the scene speaks of the player: the pronouns they gave, else they/them. Told
+    nothing, the model picks one from the name, in the telling and in what is said to them."""
+    from utils.core import pronouns
+    return f"{name}'s pronouns, in the telling and in what anyone says to them: {pronouns.of(name) or 'they/them'}."
+
+
 def build_look_prompt(sheet: dict, location_name: str, location_short: str, atmosphere: str) -> str:
     return f"""[AETHELGARD WORLD NARRATION]
 WORLD SETTING: Medieval fantasy. No modern technology, no electricity, no neon, no plastic.
 Light sources: candles, torches, hearth-fire, moonlight, magical glow. Materials: stone, wood, iron, leather.
 CHARACTER: {sheet['character_name']} ({sheet['class']})
+{_pronouns(sheet['character_name'])}
 LOCATION: {location_name}
 DESCRIPTION: {location_short}
 ATMOSPHERE: {atmosphere}
@@ -138,6 +146,7 @@ TOPIC TO SING ABOUT:
 
 PLAYER CONTEXT:
 Name: {char_name}
+{_pronouns(char_name)}
 Class: {char_class}
 Level: {char_level}
 Deity Patron: {deity_name}
@@ -172,6 +181,7 @@ THEME/TOPIC TO REFERENCE: {topic}
 
 PLAYER CONTEXT:
 Name: {char_name}
+{_pronouns(char_name)}
 Class: {char_class}
 Level: {char_level}
 Deity Patron: {deity_name}

@@ -55,6 +55,7 @@ utils/ttrpg/
 ├── session_manager.py             ← Multi-player session tracking
 ├── shop.py                        ← Buy/sell logic with CHA modifiers
 ├── spine_dungeon.py               ← The 77-floor Ironvein Deep (layouts in spine_layouts.json)
+├── storyteller.py                 ← The one way the game asks a model for prose; a scene that fails never blocks the turn
 ├── town_projects.py, enhancement.py ← The late gil sinks
 ├── world.py                       ← LOCATION_DATA, resolve_location() alias matching
 └── world_state.py                 ← Global world state (weather, reputation, events log)

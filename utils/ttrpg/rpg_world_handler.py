@@ -3,22 +3,16 @@
 The command/view interfaces stay stable in rpg_core_handler.py; this module
 owns the seasonal calendar, deterministic weather, and tavern-rumor responses.
 """
-import asyncio
-import uuid as _uuid
-
 import discord
 
-from utils.infrastructure.logging.kaia_logger import log_error
-from utils.infrastructure.system.yaml_config import config
 from utils.social.kaia_social_responder import load_persona_async
 from utils.ttrpg.character_manager import load
-from utils.ttrpg.narration import finish_cleanly
 from utils.ttrpg.rpg_views import _make_status_view
+from utils.ttrpg.storyteller import tell
 
 
 async def _handle_rumor(ctx, msg, send, rest, uid, uname, is_owner):
     from utils.ttrpg.rpg_prompt_builder import build_rumor_prompt
-    from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
     
     sheet = await load(uid)
     if sheet and sheet.get("location") != "stone_hearth":
@@ -31,37 +25,14 @@ async def _handle_rumor(ctx, msg, send, rest, uid, uname, is_owner):
         {"role": "user", "content": "I sit at the bar. What are people talking about?"}
     ]
     
-    gpu_manager = OllamaGPUManager(config.chat_model)
-    opts = gpu_manager.get_gpu_options(for_chat=True)
-    opts["num_predict"] = 100
-    opts["temperature"] = 0.95
-    
     async with msg.channel.typing():
-        try:
-            resp = await gpu_memory_manager.run_with_gpu_guard(
-                model_name=config.chat_model,
-                priority=GPUTaskPriority.CHAT,
-                coro=lambda: asyncio.wait_for(
-                    ctx.ollama_client.chat(model=config.chat_model, messages=messages, options=opts, keep_alive=-1),
-                    timeout=30.0
-                ),
-                task_id=f"rpg_rumor_{_uuid.uuid4().hex[:8]}"
-            )
-            rumor = finish_cleanly(resp["message"]["content"].strip().replace("```", ""))
-            if not rumor:
-                rumor = "The tavern is quiet tonight. Nobody has anything to say."
-            embed = discord.Embed(
-                title="🗣️ Rumor Heard",
-                description=f"*{rumor}*",
-                color=0x888888
-            )
-            view = _make_status_view(ctx, msg, uid, uname, is_owner)
-            await msg.channel.send(embed=embed, view=view)
-        except Exception as e:
-            # The typing indicator ran for up to 30 s; say something instead of nothing.
-            log_error(f"[rpg rumor] {e}")
-            await msg.channel.send(embed=discord.Embed(
-                description="*The tavern is too loud to hear anything. Try again in a moment.*", color=0x888888))
+        rumor = await tell(ctx, messages, task="rpg_rumor", num_predict=100, temperature=0.95, timeout=30.0)
+    embed = discord.Embed(
+        title="🗣️ Rumor Heard",
+        description=f"*{rumor or 'The tavern is too loud to hear anything. Try again in a moment.'}*",
+        color=0x888888
+    )
+    await msg.channel.send(embed=embed, view=_make_status_view(ctx, msg, uid, uname, is_owner))
 
 
 async def _handle_calendar(ctx, msg, send, rest, uid, uname, is_owner):

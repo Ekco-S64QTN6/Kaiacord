@@ -2858,7 +2858,9 @@ class MessageProcessor:
                 return content
             except Exception as e:
                 log_error(f"Attempt {attempt + 1} failed: {type(e).__name__}: {e}")
-                
+                from utils.infrastructure.gpu.stand_in import stand_in
+                model = ctx.model = stand_in(model, e)
+
         # Last resort: defuse the cadence and re-validate.
         #
         # gemma3 reaches for the affect-ellipsis cadence constantly on reflective
@@ -3208,12 +3210,14 @@ class MessageProcessor:
                     )
                     from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager, GPUTaskPriority, chat_options
                     import uuid as _uuid_sum
+                    # On the replies model: this runs on the heels of a reply, and the
+                    # chat model would take the card just before the next one.
                     resp = await gpu_memory_manager.run_with_gpu_guard(
-                        model_name=self.config.chat_model,
+                        model_name=self.config.replies_model,
                         priority=GPUTaskPriority.BACKGROUND,
                         coro=lambda: asyncio.wait_for(
                             self.ollama_client.chat(
-                                model=self.config.chat_model,
+                                model=self.config.replies_model,
                                 messages=[{"role": "user", "content": summary_prompt}],
                                 options=chat_options(num_predict=200, temperature=0.3),
                                 keep_alive=-1

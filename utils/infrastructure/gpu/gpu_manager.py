@@ -149,6 +149,7 @@ class OllamaGPUManager:
                 from utils.infrastructure.system.yaml_config import config
                 running_models = [
                     config.chat_model,
+                    config.replies_model,
                     config.get('models.embedding', 'nomic-embed-text-cpu'),
                 ]
 

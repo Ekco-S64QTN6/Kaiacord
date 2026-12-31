@@ -1,15 +1,11 @@
 """Navigation and location inspection commands for Aethelgard."""
-import asyncio
 import re
-import uuid as _uuid
 
 import discord
 
-from utils.infrastructure.logging.kaia_logger import log_error
-from utils.infrastructure.system.yaml_config import config
 from utils.social.kaia_social_responder import load_persona_async
-from utils.ttrpg.narration import finish_cleanly
 from utils.ttrpg.rpg_views import LOCATION_COLORS, RPGFullLocationView, no_character
+from utils.ttrpg.storyteller import tell
 
 
 def _names(phrase: str, text: str) -> bool:
@@ -144,7 +140,6 @@ async def _handle_go(ctx, msg, send, rest, uid, uname, is_owner, *, load_charact
 async def _handle_look(ctx, msg, send, rest, uid, uname, is_owner, *, load_character, save_character):
     from utils.ttrpg.world import LOCATION_DATA
     from utils.ttrpg.rpg_prompt_builder import build_look_prompt
-    from utils.infrastructure.gpu.gpu_manager import OllamaGPUManager, gpu_memory_manager, GPUTaskPriority
     
     sheet = await load_character(uid)
     if not sheet: return await no_character(msg)
@@ -241,35 +236,18 @@ async def _handle_look(ctx, msg, send, rest, uid, uname, is_owner, *, load_chara
         {"role": "user", "content": f"{sheet['character_name']} looks around the area."}
     ]
     
-    gpu_manager = OllamaGPUManager(config.chat_model)
-    opts = gpu_manager.get_gpu_options(for_chat=True)
-    opts["num_predict"] = 150
-    opts["temperature"] = 0.85
-    
     async with msg.channel.typing():
-        try:
-            resp = await gpu_memory_manager.run_with_gpu_guard(
-                model_name=config.chat_model,
-                priority=GPUTaskPriority.CHAT,
-                coro=lambda: asyncio.wait_for(
-                    ctx.ollama_client.chat(model=config.chat_model, messages=messages, options=opts, keep_alive=-1),
-                    timeout=45.0
-                ),
-                task_id=f"rpg_look_{_uuid.uuid4().hex[:8]}"
-            )
-            narration = finish_cleanly(resp["message"]["content"].strip().replace("```", ""))
-            if narration: 
-                # Create narration embed
-                embed = discord.Embed(
-                    title=f"📍 {data.get('name', loc)}",
-                    description=f"*{narration}*",
-                    color=LOCATION_COLORS.get(loc, 0x888888)
-                )
-                
-                view = RPGFullLocationView(ctx, msg, uid, uname, is_owner, loc)
-                await msg.channel.send(embed=embed, view=view)
-        except Exception as e:
-            log_error(f"[rpg look] {e}")
+        narration = await tell(ctx, messages, task="rpg_look", num_predict=150)
+    # The place as it is written down, when nobody could tell it.
+    narration = narration or data.get("short") or "Nothing here asks to be looked at twice."
+    embed = discord.Embed(
+        title=f"📍 {data.get('name', loc)}",
+        description=f"*{narration}*",
+        color=LOCATION_COLORS.get(loc, 0x888888)
+    )
+    view = RPGFullLocationView(ctx, msg, uid, uname, is_owner, loc)
+    await msg.channel.send(embed=embed, view=view)
+
 
 async def _handle_map(ctx, msg, send, rest, uid, uname, is_owner, *, load_character):
     from utils.ttrpg.world import LOCATION_DATA

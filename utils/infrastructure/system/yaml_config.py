@@ -258,8 +258,9 @@ class YAMLConfig:
     @property
     def replies_model(self) -> str:
         """The model that writes her replies to people: `models.replies`, or the
-        chat model when that is unset. Everything else she writes (her own posts,
-        dreams, extractions, summaries, narration) stays on `models.chat`."""
+        chat model when that is unset. It also does what else someone waits for (the
+        game's scenes, a drawing's idea, condensing a channel after a reply), being the
+        one on the card. Her own posts, dreams and extractions stay on `models.chat`."""
         return self.get_path('models.replies', '') or self.chat_model
 
     @property

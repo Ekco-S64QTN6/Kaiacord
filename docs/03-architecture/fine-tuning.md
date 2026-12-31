@@ -17,14 +17,18 @@ wrote her replies from 23 December; an empty `models.replies` for stock.
 
 ## What the adapter is for
 
-The adapter writes **her replies to people and nothing else**. `models.replies` names the model used by
+The adapter is trained on **her replies to people and nothing else**. `models.replies` names the model used by
 `_call_ollama_with_retries` for chat, Bluesky and Twitch replies and the afterthought; when it is empty, the chat model is
-used. Everything else she writes stays on `models.chat`: JSON extraction (beliefs, anchors, episodes), summaries, dreams,
-RPG narration, metadata and art intent.
+used. JSON extraction (beliefs, anchors, episodes), dreams, metadata and her own posts stay on `models.chat`.
 
-An adapter trained on conversation treats every prompt as a message. As the chat model it answered extraction prompts in
-her voice and wrote first-person entries about things she never did. Teaching it every job would take a rehearsal set and
-a replay per job; limiting it to the one it was trained for takes one setting.
+An adapter trained on conversation treats every prompt as a message. As the chat model, one on Gemma 3 answered extraction
+prompts in her voice and wrote first-person entries about things she never did. Teaching it every job would take a rehearsal set
+and a replay per job.
+
+The Gemma 4 run does a few short jobs untaught, and gets the ones somebody waits for, because it is on the card already
+([Two models, one card](gpu-management.md#two-models-one-card)): the game's scenes, a drawing's idea and her line about it, and
+condensing a long channel. Read side by side with `gemma3:12b` on the same prompts, its scenes are shorter and keep to what they
+were given; verse is its weak spot. **A new run is read on these too** before it is served.
 
 The aim is a model that is Kaia by default, so that the runtime guards have nothing to remove: no analyst register, bare
 address tags, fragment litanies or phantom hardware.
