@@ -79,12 +79,12 @@ export TERM=xterm-256color                           # or a terminal type curses
 ### CUDA out of memory
 
 **Cause:** another application (a game, a video editor, a second model, a fine-tuning run) holds
-VRAM that `gemma3:12b` needs: about 9.5 GiB at the default 16,384-token context, before the
-desktop's share.
+VRAM that her model needs: `gemma3:12b` takes about 9.5 GiB at the default 16,384-token context,
+before the desktop's share.
 
 ```bash
 nvidia-smi --query-compute-apps=pid,used_memory --format=csv     # who holds what
-curl http://localhost:11434/api/generate -d '{"model":"gemma3:12b","keep_alive":0}'   # unload it
+ollama stop gemma3:12b                                           # unload it; `ollama ps` has the name
 ```
 
 Lower `performance.max_context_tokens` in `config/kaia.yaml` to shrink the KV cache, or set

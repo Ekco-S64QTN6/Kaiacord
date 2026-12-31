@@ -6,6 +6,7 @@ import types
 import pytest
 from llama_index.core.schema import TextNode
 
+from tools.tests.her_model import her_model
 from utils.core import told_note as t
 from utils.core.kaia_rag_query import RAGQueryMixin, RetrievalResults
 from utils.core.kaia_rag_retriever import SimpleBM25Retriever
@@ -135,6 +136,7 @@ class _Stop(BaseException):
 def _stage(told):
     """The messages the model would be given, and the turn, for a search that found `told`."""
     p = MessageProcessor.__new__(MessageProcessor)
+    p.ollama_client, p.config = her_model()
     p.bot_state = types.SimpleNamespace(channel_memory={}, is_generating=False)
     p.context_optimizer = types.SimpleNamespace(optimize_context=lambda **k: {})
     asked = "where did my uncle work?"

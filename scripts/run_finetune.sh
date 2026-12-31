@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run_finetune.sh — Run the Kaia LoRA fine-tune pipeline.
-# Stops immediately if any step fails.
+# Stops immediately if any step fails. For Gemma 3; Gemma 4 is run step by step
+# (docs/03-architecture/fine-tuning.md, "Running it").
 #
 # The dataset is built separately, because building it is a decision worth
 # looking at before a GPU hour is spent:

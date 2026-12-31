@@ -104,6 +104,25 @@ def test_no_raw_ollama_request_builds_its_runner_options_by_hand():
 
 
 
+def test_every_request_past_the_bots_client_asks_for_the_answer_alone():
+    """`ModelClient` sends it for the rest. A model that can think spends a short
+    `num_predict` on thoughts nobody reads and hands back an empty answer."""
+    bad = [where for where, keys, _ in _raw_payloads() if "think" not in keys]
+    for root in SCANNED:
+        for path in python_files(ROOT / root):
+            rel = str(path.relative_to(ROOT))
+            if rel.startswith("tools/tests/") or rel == "utils/infrastructure/gpu/model_client.py":
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not isinstance(node, ast.Call):
+                    continue
+                named = [ast.unparse(node.func)] + [ast.unparse(a) for a in node.args[:1]]
+                if ({"ollama.chat", "ollama.generate"} & set(named) and any(k.arg == "model" for k in node.keywords)
+                        and not any(k.arg == "think" for k in node.keywords)):
+                    bad.append(f"{rel}:{node.lineno}")
+    assert not bad, f"no think=False: {bad}"
+
+
 def _embed_calls():
     for root in SCANNED:
         for path in python_files(ROOT / root):

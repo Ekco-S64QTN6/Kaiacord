@@ -102,7 +102,7 @@ def test_someone_who_changed_their_name_is_one_person_everywhere(tmp_path, monke
     async def guard(model_name, coro, **_):
         return await coro()
 
-    monkeypatch.setitem(sys.modules, "ollama", types.SimpleNamespace(AsyncClient=Client))
+    monkeypatch.setattr("utils.infrastructure.gpu.model_client.ModelClient", Client)
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
     assert asyncio.run(profiles.generate_profile(Path(log.parent)))
     assert "you and GuardNGnowm have said" in asked[0] and "GnowmaticFlux" not in asked[0]

@@ -20,7 +20,7 @@ Everything under `tools/tests` named `test_*.py` is collected. What keeps a test
 that needs Ollama, a GPU, or public internet out of an ordinary run is its markers:
 anything that reaches the daemon must carry `ollama`, GPU-dependent work carries `gpu`,
 slow sweeps carry `slow`, and public-internet access carries `network`. Without those
-markers, a suite run can reach a live service or load a model and evict `gemma3:12b` from VRAM.
+markers, a suite run can reach a live service or load a model and evict the one she answers with.
 
 The directory doesn't decide it: an unmarked test in `unit/` that embeds through the bot's
 Ollama runs on every "no external services" run. `journalctl -u ollama` during a suite run is

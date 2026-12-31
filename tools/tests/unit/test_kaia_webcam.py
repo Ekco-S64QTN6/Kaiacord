@@ -14,6 +14,7 @@ import discord
 import pytest
 from PIL import Image
 
+from tools.tests.her_model import her_model
 from utils.core import kaia_webcam as cam
 
 
@@ -128,6 +129,7 @@ def test_a_camera_frame_reaches_the_model_on_the_message_with_its_note():
     """The frame is shown to her inline, as an attached picture is: nothing fetched."""
     from utils.core.message_processor import MessageProcessor
     p = MessageProcessor.__new__(MessageProcessor)
+    p.ollama_client, p.config = her_model()
     p.bot_state = types.SimpleNamespace(channel_memory={}, is_generating=False)
     p.context_optimizer = types.SimpleNamespace(optimize_context=lambda **k: {})
     p._construct_messages = lambda ctx, opt: [{"role": "system", "content": "persona"},

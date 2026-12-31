@@ -85,7 +85,6 @@ def latest_days(user_dir: Path) -> list:
 
 
 async def generate_profile(user_dir: Path, dry_run: bool = False) -> bool:
-    import ollama as _ollama
     username = user_dir.name
 
     days = latest_days(user_dir)
@@ -112,7 +111,8 @@ async def generate_profile(user_dir: Path, dry_run: bool = False) -> bool:
         from utils.infrastructure.gpu.gpu_manager import chat_options
         options = chat_options(temperature=0.3, num_predict=800)
 
-        client = _ollama.AsyncClient()
+        from utils.infrastructure.gpu.model_client import ModelClient
+        client = ModelClient()
         # Through the guard like every other call to the model: the bot runs this
         # from the dream, and outside it a chat turn and a profile ran at once.
         from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager, GPUTaskPriority

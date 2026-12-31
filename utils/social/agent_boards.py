@@ -524,7 +524,7 @@ async def _model_answer(challenge: str) -> Optional[str]:
             return await asyncio.to_thread(ollama.chat, model=config.chat_model,
                                            messages=[{"role": "user", "content": prompt}],
                                            options=chat_options(temperature=0.0, num_predict=16),
-                                           keep_alive=-1)
+                                           keep_alive=-1, think=False)
         res = await gpu_memory_manager.run_with_gpu_guard(
             config.chat_model,
             run,

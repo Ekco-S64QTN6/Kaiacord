@@ -21,14 +21,13 @@ finished thing works is in the [docs](README.md).
 
 ## Her voice
 
-Her replies come from the first Gemma 4 run of the fine-tune since 31 December (messages with a picture
-from run 10, on Gemma 3), together with a paragraph in her persona on what is hers (her avatar, webcam, pictures and sets). Everything else she writes is stock
+Her replies come from the first Gemma 4 run of the fine-tune since 31 December, those to a picture
+included, together with a paragraph in her persona on what is hers (her avatar, webcam, pictures and sets). Everything else she writes is stock
 `gemma3:12b`. Every run and what it taught: [fine-tuning.md](03-architecture/fine-tuning.md).
 
 | Item | What | Call |
 |:--|:--|:--|
 | **Who is who** | She takes something said about somebody else as being about her, or the other way round. Two runs trained on 203 conversations about it did not move it; the persona paragraph took the mix-ups on 28 test messages from 28 to 17 in 168 replies. In her 98 real replies since run 10 (read 30 December) it is about 6, most often her own things taken for Ekco's. Next: pairs of a right and a wrong reply, below. | Look again in her real replies, some days after 31 December |
-| **Pictures on her own model** | Messages with a picture go to run 10 (`models.pictures`), which costs some 12 seconds more each. It was put there because the Gemma 4 run seemed not to see: its picture file had been exported in the wrong format. Repaired, it sees as well as run 10. [What it was](03-architecture/fine-tuning.md#gemma-4). | Yes, at the next restart: serve the repaired copy and empty `models.pictures` |
 | **The second stage** | The run gave back about half of what untrained Gemma 4 understands better. A short stage in which the untouched model writes its own replies and the tuned one grades every word is what others used to get it back. [The order](03-architecture/fine-tuning.md#what-to-try-next). | After some days of her real replies from the new model |
 | **Right reply beside wrong reply** | A run only ever shows right replies. The replies marked wrong in judging, each with a right one to the same prompt, could make pairs for preference training. Memory is the doubt: one reply at a time already peaks at 10.4 GB of 12. | Yes, after the one above; probe the memory first |
 | **False corrections** | Told "Lucky is a calico", she apologises and agrees. No prompt wording fixed it, and no run holds the fact more often than not (the best, Serving 8, 4 times in 8; stock never). | Open: only training data is left to try |

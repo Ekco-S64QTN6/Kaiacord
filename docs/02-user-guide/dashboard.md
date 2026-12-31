@@ -22,7 +22,7 @@ The top half is three columns: system health, the bot's state, and her cognitive
 
 **BOT STATUS** (middle): the bot itself.
 - **Ollama Status**: Shows green online (`🟢 ONLINE`) or red offline indicator.
-- **Active Model**: Displays the name of the loaded chat model (e.g., `gemma3:12b`).
+- **Active Model**: The model on the card now: the one that writes her replies (`kaia-lora`, or `gemma3:12b` without a fine-tune), or `gemma3:12b` while she works on something else.
 - **Uptime**: in minutes.
 - **Messages**: Number of processed Discord messages since initialization.
 - **Dreams**: Number of nightly dream summaries processed.

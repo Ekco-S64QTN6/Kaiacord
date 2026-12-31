@@ -2,16 +2,15 @@
 
 Every reply reprocessed its whole prompt, about 16,000 tokens and 12 of the 22
 seconds of a turn, though the persona at the front of it never changes.
-gemma3 has sliding-window attention, so llama-server can only resume from a
+Gemma has sliding-window attention, so llama-server can only resume from a
 context checkpoint, and it writes those at the end of a prompt, never partway
 through. A request that is the persona and next to nothing else leaves a
 checkpoint where every later prompt can pick up. Measured on a 10,783-token
 prompt: 9.7 s, then 6.4 s on each turn after one of these, other calls in
 between or not.
 
-The request needs a user turn. `kaia-lora`'s template writes the system text
-inside the first user message, as its trainer did, so a system message on its
-own renders to nothing: the model read one token, kept no persona, and threw
+The request needs a user turn. Gemma 3's template writes the system text inside
+the first user message, so there a system message on its own renders to nothing: the model read one token, kept no persona, and threw
 away the checkpoints it had.
 
 Two things keep it working. Nothing in the persona changes from turn to turn:

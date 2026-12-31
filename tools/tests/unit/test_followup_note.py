@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from tools.tests.her_model import her_model
 from utils.core import followup_note as f
 
 HISTORY = [
@@ -100,6 +101,7 @@ class _Stop(BaseException):
 
 def _run_stage(own_words, history, speaker="Cara"):
     p = MessageProcessor.__new__(MessageProcessor)
+    p.ollama_client, p.config = her_model()
     p.bot_state = types.SimpleNamespace(channel_memory={}, is_generating=False)
     p.context_optimizer = types.SimpleNamespace(optimize_context=lambda **k: {})
     p._construct_messages = lambda ctx, opt: (

@@ -13,7 +13,7 @@ venv/bin/python3 -m pytest -q -m "not ollama and not gpu and not slow and not ne
 ```
 
 Use it before every push wider than one module. A bare `pytest -q` can load `gemma3:12b` and evict
-the production model from VRAM. Take the pass count from your own run; totals change as coverage
+the model she answers with from VRAM. Take the pass count from your own run; totals change as coverage
 grows, and what matters is that nothing failed.
 
 | Run | Command |

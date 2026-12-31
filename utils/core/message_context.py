@@ -22,6 +22,8 @@ class MessageContext:
     replies_to_her: bool = False
     #: What the opener of hers they are answering was about (kaia_proactive.what_started).
     opened_with: str = ""
+    #: The open model her replies are written by ("Gemma 4 12B"), for when somebody asks.
+    runs_on: str = ""
     intent: Optional[Intent] = None
     fast_intent_strategy: Optional[str] = None  # Stashed from fast-path, immune to async overwrite
     history: List[Dict[str, str]] = field(default_factory=list)

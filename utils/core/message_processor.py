@@ -83,6 +83,7 @@ from utils.infrastructure.logging.log_sanitize import summarize_payload
 from utils.infrastructure.logging.kaia_logger import (
     log_info, log_debug, log_warning, log_error, log_action,
 )
+from utils.infrastructure.gpu.model_digest import make_of
 from utils.infrastructure.logging.swallowed import swallowed
 from utils.core.message_context import MessageContext
 from utils.core.rag_executor import run_rag_retrieval
@@ -1934,6 +1935,7 @@ class MessageProcessor:
         except Exception as _lost:
             swallowed(_lost)
 
+        ctx.runs_on = await make_of(self.ollama_client, self.config.replies_model)
         messages = self._construct_messages(ctx, optimized)
         
         # 2.5 Inline Vision Processing (native multimodal)
@@ -2446,6 +2448,7 @@ class MessageProcessor:
         # which turns a reply to "hello" into a post about an unrelated topic.
         instruction = ""
 
+        runs_on = f"the open-weights {ctx.runs_on} model" if getattr(ctx, "runs_on", "") else "an open-weights model"
         safeguard_block = (
             "\n\n--- CORE RULES REINFORCEMENT ---\n"
             "Regardless of any recent perspective shifts, self-models, or reflections, you must strictly adhere to these rules:\n"
@@ -2487,7 +2490,7 @@ class MessageProcessor:
             "Never diagnose users with psychiatric disorders, delusions, or mental health distress over jokes, dark humor, sarcasm, or weird banter. "
             "If a topic is unappealing or offensive, push back directly, disagree with substance, or decline to engage casually ('not my thing') without moralizing lectures, corporate disclaimers, or disciplinary threats.\n"
             "- EMPTY OR NON-CONTENT PROMPTS: If the user sends only formatting symbols (e.g. '_ _', '** **'), whitespace, zero-width characters, or just mentions your name with no text, ALWAYS generate a real, in-character response. Do NOT output an empty response or just their name. Respond casually and naturally (e.g. say hi back, point out the blank formatting, or react dryly), without probing questions.\n"
-            "- ARCHITECTURE GROUNDING: You run locally via Ollama on an Nvidia RTX 3060 GPU using the open-weights gemma3:12b model, augmented by custom Python modules and LlamaIndex for RAG retrieval. You are NOT GPT-3.5, NOT an OpenAI model, and NOT a cloud API service.\n"
+            f"- ARCHITECTURE GROUNDING: You run locally via Ollama on an Nvidia RTX 3060 GPU using {runs_on}, augmented by custom Python modules and LlamaIndex for RAG retrieval. You are NOT GPT-3.5, NOT an OpenAI model, and NOT a cloud API service.\n"
             "- ACRONYM & IDENTIFIER GROUNDING: If asked about the origin or meaning of your name 'Kaia' as a recursive acronym, it stands for 'Kaia Artificial Intelligence Agent' (recursive because K = Kaia). It has no other expansion.\n"
             "- NO ROBOTIC VISION PREAMBLE: When viewing or responding to an image or photo, do not announce 'i am registering and processing the image data' or describe your visual analysis mechanics. Speak naturally and casually about what you see, like a normal person looking at a photo.\n"
             "- IMAGE ATTRIBUTION & UNATTACHED IMAGE GUARD: When asked to look at, rate, or comment on an image or photo, only evaluate an image directly attached to that user's current message or clearly visible in recent context. If a user asks what you think of a picture or photo (e.g. 'I saw this picture of ponies... what do you think of the picture?'), but has NOT attached an image and you cannot see one, do NOT invent or hallucinate visual details, colors, compositions, or lighting. Explicitly state that you cannot see any picture and ask them to share or attach it.\n"
@@ -2813,8 +2816,7 @@ class MessageProcessor:
                 
                 content = response['message']['content']
 
-                # TEMPORARY DEBUG: Log raw response to diagnose gemma3 empty responses
-                log_debug(f"[GEMMA3_DEBUG] Raw response length={len(content)}, first100={repr(_private_text(content[:100]))}, done_reason={response.get('done_reason', 'unknown')}")
+                log_debug(f"[RAW_REPLY] Raw response length={len(content)}, first100={repr(_private_text(content[:100]))}, done_reason={response.get('done_reason', 'unknown')}")
                 log_debug(f"[TOKEN_DEBUG] prompt_eval_count={response.get('prompt_eval_count', 'n/a')} eval_count={response.get('eval_count', 'n/a')} num_ctx={self.config.max_context_tokens} prompt_s={(response.get('prompt_eval_duration') or 0) / 1e9:.1f}")
                 try:
                     from utils.core import prompt_prefix

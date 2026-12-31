@@ -47,9 +47,9 @@ TIME_ANCHOR_PATTERN = re.compile(r"\bit'?s\s+\d+:\d+\b", re.IGNORECASE)
 
 def ratio_model(name):
     """The model a budget is kept for. The persona LoRA (`finetune/`, served as
-    `kaia-lora`) is gemma3:12b's weights with an adapter merged in, so it takes
-    gemma3:12b's split: under its own name it fell to the default and gave
-    retrieval the share history should have."""
+    `kaia-lora`) takes gemma3:12b's split whichever model it was made from: that is
+    the split its training prompts were built with, and under its own name it fell to
+    the default and gave retrieval the share history should have."""
     name = (name or "").removesuffix(":latest")
     return "gemma3:12b" if name.split(":")[0] == "kaia-lora" else name
 

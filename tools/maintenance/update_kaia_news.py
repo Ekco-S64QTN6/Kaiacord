@@ -144,6 +144,7 @@ class KaiaNewsUpdater:
                 ],
                 options=options,
                 keep_alive=-1,
+                think=False,
             )
             
             summary = response['message']['content']

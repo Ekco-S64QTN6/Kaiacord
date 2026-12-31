@@ -64,6 +64,9 @@ card to itself.
    (`ollama cp kaia-lora:candidate kaia-lora`) only after `replay_turns.py` has judged it against
    the stock model.
 
+This script is for Gemma 3. The model she is served with now is a fine-tune of Gemma 4, which has libraries
+and a merge of its own and is run step by step: *Running it* in the page below has the commands.
+
 [Fine-tuning](../docs/03-architecture/fine-tuning.md) explains the pipeline, the numbers and what
 has been tried.
 

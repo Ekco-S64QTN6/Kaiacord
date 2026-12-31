@@ -166,6 +166,7 @@ async def generate_metadata(session: aiohttp.ClientSession, category: str, body:
         # Without it each request reset the model's expiry to five minutes,
         # and it unloaded soon after the nightly pass (CLAUDE.md §4).
         "keep_alive": -1,
+        "think": False,
     }
     
     async def _post():

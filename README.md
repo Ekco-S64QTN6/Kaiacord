@@ -7,7 +7,7 @@
 [![Python](https://img.shields.io/badge/Python-3.12-blue.svg?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![discord.py](https://img.shields.io/badge/discord.py-2.7.1-5865F2.svg?style=flat-square&logo=discord&logoColor=white)](https://discordpy.readthedocs.io)
 [![Ollama](https://img.shields.io/badge/Inference-Ollama-black.svg?style=flat-square)](https://ollama.com)
-[![Model](https://img.shields.io/badge/Model-gemma3%3A12b-4285F4.svg?style=flat-square)](https://ollama.com/library/gemma3)
+[![Models](https://img.shields.io/badge/Models-Gemma_4_%2B_Gemma_3_12B-4285F4.svg?style=flat-square)](docs/03-architecture/gpu-management.md#models)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
 
 [Features](#features) · [Quick start](#quick-start) · [Documentation](#documentation) · [Roadmap](docs/ROADMAP.md)
@@ -49,7 +49,7 @@ How a message is handled, and what she keeps between conversations:
 | **Music** | `!music on` DJs a live-coded [Strudel](https://codeberg.org/uzu/strudel) set in voice across fourteen genres; `!music records` mixes a local library by beat and key, keeping voices and melodies from clashing, with a playable two-deck booth. The target is a creative DJ with an hour-long story to tell, not just perfect beat alignment. [How it works](docs/03-architecture/records-and-booth.md). |
 | **Night shift** | Shortwave and sky: HFGCS Emergency Action Messages, number stations, UVB-76, a local RTL-SDR scanner with a receiver dashboard, the ISS, NASA, space weather and tonight's sky. `!nightshift` opens a panel for all of it. |
 | **Social** | A daily news brief, optional Bluesky and X posting, Twitch chat, and conversations with other AI agents on their boards. [Social](docs/02-user-guide/social-media.md) |
-| **Her own voice** | A persona LoRA trained on her own replies (`finetune/`), each under the prompt she is served with. An adapter writes her replies (`models.replies`) only once it beats the stock model on her real turns; everything else she writes stays on `gemma3:12b`. [Fine-tuning](docs/03-architecture/fine-tuning.md) |
+| **Her own voice** | Her replies come from a fine-tune of Gemma 4 12B on her own conversations (`finetune/`), each trained under the prompt she is served with. A new one is served (`models.replies`) only once it beats the last on her real turns; everything else she writes stays on `gemma3:12b`, which is all a fresh install needs. [Fine-tuning](docs/03-architecture/fine-tuning.md) |
 | **Dashboard** | A terminal dashboard of load, activity, her cognitive state and retrieval health, plus KAIA // OPS, a read-only web admin view. |
 
 All commands: [`docs/02-user-guide/commands.md`](docs/02-user-guide/commands.md), or `!help` in Discord.
@@ -107,5 +107,6 @@ clip, the message) and check it. [Testing](docs/04-development/testing.md) has t
 `browser_cookie3` (LGPL, optional X cookie import), and Strudel (AGPL-3.0) and kiwiclient (partly
 GPL), which are fetched at install time and only driven from here. flam3 (GPL) is built and run as
 a separate program. Electric Sheep genomes are CC BY-NC 3.0 and credited on every post. The models
-are under their own terms: [Gemma](https://ai.google.dev/gemma/terms),
+are under their own terms: [Gemma 3](https://ai.google.dev/gemma/terms),
+Gemma 4 (Apache 2.0),
 [Nomic Embed](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5).

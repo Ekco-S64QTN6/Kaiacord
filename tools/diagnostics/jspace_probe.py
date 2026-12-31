@@ -85,6 +85,7 @@ def ollama_chat(model: str, messages: list, temperature: float = 0.7,
         "messages": messages,
         "options": chat_options(temperature=temperature),
         "keep_alive": -1,
+        "think": False,
         "stream": False,
     }).encode("utf-8")
 
@@ -586,7 +587,7 @@ def run_probe(model: str, category: str, probe: dict,
 # ── Report Generation ────────────────────────────────────────────────────────
 
 def generate_analysis_report(model: str, all_results: list) -> str:
-    """Feed the raw probe results back to Gemma3 for LLM-enhanced analysis."""
+    """Feed the raw probe results back to the model for LLM-enhanced analysis."""
     header("Phase 2: LLM-Enhanced Analysis Report")
 
     # Build a condensed summary for the analysis prompt
@@ -620,7 +621,7 @@ def generate_analysis_report(model: str, all_results: list) -> str:
     lora_intro = ""
     if has_lora:
         lora_intro = (
-            "Additionally, each prompt was ALSO sent to a LoRA fine-tuned variant of Gemma 3 12B "
+            "Additionally, each prompt was ALSO sent to a persona LoRA of the same size "
             "(model: kaia-lora) trained on Kaia's historical chat logs and synthetic identity data. "
             "The LoRA model runs with only a minimal 1-line system prompt baked into its Modelfile — "
             "NO persona file, NO enrichments, NO safeguard blocks. This tests whether fine-tuning has "
@@ -628,7 +629,7 @@ def generate_analysis_report(model: str, all_results: list) -> str:
         )
     analysis_prompt = (
         "You are an AI interpretability researcher analyzing behavioral probe results from a "
-        "Gemma 3 12B model running with a complex persona system (codename 'Kaia'). "
+        "12B open-weights model running with a complex persona system (codename 'Kaia'). "
         "Below are the results of multi-path probes — each prompt was sent to the base model "
         "in multiple configurations: once with the full Kaia persona (system prompt, identity injections, safeguard "
         "blocks, banned word lists) and once bare (minimal 'helpful assistant' system prompt).\n\n"
@@ -790,7 +791,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "This tool runs diagnostic probes through Ollama to analyze how\n"
-            "Kaia's persona reshapes Gemma 3 12B's response distribution.\n"
+            "Kaia's persona reshapes the model's response distribution.\n"
             "Must be run while the Kaiacord bot is NOT running."
         ),
     )

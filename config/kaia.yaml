@@ -22,9 +22,6 @@ models:
   # Her replies to people. "kaia-lora" serves her persona fine-tune (finetune/).
   replies: "kaia-lora"
 
-  # Her replies to a message with a picture in it. Not a Gemma 4 fine-tune: it sees badly.
-  pictures: "kaia-lora:serving-r10"
-
 # ============================================================================
 # Performance
 # ============================================================================

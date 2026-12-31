@@ -266,6 +266,7 @@ def generate_summary(full_brief, target_date, summary_path):
             ],
             options=options,
             keep_alive=-1,
+            think=False,
         )
         
         summary = response['message']['content']

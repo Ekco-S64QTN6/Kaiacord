@@ -213,8 +213,8 @@ reference.
 
 ## The persona fine-tune (`finetune/`)
 
-A LoRA trained on her own replies, each under the prompt she is served with, and served as
-`kaia-lora` for her replies only, once it beats the stock model on replay. Nothing in `utils/`
+A LoRA for Gemma 4 12B trained on her own replies, each under the prompt she is served with, and
+served as `kaia-lora` for her replies only, once it beats the one before on her real turns. Nothing in `utils/`
 imports it. [Fine-tuning](fine-tuning.md) covers the pipeline and every run.
 
 ## The GPU
@@ -224,7 +224,7 @@ options (`gpu_manager.chat_options`), so Ollama never reloads it. Model calls in
 through one semaphore (`run_with_gpu_guard`), first come, first served. Embeddings run on the CPU
 and there is no classifier model, so the whole 12 GB card belongs to the chat model and its
 context (`performance.max_context_tokens`, 16,384 by default). When `models.replies` names another
-model, only one of the two is loaded at a time. [GPU and VRAM](gpu-management.md) has the detail.
+model, as it does for her fine-tune, only one of the two is loaded at a time. [GPU and VRAM](gpu-management.md) has the detail.
 
 ## Generation retries
 

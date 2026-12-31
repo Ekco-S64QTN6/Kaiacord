@@ -37,3 +37,15 @@ def test_a_model_put_in_its_place_is_seen(monkeypatch):
 
 def test_one_that_is_not_there_has_none():
     assert asyncio.run(md.digest_of(Client(), "nobody")) == ""
+
+
+@pytest.mark.parametrize("family, size, said", [
+    ("gemma4", "11.9B", "Gemma 4 12B"), ("gemma3", "12.2B", "Gemma 3 12B"), ("llama", "8.0B", "Llama 8B"), ("", "", "")])
+def test_a_fine_tune_is_named_after_what_it_was_made_from(monkeypatch, family, size, said):
+    monkeypatch.setattr(md, "_makes", {})
+
+    class Shown:
+        async def show(self, model):
+            return {"details": {"family": family, "parameter_size": size}}
+
+    assert asyncio.run(md.make_of(Shown(), "voice")) == said

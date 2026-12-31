@@ -125,7 +125,7 @@ def test_a_profile_is_written_from_many_days_of_somebody(tmp_path, monkeypatch):
     async def guard(model_name, coro, **_):
         return await coro()
 
-    monkeypatch.setitem(sys.modules, "ollama", SimpleNamespace(AsyncClient=Client))
+    monkeypatch.setattr("utils.infrastructure.gpu.model_client.ModelClient", Client)
     monkeypatch.setattr(gpu_manager.gpu_memory_manager, "run_with_gpu_guard", guard)
     assert asyncio.run(g.generate_profile(folder))
     logs = asked[0].split("LOGS:\n", 1)[1].split("\n\nWrite it under", 1)[0]

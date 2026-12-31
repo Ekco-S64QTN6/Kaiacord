@@ -62,7 +62,7 @@ never truncated.
 
 The `gemma3:12b` split is `persona 0.10 / rag 0.40 / history 0.45 / system 0.05`, which leaves
 history enough room to recall the day before. `kaia-lora` takes the same split
-(`ratio_model`): it is the same weights with an adapter merged in.
+(`ratio_model`): its training prompts were built with it.
 
 `optimize_context` is the only token budget in the path. A post-assembly clamp does not work: a
 words-to-tokens ratio is per turn and depends on the content, so every version of one overshoots
@@ -116,7 +116,7 @@ differ (`message_processor.unwrap_thread`).
 the user's words; nothing in the file can end or forge a block, and a file that could not be read
 says `Contents unknown`.
 
-**Pictures** go inline to the chat model on the user message, from the message's attachments and the
+**Pictures** go inline to the replies model on the user message, from the message's attachments and the
 images it links (`image_links.vision_sources`), scaled off the event loop to about 896 × 896 pixels
 whatever their shape (a small one is enlarged, up to four times: Gemma 4 sees it at the size it comes): at most four a turn,
 10 MiB and 20 megapixels each, with redirects off and every hop checked again. With none of its own,

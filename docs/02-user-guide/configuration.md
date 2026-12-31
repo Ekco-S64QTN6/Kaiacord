@@ -5,9 +5,9 @@ Settings resolve in order: environment variables, then `config/kaia.yaml` (your 
 
 | Key | Default | Effect |
 |:--|:--|:--|
-| `models.chat` | `gemma3:12b` | The chat model: everything she writes, and her replies unless `models.replies` is set. |
+| `models.chat` | `gemma3:12b` | The chat model: her dreams, posts, summaries and extractions, and her replies unless `models.replies` is set. |
 | `models.pictures` | empty | The model for a reply to a message with a picture in it; empty is the replies model. For a replies model that sees badly: the two take turns on the card, some 12 seconds more a reply. |
-| `models.replies` | empty | The model for her replies to people. `kaia-lora` serves her persona fine-tune, which is trained on replies only ([Fine-tuning](../03-architecture/fine-tuning.md)); empty and a restart switch back. |
+| `models.replies` | empty | The model for her replies to people. `kaia-lora` serves her persona fine-tune of Gemma 4 12B, which is trained on replies only ([Fine-tuning](../03-architecture/fine-tuning.md)); empty and a restart switch back. |
 | `performance.max_context_tokens` | `16384` | The context window. Larger costs VRAM; check `nvidia-smi` after changing it. |
 | `features.constitution_injection` | `true` | Injects her constitution, about 2,400 tokens a turn that would otherwise go to retrieval. |
 | `features.self_model_injection` | `false` | Injects her self-model, about 900 tokens a turn. |
@@ -49,8 +49,8 @@ the chat model and its context.
 
 | Model | Role | Device | Memory |
 |:--|:--|:--:|:--|
-| `gemma3:12b` | Chat, narration, vision | GPU | about 9.1 GB at 24,576 context, 9.4 GB at 32,768 (q8_0 KV cache) |
-| `kaia-lora` (optional) | Her replies (`models.replies`) | GPU | the same as `gemma3:12b`; only one of the two is loaded at a time, and the replies model is loaded back 30 s after other work |
+| `gemma3:12b` | Everything but her replies; those too without a fine-tune | GPU | about 9.5 GiB at 32,768 context (q8_0 KV cache) |
+| `kaia-lora` (optional) | Her replies, pictures included (`models.replies`) | GPU | about 8.1 GiB at 32,768 (Gemma 4, q8_0 KV cache); only one of the two is loaded at a time, and the replies model is loaded back 30 s after other work |
 | `nomic-embed-text-cpu` | Retrieval embeddings | CPU | about 500 MB of RAM |
 | faster-whisper `large-v3` | Radio transcription (int8) | CPU | about 2.3 GB of RAM while loaded; released after 15 idle minutes |
 

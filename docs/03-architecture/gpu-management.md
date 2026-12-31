@@ -8,12 +8,13 @@ an RTX 3060 (12 GB), a Ryzen 5 9600X and 32 GB of RAM.
 
 | Model | Purpose | Runs on | VRAM |
 |:--|:--|:--|:--|
-| **gemma3:12b** | Chat / Generation / Vision | GPU | 6.8 GiB weights; ~9.5 GiB loaded at 16,384 context (table below) |
+| **gemma3:12b** (`models.chat`) | Everything but her replies: dreams, posts, summaries, extractions | GPU | 6.8 GiB weights; ~9.5 GiB loaded (table below) |
+| **kaia-lora** (`models.replies`) | Her replies to people, pictures included | GPU | 6.9 GiB weights; 8.1 GiB loaded at 32,768 context |
 | **nomic-embed-text-cpu** | Retrieval embeddings | CPU (`num_gpu: 0`) | 0 GB |
 
-Intent is matched by regex, with no classifier model. The chat model is `models.chat` (`gemma3:12b`). Her replies to
-people can go to another, `models.replies`: `kaia-lora` is gemma3:12b with her persona LoRA merged in, the same size and
-context budget.
+Intent is matched by regex, with no classifier model. `kaia-lora` is Gemma 4 12B with her persona LoRA merged in
+([Fine-tuning](fine-tuning.md)); without one, `models.replies` is empty and `gemma3:12b` writes her replies too. She is told
+which open model writes them (`model_digest.make_of` asks Ollama), so the prompt does not name last month's.
 
 ### Two models, one card
 
@@ -25,8 +26,8 @@ Only one of the two fits in 12 GB, so they trade places:
 - A tool the bot runs in its own process (the news, enrichment, dream consolidation) is out of the guard's sight. When one
   ends, `prompt_prefix.after_a_tool` asks Ollama what is loaded and does the same. With neither model there, the card was
   freed on purpose and stays free.
-- **The warm-up needs a user turn.** `kaia-lora`'s template writes the system text inside the first user message, so a system
-  message alone reaches the model as one token, caches nothing and clears what was cached. Every reply then reads its whole
+- **The warm-up needs a user turn.** Gemma 3's template writes the system text inside the first user message, so a system
+  message alone reaches that model as one token, caches nothing and clears what was cached. Every reply then reads its whole
   prompt (8.5 s for 9,300 tokens against 4.9 s). The warm-up checks the token count that came back and warns when it was not
   the persona.
 - The warm-up waits behind the GPU semaphore like any other call. The guard reports the model only after leaving its own
@@ -62,7 +63,7 @@ third, for replies to a message with a picture in it, and it trades places the s
   The per-turn budget subtracts `system_reserve_tokens` and `max_response_tokens` before
   splitting the remainder between RAG and history, so anything added to the system prompt
   comes directly out of retrieval headroom.
-- **What it costs**, measured from Ollama's own load lines and `nvidia-smi`. gemma3 keeps a
+- **What it costs** on `gemma3:12b`, measured from Ollama's own load lines and `nvidia-smi`. It keeps a
   full-length KV cache for its global layers and a 1,536-cell one for its sliding-window layers,
   and loads its vision encoder beside the text model:
 
@@ -71,6 +72,9 @@ third, for replies to a message with a picture in it, and it trades places the s
   | 16,384 | 6.8 GiB | 1.5 GiB | ~1.2 GiB | ~9.5 GiB |
   | 24,576 | 6.8 GiB | 2.0 GiB | ~1.2 GiB | 9.9 GiB (10,188 MiB measured) |
   | 32,768, `q8_0` KV + flash attention | 6.8 GiB | ~1.5 GiB (q8_0) | ~1.2 GiB | 9.5 GiB (9,732 MiB measured 10 Nov 2026) |
+
+  `kaia-lora` on Gemma 4 is smaller: 8,278 MiB in all at 32,768 with `q8_0`, of which the KV cache is 0.5 GiB. It has no
+  vision encoder, only a small picture input of 120 MB.
 
   All 49 layers stay on the GPU at either size. The desktop, a browser and Discord take
   roughly another 1.2 GiB of the 12, so at 24,576 the card sits within a few hundred MiB of
@@ -110,11 +114,11 @@ A `ContextVar` tracks re-entrancy, so a guarded call inside another does not dea
 ### 4. Boot sequence
 On startup, `on_ready()` goes in order, so nothing competes for the card while the model loads:
 
-- **Phase 1**: `gemma3:12b` is loaded alone, under `_gpu_startup_lock`, for at most `timeouts.model_load_seconds` (300 s by
+- **Phase 1**: the chat model, `gemma3:12b`, is loaded alone, under `_gpu_startup_lock`, for at most `timeouts.model_load_seconds` (300 s by
   default). It waits 5 seconds after the Ollama cleanup.
 - **Phase 1.5**: `IntentParser` (regex, no model) is attached to the message processor.
 - **Phase 2**: the bot is marked ready to serve messages.
-- **Phase 3**: the index is loaded and refreshed in the background.
+- **Phase 3**: the index is loaded and refreshed in the background, and the replies model takes the card with the persona warmed.
 
 Phase 1 in detail (`gpu/startup_load.py`): the model is asked for with `keep_alive=-1`, and `ollama ps` is read
 every 2 seconds for up to `timeouts.model_load_seconds` plus 120. It ends in one of five ways, and the log says
@@ -157,7 +161,7 @@ Stopping the bot (`Ctrl+C`, the service, or `[Q]uit` on the dashboard) unloads t
 
 ### CUDA out of memory (`cudaMalloc failed`)
 
-1. **Something else holds VRAM.** At 16,384 context the model takes ~9.5 GiB and the desktop about
+1. **Something else holds VRAM.** At 16,384 context `gemma3:12b` takes ~9.5 GiB and the desktop about
    another 1.2, so a game or a second model leaves too little.
    `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` shows who holds what.
    - *Fix*: free the card, or lower `performance.max_context_tokens` in `config/kaia.yaml` (the

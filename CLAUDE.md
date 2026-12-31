@@ -26,7 +26,7 @@ If this file and the code disagree, the code wins: fix this file in the same cha
 | **Monitoring** | `utils/infrastructure/monitoring/`, `utils/admin/` | Curses dashboard; KAIA // OPS, a read-only browser dashboard in its own process. |
 | **Fine-tune** | `finetune/` | Persona LoRA trained on her logs, served as `kaia-lora` (§16). |
 
-- **Models:** `models.chat` is `gemma3:12b`, `models.replies` may be `kaia-lora`;
+- **Models:** `models.replies` is `kaia-lora` (Gemma 4), `models.chat` for the rest `gemma3:12b`;
   `nomic-embed-text-cpu` embeds on the CPU. There is no classifier model. Intent is matched by regex
   (`IntentParser.fast_parse`); do not add a model pass without consuming its result.
 - **Configuration** resolves environment → `config/kaia.yaml` (the owner's overrides) →
@@ -57,7 +57,7 @@ KAIACORD_LOG_FILE=/tmp/x.log venv/bin/python3 -c "from utils.core.response_filte
 - **Take the pass count from the run**, never from a doc.
 - Markers are declared in `pytest.ini`: `slow`, `gpu`, `ollama`, `network`, `integration`, `swallows`.
   Anything that reaches the Ollama daemon, even to embed, is `ollama`. A bare `pytest -q` loads
-  `gemma3:12b` and evicts the production model.
+  `gemma3:12b` and evicts her own model.
 - **The bot runs from this checkout.** Before a suite or browser run, check no set is playing
   (`grep 'now playing\|set ended' logs/kaiacord.log | tail -2`). To prove a test fails on old code,
   use a scratch copy (`git archive HEAD | tar -x -C <scratch>`), never the live tree; if a file was
@@ -494,7 +494,7 @@ Never link to `docs/reports/` (transcripts, telemetry) from a tracked file.
 
 ## 16. Fine-tuning
 
-`finetune/` trains a persona LoRA (Gemma 3 or 4) on her logs and exports a GGUF; nothing in
+`finetune/` trains a persona LoRA (Gemma 4) on her logs and exports a GGUF; nothing in
 `utils/` imports it, and it writes replies only (`models.replies`). **Read
 [fine-tuning.md](docs/03-architecture/fine-tuning.md) before a run:** every run so far and why it lost.
 

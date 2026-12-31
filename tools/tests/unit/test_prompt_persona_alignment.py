@@ -42,6 +42,21 @@ def test_notes_after_the_persona_carry_no_dashes_and_the_persona_is_untouched():
     assert "[time: evening, relaxed.]" in out and "steady, kind." in out
 
 
+def test_she_is_told_the_model_that_writes_her_replies():
+    """The prompt named one model for months after her replies had moved to another."""
+    from utils.core.message_processor import MessageProcessor
+    from utils.infrastructure.system.yaml_config import config
+    p = MessageProcessor.__new__(MessageProcessor)
+    p.config = config
+    ctx = _ctx("what model are you on")
+    said = []
+    for ctx.runs_on in ("Gemma 4 12B", ""):
+        said.append(p._construct_messages(ctx, {"persona": "P", "rag": "", "history": []})[0]["content"])
+    assert "using the open-weights Gemma 4 12B model, augmented" in said[0]
+    assert "using an open-weights model, augmented" in said[1]
+    assert not any("gemma3" in s.lower() for s in said)
+
+
 def test_a_name_on_its_own_is_not_answered_with_a_probing_question():
     """Persona: "Don't respond to casual greetings with probing questions … just say hi back."""
     from utils.core.message_processor import MessageProcessor

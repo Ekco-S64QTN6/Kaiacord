@@ -1,15 +1,14 @@
 # Fine-tuning
 
-Kaia's persona LoRA: a low-rank adapter for `gemma3:12b`, trained on her own conversations and served through Ollama as
-`kaia-lora`. This page covers what it is for, how the pipeline works, how a trained model is judged, and what every run
+Kaia's persona LoRA: a low-rank adapter for Gemma 4 12B (Gemma 3 12B until December 2026), trained on her own conversations
+and served through Ollama as `kaia-lora`. This page covers what it is for, how the pipeline works, how a trained model is judged, and what every run
 taught. The rules an agent must follow are in `CLAUDE.md` §16; this page explains them.
 
-**Status.** Her replies are on run 10 (`kaia-lora`) since 23 December 2026, together with a paragraph in her persona that
-names what is hers: her avatar, webcam, pictures and music sets. Read blind on real turns it is preferred to the model
-before it 35 to 18, with 60 even. It writes hardly any em dashes and uses a banned register in 7–10% of replies (stock 32%).
-It mixes up who is who as often as the one before, less with the paragraph. **The way back:**
-`ollama cp kaia-lora:serving-r8 kaia-lora` and a restart for Serving 8, which wrote her replies from 15 December;
-`models.replies: gemma3:12b` for stock.
+**Status.** Her replies are on the first Gemma 4 run (`kaia-lora`) since 31 December 2026, together with a paragraph in her
+persona that names what is hers: her avatar, webcam, pictures and music sets. Read blind on 162 replies it is the best of three
+59 times to run 10's 51 and untrained Gemma 4's 41, and misses clearly 35 times to run 10's 47. It is no better at holding out
+against a false claim. **The way back:** `ollama cp kaia-lora:serving-r10 kaia-lora` and a restart for run 10, on Gemma 3, which
+wrote her replies from 23 December; an empty `models.replies` for stock.
 
 - [What it is for](#what-the-adapter-is-for) · [Pipeline](#pipeline) · [Dataset](#the-dataset) ·
   [Training](#training-under-her-real-prompt)
@@ -53,11 +52,11 @@ checkpoints and exports are local.
 `scripts/run_finetune.sh [--serving]` runs the check, the hardware check, training, the merge, `ollama create
 kaia-lora:candidate`, then `05b` and `05c`. It never replaces `kaia-lora` itself.
 
-**The served model.** The base is `unsloth/gemma-3-12b-it-bnb-4bit`, the multimodal checkpoint in 4-bit. The adapter is
-rank 16, alpha 32, no dropout, on `q/k/v/o` and the MLP projections. The export needs `mmproj.gguf` too: without the
-projector the model answers every picture blind. The Modelfile samples as stock does (temperature 1, top-k 64, top-p 0.95),
+**The served model.** The base is `unsloth/gemma-4-12b-it`, loaded in 4-bit to train ([Gemma 4](#gemma-4) has what differs); runs
+up to 10 used `unsloth/gemma-3-12b-it-bnb-4bit`. The adapter is rank 16, alpha 32, no dropout, on `q/k/v/o` and the MLP
+projections. The export needs `mmproj.gguf` too: without it the model answers every picture blind. The Modelfile samples as stock does (temperature 1, top-k 64, top-p 0.95),
 caps nothing, sets `num_ctx` to `performance.max_context_tokens`, and its template renders exactly what the trainer saw
-(`serving.render` mirrors it, and a test pins it).
+(`serving.render` and `render_gemma4` mirror it, and tests pin them).
 
 ## The dataset
 
@@ -270,7 +269,7 @@ ahead by. A bare link is counted apart because its page was not in the test prom
   into the test, so the reading could not show the fault.
 
 On the card it is as quick as run 10: 30 tokens a second, 5 to 7 seconds for an ordinary reply with the persona cached, 7.9 GB.
-**Serves her replies since 31 December,** but for the ones to a picture.
+**Serves her replies since 31 December,** pictures included.
 
 ### Lessons
 

@@ -166,6 +166,7 @@ def ask(model: str, prompt, timeout: int) -> str:
         "messages": [{"role": "system", "content": SYSTEM}] + turns,
         "options": chat_options(temperature=0.75, num_predict=400),
         "keep_alive": -1,
+        "think": False,
         "stream": False,
     }, timeout=timeout)
     resp.raise_for_status()
