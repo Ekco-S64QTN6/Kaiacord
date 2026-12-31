@@ -95,7 +95,45 @@ def test_the_prompt_and_the_reply_are_tokenized_apart():
     assert tok.decode(target) == "hey there<end_of_turn>"
 
 
+def test_gemma_4_is_written_as_ollama_writes_it():
+    """The `gemma4-large` renderer with thinking off: a system turn of its own, her neighbouring turns
+    joined into one, thinking taken out, and her turn opened behind an empty thinking block."""
+    text = serving.render_gemma4([
+        {"role": "system", "content": " persona \n"},
+        {"role": "assistant", "content": "earlier line"},
+        {"role": "user", "content": "Ekco: hi "},
+        {"role": "assistant", "content": "<|channel>thought\nhm<channel|>hey."},
+        {"role": "assistant", "content": "still here."},
+        {"role": "user", "content": "Ekco: and?"},
+    ])
+    assert text == ("<|turn>system\npersona<turn|>\n<|turn>model\nearlier line<turn|>\n"
+                    "<|turn>user\nEkco: hi<turn|>\n<|turn>model\nhey.still here.<turn|>\n"
+                    "<|turn>user\nEkco: and?<turn|>\n<|turn>model\n<|channel>thought\n<channel|>")
+
+
+def test_each_base_model_ends_a_reply_its_own_way():
+    class Plain:
+        def encode(self, text, add_special_tokens=False):
+            return [text]
+    row = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": " hey \n"}]
+    assert serving.encode(Plain(), row) == (["<bos><start_of_turn>user\nhi<end_of_turn>\n<start_of_turn>model\n"],
+                                            ["hey<end_of_turn>"])
+    context, target = serving.encode(Plain(), row, "gemma4")
+    assert context[0].startswith("<bos><|turn>user\nhi<turn|>") and target == ["hey<turn|>"]
+
+
 # ── the loss ──────────────────────────────────────────────────────────
+
+def _tiny_gemma4(transformers):
+    """Gemma 4's shape in small: windowed layers, and global ones with one wide key head that is its value too."""
+    text = transformers.Gemma4UnifiedTextConfig(
+        vocab_size=300, hidden_size=64, intermediate_size=128, num_hidden_layers=6, num_attention_heads=4,
+        num_key_value_heads=2, head_dim=16, global_head_dim=32, num_global_key_value_heads=1, attention_k_eq_v=True,
+        sliding_window=8, max_position_embeddings=512, final_logit_softcapping=30.0,
+        layer_types=["sliding_attention", "sliding_attention", "full_attention"] * 2)
+    config = transformers.Gemma4UnifiedConfig(text_config=text, attn_implementation="sdpa")
+    return transformers.Gemma4UnifiedForConditionalGeneration(config)
+
 
 def _tiny(kind):
     torch = pytest.importorskip("torch")
@@ -105,7 +143,11 @@ def _tiny(kind):
     text = dict(vocab_size=300, hidden_size=64, intermediate_size=128, num_hidden_layers=6,
                 num_attention_heads=4, num_key_value_heads=2, head_dim=16, sliding_window=8,
                 max_position_embeddings=512, query_pre_attn_scalar=16)
-    if kind == "causal":
+    if kind == "gemma4":
+        if not hasattr(transformers, "Gemma4UnifiedForConditionalGeneration"):
+            pytest.skip("these libraries do not know Gemma 4: run with finetune/venv-gemma4")
+        model = _tiny_gemma4(transformers)
+    elif kind == "causal":
         model = transformers.Gemma3ForCausalLM(transformers.Gemma3TextConfig(**text, attn_implementation="sdpa"))
     else:
         model = transformers.Gemma3ForConditionalGeneration(transformers.Gemma3Config(
@@ -127,11 +169,12 @@ def _whole_sequence_loss(torch, model, context, target):
     ids = torch.tensor([context + target])
     labels = ids.clone()
     labels[:, :len(context)] = -100
-    extra = {"token_type_ids": torch.zeros_like(ids)} if hasattr(model.config, "vision_config") else {}
+    multimodal = type(model.get_base_model()).__name__ == "Gemma3ForConditionalGeneration"
+    extra = {"token_type_ids": torch.zeros_like(ids)} if multimodal else {}
     return model(input_ids=ids, labels=labels, **extra).loss
 
 
-@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+@pytest.mark.parametrize("kind", ["causal", "multimodal", "gemma4"])
 @pytest.mark.parametrize("chunk", [7, 2048])
 @pytest.mark.parametrize("checkpoint", [False, True])
 @pytest.mark.parametrize("loss_slice", [5, 64])
@@ -143,7 +186,7 @@ def test_the_reply_loss_is_the_whole_sequences_loss(kind, chunk, checkpoint, los
     assert two_pass == pytest.approx(whole, abs=1e-5)
 
 
-@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+@pytest.mark.parametrize("kind", ["causal", "multimodal", "gemma4"])
 def test_a_recomputed_layer_reads_the_prompt_once(kind):
     """Checkpointing recomputes each layer for backprop; a cache that appended
     on every update would show the recomputed layer the reply twice."""
@@ -160,7 +203,7 @@ def test_a_recomputed_layer_reads_the_prompt_once(kind):
         assert torch.equal(g, grads[True][name]), name
 
 
-@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+@pytest.mark.parametrize("kind", ["causal", "multimodal", "gemma4"])
 @pytest.mark.parametrize("checkpoint", [False, True])
 def test_the_prompts_cache_goes_with_its_loss(kind, checkpoint, monkeypatch):
     """At her prompt's length the cache is gigabytes: one that waits for the garbage
@@ -187,6 +230,20 @@ def test_transformers_checkpointing_is_refused():
     torch, model, context, target = _tiny("causal")
     model.base_model.model.gradient_checkpointing_enable()
     with pytest.raises(RuntimeError, match="drops the prompt"):
+        serving.reply_loss(model, context, target)
+
+
+def test_a_model_that_drops_the_prompt_is_refused(monkeypatch):
+    """transformers renamed the argument that carries the cache, and a name it does not know is
+    dropped without a word: the reply would be trained with no prompt before it."""
+    torch, model, context, target = _tiny("causal")
+    whole = type(model.get_base_model()).forward
+
+    def renamed(self, input_ids=None, cache_under_a_new_name=None, **kwargs):
+        kwargs.pop("past_key_values", None)
+        return whole(self, input_ids=input_ids, **kwargs)
+    monkeypatch.setattr(type(model.get_base_model()), "forward", renamed)
+    with pytest.raises(RuntimeError, match="without the prompt"):
         serving.reply_loss(model, context, target)
 
 
@@ -301,7 +358,7 @@ def _tiny_trainer(tmp_path, monkeypatch):
     monkeypatch.setattr(trainer, "EVAL_FILE", tmp_path / "eval.jsonl")
     monkeypatch.setattr(trainer, "CHECKPOINT_DIR", tmp_path / "ckpt")
     monkeypatch.setattr(trainer, "OUTPUT_DIR", tmp_path / "out")
-    monkeypatch.setattr(trainer, "load_model", lambda alpha=32: (model, _CharTokenizer()))
+    monkeypatch.setattr(trainer, "load_model", lambda alpha=32, base="gemma3": (model, _CharTokenizer()))
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *_: (20 * 2**30, 24 * 2**30))
     monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda *_: 0)
@@ -478,7 +535,7 @@ def test_an_adapter_can_be_merged_at_part_strength(tmp_path):
 
 # ── what the opening word learns from ─────────────────────────────────
 
-@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+@pytest.mark.parametrize("kind", ["causal", "multimodal", "gemma4"])
 @pytest.mark.parametrize("suffix", [1, 8, 32, 500])
 @pytest.mark.parametrize("checkpoint", [False, True])
 def test_a_prompts_end_that_learns_changes_no_loss(kind, suffix, checkpoint):
@@ -488,7 +545,7 @@ def test_a_prompts_end_that_learns_changes_no_loss(kind, suffix, checkpoint):
     assert loss.item() == pytest.approx(whole, abs=1e-5)
 
 
-@pytest.mark.parametrize("kind", ["causal", "multimodal"])
+@pytest.mark.parametrize("kind", ["causal", "multimodal", "gemma4"])
 def test_the_first_word_of_a_reply_can_be_learned(kind):
     """With no gradient at the prompt's end, a one-token reply taught nothing."""
     torch, model, context, target = _tiny(kind)
@@ -565,3 +622,54 @@ def test_the_probe_tries_the_longest_reply_and_a_real_step(tmp_path, monkeypatch
     assert run("--probe", "1") == 0
     assert any(not torch.equal(before[n], p) for n, p in model.named_parameters() if p.requires_grad)
     assert not (tmp_path / "ckpt").exists()
+
+
+# ── Gemma 4's adapter into its weights ────────────────────────────────
+
+def test_a_gemma_4_adapter_is_added_to_its_own_layers_and_to_nothing_else(tmp_path):
+    torch = pytest.importorskip("torch")
+    st = pytest.importorskip("safetensors.torch")
+    import json
+    merger = _load("ft_merge_gemma4_test", "04b_merge_gemma4.py")
+    base, adapter, out = tmp_path / "base", tmp_path / "adapter", tmp_path / "out"
+    base.mkdir()
+    adapter.mkdir()
+    q, other = "model.language_model.layers.0.self_attn.q_proj.weight", "model.vision_embedder.patch_dense.weight"
+    weights = {q: torch.randn(6, 4).to(torch.bfloat16), other: torch.randn(3, 4).to(torch.bfloat16)}
+    st.save_file(weights, str(base / "model.safetensors"))
+    (base / "config.json").write_text("{}")
+    a, b = torch.randn(2, 4), torch.randn(6, 2)
+    name = "base_model.model.model.language_model.layers.0.self_attn.q_proj.lora_"
+    st.save_file({name + "A.weight": a, name + "B.weight": b}, str(adapter / "adapter_model.safetensors"))
+    (adapter / "adapter_config.json").write_text(json.dumps({"r": 2, "lora_alpha": 4}))
+
+    # Parts smaller than a tensor: each is written on its own and the index still names every one.
+    assert merger.merge(base, adapter, out, strength=0.5, part_bytes=1) == 1
+    index = json.loads((out / "model.safetensors.index.json").read_text())["weight_map"]
+    merged = {k: st.load_file(str(out / f))[k] for k, f in index.items()}
+    assert merged.keys() == weights.keys() and len(set(index.values())) == 2
+    assert torch.equal(merged[q], (weights[q].float() + 0.5 * 2.0 * (b @ a)).to(torch.bfloat16))
+    assert torch.equal(merged[other], weights[other])
+
+    st.save_file({name.replace("layers.0", "layers.9") + "A.weight": a, name.replace("layers.0", "layers.9") + "B.weight": b},
+                 str(adapter / "adapter_model.safetensors"))
+    with pytest.raises(ValueError, match="no layer of the base"):
+        merger.merge(base, adapter, out)
+
+
+def test_gemma_4_trains_in_folders_of_its_own_at_its_own_rate(tmp_path, monkeypatch):
+    import json
+    _torch, _model, trainer, run = _tiny_trainer(tmp_path, monkeypatch)
+    assert run("--base", "gemma4", "--save-every", "2") == 0
+    record = json.loads((tmp_path / "out_gemma4" / "run.json").read_text())
+    assert record["model"] == "unsloth/gemma-4-12b-it" and record["training"]["learning_rate"] == 1e-4
+    assert (tmp_path / "ckpt_gemma4" / "state.json").exists() and not (tmp_path / "ckpt").exists()
+
+
+def test_gemma_4_trains_its_language_layers_and_not_its_eyes():
+    trainer = _load("ft_trainer_targets_test", "03b_train_serving.py")
+    targets = trainer.BASES["gemma4"]["targets"]
+    assert re.fullmatch(targets, "model.language_model.layers.47.self_attn.q_proj")
+    assert re.fullmatch(targets, "model.language_model.layers.0.mlp.down_proj")
+    assert not re.fullmatch(targets, "model.vision_embedder.layers.0.self_attn.q_proj")
+    assert not re.fullmatch(targets, "model.embed_vision.embedding_projection")

@@ -6,8 +6,8 @@ notes beside the message and up to fourteen turns of channel history: 6,000 to
 learns what to say after *that*. This module holds what a trainer needs to
 train under the real one on a 12 GB card:
 
-* `render` is the Modelfile's TEMPLATE in Python, so the text trained on is the
-  text Ollama sends the served model.
+* `render` is the Modelfile's TEMPLATE in Python, and `render_gemma4` Ollama's own
+  renderer for Gemma 4, so the text trained on is the text the served model is sent.
 * `reply_loss` computes the loss on her reply with the prompt in front of it,
   exactly: the prompt is run through the current weights with no gradient (its
   keys and values kept, nothing for backprop), then the reply is run with
@@ -41,6 +41,11 @@ USER = "<start_of_turn>user\n"
 MODEL = "<start_of_turn>model\n"
 END = "<end_of_turn>"
 
+#: Gemma 4's turns, as Ollama's `gemma4-large` renderer writes them with thinking off.
+G4_TURN = "<|turn>"
+G4_END = "<turn|>"
+G4_NO_THOUGHT = "<|channel>thought\n<channel|>"
+
 
 def render(messages: Iterable[dict], default_system: str = "") -> str:
     """The text the Modelfile's TEMPLATE renders for `messages`, without the BOS.
@@ -67,6 +72,38 @@ def render(messages: Iterable[dict], default_system: str = "") -> str:
     return "".join(out)
 
 
+def _without_thought(text: str) -> str:
+    """An assistant turn as Gemma 4 is shown it: its thinking blocks taken out, an unclosed one to the end."""
+    out = []
+    while "<|channel>" in text:
+        before, text = text.split("<|channel>", 1)
+        out.append(before)
+        text = text.split("<channel|>", 1)[1] if "<channel|>" in text else ""
+    return ("".join(out) + text).strip()
+
+
+def render_gemma4(messages: Iterable[dict]) -> str:
+    """The text Ollama's `gemma4-large` renderer sends for `messages` with thinking off, without the BOS.
+
+    A system message has a turn of its own. Two of her turns in a row are one turn, joined with
+    nothing between them. The text always ends with her turn opened behind an empty thinking block:
+    unlike Gemma 3's template it has no continuation of a last assistant turn."""
+    messages = list(messages)
+    out = []
+    for i, m in enumerate(messages):
+        hers = m["role"] == "assistant"
+        if not (hers and i and messages[i - 1]["role"] == "assistant"):
+            out.append(f"{G4_TURN}{'model' if hers else m['role']}\n")
+        out.append(_without_thought(m["content"]) if hers else m["content"].strip())
+        if not (hers and i + 1 < len(messages) and messages[i + 1]["role"] == "assistant"):
+            out.append(f"{G4_END}\n")
+    return "".join(out) + f"{G4_TURN}model\n{G4_NO_THOUGHT}"
+
+
+#: How each base model is written to: its rendering of a prompt, and what ends her reply.
+FAMILIES = {"gemma3": (render, END), "gemma4": (render_gemma4, G4_END)}
+
+
 def split(messages: list[dict]) -> tuple[list[dict], str]:
     """(the prompt, her reply): an example is the prompt she was given and the reply trained on."""
     if not messages or messages[-1]["role"] != "assistant":
@@ -77,19 +114,20 @@ def split(messages: list[dict]) -> tuple[list[dict], str]:
     return prompt, messages[-1]["content"]
 
 
-def encode(tokenizer, messages: list[dict]) -> tuple[list[int], list[int]]:
+def encode(tokenizer, messages: list[dict], family: str = "gemma3") -> tuple[list[int], list[int]]:
     """Token ids of (the prompt, her reply and its end-of-turn), each tokenized on
     its own: the served model is given the prompt's tokens and generates from
     there, so nothing in the reply may merge with the prompt's last token."""
     prompt, reply = split(messages)
-    context = tokenizer.encode(BOS + render(prompt), add_special_tokens=False)
-    target = tokenizer.encode(reply.strip() + END, add_special_tokens=False)
+    written, end = FAMILIES[family]
+    context = tokenizer.encode(BOS + written(prompt), add_special_tokens=False)
+    target = tokenizer.encode(reply.strip() + end, add_special_tokens=False)
     return context, target
 
 
 # ── the loss ──────────────────────────────────────────────────────────────────
 
-def _frozen_update(self, key_states, value_states, layer_idx, cache_kwargs=None):
+def _frozen_update(self, key_states, value_states, layer_idx, *_, **__):
     import torch
     layer = self.layers[layer_idx]
     if not getattr(layer, "is_initialized", True) or layer.keys is None or layer.keys.numel() == 0:
@@ -158,12 +196,26 @@ def _uses_hf_checkpointing(model) -> bool:
     return any(getattr(m, "gradient_checkpointing", False) for m in model.modules())
 
 
-def _text_only(model, ids) -> dict:
-    """Keyword arguments a text-only pass needs: Gemma 3's multimodal class wants
-    `token_type_ids` in training (zeros: no image tokens)."""
+def _call(model, ids, cache, start: int, **kwargs):
+    """The model on `ids`, the first of them at position `start`, with `cache` before them.
+
+    transformers has renamed what a forward takes, and one it does not know is dropped without a word:
+    the cache under its old name would leave the reply with no prompt. So the names are read off the
+    model. Gemma 3's multimodal class also wants `token_type_ids` in training (zeros: no image tokens)."""
+    import inspect
+
     import torch
-    config = getattr(model, "config", None)
-    return {"token_type_ids": torch.zeros_like(ids)} if hasattr(config, "vision_config") else {}
+    inner = model.get_base_model() if hasattr(model, "get_base_model") else model
+    takes = inspect.signature(inner.forward).parameters
+    positions = torch.arange(start, start + ids.shape[1], device=ids.device)
+    kwargs["cache" if "cache" in takes else "past_key_values"] = cache
+    if "cache_position" in takes:
+        kwargs["cache_position"] = positions
+    else:
+        kwargs["position_ids"] = positions.unsqueeze(0)
+    if "token_type_ids" in takes and hasattr(getattr(model, "config", None), "vision_config"):
+        kwargs["token_type_ids"] = torch.zeros_like(ids)
+    return model(input_ids=ids, use_cache=True, **kwargs)
 
 
 def prefill(model, context_ids, chunk: int = 2048):
@@ -180,11 +232,10 @@ def prefill(model, context_ids, chunk: int = 2048):
     with torch.no_grad():
         for start in range(0, ids.shape[1], chunk):
             piece = ids[:, start:start + chunk]
-            out = model(input_ids=piece, past_key_values=cache, use_cache=True,
-                        cache_position=torch.arange(start, start + piece.shape[1], device=ids.device),
-                        logits_to_keep=1, **_text_only(model, piece))
-            cache = out.past_key_values
-            last = out.logits[:, -1:].float()
+            last = _call(model, piece, cache, start, logits_to_keep=1).logits[:, -1:].float()
+    if cache.get_seq_length() != ids.shape[1]:
+        raise RuntimeError(f"the model kept {cache.get_seq_length()} of the prompt's {ids.shape[1]} tokens: "
+                           "its reply would be trained without the prompt")
     return cache, last
 
 
@@ -212,10 +263,8 @@ def reply_loss(model, context_ids, target_ids, *, chunk: int = 2048, checkpoint:
         fed = torch.cat([head, target[:, :-1]], dim=1)
     else:
         fed = target
-    position = torch.arange(n, n + fed.shape[1], device=target.device)
     with checkpointed(model) if checkpoint else contextlib.nullcontext():
-        out = model(input_ids=fed, past_key_values=cache, use_cache=True, cache_position=position,
-                    **_text_only(model, fed), **({"logits_to_keep": target.shape[1]} if suffix else {}))
+        out = _call(model, fed, cache, n, **({"logits_to_keep": target.shape[1]} if suffix else {}))
     # The first reply token is predicted by the prompt's last position, each later
     # one by the reply token before it. Summed in slices so no float copy of a
     # 262k-wide row per reply token is held at once.

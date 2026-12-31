@@ -1,0 +1,17 @@
+# What training on Gemma 4 needs, in a venv of its own: the bot's venv holds older
+# versions that do not know the model, and changing those would change the bot.
+#
+#   /usr/bin/python3.12 -m venv finetune/venv-gemma4
+#   finetune/venv-gemma4/bin/pip install -r finetune/requirements-gemma4.txt
+#
+# The export also needs a current llama.cpp in finetune/llama.cpp-gemma4, with
+# build/bin/llama-quantize built (CPU only is enough).
+torch==2.10.0
+torchvision==0.25.0
+transformers==5.27.1
+peft==0.22.0
+bitsandbytes==0.51.0
+accelerate==1.16.0
+safetensors==0.8.0
+sentencepiece==0.2.3
+huggingface_hub==2.9.0

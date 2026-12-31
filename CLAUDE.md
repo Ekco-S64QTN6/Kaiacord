@@ -494,7 +494,7 @@ Never link to `docs/reports/` (transcripts, telemetry) from a tracked file.
 
 ## 16. Fine-tuning
 
-`finetune/` trains a persona LoRA for `gemma3:12b` on her logs and exports a GGUF; nothing in
+`finetune/` trains a persona LoRA (Gemma 3 or 4) on her logs and exports a GGUF; nothing in
 `utils/` imports it, and it writes replies only (`models.replies`). **Read
 [fine-tuning.md](docs/03-architecture/fine-tuning.md) before a run:** every run so far and why it lost.
 
@@ -507,5 +507,5 @@ Never link to `docs/reports/` (transcripts, telemetry) from a tracked file.
 - **Train under her real prompt** (`run_finetune.sh --serving`), and **choose a checkpoint by
   replay, not eval loss:** `replay_turns.py --probes` on her real turns, stock and then
   `--model kaia-lora:candidate`; `ollama cp` it only after it beats stock.
-- Training and merging want the GPU to themselves: stop the bot. Only code, `Modelfile` and
-  `requirements.txt` are tracked.
+- Training and merging want the GPU to themselves: stop the bot. Only code, the
+  Modelfiles and the requirements are tracked.

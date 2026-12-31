@@ -17,6 +17,10 @@ prompt, and transformers' own gradient checkpointing would drop the prompt.
     venv/bin/python3 finetune/03b_train_serving.py --probe        # seconds and memory on the longest prompts
     venv/bin/python3 finetune/03b_train_serving.py --epochs 1     # train; an adapter at each save
     venv/bin/python3 finetune/03b_train_serving.py --resume       # continue an interrupted run
+    finetune/venv-gemma4/bin/python3 finetune/03b_train_serving.py --base gemma4   # on Gemma 4 12B
+
+Gemma 4 needs newer libraries than the bot's venv holds, so it has one of its own
+(`requirements-gemma4.txt`), and folders of its own (`…_gemma4`).
 
 Wants the GPU to itself: stop the bot and unload Ollama's models first. The
 adapter goes to `output/kaia_lora_serving/` (and `checkpoints_serving/`), in the
@@ -39,12 +43,21 @@ from pathlib import Path
 os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("USE_HUB_KERNELS", "NO")      # transformers would fetch compiled layers from the hub
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import serving  # noqa: E402
 
-MODEL_NAME = "unsloth/gemma-3-12b-it-bnb-4bit"
+#: The models a run can start from: the weights, whether they are put into 4 bits as they load (none are
+#: published in 4 bits), the learning rate (at 2e-4 others' Gemma 4 runs diverged), and what is trained.
+#: Gemma 4's layers are named by their path: the plain names would also match its picture and sound input.
+PROJECTIONS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+BASES = {
+    "gemma3": {"model": "unsloth/gemma-3-12b-it-bnb-4bit", "quantize": False, "lr": 2e-4, "targets": PROJECTIONS},
+    "gemma4": {"model": "unsloth/gemma-4-12b-it", "quantize": True, "lr": 1e-4,
+               "targets": r".*language_model\.layers\.\d+\.(self_attn|mlp)\.(" + "|".join(PROJECTIONS) + ")"},
+}
 TRAIN_FILE = HERE / "dataset" / "serving_train.jsonl"
 EVAL_FILE = HERE / "dataset" / "serving_eval.jsonl"
 CHECKPOINT_DIR = HERE / "checkpoints_serving"
@@ -54,8 +67,6 @@ OUTPUT_DIR = HERE / "output" / "kaia_lora_serving"
 # module names, so the merge treats both alike.
 LORA_R = 16
 LORA_ALPHA = 32
-LORA_TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
-LEARNING_RATE = 2e-4
 GRAD_ACCUM = 4
 WARMUP_RATIO = 0.05
 WEIGHT_DECAY = 0.01
@@ -71,13 +82,13 @@ SEED = 42
 PROMPT_SUFFIX = 0
 
 
-def load_rows(path: Path, tokenizer, max_context: int) -> tuple[list[dict], int]:
+def load_rows(path: Path, tokenizer, max_context: int, base: str = "gemma3") -> tuple[list[dict], int]:
     rows, skipped = [], 0
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         row = json.loads(line)
-        context, target = serving.encode(tokenizer, row["messages"])
+        context, target = serving.encode(tokenizer, row["messages"], base)
         if len(context) > max_context:
             skipped += 1
             continue
@@ -89,23 +100,28 @@ def sha(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.exists() else None
 
 
-def load_model(alpha: int = LORA_ALPHA):
+def load_model(alpha: int = LORA_ALPHA, base: str = "gemma3"):
     import torch
     from peft import LoraConfig, get_peft_model
     torch.manual_seed(SEED)      # the adapter's first weights are drawn: two runs start alike
-    from transformers import AutoModelForImageTextToText, AutoTokenizer
+    from transformers import AutoModelForImageTextToText, AutoTokenizer, BitsAndBytesConfig
 
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, local_files_only=True)
+    name, extra = BASES[base]["model"], {}
+    if BASES[base]["quantize"]:
+        extra["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.bfloat16)
+    tokenizer = AutoTokenizer.from_pretrained(name, local_files_only=True)
     model = AutoModelForImageTextToText.from_pretrained(
-        MODEL_NAME, local_files_only=True, device_map={"": 0}, dtype=torch.bfloat16,
-        attn_implementation="sdpa")
+        name, local_files_only=True, device_map={"": 0}, dtype=torch.bfloat16,
+        attn_implementation="sdpa", **extra)
     model.config.use_cache = True
     for p in model.parameters():
         p.requires_grad_(False)
     model.enable_input_require_grads()
     model = get_peft_model(model, LoraConfig(
         r=LORA_R, lora_alpha=alpha, lora_dropout=0.0, bias="none",
-        target_modules=LORA_TARGET_MODULES, task_type="CAUSAL_LM"))
+        target_modules=BASES[base]["targets"], task_type="CAUSAL_LM"))
     model.train()
     return model, tokenizer
 
@@ -204,8 +220,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     ap.add_argument("--probe", type=int, nargs="?", const=3, metavar="N",
                     help="time a training pass on the N longest prompts (default 3) and stop")
+    ap.add_argument("--base", choices=sorted(BASES), default="gemma3", help="the model to start from")
     ap.add_argument("--epochs", type=float, default=1.0, help="epochs to train (default 1)")
-    ap.add_argument("--lr", type=float, default=LEARNING_RATE)
+    ap.add_argument("--lr", type=float, help="learning rate (default: the base model's own)")
     ap.add_argument("--alpha", type=int, default=LORA_ALPHA, help=argparse.SUPPRESS)
     ap.add_argument("--save-every", type=int, default=50, help="optimizer steps between saved adapters")
     ap.add_argument("--eval-limit", type=int, default=40, help="eval replies scored at each save (fixed subset)")
@@ -223,7 +240,9 @@ def main() -> int:
         ap.error("--name takes letters, digits and dashes")
     if args.stop_at < 0:
         ap.error("--stop-at is a step, counted from 1")
-    checkpoints, output = folders(args.name)
+    base = BASES[args.base]
+    args.lr = args.lr or base["lr"]
+    checkpoints, output = folders("-".join(x for x in (args.base if args.base != "gemma3" else "", args.name) if x))
 
     for path in (TRAIN_FILE, EVAL_FILE):
         if not path.exists():
@@ -240,9 +259,9 @@ def main() -> int:
               "Ollama's models (`ollama stop <model>`), then run this again.")
         return 1
 
-    model, tokenizer = load_model(args.alpha)
-    train, skipped_train = load_rows(TRAIN_FILE, tokenizer, args.max_context)
-    evaluation, skipped_eval = load_rows(EVAL_FILE, tokenizer, args.max_context)
+    model, tokenizer = load_model(args.alpha, args.base)
+    train, skipped_train = load_rows(TRAIN_FILE, tokenizer, args.max_context, args.base)
+    evaluation, skipped_eval = load_rows(EVAL_FILE, tokenizer, args.max_context, args.base)
     print(f"train {len(train)} replies ({skipped_train} over {args.max_context} tokens skipped), "
           f"eval {len(evaluation)} ({skipped_eval} skipped)", flush=True)
     import bitsandbytes as bnb
@@ -261,7 +280,7 @@ def main() -> int:
     eval_rows = random.Random(SEED).sample(evaluation, min(args.eval_limit, len(evaluation)))
 
     state = {"step": 0, "eval": [], "train_loss": [], "out_of_memory": []}
-    settings = {"model": MODEL_NAME, "train_sha256": sha(TRAIN_FILE), "eval_sha256": sha(EVAL_FILE),
+    settings = {"model": base["model"], "train_sha256": sha(TRAIN_FILE), "eval_sha256": sha(EVAL_FILE),
                 "prompt_suffix": args.prompt_suffix, "max_context": args.max_context, "learning_rate": args.lr,
                 "epochs": args.epochs, "r": LORA_R, "alpha": args.alpha, "eval_limit": args.eval_limit,
                 "seed": SEED, "grad_accum": GRAD_ACCUM, "warmup_ratio": WARMUP_RATIO}
@@ -350,11 +369,11 @@ def main() -> int:
     save_adapter(model, tokenizer, output)
     best = min(state["eval"], key=lambda e: e[1]) if state["eval"] else None
     record = {
-        "model": MODEL_NAME, "trainer": "03b_train_serving.py (prompt without gradient, reply with)",
+        "model": base["model"], "trainer": "03b_train_serving.py (prompt without gradient, reply with)",
         "dataset": {"train_sha256": settings["train_sha256"], "eval_sha256": settings["eval_sha256"],
                     "train_replies": len(train), "presented": total_steps * GRAD_ACCUM, "eval_replies": len(evaluation),
                     "skipped_over_context": skipped_train + skipped_eval, "eval_scored": len(eval_rows)},
-        "lora": {"r": LORA_R, "alpha": args.alpha, "dropout": 0.0, "target_modules": LORA_TARGET_MODULES},
+        "lora": {"r": LORA_R, "alpha": args.alpha, "dropout": 0.0, "target_modules": base["targets"]},
         "training": {"learning_rate": args.lr, "epochs": args.epochs, "grad_accum": GRAD_ACCUM,
                      "warmup_ratio": WARMUP_RATIO, "weight_decay": WEIGHT_DECAY, "max_grad_norm": MAX_GRAD_NORM,
                      "max_context": args.max_context, "prefill_chunk": PREFILL_CHUNK, "seed": SEED,

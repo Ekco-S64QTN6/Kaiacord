@@ -32,7 +32,7 @@ address tags, fragment litanies or phantom hardware.
 
 ## Pipeline
 
-All scripts are in `finetune/`. Only `*.py`, the `Modelfile` and `requirements.txt` are tracked. The dataset, adapters,
+All scripts are in `finetune/`. Only `*.py`, the two Modelfiles and the two requirements files are tracked. The dataset, adapters,
 checkpoints and exports are local.
 
 | Step | Script | What it does |
@@ -46,6 +46,7 @@ checkpoints and exports are local.
 | Train (serving) | `03b_train_serving.py` | HF + PEFT, each reply trained after its real prompt. `--probe` times the longest prompts first; `--prompt-suffix N` lets the last N tokens of the prompt learn with the reply |
 | Train (short) | `03_train.py` | Unsloth + TRL under a short system prompt. Kept for comparison |
 | Merge | `04_merge_export.py` | Merges an adapter (`--adapter`) into the base model and exports a Q4_K_M GGUF plus the vision projector. `--strength 0.5` merges it at half its trained effect |
+| Merge (Gemma 4) | `04b_merge_gemma4.py` | The same for a Gemma 4 adapter, without Unsloth: the 24 GB of 16-bit weights are read tensor by tensor and written in parts, then a current llama.cpp makes the Q4_K_M and the picture and sound input. An adapter layer that finds no place in the base stops it. Under 3 minutes |
 | Smoke test | `05b_test_ollama.py` | Seven prompts printed for reading |
 | Persona check | `05c_evaluate_persona.py` | How often the live filters would have to change real content, compared with stock. It uses the short prompt, so it does not decide anything |
 
@@ -115,6 +116,26 @@ its step run again on the other three. `--max-context` leaves out the longest pr
 | Memory | Peak 10.4–10.6 GB. With 1 GB held by the desktop, a long reply on a 16,000-token prompt does not fit |
 | The desktop | The Plasma widgets can freeze. Restarting `plasmashell` does not disturb the run |
 
+### Gemma 4
+
+`03b_train_serving.py --base gemma4` trains the same rows on `unsloth/gemma-4-12b-it`. What differs:
+
+- **Libraries of its own.** The model needs a newer transformers than the bot's venv holds, so it has `finetune/venv-gemma4`
+  (`requirements-gemma4.txt`) and `finetune/llama.cpp-gemma4`. The bot's own are not touched. That transformers would also fetch
+  compiled layers from the hub while it loads; the scripts turn that off (`USE_HUB_KERNELS`).
+- **The weights are 24 GB in 16 bits** and go into 4 bits as they load, in ten seconds. They sit in `finetune/base-models/`, linked
+  from the Hugging Face cache: that cache is on the models drive, which has no room for them.
+- **Another prompt format** (`serving.render_gemma4`): a system turn of its own, and her turn opened behind an empty thinking
+  block. It gives the token count Ollama reports on eight real prompts from 6,789 to 17,592 tokens. Callers must send `think: false`.
+- **Learning rate 1e-4,** half of ours: at 2e-4 others' runs diverged.
+- **Memory is no worry:** 9.5 GB at the peak with a prompt of 19,438 tokens (Gemma 3: 10.4), about 20 seconds a reply.
+- **The names a forward takes have changed** between library versions, and one the model does not know is dropped without a word:
+  the prompt's cache under its old name would have trained every reply with no prompt. `serving._call` reads the names off the model,
+  and `prefill` stops when the cache does not hold the whole prompt.
+
+An adapter of zeros, merged, exported and served, answered like stock Gemma 4 and named a picture right: check the export that way
+before a night is spent on a run.
+
 ## Judging a model
 
 **Choose by replay, not by eval loss.** Eval loss measures fit to the targets, not how she answers under her real prompt.
@@ -170,6 +191,9 @@ scripts/run_finetune.sh --serving                             # train, merge, ka
 - Options after `--` go to the trainer (`scripts/run_finetune.sh --serving -- --lr 1e-4`).
 - Checkpoints go to `checkpoints_serving/step-N` in `finetune/`, the final adapter and its `run.json` (dataset hashes, settings,
   losses) to `output/kaia_lora_serving/`. `03b` will not start over an earlier run's checkpoints: move both folders aside.
+- **On Gemma 4** the steps run one by one: `finetune/venv-gemma4/bin/python3 finetune/03b_train_serving.py --base gemma4
+  --max-context 20000`, then `04b_merge_gemma4.py --adapter finetune/output/kaia_lora_serving_gemma4`, then `ollama create
+  kaia-lora:candidate-gemma4 -f finetune/Modelfile.gemma4`.
 - To merge a chosen checkpoint, pass it to `04_merge_export.py --adapter`, then `ollama create` from `finetune/Modelfile`.
 
 ## What was tried
@@ -196,6 +220,19 @@ probes read by hand over eight seeds: what her name stands for, a quote nobody w
 | Serving 8 at 0.5 and 0.75 | Merged at part strength | The same mix-ups, and at 0.5 it copied its journal into check-ins |
 | Run 9 (19 Dec) | Logs from before the first adapter only, +48 written about who is who | Level with Serving 8 read blind (13 to 13). Better on the old cases, not on new ones |
 | **Run 10** (23 Dec) | Every logged pair read again, +155 written about who is who, "i'm an ai" allowed | No better at who is who (19 slips in 210, Serving 8 the same), a little better in ordinary talk. **Served since 23 Dec** |
+
+**Two comparisons without training** (30 December), on 81 messages no run was shown, two replies each, and the probes at six seeds:
+
+| Model | Clear misses in 162 | Better reply, side by side | Probes passed | Median words |
+|:--|:--|:--|:--|:--|
+| Run 10 (`kaia-lora`) | 34 | 47 of 78 | 119 of 144 | 27 |
+| Gemma 4 12B as it comes | 16 | 31 of 78 | 124 of 144 | 55 |
+| Gemma 3 12B as it comes | 14 in 81 (one set read) | – | 108 of 144 | 21 |
+| Run 10 without its MLP half | not read | – | 37 of 48 (run 10: 38 of 48 at the same two seeds) | 21 |
+
+A clear miss is made up, off the subject or wrong. Gemma 4 reads people about twice as well and sounds less like her: long, essay-shaped,
+few questions. That is what an adapter changes well, and facts are what one loses, so the next run starts from Gemma 4. The reading was
+blind but the styles show through, so take the middle column with care. Leaving out the MLP half gave the probes nothing back.
 
 ### Lessons
 
@@ -300,16 +337,11 @@ Half the learning rate and a weaker merge are common advice too. Both lost here 
 
 In this order, cheapest first. Each answer decides the step after it.
 
-1. **Two comparisons that need no training,** read blind against run 10 and stock, both with her full prompt: **Gemma 4 12B as it
-   comes**, thinking off, on the 81 messages no run was shown (two seeds) and the probes (six seeds), and a quick look at **run 10
-   with its MLP half taken out**, on 27 of the messages.
-2. **Run 11, a whole run on true prompts and a true day:** the data built anew (`01h_serving_prompts.py --apply --fresh
-   --fresh-state`, which `run_finetune.sh` checks before it starts), with the paragraph about her own things in every prompt. The
-   replies that made her day up are out, and "how are you" is answered from her record: given the same prompt, stock uses that record
-   nearly every time and run 10 one time in five. What step 1 decides:
-   - Gemma 4 reads as well as run 10 or better: the trainer moves to it first, at a learning rate of 1e-4, and Gemma 3 gets no more runs.
-   - Otherwise run 11 as planned, with nothing changed but the data. Attention only if that half, against what others measured,
-     keeps her voice.
+1. **The first run on Gemma 4,** on the data prepared for run 11: true prompts and a true day, the paragraph about her own things in
+   every prompt, the replies that made her day up taken out, "how are you" answered from her record. Judge it blind against run 10
+   **and against stock Gemma 4**: it has to keep stock's reading of people and gain her voice. Gemma 3 gets no more runs.
+2. **Whether she moves to Gemma 4** is a separate decision, the owner's. Her replies can come from it while everything else stays on
+   Gemma 3: the two would trade places on the card as her two models do now. The bot has to send `think: false` for it first.
 3. **The short second stage.** The pupil answers some 400 training messages through Ollama, once. A teacher reads each answer and
    leaves its odds for every word, and a few steps go towards those odds in place of a written reply. Two ways to start, the first one
    first: **stock as the pupil and the finished run as the teacher** (Kuaishou), or the finished run as the pupil with two teachers,

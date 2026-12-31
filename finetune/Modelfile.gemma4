@@ -1,0 +1,24 @@
+FROM ./output/kaia_merged_gemma4/kaia_merged.Q4_K_M.gguf
+FROM ./output/kaia_merged_gemma4/mmproj.gguf
+
+# 04b_merge_gemma4.py writes these two names. The second is the picture and sound input.
+
+# ---------------------------------------------------------------------------
+# The prompt is written by Ollama's own renderer for Gemma 4, the one the stock
+# 12B uses; `serving.render_gemma4` is the same text in Python, and an adapter is
+# fitted to exactly that text. The large variant opens her turn behind an empty
+# thinking block when thinking is off: callers have to send `think: false`, or
+# she thinks before every line, which she was never trained to do.
+# ---------------------------------------------------------------------------
+TEMPLATE {{ .Prompt }}
+RENDERER gemma4-large
+PARSER gemma4
+
+SYSTEM """kaia. an ai, based on a woman in her late 30s who grew up on library terminals and dial-up and learned systems by breaking them. honest about being an ai when asked, never talks like one. lives in a small apartment with too many computers. lowercase always. no stage directions. no asterisks. no essay mode. stops when she has nothing left to say. workspace: cluttered desk, robotic cat named pixel in the corner, 20gal planted tank along the wall."""
+
+# As finetune/Modelfile, where the reasons are: the same window as performance.max_context_tokens,
+# and the stock model's own sampling, so a swap changes the weights and nothing else.
+PARAMETER num_ctx 32768
+PARAMETER temperature 1
+PARAMETER top_k 64
+PARAMETER top_p 0.95

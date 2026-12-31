@@ -42,13 +42,16 @@ knowledge_base/*/*
 finetune/*
 !finetune/*.py
 !finetune/Modelfile
+!finetune/Modelfile.gemma4
 !finetune/requirements.txt
+!finetune/requirements-gemma4.txt
 !finetune/*/
 finetune/*/*
 finetune/output/
 finetune/checkpoints/
 finetune/unsloth_compiled_cache/
-finetune/llama.cpp/
+finetune/llama.cpp*/
+finetune/venv-gemma4/
 unsloth_compiled_cache/
 *.safetensors
 *.gguf
