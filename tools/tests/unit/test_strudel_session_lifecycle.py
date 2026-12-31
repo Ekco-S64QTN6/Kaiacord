@@ -754,3 +754,27 @@ def test_back_to_back_drops_preserve_drums_except_explicit_mutes():
             await session.stop()
 
     asyncio.run(scenario())
+
+
+def test_a_genre_switch_leaves_what_somebody_is_writing_alone():
+    """Every other change waits while the editor holds something not applied yet; the genre
+    switch put its own program over it."""
+    from utils.audio.tracks import TrackPerformance
+
+    async def scenario():
+        vc = SimpleNamespace(guild=SimpleNamespace(id=8894), is_playing=lambda: False, disconnect=AsyncMock())
+        engine = MagicMock()
+        engine.human_edited.return_value = True
+        engine.cycle.return_value = 1.5
+        engine.play.return_value = True
+        session = ss.MusicSession(vc, engine, MagicMock(), TrackPerformance(ss.GENRES["techno"]["track"]), "techno", "tester")
+        try:
+            assert await session.set_genre("house") is False
+            assert session.genre == "techno" and not engine.play.called
+            engine.human_edited.return_value = False
+            assert await session.set_genre("house") is True
+            assert session.genre == "house" and engine.play.call_count == 1
+        finally:
+            await session.stop()
+
+    asyncio.run(scenario())

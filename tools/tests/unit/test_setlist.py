@@ -944,3 +944,59 @@ def test_a_build_holds_before_each_piece_while_a_set_plays(monkeypatch):
     voice_busy.hold_for_music()
     voice_busy.hold_for_music()                         # looked a moment ago: /proc is not read for every pair
     assert slept == [5.0, 5.0]
+
+
+@pytest.fixture
+def launching(monkeypatch, tmp_path):
+    """`build_in_background` with a child that waits to be let go."""
+    import subprocess
+    import tempfile
+    import threading
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(setlist, "_take_lock", lambda: open(tmp_path / "lock", "w"))
+    started, let_go = [], threading.Event()
+
+    class Child:
+        returncode = 0
+
+        def __init__(self, cmd, **k):
+            started.append(cmd)
+
+        def communicate(self):
+            assert let_go.wait(5)
+            return "done", None
+    monkeypatch.setattr(subprocess, "Popen", Child)
+    yield SimpleNamespace(started=started, let_go=let_go, tmp=tmp_path / "tmp")
+    let_go.set()
+    for t in threading.enumerate():
+        if t.name == "kaia-records-sets":
+            t.join(5)
+    assert not setlist._building.is_set() and list((tmp_path / "tmp").iterdir()) == []
+
+
+def test_two_builds_asked_for_at_once_start_one(launching):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    together = threading.Barrier(6)
+
+    def ask(_):
+        together.wait(5)
+        return setlist.build_in_background([])
+    with ThreadPoolExecutor(6) as pool:
+        assert sorted(pool.map(ask, range(6))) == [False] * 5 + [True]
+
+
+@pytest.mark.parametrize("breaks", ["file", "rows", "thread"])
+def test_a_build_that_cannot_start_can_be_started_again(launching, monkeypatch, breaks):
+    import tempfile
+    import threading
+    broken = {"file": (tempfile, "mkstemp"), "rows": (json, "dump"), "thread": (threading.Thread, "start")}[breaks]
+    with monkeypatch.context() as m:
+        def fail(*a, **k):
+            raise OSError("no room")
+        m.setattr(*broken, fail)
+        assert setlist.build_in_background([]) is False
+    assert not setlist._building.is_set() and list(launching.tmp.iterdir()) == []
+    assert setlist.build_in_background([], sets_only=True) is True
+    launching.let_go.set()

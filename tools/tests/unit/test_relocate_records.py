@@ -166,3 +166,27 @@ def test_a_library_that_is_not_there_is_not_an_empty_one(tmp_path, world):
     assert M.main(["--catalog", str(tmp_path / "nowhere.json")]) == 2
     assert _run(library, "--library", str(tmp_path / "empty")) == 2
     assert _run(library, "--from", str(tmp_path / "no such folder")) == 2
+
+
+def test_two_records_of_one_name_are_not_told_apart_by_it(world):
+    """Both went to the one file left of that name: one record's beats, cues and blends were
+    written onto another's."""
+    library, paths, _ = world
+    a, b = str(library / "A" / "intro.mp3"), str(library / "B" / "intro.mp3")
+    left = library / "New" / "intro.mp3"
+    left.parent.mkdir()
+    left.write_bytes(b"another master of one of them")
+    rows = [{"filepath": a}, {"filepath": b}]
+    assert M.moves(rows, {}, M.scan(library)) == {}
+    assert M.moves(rows[:1], {}, M.scan(library)) == {a: str(left)}, "alone, the name is enough"
+
+
+def test_a_file_found_by_its_audio_is_not_given_away_by_its_name(world):
+    library, paths, _ = world
+    new = library / "House" / "one.mp3"
+    new.parent.mkdir()
+    known = {paths["one"]: audio_signature(paths["one"])}
+    os.rename(paths["one"], new)
+    other = str(library / "Elsewhere" / "one.mp3")               # gone too, and never measured
+    out = M.moves([{"filepath": other}, {"filepath": paths["one"]}], known, M.scan(library))
+    assert out == {paths["one"]: str(new)}

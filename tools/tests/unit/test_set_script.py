@@ -659,3 +659,37 @@ def test_a_full_list_of_sets_leaves_room_for_the_new_records(monkeypatch, tmp_pa
     assert set_script.standing(g, scripts, live, True, 64) == [["a", "e"], ["a", "c"], ["a", "d"]]
     monkeypatch.setattr(setlist, "max_sets", lambda live: 5)
     assert set_script.standing(g, scripts, live, True, 64) == sets
+
+
+def test_a_blend_only_judged_is_heard_when_a_build_can_hear(monkeypatch, tmp_path):
+    """A preview without rendering left plans that no later build listened to: the sets held
+    blends nobody had heard, and called them good."""
+    g, live = _judged_world(monkeypatch, tmp_path)
+    asked = []
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        asked.append(render)
+        return dict(_stored(mix_beats=mix_beats), points=3.0, notes=[], heard={"dip": 0.0} if render else None)
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    sets = [["a", "b"]]
+    set_script.build(g, sets, live, 64, render=False)
+    set_script.build(g, sets, live, 64, render=False)
+    assert asked == [False], "a preview is kept as one"
+    assert set_script.needs_build(set_script.load(), g, sets, live, 64)
+    set_script.build(g, sets, live, 64)
+    set_script.build(g, sets, live, 64)
+    assert asked == [False, True]
+    assert not set_script.needs_build(set_script.load(), g, sets, live, 64)
+
+
+def test_a_blend_that_could_not_be_replayed_is_not_tried_at_every_build(monkeypatch, tmp_path):
+    g, live = _judged_world(monkeypatch, tmp_path)
+    asked = []
+
+    def plan_pair(a, b, mix_beats, out_semis, in_semis, render=True):
+        asked.append(render)
+        return dict(_stored(mix_beats=mix_beats), points=3.0, notes=[set_script.NOT_HEARD], heard=None)
+    monkeypatch.setattr(set_script, "plan_pair", plan_pair)
+    for _ in range(2):
+        set_script.build(g, [["a", "b"]], live, 64)
+    assert asked == [True]

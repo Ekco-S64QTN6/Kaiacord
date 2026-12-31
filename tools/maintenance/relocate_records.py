@@ -70,15 +70,17 @@ def moves(rows: list, known: dict, here: dict) -> dict:
         by_name[os.path.basename(p)].append(p)
     old = [p for p in dict.fromkeys([r.get("filepath") for r in rows] + list(known)) if p and not os.path.isfile(p)]
     kept = {r.get("filepath") for r in rows} | set(known)
+    # A name says which record a file was only while one record of that name is gone.
+    lost = Counter(os.path.basename(p) for p in old if not known.get(p))
     out: dict = {}
-    for p in old:
+    for p in sorted(old, key=lambda p: not known.get(p)):          # what is known by its audio first
         name = os.path.basename(p)
         found = by_audio.get(known.get(p) or "", [])
         # Two files of one audio: the one of its name, and never one already spoken for.
         found = sorted((f for f in found if f not in kept and f not in out.values()),
                        key=lambda f: (os.path.basename(f) != name, f))
-        if not found and not known.get(p) and len(by_name.get(name, [])) == 1 and by_name[name][0] not in kept:
-            found = by_name[name]
+        if not found and not known.get(p) and lost[name] == 1 and len(by_name.get(name, [])) == 1:
+            found = [f for f in by_name[name] if f not in kept and f not in out.values()]
         if found:
             out[p] = found[0]
     return out

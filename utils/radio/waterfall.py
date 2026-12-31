@@ -1280,8 +1280,41 @@ def child_signals() -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
+#: Audio waiting to be listened to, at most: three quarters of an hour of it. What is
+#: caught while that much waits is noted like a data burst, by its time and channel.
+BACKLOG_BYTES = 64 * 1024 * 1024
+
+
+class Backlog:
+    """The bytes of audio caught and not yet listened to, counted in both processes."""
+
+    def __init__(self, ctx):
+        self._bytes, self._dropped = ctx.Value("q", 0), ctx.Value("i", 0)
+
+    @property
+    def dropped(self) -> int:
+        """How many catches were noted without their audio."""
+        return self._dropped.value
+
+    def admit(self, c):
+        """`c` as it goes in the queue: whole, or as a `Sighting` when too much waits."""
+        size = c.audio.nbytes
+        with self._bytes.get_lock():
+            if not size or self._bytes.value + size <= BACKLOG_BYTES:
+                self._bytes.value += size
+                return c
+        with self._dropped.get_lock():
+            self._dropped.value += 1
+        return Sighting(c.freq_hz, c.started, c.peak_db)
+
+    def done(self, c) -> None:
+        with self._bytes.get_lock():
+            self._bytes.value -= c.audio.nbytes
+
+
 def child_main(pin: Optional[dict], gain_db: float, ppm: int, stop, catches, audio, passes, hops=None,
-               spectra=None, exempt=None, squelch=None, control=None, habits=None, lockouts=None) -> None:
+               spectra=None, exempt=None, squelch=None, control=None, habits=None, lockouts=None,
+               backlog: Optional[Backlog] = None) -> None:
     import os
     # The bot leaves by os._exit, which skips multiprocessing's cleanup of
     # daemon children: an orphaned watcher kept the dongle, and the next boot's
@@ -1297,7 +1330,7 @@ def child_main(pin: Optional[dict], gain_db: float, ppm: int, stop, catches, aud
     os.dup2(devnull, 2)
 
     def _send(c) -> None:
-        catches.put(c)
+        catches.put(backlog.admit(c) if backlog is not None else c)
 
     def _sink(chunk) -> None:
         try:

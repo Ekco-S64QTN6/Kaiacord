@@ -3236,3 +3236,17 @@ def test_stalls_are_logged_with_their_time_by_the_watcher_not_the_voice_thread(m
     assert len(logged) == 1 and "3 buffer underrun(s), 1 late voice callback(s), worst 143 ms" in logged[0]
     session._note_stalls()
     assert len(logged) == 1
+
+
+def test_a_bad_row_in_the_catalog_costs_only_itself(tmp_path, monkeypatch):
+    """A list where a path belongs stopped the whole library from loading."""
+    said = []
+    monkeypatch.setattr(library, "log_warning", said.append)
+    good = tmp_path / "a.mp3"
+    good.write_bytes(b"x")
+    cat = tmp_path / "dj_catalog.json"
+    cat.write_text(json.dumps([{"filepath": ["a", "b"]}, {"filepath": {"x": 1}}, {"filepath": 7}, {"filepath": "\u0000"},
+                               "not a row", {"filepath": str(good), "bpm": 124, "key": ["8A"]}]))
+    for _ in range(2):
+        assert [r.path for r in library.load(cat)] == [str(good)]
+    assert len(said) == 1 and "4 entries" in said[0]

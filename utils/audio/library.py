@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
 
+from utils.infrastructure.logging.kaia_logger import log_warning
+
 #: How far apart two tempos may be and still be beatmatched by stretching.
 BPM_TOLERANCE = 0.06
 #: Records played this recently are not picked again.
@@ -55,9 +57,10 @@ def load(path: str | os.PathLike) -> list[Record]:
         rows = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    out = []
+    out, bad = [], 0
     for row in rows if isinstance(rows, list) else []:
-        if not isinstance(row, dict) or not row.get("filepath"):
+        if not isinstance(row, dict) or not isinstance(row.get("filepath"), str) or not row["filepath"]:
+            bad += 1
             continue
         if not os.path.isfile(row["filepath"]):
             continue
@@ -71,7 +74,13 @@ def load(path: str | os.PathLike) -> list[Record]:
                           bpm=bpm if bpm and 40 <= bpm <= 220 else None,
                           key=row.get("key") if _camelot(row.get("key")) else None,
                           genre=str(row.get("genre") or "").strip()))
+    if bad and _bad_rows.get(str(p)) != bad:
+        _bad_rows[str(p)] = bad                  # said once, not at every set
+        log_warning(f"[records] {bad} entries in {p.name} name no file and are left out")
     return out
+
+
+_bad_rows: dict[str, int] = {}
 
 
 _AUDIO = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav", ".aac"}

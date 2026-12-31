@@ -351,11 +351,15 @@ class MusicSession:
             return False
         return True
 
-    async def set_genre(self, genre: str) -> None:
+    async def set_genre(self, genre: str) -> bool:
+        """Switch the set to `genre`. False while someone is editing it: a switch
+        would put its own program over what they have not applied yet."""
         async with self._edit_lock:
             cycle = await self._cycle()
             if cycle is None:
                 raise RuntimeError("could not read the Strudel clock")
+            if await self._held_for_human():           # asked last, so nothing is typed in between
+                return False
             candidate = build_for_mood(genre, anchor=math.ceil(cycle))
             if not await self._push(candidate):
                 raise RuntimeError(f"Strudel rejected the switch to {genre}")
@@ -366,6 +370,7 @@ class MusicSession:
             self._restore = None
             self._section = None
             log_action(f"[music] switched to {genre}.")
+            return True
 
     async def wait_closed(self) -> None:
         await self._stopped.wait()

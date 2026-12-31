@@ -190,14 +190,19 @@ def separate_in_background(crate: list, graph: Optional[dict] = None) -> bool:
     if not _running.acquire(blocking=False):
         return False
     root = Path(__file__).resolve().parents[2]
-    fd, rows = tempfile.mkstemp(prefix="kaia-stems-", suffix=".json")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump([asdict(r) for r in missing], fh)
-    cmd = [sys.executable, str(root / "tools" / "maintenance" / "record_stems.py"), "--apply", "--quiet",
-           "--threads", "4", "--with-parent", "--crate", rows]
+    rows = ""
+
+    def over():
+        _running.release()
+        try:
+            os.remove(rows)
+        except OSError:
+            pass
 
     def run():
         try:
+            cmd = [sys.executable, str(root / "tools" / "maintenance" / "record_stems.py"), "--apply", "--quiet",
+                   "--threads", "4", "--with-parent", "--crate", rows]
             done = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, stdin=subprocess.DEVNULL)
             lines = (done.stdout or done.stderr or "").strip().splitlines()
             for line in lines[:-1]:
@@ -207,12 +212,18 @@ def separate_in_background(crate: list, graph: Optional[dict] = None) -> bool:
         except Exception as e:
             log_warning(f"[stems] separation did not run: {e}")
         finally:
-            _running.release()
-            try:
-                os.remove(rows)
-            except OSError:
-                pass
-    threading.Thread(target=run, daemon=True, name="kaia-records-stems").start()
+            over()
+
+    # Until the thread runs, what it would clear up is cleared up here.
+    try:
+        fd, rows = tempfile.mkstemp(prefix="kaia-stems-", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump([asdict(r) for r in missing], fh)
+        threading.Thread(target=run, daemon=True, name="kaia-records-stems").start()
+    except Exception as e:
+        over()
+        log_warning(f"[stems] separation could not be started: {type(e).__name__}: {e}")
+        return False
     log_action(f"[stems] separating {len(missing)} record(s) when nothing is playing (background process)")
     return True
 

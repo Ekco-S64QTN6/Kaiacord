@@ -1016,3 +1016,32 @@ def test_the_watch_reaps_before_it_releases_the_dongle():
     src = inspect.getsource(scanner._watch)
     assert "async with rtl.DEVICE" not in src
     assert src.index("await _reap_watcher(proc, stop)") < src.index("rtl.DEVICE.release()")
+
+
+# ── More is heard than can be listened to ────────────────────────────
+
+def _backlog(monkeypatch, room):
+    import multiprocessing
+    from utils.radio import waterfall as w
+    monkeypatch.setattr(w, "BACKLOG_BYTES", room)
+    return w, w.Backlog(multiprocessing.get_context("fork"))
+
+
+def test_audio_waiting_to_be_heard_has_a_limit_and_the_catch_is_still_noted(monkeypatch):
+    """The queue between the receiver and Whisper had none: a busy night's audio stayed in
+    memory for as long as transcribing took."""
+    w, backlog = _backlog(monkeypatch, 1000)
+    catch = lambda n: w.Catch(146_520_000 + n, 100.0 + n, 5.0, 12.0, np.zeros(200, np.int16))
+    sent = [backlog.admit(catch(n)) for n in range(4)]
+    assert [type(c).__name__ for c in sent] == ["Catch", "Catch", "Sighting", "Sighting"] and backlog.dropped == 2
+    assert (sent[2].freq_hz, sent[2].started, sent[2].peak_db, len(sent[2].audio)) == (146_520_002, 102.0, 12.0, 0)
+    backlog.done(sent[2])
+    assert isinstance(backlog.admit(catch(5)), w.Sighting), "a noted one took no room and gives none back"
+    backlog.done(sent[0])
+    assert isinstance(backlog.admit(catch(6)), w.Catch)
+
+
+def test_what_has_no_audio_always_goes_through(monkeypatch):
+    w, backlog = _backlog(monkeypatch, 0)
+    seen = w.Sighting(146_520_000, 1.0, 9.0)
+    assert backlog.admit(seen) is seen and backlog.dropped == 0

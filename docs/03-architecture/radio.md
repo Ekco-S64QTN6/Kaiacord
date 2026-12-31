@@ -159,6 +159,8 @@ that type it sounds like. Each limit comes from reading every change over 659 re
 - **A tuned channel uses `LiveSquelch`** (open on the second carried frame, no look-ahead): 127 ms from key-up to sound
   instead of 613.
 - **SQL OPEN** (`scanner.set_squelch_open`) plays a tuned channel continuously, hiss included; AUTO plays only what keys up.
+- **What waits to be heard has a limit** (`waterfall.BACKLOG_BYTES`, 64 MB). Past it a catch is noted without its audio, and
+  the log says how many. The night's summary waits up to half an hour for the last ones.
 - **Each listen-along has its own queue** (`scanner._along_audio`, one per server, bounded, the oldest chunk dropped). A shared
   queue split the stream between two listeners.
 

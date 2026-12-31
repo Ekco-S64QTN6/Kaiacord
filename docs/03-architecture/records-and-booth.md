@@ -311,6 +311,7 @@ A saved set is replayed, not improvised. `set_script.py` plans every blend betwe
 3. **Heard** (`audition`). The best three are rendered through `Deck` and `CrossfadeSource` as the set will play them. A dip
    over 3 dB, a rise over 2, the low end up 3 (two basslines) or a fall over `FALL_DB` (6) after the blend costs. A place that
    could not be rehearsed within `REHEARSAL_FILL_S` is "not heard", ranks after every place heard, and is never `good`.
+   A plan made without rendering (a preview) is heard by the next build that can hear.
 4. **Kept** in `set_scripts.json` per pair and length, with both identities and the key shifts it was heard at (`64`,
    `64@-1,0`). Pairs are planned at 32, 64 and 256 beats, so changing the length at the booth is still a replay.
 

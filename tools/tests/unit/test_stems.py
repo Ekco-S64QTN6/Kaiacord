@@ -1,4 +1,5 @@
 import io
+import json
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -380,3 +381,35 @@ def test_a_mix_or_a_broken_file_is_not_queued_again_at_every_set(monkeypatch, tm
     stems.save_map(npz, _map(20.0, sung=[(2, 5)]))
     assert [r.path for r in stems.unseparated(crate, graph)] == ["/m/todo", "/m/new"]
     assert setlist.identity({}, "/m/done") == "v2:done"
+
+
+@pytest.mark.parametrize("breaks", ["file", "rows", "thread"])
+def test_a_separation_that_cannot_start_can_be_started_again(monkeypatch, tmp_path, breaks):
+    """Any failure before the worker ran left the job marked as running until the bot was
+    restarted, and its list of records on the disk."""
+    import tempfile
+    import threading
+    from utils.infrastructure.monitoring import telemetry_paths
+    monkeypatch.setattr(telemetry_paths, "is_test_run", lambda: False)
+    monkeypatch.setattr(stems.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(stems, "unseparated", lambda crate, graph=None: list(crate))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    ran, done = [], threading.Event()
+
+    def child(cmd, **k):
+        ran.append(cmd)
+        return SimpleNamespace(returncode=0, stdout="all done", stderr="")
+    monkeypatch.setattr(subprocess, "run", child)
+    broken = {"file": (tempfile, "mkstemp"), "rows": (json, "dump"), "thread": (threading.Thread, "start")}[breaks]
+    with monkeypatch.context() as m:
+        def fail(*a, **k):
+            raise OSError("no room")
+        m.setattr(*broken, fail)
+        assert stems.separate_in_background([REC]) is False
+    assert not stems._running.locked() and list(tmp_path.iterdir()) == [] and not ran
+    real = stems.os.remove
+    monkeypatch.setattr(stems.os, "remove", lambda p: (real(p), done.set()))
+    assert stems.separate_in_background([REC]) is True
+    assert done.wait(5) and len(ran) == 1 and list(tmp_path.iterdir()) == []
+    assert stems._running.acquire(timeout=2)
+    stems._running.release()

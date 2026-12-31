@@ -455,3 +455,22 @@ def test_persist_exception_restores_the_reindex_request(monkeypatch, tmp_path):
 
     assert trigger.exists()
     assert not (tmp_path / ".trigger_reindex.processing").exists()
+
+
+def test_a_player_that_cannot_be_asked_counts_as_playing(monkeypatch):
+    """Any error meant silence, and heavy work ran under the music."""
+    from utils.audio import records
+    from utils.infrastructure.logging import kaia_logger
+    said = []
+    monkeypatch.setattr(kaia_logger, "log_warning", lambda m, *a, **k: said.append(m))
+    monkeypatch.setattr(voice_busy, "_said_unreadable", set())
+    monkeypatch.setattr(records, "_sessions", {1: types.SimpleNamespace(_closing=False)})     # a session with no channel
+    assert voice_busy.playing() == voice_busy.playing() == voice_busy.UNREADABLE
+    assert len(said) == 1 and "not known" in said[0]
+
+
+def test_a_player_this_project_does_not_have_is_not_playing(monkeypatch):
+    def missing():
+        raise ImportError("no radio here")
+    monkeypatch.setattr(voice_busy, "_radio", missing)
+    assert voice_busy.playing() == ""

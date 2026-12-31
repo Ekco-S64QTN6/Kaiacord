@@ -736,6 +736,7 @@ _proc = None
 # doesn't spend a minute rediscovering each constant carrier.
 _lockouts_mem: list = []
 HABITS_REFRESH_S = 600
+LAST_CATCHES_S = 1800             # the end of a watch waits this long for what it caught to be listened to
 
 
 def _child_alive() -> bool:
@@ -865,6 +866,7 @@ async def _watch(pin: Optional[dict] = None) -> None:
     catches, audio, passes = ctx.Queue(), ctx.Queue(maxsize=600), ctx.Value("i", 0)
     spectra = ctx.Queue(maxsize=400)              # what the receiver dashboard draws (rx_scope)
     control = ctx.Queue()
+    backlog = waterfall.Backlog(ctx)              # so that `catches` cannot fill the memory
     _squelch_value = ctx.Value("b", 1 if _squelch_open else 0)
     proc = None
 
@@ -882,6 +884,8 @@ async def _watch(pin: Optional[dict] = None) -> None:
                 classify(c)
             except Exception as e:
                 log_warning(f"[scanner] classifying a catch failed: {e}")
+            finally:
+                backlog.done(c)
 
     def _forward():
         while proc.is_alive() or not audio.empty():
@@ -916,7 +920,7 @@ async def _watch(pin: Optional[dict] = None) -> None:
             proc = ctx.Process(target=waterfall.child_main, name="kaia-scanner", daemon=True,
                                args=(_pin_cmd(pin) if pin else None, float(_cfg("gain", rtl.DEFAULT_GAIN)), rtl.ppm(),
                                      stop, catches, audio, passes, hops, spectra, digital, _squelch_value,
-                                     control, learned, carried_over))
+                                     control, learned, carried_over, backlog))
             proc.start()
             _control, _proc = control, proc
             push_marks()
@@ -979,7 +983,15 @@ async def _watch(pin: Optional[dict] = None) -> None:
         # all of it and gave up.
         _release(stop, pin)
         log_info(f"[scanner] watch stopped after {passes.value} passes")
-        await asyncio.to_thread(consumer.join, 120)
+        if backlog.dropped:
+            log_warning(f"[scanner] {backlog.dropped} catches were noted without their audio: more was heard than "
+                        "could be listened to")
+        # The night is told once all of it has been listened to.
+        late = time.time() + LAST_CATCHES_S
+        while consumer.is_alive() and time.time() < late:
+            await asyncio.sleep(0.25)
+        if consumer.is_alive():
+            log_warning("[scanner] the last catches are still being listened to; the night is told without them")
         if not pin:
             await asyncio.to_thread(_save_night)
             await asyncio.to_thread(refresh_notebook)

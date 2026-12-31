@@ -46,31 +46,49 @@ def loading() -> dict:
     return {}
 
 
+def _channel_of(session) -> str:
+    return getattr(getattr(getattr(session, "vc", None), "channel", None), "name", "voice")
+
+
+def _records_set() -> str:
+    from utils.audio import records
+    for s in list(records._sessions.values()):
+        if not getattr(s, "_closing", False):
+            return f"records in {s.channel_name}"
+    return "a records set about to start" if records._starting else ""
+
+
+def _live_set() -> str:
+    from utils.audio import strudel_session
+    return next((f"a live set in {_channel_of(s)}" for s in strudel_session.active_sessions()), "")
+
+
+def _radio() -> str:
+    from utils.radio import live
+    return next((f"the radio in {_channel_of(s)}" for s in live.active()), "")
+
+
+#: The answer when a player could not be asked: work that can wait does, as for music.
+UNREADABLE = "something that could not be asked"
+_said_unreadable: set = set()
+
+
 def playing() -> str:
     """What is playing ("records in General"), or "" if nothing is."""
-    try:
-        from utils.audio import records
-        for s in list(records._sessions.values()):
-            if not getattr(s, "_closing", False):
-                return f"records in {s.channel_name}"
-        if records._starting:
-            return "a records set about to start"
-    except Exception:
-        pass
-    try:
-        from utils.audio import strudel_session
-        for s in strudel_session.active_sessions():
-            ch = getattr(getattr(getattr(s, "vc", None), "channel", None), "name", "voice")
-            return f"a live set in {ch}"
-    except Exception:
-        pass
-    try:
-        from utils.radio import live
-        for s in live.active():
-            ch = getattr(getattr(getattr(s, "vc", None), "channel", None), "name", "voice")
-            return f"the radio in {ch}"
-    except Exception:
-        pass
+    for ask in (_records_set, _live_set, _radio):
+        try:
+            busy = ask()
+        except ImportError:
+            continue                    # a player this project does not have
+        except Exception as e:
+            kind = f"{ask.__name__}: {type(e).__name__}"
+            if kind not in _said_unreadable:
+                _said_unreadable.add(kind)
+                from utils.infrastructure.logging.kaia_logger import log_warning
+                log_warning(f"[voice] whether anything is playing is not known ({kind}: {e}); background work waits")
+            return UNREADABLE
+        if busy:
+            return busy
     return ""
 
 

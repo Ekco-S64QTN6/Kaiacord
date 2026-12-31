@@ -282,8 +282,9 @@ async def handle_music_command(ctx, msg, send_kaia_response):
 
     # ── on / switch ──────────────────────────────────────────────────
     if session and genre and genre != session.genre:
-        await session.set_genre(genre)
-        await msg.channel.send(embed=notice(f"shifting to *{genre}*."))
+        switched = await session.set_genre(genre)
+        await msg.channel.send(embed=notice(
+            f"shifting to *{genre}*." if switched else "someone's editing the set. i'll leave it with them."))
         return
     if session:
         await msg.channel.send(embed=notice(

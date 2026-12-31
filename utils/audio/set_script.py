@@ -588,10 +588,19 @@ def _plan_row(row: tuple) -> tuple:
         return row, FAILED
 
 
-def _current(old: Optional[dict], sigs: dict, a: str, b: str, mix_beats: int, shifts: list) -> bool:
+def _only_judged(stored: Optional[dict]) -> bool:
+    """A blend planned without rendering: nobody has tried to hear it yet. One that
+    was tried and could not be replayed says so (`NOT_HEARD`)."""
+    return bool(stored and stored.get("kind") == "blend" and stored.get("heard", "unknown") is None
+            and NOT_HEARD not in (stored.get("notes") or []))
+
+
+def _current(old: Optional[dict], sigs: dict, a: str, b: str, mix_beats: int, shifts: list, hear: bool = True) -> bool:
     """Whether a stored pair (a plan, or a note that nothing locks) was made by
-    this method, on these files, at this blend length and these key shifts."""
-    return bool(old and old.get("method") == METHOD and int(old.get("mix_beats") or 0) == int(mix_beats)
+    this method, on these files, at this blend length and these key shifts, and,
+    to `hear`, was heard."""
+    return bool(old and not (hear and _only_judged(old))
+                and old.get("method") == METHOD and int(old.get("mix_beats") or 0) == int(mix_beats)
                 and old.get("sig_from") == (sigs.get(a) or {}).get("sig")
                 and old.get("sig_to") == (sigs.get(b) or {}).get("sig")
                 and old.get("semitones") == list(shifts)
@@ -672,10 +681,10 @@ class StepJudge:
             shifts = [int(out_semis), int(in_semis)]
             old = entry(self.scripts, a, b, self.mix_beats, shifts)
             plans = self.scripts.get("pairs", {}).get(a, {}).get(b, {})
-            if _current(old, self.sigs, a, b, self.mix_beats, shifts):
+            if _current(old, self.sigs, a, b, self.mix_beats, shifts, self.hear):
                 self.seen[key] = good(old)
             elif any(rejected.get("kind") == "blend"
-                     and _current(rejected, self.sigs, a, b, self.mix_beats, rejected.get("semitones") or [])
+                     and _current(rejected, self.sigs, a, b, self.mix_beats, rejected.get("semitones") or [], False)
                      for rejected in _rejections(plans, self.mix_beats)):
                 self.seen[key] = False
             else:
@@ -702,9 +711,10 @@ def step_judge(g: dict, live: dict, key_sync: bool = True, mix_beats: int = DEFA
     return StepJudge(g, live, mix_beats, scripts, hear=hear)
 
 
-def standing(g: dict, scripts: dict, live: dict, key_sync: bool, judged_at: int) -> list:
+def standing(g: dict, scripts: dict, live: dict, key_sync: bool, judged_at: int, hear: bool = True) -> list:
     """The graph's sets worth keeping as they are when it is walked again: made
-    by this taste, every record still there and every blend heard to be `good`.
+    by this taste, every record still there and every blend heard to be `good`
+    (without `hear`, judged to be).
     Where they would fill every place, only the best KEEP_SHARE of them, so the
     records that came since have sets to be in."""
     from utils.audio import setlist
@@ -716,7 +726,7 @@ def standing(g: dict, scripts: dict, live: dict, key_sync: bool, judged_at: int)
             continue
         shifts = semitone_chain(path, live, key_sync=key_sync)
         plans = [stored_for(scripts, g, a, b, judged_at, shifts[i:i + 2]) for i, (a, b) in enumerate(zip(path, path[1:]))]
-        if all(good(p) for p in plans):
+        if all(good(p) and not (hear and _only_judged(p)) for p in plans):
             found.append((sum(p["points"] for p in plans if p) / len(plans), path))
     most = setlist.max_sets(live)
     if len(found) >= most:
@@ -744,7 +754,7 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
     sets: list = []
     playing = [list(p) for p in g.get("sets", [])]
     best: Optional[tuple] = None                 # (weak steps, sets, what made them)
-    keep = [] if fresh else standing(g, scripts, live, key_sync, judged_at)
+    keep = [] if fresh else standing(g, scripts, live, key_sync, judged_at, render)
     for n in range(1, ROUNDS + 1):
         judge = step_judge(g, live, key_sync, judged_at, scripts=scripts, hear=render and n > 1)
         sets = setlist.make_sets(g, live, profiles=profiles, key_sync=key_sync, step_ok=judge, keep=keep)
@@ -791,7 +801,8 @@ def walk_sets(g: dict, live: dict, *, profiles: Optional[dict] = None, key_sync:
     return sets, scripts
 
 
-def _rows(scripts: dict, g: dict, sets: list, live: dict, mix_beats, key_sync: bool) -> tuple[list, set]:
+def _rows(scripts: dict, g: dict, sets: list, live: dict, mix_beats, key_sync: bool,
+          hear: bool = True) -> tuple[list, set]:
     sigs = g.get("records", {})
     rows, wanted = [], set()
     for length in _lengths(mix_beats):
@@ -802,14 +813,14 @@ def _rows(scripts: dict, g: dict, sets: list, live: dict, mix_beats, key_sync: b
                 row = (a, b, shifts[i], shifts[i + 1], length)
                 # A step two sets share is planned once.
                 old = entry(scripts, a, b, length, shifts[i:i + 2])
-                if row not in rows and not _current(old, sigs, a, b, length, shifts[i:i + 2]):
+                if row not in rows and not _current(old, sigs, a, b, length, shifts[i:i + 2], hear):
                     rows.append(row)
     return rows, wanted
 
 
 def needs_build(scripts: dict, g: dict, sets: list, live: dict, mix_beats=LENGTHS, key_sync: bool = True) -> bool:
-    """Whether any transition of these sets has not been planned ahead at
-    these blend lengths (one, or several)."""
+    """Whether any transition of these sets has not been planned ahead and heard
+    at these blend lengths (one, or several)."""
     return bool(_rows(scripts, g, sets, live, mix_beats, key_sync)[0])
 
 
@@ -821,7 +832,7 @@ def build(g: dict, sets: list, live: dict, mix_beats=LENGTHS, render: bool = Tru
     scripts = load()
     pairs = scripts["pairs"]
     sigs = g.get("records", {})
-    rows, wanted = _rows(scripts, g, sets, live, mix_beats, key_sync)
+    rows, wanted = _rows(scripts, g, sets, live, mix_beats, key_sync, render)
     wanted |= {pair for path in also for pair in zip(path, path[1:])}
     # Pairs no set holds any more are dropped: the file is what the sets play,
     # and what this method heard to be no good, so no set takes it again.

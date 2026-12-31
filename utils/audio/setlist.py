@@ -117,6 +117,7 @@ ROCK = "Rock & Alternative"
 
 _lock = threading.Lock()
 _building = threading.Event()
+_launching = threading.Lock()
 
 
 def graph_path() -> Path:
@@ -1377,35 +1378,43 @@ def build_in_background(crate: list, budget_s: Optional[float] = None,
     import subprocess
     import sys
     import tempfile
-    if building():
-        return False
     from dataclasses import asdict
     from utils.infrastructure.monitoring.telemetry_paths import is_test_run
+    with _launching:                     # asked twice at once, one of them starts it
+        if building():
+            return False
+        _building.set()
     root = Path(__file__).resolve().parents[2]
-    fd, rows = tempfile.mkstemp(prefix="kaia-crate-", suffix=".json")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump([asdict(r) for r in crate], fh)
-    cmd = [sys.executable, str(root / "tools" / "maintenance" / "records_graph.py"), "--apply", "--quiet", "--jobs", "3",
-           "--crate", rows]
+    rows = ""
+    options = []
     if scripts_only:
-        cmd.append("--scripts-only")
+        options.append("--scripts-only")
     elif sets_only:
-        cmd.append("--sets-only")
+        options.append("--sets-only")
     if under_music:
-        cmd.append("--under-music")
+        options.append("--under-music")
     if budget_s:
-        cmd += ["--budget-min", f"{budget_s / 60:.2f}"]
+        options += ["--budget-min", f"{budget_s / 60:.2f}"]
     env = dict(os.environ)
     if is_test_run() and "KAIACORD_TELEMETRY_SUFFIX" not in env:
         env["KAIACORD_TELEMETRY_SUFFIX"] = ".test"
-    _building.set()
+
+    def over():
+        _building.clear()
+        try:
+            os.remove(rows)
+        except OSError:
+            pass
 
     def run():
         try:
-            log_file = open(os.devnull, "w")
-            proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdout=subprocess.PIPE, stderr=log_file, text=True)
+            from utils.radio.kiwi import _die_with_parent
+            cmd = [sys.executable, str(root / "tools" / "maintenance" / "records_graph.py"), "--apply", "--quiet",
+                   "--jobs", "3", "--crate", rows, *options]
+            # Stopped with the bot, it unwinds and what it has measured is saved.
+            proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, preexec_fn=_die_with_parent)
             out, _ = proc.communicate()
-            log_file.close()
             if proc.returncode == 0:
                 log_info(f"[sets] background build: {(out or '').strip().splitlines()[-1:] or ['done']}")
             elif proc.returncode == 3:
@@ -1417,11 +1426,17 @@ def build_in_background(crate: list, budget_s: Optional[float] = None,
         except Exception as e:
             log_warning(f"[sets] graph build failed: {e}")
         finally:
-            _building.clear()
-            try:
-                os.remove(rows)
-            except OSError:
-                pass
-    threading.Thread(target=run, daemon=True, name="kaia-records-sets").start()
+            over()
+
+    # Until the thread runs, what it would clear up is cleared up here.
+    try:
+        fd, rows = tempfile.mkstemp(prefix="kaia-crate-", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump([asdict(r) for r in crate], fh)
+        threading.Thread(target=run, daemon=True, name="kaia-records-sets").start()
+    except Exception as e:
+        over()
+        log_warning(f"[sets] the graph build could not be started: {type(e).__name__}: {e}")
+        return False
     log_action("[sets] measuring which records lock with which (background process)")
     return True
