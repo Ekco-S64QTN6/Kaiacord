@@ -12,6 +12,25 @@ def _names(phrase: str, text: str) -> bool:
     """`phrase` appears in `text` as whole words."""
     return bool(re.search(rf"\b{re.escape(phrase)}\b", text))
 
+async def _fight_here(uid: str, channel_id: str, location: str) -> str:
+    """The monster this player is fighting at `location`, or "". Walking out of a
+    fight, resting and coming back to a wounded enemy cost less than fleeing."""
+    from utils.ttrpg.dungeon import active_at, load_dungeon
+    from utils.ttrpg.session_manager import load_session
+    from utils.ttrpg.spine_dungeon import load_spine_dungeon
+    runs = [await load_dungeon(uid)]
+    if location == "aeridor_ruins":
+        runs.append(await load_spine_dungeon(uid))
+    for run in runs:
+        if active_at(run, location) and run.get("active_combat"):
+            return (run["active_combat"].get("monster") or {}).get("name") or "something"
+    for monster in (await load_session(channel_id) or {}).get("monsters", []):
+        if (isinstance(monster, dict) and str(monster.get("aggro_uid")) == str(uid)
+                and monster.get("origin_location") == location):
+            return monster.get("name") or "something"
+    return ""
+
+
 async def _handle_go(ctx, msg, send, rest, uid, uname, is_owner, *, load_character, save_character):
     from utils.ttrpg.world import LOCATION_DATA, resolve_location
 
@@ -95,6 +114,12 @@ async def _handle_go(ctx, msg, send, rest, uid, uname, is_owner, *, load_charact
 
     if not path:
         return await msg.channel.send(embed=discord.Embed(description=f"There's no route from here to **{LOCATION_DATA.get(target, {}).get('name', target)}**.", color=0xcc4444))
+
+    enemy = await _fight_here(uid, str(msg.channel.id), current_loc_key)
+    if enemy:
+        return await msg.channel.send(embed=discord.Embed(
+            description=f"**{enemy}** is between you and the road. Finish the fight, or flee it first.",
+            color=0xcc4444))
 
     # Move player to final destination
     sheet["location"] = target

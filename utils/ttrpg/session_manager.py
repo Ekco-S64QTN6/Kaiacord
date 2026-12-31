@@ -13,6 +13,7 @@ from utils.infrastructure.monitoring.async_lock_metrics import (
     MeasuredAsyncLock,
     track_registry_lock,
 )
+from utils.core.rag_executor import run_in_default_executor_and_drain as write_through
 
 SESSIONS_DIR = os.path.join("memory", "ttrpg", "sessions")
 _lock = threading.Lock()
@@ -164,7 +165,7 @@ async def save_session(session: dict) -> None:
     text = json.dumps(session, indent=2)      # on the caller's thread: the session is live
     lock = await get_session_lock(chan_id)
     async with lock:
-        await asyncio.to_thread(_write_session_sync, chan_id, text)
+        await write_through(_write_session_sync, chan_id, text)
 
 
 async def apply_overworld_combat_update(

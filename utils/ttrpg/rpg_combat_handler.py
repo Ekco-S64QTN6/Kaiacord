@@ -1488,6 +1488,7 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
     # Paladin/Necromancer on-hit log lines.
     # Emit Math block
     m_block = "\n".join(res["exchanges"])
+    news = []                       # (notice line, embed): told once the sheet is saved
 
     if res["monster_defeated"]:
         # Quest Task Tracking: Kill
@@ -1535,14 +1536,14 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
                                         f"\n📬 **{q['rewards']['item'].replace('_', ' ').title()}** "
                                         "was sent to Moogle Mail because your inventory is full."
                                     )
-                                await _log_world_event(f"✅ **{sheet['character_name']}** completed '**{q['name']}**'.")
                                 quest_embed = discord.Embed(
                                     title=f"✅ Quest Complete — {q['name']}",
                                     description=f"*{sheet['character_name']} closed the book on another chapter.*",
                                     color=0x2ecc71
                                 )
                                 quest_embed.set_footer(text=f"+{xp_reward} XP · +{gil_reward} Gil")
-                                await _broadcast_world_event(ctx, quest_embed)
+                                news.append((f"✅ **{sheet['character_name']}** completed '**{q['name']}**'.",
+                                             quest_embed))
     leveled, n_lvl = check_level_up(sheet)
     # Lightstone is a kill drop, independent of whether this kill levels the player.
     if res["monster_defeated"]:
@@ -1554,14 +1555,13 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
 
     if leveled:
         level_up_msg = f"\n🎉 **LEVEL UP! {sheet['character_name']} grew to level {n_lvl}!**"
-        await _log_world_event(f"**{sheet['character_name']}** reached Level {n_lvl}. Oakhaven noted it cautiously.")
         lv_embed = discord.Embed(
             title=f"⬆️ {sheet['character_name']} — Level {n_lvl}",
             description=_level_up_flavor(sheet, n_lvl),
             color=0xffcc00
         )
         lv_embed.set_footer(text=f"{sheet.get('advanced_class') or sheet.get('class', '?')} · {sheet.get('location','').replace('_',' ').title()}")
-        await _broadcast_world_event(ctx, lv_embed)
+        news.append((f"**{sheet['character_name']}** reached Level {n_lvl}. Oakhaven noted it cautiously.", lv_embed))
 
     if res["monster_defeated"]:
         nx = xp_to_next_level(sheet["level"]) or "MAX"
@@ -1604,6 +1604,9 @@ async def _handle_attack(ctx, msg, send, rest, uid, uname, is_owner):
             save_sheet=save,
             persist_encounter=_persist_overworld_session,
         )
+        for line, card in news:
+            await _log_world_event(line)
+            await _broadcast_world_event(ctx, card)
         if road_freed:              # told when it is so: another blockade may stand by now
             await _log_world_event(f"⚔️ **Blockade Broken:** {sheet['character_name']} defeated the Bandit Captain and liberated the Trade Road!")
             _raid_embed = discord.Embed(
@@ -2551,6 +2554,15 @@ async def _handle_raid_blockade(ctx, msg, send, rest, uid, uname, is_owner):
             description="You already have a fight under way. Finish it, or `!rpg flee`, before you raid the blockade.",
             color=0xcc4444,
         ))
+    # The same holds for a raid begun in another channel.
+    begun = sheet.get("blockade_raid") or {}
+    if begun.get("channel") and begun["channel"] != chan_id:
+        elsewhere = await load_session(begun["channel"]) or {}
+        if any(isinstance(m, dict) and m.get("id") == begun.get("monster") for m in elsewhere.get("monsters", [])):
+            return await msg.channel.send(embed=discord.Embed(
+                description=f"Your raid on the blockade is under way in <#{begun['channel']}>. Finish it there, or flee it.",
+                color=0xcc4444,
+            ))
 
     from utils.ttrpg.monster_registry import get as get_monster
     m_data = get_monster("bandit_captain")
@@ -2566,6 +2578,8 @@ async def _handle_raid_blockade(ctx, msg, send, rest, uid, uname, is_owner):
     monster_instance["is_blockade_raid"] = True
     monster_instance["blockade"] = wstate.get("shop_price_mult_expiry")      # which one: it ends with this captain
     
+    sheet["blockade_raid"] = {"channel": chan_id, "monster": monster_instance["id"]}
+    await save(sheet)
     s.setdefault("monsters", []).append(monster_instance)
     s["combat_active"] = True
     await save_session(s)

@@ -17,6 +17,7 @@ from typing import Optional
 from utils.infrastructure.logging.kaia_logger import log_debug, log_error, log_info, log_warning
 from utils.infrastructure.logging.swallowed import swallowed
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
+from utils.core.rag_executor import run_in_default_executor_and_drain as write_through
 
 OUTING_DIR = telemetry_path(os.path.join("memory", "ttrpg", "outings"))
 UNTOLD_DIR = os.path.join(OUTING_DIR, "untold")
@@ -346,6 +347,8 @@ def _finalize_daily_sync(through_day: str) -> list:
                     continue
                 if pending is None:
                     write_atomic(target, json.dumps(data, indent=1))
+                elif any(pending.get(k) != data.get(k) for k in ("fights", "events", "notes")):
+                    continue            # another part of that day: it waits until the first is told
             else:
                 write_atomic(target, json.dumps(data, indent=1))
             try:
@@ -536,7 +539,7 @@ async def tell(ctx, path: str, *, channel=None) -> bool:
             if not text:
                 return False                       # kept: tried again at the next boot
             data["text"] = text
-            await asyncio.to_thread(_write_sync, path, data)
+            await write_through(_write_sync, path, data)
         target = _rpg_channel(ctx, data.get("channel_id")) or channel
         if target is None:
             log_warning(f"[rpg outing] no channel for {data.get('uname')}'s trip; kept for the next boot")
@@ -546,7 +549,7 @@ async def tell(ctx, path: str, *, channel=None) -> bool:
         except Exception as e:
             log_warning(f"[rpg outing] could not post {data.get('uname')}'s trip (kept for the next boot): {e}")
             return False
-        await asyncio.to_thread(_remove_sync, path)
+        await write_through(_remove_sync, path)
         log_info(f"[rpg outing] told {data.get('uname')}'s trip ({data.get('fight_count', 0)} fights) "
                  f"in #{getattr(target, 'name', '?')} (message {getattr(sent, 'id', '?')})")
         return True

@@ -5,6 +5,7 @@ import asyncio
 import copy
 import time
 from typing import Dict, Any, Callable, Tuple
+from utils.core.rag_executor import run_in_default_executor_and_drain as write_through
 
 WORLD_STATE_PATH = os.path.join("memory", "ttrpg", "world_state.json")
 
@@ -148,7 +149,7 @@ def get_current_state() -> Dict[str, Any]:
 
 async def _async_write_world_state_unlocked(state: Dict[str, Any]) -> None:
     """Write one already-serialized state while the caller owns _transaction_lock."""
-    await asyncio.to_thread(_write_world_state, state.copy(), json.dumps(state, indent=2))
+    await write_through(_write_world_state, state.copy(), json.dumps(state, indent=2))
 
 
 # Shared transaction lock: individual file locks above only protect one read or
@@ -217,7 +218,7 @@ async def _recover_pending_transaction_locked() -> bool:
     await _async_write_world_state_unlocked(record["world_state"])
     from utils.ttrpg.character_manager import save as save_character
     await save_character(sheet)
-    _clear_pending_transaction()
+    await write_through(_clear_pending_transaction)
     return True
 
 
@@ -257,13 +258,13 @@ async def mutate_world_state(mutator: Callable[[dict, Dict[str, Any]], Tuple[boo
             "world_state": copy.deepcopy(state),
             "character_sheet": copy.deepcopy(sheet),
         }
-        _write_pending_transaction(record)
+        await write_through(_write_pending_transaction, record)
 
         # Keep the durable journal until both snapshots have committed.
         await _async_write_world_state_unlocked(record["world_state"])
         from utils.ttrpg.character_manager import save as save_character
         await save_character(record["character_sheet"])
-        _clear_pending_transaction()
+        await write_through(_clear_pending_transaction)
         return result
 
 

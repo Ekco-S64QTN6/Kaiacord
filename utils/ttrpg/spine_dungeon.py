@@ -4,6 +4,7 @@ The Ironvein Deep — Static Mega Dungeon beneath the Spine of the World.
 Completely separate from the procedural dungeon system in dungeon.py.
 77 floors with persistent state and daily monster respawn.
 """
+import copy
 import json
 import os
 import asyncio
@@ -13,6 +14,7 @@ from typing import Optional
 
 from utils.core.atomic_write import write_atomic
 from utils.ttrpg.record_scan import safe_record_id
+from utils.core.rag_executor import run_in_default_executor_and_drain as write_through
 
 # One read-modify-write of a player's floors container at a time: two saves
 # that each read the container and wrote it back could drop a floor.
@@ -342,6 +344,8 @@ def render_spine_map(state: dict) -> str:
 # ── Persistence (separate from procedural dungeons) ───────────────────────────
 
 async def save_spine_dungeon(user_id: str, state: dict):
+    state = copy.deepcopy(state)              # on the caller's thread: the state is live
+
     def _save_unlocked():
         os.makedirs(SPINE_DIR, exist_ok=True)
         path = os.path.join(SPINE_DIR, f"{safe_record_id(user_id)}_spine.json")
@@ -371,7 +375,7 @@ async def save_spine_dungeon(user_id: str, state: dict):
     def _save():
         with _file_lock:
             _save_unlocked()
-    await asyncio.to_thread(_save)
+    await write_through(_save)
 
 
 async def load_spine_dungeon(user_id: str, target_floor: int = None) -> Optional[dict]:

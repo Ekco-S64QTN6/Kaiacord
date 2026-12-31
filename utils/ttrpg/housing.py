@@ -168,9 +168,9 @@ async def load_housing_async(user_id: str) -> dict | None:
     return await asyncio.to_thread(load_housing, user_id)
 
 async def save_housing_async(housing: dict) -> None:
-    import asyncio
+    from utils.core.rag_executor import run_in_default_executor_and_drain as write_through
     # Serialised on the caller's thread; the dict is live.
-    await asyncio.to_thread(_write_housing, str(housing["user_id"]), _serialise_housing(housing))
+    await write_through(_write_housing, str(housing["user_id"]), _serialise_housing(housing))
 
 def load_all_housing_report() -> ScanReport:
     """Load valid homes and expose damaged or mismatched per-player files."""

@@ -49,7 +49,7 @@ FURNITURE = {
     "bookshelf": {
         "name": "Bookshelf",
         "cost": 200,
-        "desc": "A shelf of recovered texts. +5 XP from all NPC talk interactions while owned.",
+        "desc": "A shelf of recovered texts. +5 XP the first time you talk to each NPC in a day, while owned.",
         "emoji": "📚",
         "tier": 1,
         "bonus": {"type": "talk_xp", "value": 5},

@@ -32,14 +32,17 @@ def donate(sheet: dict, wstate: dict, amount: int, now: float | None = None) -> 
         return False, f"You have {sheet.get('gil', 0):,}g on hand."
     sheet["gil"] -= amount
     fund = int(wstate.get("town_fund") or 0) + amount
+    # Kept by player: two characters may share a name, and one may change it.
     donors = wstate.setdefault("town_donors", {})
     name = sheet.get("character_name", "someone")
-    donors[name] = int(donors.get(name, 0)) + amount
+    uid = str(sheet.get("user_id") or name)
+    before = donors.pop(name, 0) if not isinstance(donors.get(uid), dict) else donors[uid]["gave"]
+    donors[uid] = {"name": name, "gave": int(before if not isinstance(before, dict) else before["gave"]) + amount}
     text = f"**{name}** gives {amount:,}g to the walls."
-    if fund >= PROJECT_COST:
-        fund -= PROJECT_COST
+    weeks, fund = divmod(fund, PROJECT_COST)
+    if weeks:
         start = max(now, float(wstate.get("fortified_until") or 0))
-        wstate["fortified_until"] = start + FORTIFIED_S
+        wstate["fortified_until"] = start + weeks * FORTIFIED_S
         days = round((wstate["fortified_until"] - now) / 86400)
         text += (f"\n\n🧱 **The walls are reinforced.** For the next {days} days, defenders fight the "
                  f"noon raids with +{RAID_DEF_BONUS} defence.")
@@ -55,7 +58,9 @@ def status(wstate: dict, now: float | None = None) -> str:
     until = float(wstate.get("fortified_until") or 0)
     if until > now:
         lines.append(f"🧱 Reinforced for {max(1, round((until - now) / 86400))} more days: +{RAID_DEF_BONUS} defence in raids.")
-    top = sorted((wstate.get("town_donors") or {}).items(), key=lambda kv: -kv[1])[:5]
+    given = [(d["name"], d["gave"]) if isinstance(d, dict) else (name, d)      # an older record: by name
+             for name, d in (wstate.get("town_donors") or {}).items()]
+    top = sorted(given, key=lambda kv: -kv[1])[:5]
     if top:
         lines.append("Top givers: " + ", ".join(f"{n} {v:,}g" for n, v in top))
     return "\n".join(lines)

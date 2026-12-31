@@ -132,7 +132,8 @@ async def _handle_offer(ctx, msg, send, rest, uid, uname, is_owner, *, load_char
     DAILY_CAP = 60 if (special and special.get("buff") == "solstice_blessing") else 20
     XP_MULT = 3 if (special and special.get("buff") == "solstice_blessing") else 1
 
-    remaining_cap = max(0, DAILY_CAP - already_offered)
+    # The day's record is in gil; the limit is in XP.
+    remaining_cap = max(0, DAILY_CAP // XP_MULT - already_offered)
     on_hand = sheet.get("gil", 0)
 
     if remaining_cap == 0:
@@ -145,7 +146,7 @@ async def _handle_offer(ctx, msg, send, rest, uid, uname, is_owner, *, load_char
         title="🕯️ Make an Offering",
         description=(
             f"**On Hand:** {on_hand}g\n"
-            f"**XP remaining today:** {remaining_cap}/{DAILY_CAP}\n\n"
+            f"**XP remaining today:** {remaining_cap * XP_MULT}/{DAILY_CAP}\n\n"
             f"*Each gil offered grants {XP_MULT} XP, up to {DAILY_CAP} max XP per day.*"
         ),
         color=0xaaddff
@@ -161,9 +162,9 @@ async def _handle_offer(ctx, msg, send, rest, uid, uname, is_owner, *, load_char
     # Max daily XP button
     max_amt = min(on_hand, remaining_cap)
     if max_amt > 0 and max_amt not in [5, 10]:
-        amounts.append((f"Max ({max_amt}g = {max_amt} XP)", max_amt))
+        amounts.append((f"Max ({max_amt}g = {max_amt * XP_MULT} XP)", max_amt))
     elif max_amt > 0:
-        amounts.append((f"Max ({max_amt}g = {max_amt} XP)", max_amt))
+        amounts.append((f"Max ({max_amt}g = {max_amt * XP_MULT} XP)", max_amt))
 
     if not amounts:
         return await msg.channel.send(embed=discord.Embed(
@@ -196,7 +197,7 @@ async def _handle_offer(ctx, msg, send, rest, uid, uname, is_owner, *, load_char
             t = date.today().strftime("%Y-%m-%d")
             od = s.get("offered_today", {})
             already = od.get(t, 0) if isinstance(od, dict) else 0
-            cap_left = max(0, DAILY_CAP - already)
+            cap_left = max(0, DAILY_CAP // XP_MULT - already)
 
             eligible = min(amt, cap_left, s["gil"])
             if eligible <= 0:
@@ -237,7 +238,7 @@ async def _handle_offer(ctx, msg, send, rest, uid, uname, is_owner, *, load_char
                     lines.append("✨ **Blessed (Pilgrim's Blessing)** — *incense hangs in the warm air! (+2 to next combat roll)*")
                 else:
                     lines.append("✨ **Blessed** — *Morvenna's ward shelters you during this Shrine Vigil! (+2 to next combat roll)*")
-            if already + eligible >= DAILY_CAP:
+            if already + eligible >= DAILY_CAP // XP_MULT:
                 lines.append("*Daily offering limit reached.*")
             if leveled_up:
                 lines.append(f"\n🎉 **Level Up! Now Lv.{new_level}!**")

@@ -13,7 +13,7 @@ BY_CLASS_NAME = {
     "wis_to_atk": ("combat_engine.py", 'adv_class == "High Priest"'),
     "crit_damage_bonus": ("combat_engine.py", 'adv_class == "Shadowblade"'),
     "heal_mult": ("rpg_core_handler.py", "heal_mult"),
-    "gamble_edge": ("rpg_core_handler.py", "has_gamble_edge"),
+    "gamble_edge": ("rpg_gamble_handler.py", "has_gamble_edge = True"),   # its two dice: test_fair_play.py
 }
 
 

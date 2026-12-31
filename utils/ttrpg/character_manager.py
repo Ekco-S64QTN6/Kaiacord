@@ -16,6 +16,7 @@ from utils.infrastructure.monitoring.async_lock_metrics import (
     MeasuredAsyncLock,
     track_registry_lock,
 )
+from utils.core.rag_executor import run_in_default_executor_and_drain as write_through
 
 CHARACTERS_DIR = os.path.join("memory", "ttrpg", "characters")
 _lock = threading.Lock()  # Protects internal file I/O
@@ -233,7 +234,7 @@ async def load(user_id: str) -> Optional[Dict[str, Any]]:
                         sheet, housing, action=action,
                     )
                 elif character_reset:
-                    await asyncio.to_thread(functools.partial(_save_sync, sheet))
+                    await write_through(_save_sync, sheet)
     return sheet
 
 async def load_all_report() -> ScanReport:
@@ -326,13 +327,15 @@ async def save(sheet: Dict[str, Any]) -> None:
     """Async save with per-user locking.
 
     The sheet is serialised here, on the caller's thread: it is a live dict
-    that other coroutines keep changing while the writer thread runs.
+    that other coroutines keep changing while the writer thread runs. The lock is
+    held until that thread is done, cancelled or not: a write left running would
+    land on top of the next one.
     """
     user_id = str(sheet["user_id"])
     text = _serialise(sheet)
     lock = await get_user_lock(user_id)
     async with lock:
-        await asyncio.to_thread(_write_sync, user_id, text)
+        await write_through(_write_sync, user_id, text)
 
 def starting_hp(class_name: str, stats: Dict[str, int]) -> int:
     """Level 1 HP: twice the class's hit die, plus the CON modifier.
@@ -435,7 +438,7 @@ async def get_active_town_defenders(town_locations=None, within_hours=48):
         # own actions move it.
         activity = {str(s.get("user_id")): float(s.get("last_updated", 0)) for s in sheets}
         from utils.core.atomic_write import write_atomic
-        await asyncio.to_thread(write_atomic, ACTIVITY_PATH, json.dumps(activity, indent=1))
+        await write_through(write_atomic, ACTIVITY_PATH, json.dumps(activity, indent=1))
 
     # Active within the window and alive in town. A fallback here used to
     # draft every living character whenever fewer than all were active —

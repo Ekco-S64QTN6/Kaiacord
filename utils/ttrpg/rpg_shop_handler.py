@@ -342,7 +342,7 @@ async def _handle_sell_all_gear(ctx, msg, send, rest, uid, uname, is_owner):
             continue
 
         from utils.ttrpg.shop import get_sell_price
-        sell_price = get_sell_price(item["value"], sheet.get("reputation", 0), cha_mod)
+        sell_price = get_sell_price(item["value"], sheet.get("reputation", 0), cha_mod, key=item["key"])
 
         total_gil += sell_price
         sold_lines.append(f"• {item['name']} → {sell_price}g")

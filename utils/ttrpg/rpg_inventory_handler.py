@@ -72,6 +72,14 @@ async def _handle_inventory(ctx, msg, send, rest, uid, uname, is_owner, *, load_
     misc_lines: list[str] = []
 
     inv_counts = Counter(inventory)
+    # What the shop would pay this player today, as its own menu prices it.
+    from utils.ttrpg.shop import _market, get_sell_price
+    market = _market()
+    cha_mod = (sheet.get("stats", {}).get("cha", 10) - 10) // 2
+
+    def sells_for(item: dict) -> int:
+        return get_sell_price(item.get("value", 0), sheet.get("reputation", 0), cha_mod,
+                              key=item["key"], market=market)
 
     for key, count in sorted(inv_counts.items(), key=lambda kv: (find_item(kv[0]) or {}).get("name", kv[0])):
         if key == "symbol_of_the_silent_ones":
@@ -92,23 +100,23 @@ async def _handle_inventory(ctx, msg, send, rest, uid, uname, is_owner, *, load_
                 line = (
                     f"**{item['name']}**{count_str} — "
                     f"+{item['attack_bonus']} ATK, d{item['damage_die']}{proc_str}{class_tag}  "
-                    f"*(sell: {item['value'] // 2}g)*"
+                    f"*(sell: {sells_for(item)}g)*"
                 )
                 sections["weapon"].append(line)
 
             elif cat == "armor":
                 class_tag = get_class_abbr_string(item)
-                line = f"**{item['name']}**{count_str} — +{item['defense_bonus']} DEF{class_tag}  *(sell: {item['value'] // 2}g)*"
+                line = f"**{item['name']}**{count_str} — +{item['defense_bonus']} DEF{class_tag}  *(sell: {sells_for(item)}g)*"
                 sections["armor"].append(line)
 
             elif cat == "head":
                 class_tag = get_class_abbr_string(item)
-                line = f"**{item['name']}**{count_str} — +{item['defense_bonus']} DEF{class_tag}  *(sell: {item['value'] // 2}g)*"
+                line = f"**{item['name']}**{count_str} — +{item['defense_bonus']} DEF{class_tag}  *(sell: {sells_for(item)}g)*"
                 sections["head"].append(line)
 
             elif cat == "boots":
                 class_tag = get_class_abbr_string(item)
-                line = f"**{item['name']}**{count_str} — +{item['defense_bonus']} DEF{class_tag}  *(sell: {item['value'] // 2}g)*"
+                line = f"**{item['name']}**{count_str} — +{item['defense_bonus']} DEF{class_tag}  *(sell: {sells_for(item)}g)*"
                 sections["boots"].append(line)
 
             elif cat == "accessory":
@@ -119,17 +127,16 @@ async def _handle_inventory(ctx, msg, send, rest, uid, uname, is_owner, *, load_
                 if atk: stat_parts.append(f"+{atk} ATK")
                 stat_str = ", ".join(stat_parts) if stat_parts else "cosmetic"
                 class_tag = get_class_abbr_string(item)
-                line = f"**{item['name']}**{count_str} — {stat_str}{class_tag}  *(sell: {item['value'] // 2}g)*"
+                line = f"**{item['name']}**{count_str} — {stat_str}{class_tag}  *(sell: {sells_for(item)}g)*"
                 sections["accessory"].append(line)
 
             elif cat == "consumable":
-                val = item.get("value", 0)
                 effect_str = get_item_effect_string(item)
                 # Helper returns " — effect", we want to strip the " — " prefix for the log if possible or just use it consistently.
                 # Actually _get_item_effect_string returns " — restores 30 HP".
                 # The log format was "**name** — effect".
                 effect = effect_str.lstrip(" — ")
-                consumable_lines.append(f"**{item['name']}**{count_str} — {effect}  *(sell: {val // 2}g)*")
+                consumable_lines.append(f"**{item['name']}**{count_str} — {effect}  *(sell: {sells_for(item)}g)*")
             else:
                 misc_lines.append(f"**{item['name']}**{count_str}")
         else:

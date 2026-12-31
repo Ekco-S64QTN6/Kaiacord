@@ -203,9 +203,9 @@ Grimstone and the open Spine are lore only. (`world.LOCATION_DATA` holds the con
 | Location | Key Services |
 |:--|:--|
 | **Oakhaven** | Look, map, calendar, weather, notices, quests, deliver, `donate` (town walls) |
-| **Stone Hearth** | Rest (5g at level 1, +2g a level: 33g at 15), drink (+3 temp HP, 2g), gamble (10g; net winnings capped at 100g a day), rumor, talk NPCs |
-| **Hemlock's Store** | Shop: Tier 1 and Tier 2 gear (the menu lists what your class can wear), bandages, herbs, tonics, standard potions, torches. Buy, sell (a fifth of value; 25% at 50 reputation, 30% at 100), `enhance` (+1 to +5), inventory, talk |
-| **Shrine** | Pray (Blessed), offer Gil→XP, fountain (full heal 1/day), look flame/altar |
+| **Stone Hearth** | Rest (5g at level 1, +2g a level: 33g at 15), drink (+3 temp HP, 2g), gamble (10g, 20g at the Festival of Fools; the stake is what is won or lost; net winnings capped at 100g a day), rumor, talk NPCs |
+| **Hemlock's Store** | Shop: Tier 1 and Tier 2 gear (the menu lists what your class can wear), bandages, herbs, tonics, standard potions, torches. Buy, sell (a fifth of value; 25% at 50 reputation, 30% at 100, and never more than today's special offer asks), `enhance` (+1 to +5), inventory, talk |
+| **Shrine** | Pray (Blessed), offer Gil→XP (1 for 1 up to 20 XP a day; at the summer solstice 3 for 1 up to 60), fountain (full heal 1/day), look flame/altar |
 | **Watchtower** | Scout (1/day), talk guard |
 | **Maren's Hut** | Brew alchemy recipes, talk Maren |
 | **Bank** | Deposit, withdraw (protects Gil from blackout loss). Only here, or at home with an Ironbound Vault Chest; the balance can be checked anywhere. |
@@ -233,7 +233,7 @@ Fully automatic. Player never touches dice.
 
 ### Overworld Encounter Ownership
 
-Overworld monsters are personal encounters, not shared party fights. Only the player who spawned a monster may attack it, and only while at the RPG location recorded when it spawned. This includes monsters hooked while fishing and blockade raid encounters. Same-channel and same-location players cannot assist another player's monster yet: the game does not currently track party membership, contributions, or fair XP, gil, drop, quest-credit, and streak shares. A player who moves away must return to the encounter location or use `!rpg flee` to abandon the old encounter. Older monsters without a recorded origin location are not attackable; flee and start a new hunt.
+Overworld monsters are personal encounters, not shared party fights. Only the player who spawned a monster may attack it, and only while at the RPG location recorded when it spawned. This includes monsters hooked while fishing and blockade raid encounters. Same-channel and same-location players cannot assist another player's monster yet: the game does not currently track party membership, contributions, or fair XP, gil, drop, quest-credit, and streak shares. A player cannot travel while a fight of their own is unfinished where they stand, in the open, in a dungeon or in the Spine: finish it or flee it. Fleeing a dungeon fight costs a hunt and leads back to the room the player came from. A player has one raid on a blockade at a time, whatever the channel. An encounter left at another location by an older version is reached by returning there, or abandoned with `!rpg flee`. Older monsters without a recorded origin location are not attackable; flee and start a new hunt.
 
 ### Weapon Procs
 Select T3+ weapons possess inherent elemental procs. These trigger independently on standard hits (10% chance) and critical hits (50% chance). They scale in extra damage from 1d4 to 1d12 based on weapon tier, and can trigger simultaneously alongside Class Procs.
@@ -399,7 +399,7 @@ CHA modifier = `(CHA - 10) // 2` (standard TTRPG formula).
 
 ## Dungeons
 
-Procedurally generated rooms scattered on a 9×9 grid: 11–13 at difficulty 1, 15–18 at 2, 19–22 at 3, 21–25 at 4. Entered via button at hunting locations.
+Where every monster or boss of a difficulty is of the deadly tier, a procedural dungeon draws from the next difficulty down. Procedurally generated rooms scattered on a 9×9 grid: 11–13 at difficulty 1, 15–18 at 2, 19–22 at 3, 21–25 at 4. Entered via button at hunting locations.
 
 ### The Spine of the World
 A massive 77-floor mega-dungeon — the Ironvein Deep — entered with `!rpg dungeon` from the Aeridor Ruins (Grimstone, the town once planned in front of it, was cut in May 2026). Unlike procedural dungeons, the Spine features a fixed, hand-crafted 24x24 layout with intricate floor connectivity, static encounters, dynamic hallway traps, and unique bosses. It features checkpoint lifts every 5 floors (a stop unlocks when the player reaches that floor: beating floor N's stair guardian opens N + 1) and progressive floor-based monster scaling (`mob_hp_cap = 80 + floor_num * 3` and `mob_atk_cap = 12 + floor_num // 5`; mobs are scaled as difficulty 2 on floors 1–19, 3 from 20, 4 from 40, 5 from 60, `dungeon.spine_scaling_difficulty`). Every mob, procedural or Spine, is also bounded by the player's level: HP at 1.15× (1.3× in the Spine) the overworld cap, ATK at `level * 1.5 + 2` (`dungeon.scale_dungeon_mob`).
@@ -525,7 +525,7 @@ Two sinks stay worth paying for at the cap.
   the gear soft-cap and the global DEF cap; weapons alternate +1 ATK and +1 damage. Levels belong to
   the item key, so they survive unequipping.
 - **The town walls** (`!rpg donate <gil>` at the town square, `utils/ttrpg/town_projects.py`): gil
-  pooled from everyone. At 250,000g the walls are reinforced for 7 days and every noon raid is fought
+  pooled from everyone. For each 250,000g the walls are reinforced for 7 days and every noon raid is fought
   with +2 DEF; a second project extends the week.
 
 Shared one-time actions are serialized against the global world state. Pond purification is a single

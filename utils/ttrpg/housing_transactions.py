@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 from typing import Any
+from utils.core.rag_executor import run_in_default_executor_and_drain as write_through
 
 _transaction_lock = asyncio.Lock()
 
@@ -104,11 +105,11 @@ async def _replay_record_locked(
     from utils.ttrpg.character_manager import save as save_character
     if character_lock_held:
         from utils.ttrpg.character_manager import _save_sync
-        await asyncio.to_thread(_save_sync, copy.deepcopy(sheet))
+        await write_through(_save_sync, copy.deepcopy(sheet))
     else:
         await save_character(copy.deepcopy(sheet))
     await _save_resource_snapshot(user_id, resource_kind, resource_state)
-    _clear_journal(user_id)
+    await write_through(_clear_journal, user_id)
 
 
 async def recover_pending_housing_transaction(user_id: str) -> bool:
@@ -196,19 +197,19 @@ async def _commit_resource_locked(
         "character_sheet": copy.deepcopy(sheet),
         "resource_state": copy.deepcopy(resource_state),
     }
-    _write_journal(uid, record)
+    await write_through(_write_journal, uid, record)
 
     if character_lock_held:
         # The caller is character_manager.load itself, before returning its
         # sheet. Bypass the non-reentrant async manager lock, but retain its
         # thread-safe atomic file writer.
         from utils.ttrpg.character_manager import _save_sync
-        await asyncio.to_thread(_save_sync, copy.deepcopy(sheet))
+        await write_through(_save_sync, copy.deepcopy(sheet))
     else:
         from utils.ttrpg.character_manager import save as save_character
         await save_character(copy.deepcopy(sheet))
     await _save_resource_snapshot(uid, resource_kind, resource_state)
-    _clear_journal(uid)
+    await write_through(_clear_journal, uid)
 
 
 async def commit_character_resource(

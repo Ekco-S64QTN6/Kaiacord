@@ -108,7 +108,7 @@ def test_concurrent_donations_preserve_each_contribution_and_threshold(monkeypat
     persisted = json.loads(state_path.read_text(encoding="utf-8"))
     assert [s["gil"] for s in donors] == [20_000, 20_000, 20_000]
     assert persisted["town_fund"] == 50_000
-    assert persisted["town_donors"] == {"A": 100_000, "B": 100_000, "C": 100_000}
+    assert {d["name"]: d["gave"] for d in persisted["town_donors"].values()} == {"A": 100_000, "B": 100_000, "C": 100_000}
     assert persisted["fortified_until"] == 1_800_000_000 + town_projects.FORTIFIED_S
     assert len(saved_sheets) == 3
 
@@ -141,7 +141,7 @@ def test_threshold_crossing_is_serialized_once_and_later_donation_extends_expiry
     persisted = json.loads(state_path.read_text(encoding="utf-8"))
     assert persisted["town_fund"] == 50_000
     assert persisted["fortified_until"] == 1_800_000_000 + 8 * 86_400
-    assert persisted["town_donors"] == {"A": 50_000, "B": 50_000}
+    assert {d["name"]: d["gave"] for d in persisted["town_donors"].values()} == {"A": 50_000, "B": 50_000}
 
 
 def test_pending_world_transaction_replays_both_sheets_after_character_save_failure(

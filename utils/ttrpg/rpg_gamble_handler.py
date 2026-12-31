@@ -17,7 +17,11 @@ async def _handle_gamble(ctx, msg, send, rest, uid, uname, is_owner, *, load_cha
             color=0xcc4444
         ))
 
-    BUY_IN = 10
+    # Festival of Fools: the stake is doubled, so wins and losses both are.
+    from utils.ttrpg.calendar import get_special_day
+    special = get_special_day()
+    fools = bool(special and special.get("buff") == "fools_luck")
+    stake = 10 * (int(special.get("buff_value", 2)) if fools else 1)
     # The Trickster's two dice make the table worth +1.6 gil a roll with no
     # limit on rolls. The perk stays; what it can take in a day does not grow
     # without bound. Losses count against the day's total.
@@ -31,9 +35,9 @@ async def _handle_gamble(ctx, msg, send, rest, uid, uname, is_owner, *, load_cha
                         f"off the table. \"Come back tomorrow.\"*",
             color=0xcc4444
         ))
-    if sheet.get("gil", 0) < BUY_IN:
+    if sheet.get("gil", 0) < stake:
         return await msg.channel.send(embed=discord.Embed(
-            description=f"The buy-in is {BUY_IN} gil. you have {sheet.get('gil', 0)}g.\n*A weathered man across the table doesn't look up from his cards.*",
+            description=f"The buy-in is {stake} gil{' tonight' if fools else ''}. you have {sheet.get('gil', 0)}g.\n*A weathered man across the table doesn't look up from his cards.*",
             color=0xcc4444
         ))
 
@@ -52,37 +56,22 @@ async def _handle_gamble(ctx, msg, send, rest, uid, uname, is_owner, *, load_cha
         
     house_roll  = secrets_module.randbelow(6) + 1
 
-    # ── Calendar: Festival of Fools — 2x wins AND 2x losses ───────────
-    from utils.ttrpg.calendar import get_special_day as _get_special_gamble
-    _sp_gamble = _get_special_gamble()
-    _fools_mult = 1
-    if _sp_gamble and _sp_gamble.get("buff") == "fools_luck":
-        _fools_mult = _sp_gamble.get("buff_value", 2)
-
-    sheet["gil"] -= BUY_IN
-
+    # One signed amount for the purse, the day's total and what the card says.
+    # A win is paid up to what is left of the day's limit.
     if player_roll > house_roll:
-        winnings = BUY_IN * 2 * _fools_mult
-        sheet["gil"] += winnings
-        net = BUY_IN * _fools_mult
-        sheet["gamble_net"] = sheet.get("gamble_net", 0) + net
-        fools_tag = " 🎭" if _fools_mult > 1 else ""
-        result_line = f"🎲 You rolled **{player_roll}**, they rolled **{house_roll}**. You win!{fools_tag}"
-        gil_line = f"+{net} gil (net). Total: {sheet['gil']}g"
-    elif player_roll < house_roll:
-        extra_loss = BUY_IN * (_fools_mult - 1)
-        sheet["gil"] = max(0, sheet["gil"] - extra_loss)
-        sheet["gamble_net"] = sheet.get("gamble_net", 0) - BUY_IN * _fools_mult
-        fools_tag = " 🎭" if _fools_mult > 1 else ""
-        result_line = f"🎲 You rolled **{player_roll}**, they rolled **{house_roll}**. You lose.{fools_tag}"
-        gil_line = f"-{BUY_IN * _fools_mult} gil. Total: {sheet['gil']}g"
+        delta = min(stake, daily_win_cap - sheet.get("gamble_net", 0))
+        said = "You win!"
     else:
-        extra_loss = BUY_IN * (_fools_mult - 1)
-        sheet["gil"] = max(0, sheet["gil"] - extra_loss)
-        sheet["gamble_net"] = sheet.get("gamble_net", 0) - BUY_IN * _fools_mult
-        fools_tag = " 🎭" if _fools_mult > 1 else ""
-        result_line = f"🎲 You both rolled **{player_roll}**. House takes ties.{fools_tag}"
-        gil_line = f"-{BUY_IN * _fools_mult} gil. Total: {sheet['gil']}g"
+        delta = -stake
+        said = "You lose."
+    sheet["gil"] += delta
+    sheet["gamble_net"] = sheet.get("gamble_net", 0) + delta
+    tag = " 🎭" if fools else ""
+    if player_roll == house_roll:
+        result_line = f"🎲 You both rolled **{player_roll}**. House takes ties.{tag}"
+    else:
+        result_line = f"🎲 You rolled **{player_roll}**, they rolled **{house_roll}**. {said}{tag}"
+    gil_line = f"{delta:+} gil{' (net)' if delta > 0 else ''}. Total: {sheet['gil']}g"
 
     await save_character(sheet)
 

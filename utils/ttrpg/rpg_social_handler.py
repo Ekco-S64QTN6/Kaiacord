@@ -360,11 +360,19 @@ async def _handle_talk(ctx, msg, send, rest, uid, uname, is_owner):
     if sheet and sheet.get("location") == "housing_district":
         cha_mod += bonuses.get("home_cha", 0)
         
-    talk_xp = bonuses.get("talk_xp", 0)
+    # Once a day for each of them: asked again and again, it had no end.
+    talk_xp, leveled_to = bonuses.get("talk_xp", 0), 0
     if sheet and talk_xp:
-        sheet["xp"] = sheet.get("xp", 0) + talk_xp
-        check_level_up(sheet)  # enforce L15 XP cap
-        await save(sheet)
+        from datetime import date
+        today = date.today().isoformat()
+        talked = sheet.get("talk_xp_today") or {}
+        heard = talked.get("npcs", []) if talked.get("day") == today else []
+        if npc_key not in heard:
+            sheet["talk_xp_today"] = {"day": today, "npcs": [*heard, npc_key]}
+            sheet["xp"] = sheet.get("xp", 0) + talk_xp
+            leveled, level = check_level_up(sheet)
+            leveled_to = level if leveled else 0
+            await save(sheet)
 
     context = {
         "season": season,
@@ -391,7 +399,7 @@ async def _handle_talk(ctx, msg, send, rest, uid, uname, is_owner):
     dialogue = dialogue or f"{npc['name']} nods, but has no words to spare right now."
     embed = discord.Embed(
         title=f"🗣️ {npc['name']}",
-        description=f"*{dialogue}*",
+        description=f"*{dialogue}*" + (f"\n\n🎉 **Level Up! Now Lv.{leveled_to}!**" if leveled_to else ""),
         color=0x4488cc
     )
     view = StaleSafeView(timeout=180)

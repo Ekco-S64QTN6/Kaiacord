@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from utils.ttrpg.equipment_registry import (
     WEAPONS, ARMOR, CONSUMABLES, HEADGEAR, BOOTS, ACCESSORIES,
     HEMLOCK_STOCK_WEAPONS, HEMLOCK_STOCK_ARMOR,
@@ -176,32 +178,35 @@ def get_buy_price(item: dict, loc: str = "hemlocks_store", reputation: int = 0,
     wstate, special = market if market is not None else _market()
     real_key = item["key"]
 
-    # Reputation modifier
-    price_mult = 1.0
-    if reputation >= 100: price_mult = 0.8  # 20% discount
-    elif reputation >= 50:  price_mult = 0.9  # 10% discount
-    elif reputation < -20:  price_mult = 1.1  # 10% markup
+    percent = 100
+    if reputation >= 100: percent = 80      # 20% discount
+    elif reputation >= 50:  percent = 90    # 10% discount
+    elif reputation < -20:  percent = 110   # 10% markup
     # CHA discount: each +1 CHA mod = 2% discount (max 10%)
-    cha_discount = min(0.10, max(0.0, cha_mod * 0.02))
-    price_mult -= cha_discount
+    percent -= min(10, max(0, cha_mod * 2))
 
-    # Temporary price multiplier (market glut event)
-    if wstate.get("shop_price_mult", 1.0) != 1.0:
-        price_mult *= wstate.get("shop_price_mult", 1.0)
-
-    # Calendar shop_special override
     base_value = item["value"]
-    if special and "shop_special" in special and loc == "hemlocks_store":
-        if special["shop_special"].get("item") == real_key:
-            base_value = special["shop_special"].get("price", base_value)
+    if loc == "hemlocks_store":
+        offered = _offer(real_key, wstate, special)
+        base_value = base_value if offered is None else offered
+    return _whole_gil(base_value * quantity, percent, wstate)
 
-    # special_item_sale world_state override
-    special_sale = wstate.get("special_item_sale")
-    if special_sale and isinstance(special_sale, dict) and loc == "hemlocks_store":
-        if special_sale.get("item") == real_key:
-            base_value = special_sale.get("price", base_value)
 
-    return int(base_value * quantity * price_mult)
+def _whole_gil(amount: int, percent: int, wstate: dict) -> int:
+    """`percent` of `amount` at today's market, rounded down once. In decimals:
+    0.8, 0.02 and 1.15 have no exact binary form, and a total that should come
+    out whole was charged one gil short."""
+    market = Decimal(str(wstate.get("shop_price_mult", 1.0)))
+    return int(Decimal(amount) * percent * market / 100)
+
+
+def _offer(key: str, wstate: dict, special) -> int | None:
+    """What Hemlock's special offer asks for this item today, or None."""
+    sale = wstate.get("special_item_sale")
+    if isinstance(sale, dict) and sale.get("item") == key and "price" in sale:
+        return sale["price"]
+    today = (special or {}).get("shop_special") or {}
+    return today.get("price") if today.get("item") == key else None
 
 
 def _in_stock(loc: str, key: str) -> bool:
@@ -274,25 +279,25 @@ def process_purchase(sheet: dict, item_key: str, quantity: int = 1, reputation: 
         
     return True, msg, sheet
 
-def get_sell_price(item_value: int, reputation: int = 0, cha_mod: int = 0) -> int:
-    """Calculates the actual sell price of an item based on reputation and CHA."""
+def get_sell_price(item_value: int, reputation: int = 0, cha_mod: int = 0, *,
+                   key: str = "", market=None) -> int:
+    """What a merchant pays for an item, by reputation and CHA. With its `key`,
+    never more than it can be bought for today."""
     # A fifth of value. Selling drops was three quarters of all income (see
     # loot_tables.KILL_GEAR_CHANCE); reputation adds a little, never doubles it.
-    sell_mult = 0.20
-    if reputation >= 100: sell_mult = 0.30
-    elif reputation >= 50:  sell_mult = 0.25
-    elif reputation < -20:  sell_mult = 0.12
-    
-    cha_bonus = min(0.10, max(0.0, cha_mod * 0.02))
-    sell_mult += cha_bonus
-    
-    # Check world_state for temporary price multiplier (market glut event)
-    from utils.ttrpg.world_state import load_world_state
-    wstate = load_world_state()
-    if wstate.get("shop_price_mult", 1.0) != 1.0:
-        sell_mult *= wstate.get("shop_price_mult", 1.0)
-    
-    return max(1, int(item_value * sell_mult))
+    percent = 20
+    if reputation >= 100: percent = 30
+    elif reputation >= 50:  percent = 25
+    elif reputation < -20:  percent = 12
+    percent += min(10, max(0, cha_mod * 2))
+
+    wstate, special = market if market is not None else _market()
+    price = _whole_gil(item_value, percent, wstate)
+    if key and _offer(key, wstate, special) is not None:
+        price = min(price, get_buy_price({"key": key, "value": item_value}, reputation=reputation,
+                                         cha_mod=cha_mod, market=(wstate, special)))
+    return max(1, price)
+
 
 def sale_refusal(location: str, reputation: int) -> str:
     if reputation >= -50:
@@ -335,7 +340,7 @@ def process_sell(sheet: dict, item_key: str, reputation: int = 0, cha_mod: int =
         return False, f"You don't have `{item_key}` in your inventory.", sheet
         
     # Reputation modifier
-    val = get_sell_price(item["value"], reputation, cha_mod)
+    val = get_sell_price(item["value"], reputation, cha_mod, key=real_key)
     sheet["inventory"].remove(found_key)
     sheet["gil"] = sheet.get("gil", 0) + val
     

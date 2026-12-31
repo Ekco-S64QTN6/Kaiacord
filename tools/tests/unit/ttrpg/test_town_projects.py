@@ -12,7 +12,7 @@ def test_donations_pool_and_reinforce_at_the_cost():
     assert ok and "reinforced" in text
     assert w["town_fund"] == 0 and tp.raid_def_bonus(w, NOW + 86400) == tp.RAID_DEF_BONUS
     assert tp.raid_def_bonus(w, NOW + 8 * 86400) == 0
-    assert a["gil"] == 50_000 and w["town_donors"] == {"Jimjam": 150_000, "Ekco": 100_000}
+    assert a["gil"] == 50_000 and {d["name"]: d["gave"] for d in w["town_donors"].values()} == {"Jimjam": 150_000, "Ekco": 100_000}
 
 
 def test_a_second_project_extends_the_week_rather_than_resetting_it():

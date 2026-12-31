@@ -1013,7 +1013,7 @@ async def _make_shop_view(ctx, msg, uid, uname, is_owner, items, sheet=None, *, 
             from utils.ttrpg.shop import get_sell_price
             cha_mod = (sheet.get("stats", {}).get("cha", 10) - 10) // 2 if sheet else 0
             reputation = sheet.get("reputation", 0) if sheet else 0
-            sell_val = get_sell_price(item["value"], reputation, cha_mod)
+            sell_val = get_sell_price(item["value"], reputation, cha_mod, key=item["key"])
             count_tag = f" ×{count}" if count > 1 else ""
             base_label = f"{item['name']}{count_tag} ({sell_val}g ea)" if count > 1 else f"{item['name']} ({sell_val}g)"
 
@@ -2041,6 +2041,8 @@ class MailSendView(StaleSafeView):
     async def item_callback(self, interaction: discord.Interaction):
         if str(interaction.user.id) != self.uid:
             return await interaction.response.send_message("This mail menu belongs to another player.", ephemeral=True)
+        if self._dispatch_started:
+            return await interaction.response.send_message("That package is already on its way.", ephemeral=True)
         self.selected_item = self.item_select.values[0]
         await interaction.response.defer()
 
@@ -2070,8 +2072,11 @@ class MailSendView(StaleSafeView):
         if self.gil_to_send < 0:
             return await interaction.response.send_message("Kupo! You can't send a negative amount of gil.", ephemeral=True)
 
-        # A view is single-use even when duplicate interactions arrive together.
+        # A view is single-use even when duplicate interactions arrive together,
+        # and what was chosen when it was pressed is what is sent: a gil form or
+        # an item menu opened earlier can still be answered while this waits.
         self._dispatch_started = True
+        item, gil = self.selected_item, self.gil_to_send
         await interaction.response.defer()
 
         try:
@@ -2104,10 +2109,10 @@ class MailSendView(StaleSafeView):
                     return await interaction.followup.send(
                         "No sender character was found. Nothing was dispatched.", ephemeral=True
                     )
-                if self.gil_to_send > sender.get("gil", 0):
+                if gil > sender.get("gil", 0):
                     self._dispatch_started = False
                     return await interaction.followup.send("Kupo! You don't have enough gil!", ephemeral=True)
-                if self.selected_item and self.selected_item not in sender.get("inventory", []):
+                if item and item not in sender.get("inventory", []):
                     self._dispatch_started = False
                     return await interaction.followup.send(
                         "Kupo? That item seems to have vanished from your bag! Dispatch cancelled.",
@@ -2115,15 +2120,15 @@ class MailSendView(StaleSafeView):
                     )
 
                 # Debit and durable recovery record share one atomic sheet save.
-                if self.selected_item:
-                    sender["inventory"].remove(self.selected_item)
-                sender["gil"] = sender.get("gil", 0) - self.gil_to_send
+                if item:
+                    sender["inventory"].remove(item)
+                sender["gil"] = sender.get("gil", 0) - gil
                 sender.setdefault("pending_mail_dispatches", []).append({
                     "dispatch_id": dispatch_id,
                     "to_user_id": recipient_uid,
                     "from_name": sender.get("character_name", self.uname),
-                    "item": self.selected_item,
-                    "gil": self.gil_to_send,
+                    "item": item,
+                    "gil": gil,
                     "timestamp": time.time(),
                 })
                 await save(sender)
@@ -2147,11 +2152,10 @@ class MailSendView(StaleSafeView):
                 f"📩 **Mail Dispatched!**\n"
                 f"*The moogle takes your package with a sharp salute and flies off toward {recipient_name}.*\n"
             )
-            if self.selected_item:
-                item_display = self.selected_item.replace("_", " ").title()
-                success_msg += f"- Attached **{item_display}**\n"
-            if self.gil_to_send:
-                success_msg += f"- Enclosed **{self.gil_to_send}g**"
+            if item:
+                success_msg += f"- Attached **{item.replace('_', ' ').title()}**\n"
+            if gil:
+                success_msg += f"- Enclosed **{gil}g**"
 
             embed = discord.Embed(description=success_msg, color=0x44aa44)
             view = _make_status_view(self.ctx, self.msg, self.uid, self.uname, self.is_owner)
@@ -2188,6 +2192,8 @@ class GilModal(discord.ui.Modal, title="Enclose Gil"):
         if amount < 0:
             return await interaction.response.send_message("Kupo! You can't steal gil via mail!", ephemeral=True)
             
+        if self.parent_view._dispatch_started:
+            return await interaction.response.send_message("That package is already on its way.", ephemeral=True)
         self.parent_view.gil_to_send = amount
         await interaction.response.send_message(f"💰 **{amount}g** noted for dispatch, kupo!", ephemeral=True)
 
@@ -2595,6 +2601,7 @@ async def _dungeon_move(ctx_obj, interaction, uid, uname, is_owner, direction, *
         return   # player stays in current room until they choose
     # ─────────────────────────────────────────────────────────────────
 
+    state["came_from"] = [px, py]            # where fleeing leads
     state["player_pos"] = [nx, ny]
     if nk not in state["visited"]:
         state["visited"].append(nk)
@@ -2849,7 +2856,10 @@ async def _dungeon_combat_flee(ctx_obj, interaction, uid, uname, is_owner, *, co
         await interaction.followup.send("No combat to flee from.", ephemeral=True)
         return
 
-    # Fleeing costs 1 hunt and sends you back one step (just clear combat, stay in room)
+    # Fleeing costs 1 hunt and sends you back one step, so what the monster guards
+    # stays guarded. A run saved before the step was recorded stays where it is.
+    if state.get("came_from"):
+        state["player_pos"] = list(state["came_from"])
     from utils.ttrpg import outing
     await outing.note(uid, "fled", (state["active_combat"].get("monster") or {}).get("name", "something"))
     del state["active_combat"]

@@ -312,7 +312,7 @@ def test_existing_retired_consumables_remain_sellable(monkeypatch, item_key):
     sheet = _sheet(item_key)
     sheet["location"] = "hemlocks_store"
     sheet["gil"] = 0
-    monkeypatch.setattr(shop, "get_sell_price", lambda value, reputation=0, cha_mod=0: 5)
+    monkeypatch.setattr(shop, "get_sell_price", lambda value, reputation=0, cha_mod=0, **_k: 5)
 
     sold, message, updated = shop.process_sell(sheet, item_key)
 
