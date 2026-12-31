@@ -29,7 +29,13 @@ models:
   # of the two fits: other work evicts it, and it is loaded back once that work
   # has been quiet for 30 seconds.
   replies: ""
-  
+
+  # The model for a reply to a message with a picture in it. Empty: the replies
+  # model. Gemma 4 12B has no eyes of its own, its language layers do the seeing,
+  # so a fine-tune of it on text alone sees badly: name another here when `replies`
+  # is one. The two take turns on the card, so such a reply takes some 12 s longer.
+  pictures: ""
+
   # Embedding model for RAG
   # nomic-embed-text-cpu runs CPU-only via num_gpu:0, preserving VRAM for the chat model.
   embedding: "nomic-embed-text-cpu"

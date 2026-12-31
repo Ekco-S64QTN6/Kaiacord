@@ -261,6 +261,12 @@ class YAMLConfig:
         chat model when that is unset. Everything else she writes (her own posts,
         dreams, extractions, summaries, narration) stays on `models.chat`."""
         return self.get_path('models.replies', '') or self.chat_model
+
+    @property
+    def pictures_model(self) -> str:
+        """The model that writes a reply to a message with a picture in it:
+        `models.pictures`, or the replies model when that is unset."""
+        return self.get_path('models.pictures', '') or self.replies_model
     
     @property
     def embedding_model(self) -> str:

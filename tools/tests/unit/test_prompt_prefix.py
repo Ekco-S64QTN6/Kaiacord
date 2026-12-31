@@ -110,6 +110,22 @@ def test_other_work_hands_the_card_back_to_the_replies_model_once_quiet(monkeypa
     assert warm.await_args.args[1] == "kaia-lora"
 
 
+def test_a_picture_answered_by_another_model_hands_the_card_back(monkeypatch):
+    """Also when her replies are on the chat model: only the picture was not."""
+    from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
+    for replies, back in (("kaia-lora", "kaia-lora"), ("", "gemma3:12b")):
+        _replies_on(monkeypatch, replies=replies)
+        monkeypatch.setattr(pp, "_return_task", None)
+        monkeypatch.setattr(ModelContextMonitor, "_current_model", "sees")
+        warm = AsyncMock(return_value=True)
+        monkeypatch.setattr(pp, "warm", warm)
+
+        async def scenario():
+            await pp.after_model_use("sees")
+        asyncio.run(scenario())
+        assert warm.await_args.args[1] == back
+
+
 def test_no_swap_back_for_a_reply_one_model_or_a_reply_that_got_there_first(monkeypatch):
     from utils.infrastructure.gpu.gpu_manager import ModelContextMonitor
     warm = AsyncMock(return_value=True)

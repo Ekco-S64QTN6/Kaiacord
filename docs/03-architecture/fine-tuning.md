@@ -137,6 +137,12 @@ its step run again on the other three. `--max-context` leaves out the longest pr
 An adapter of zeros, merged, exported and served, answered like stock Gemma 4 and named a picture right: check the export that way
 before a night is spent on a run.
 
+**It loses its sight.** Gemma 3 looks at a picture with an encoder of its own, which an adapter on the language layers leaves alone.
+Gemma 4 12B has none: the picture goes in as patches and those same language layers do the seeing. Trained on text alone, the first run
+called a woman by a pool a couch with a blanket, where the untrained model reads small print. Show a finished run pictures before it is
+served, and compare it with the model it was made from. Until pictures are part of the training, `models.pictures` names another model
+for the messages that carry one.
+
 ## Judging a model
 
 **Choose by replay, not by eval loss.** Eval loss measures fit to the targets, not how she answers under her real prompt.
@@ -256,7 +262,11 @@ ahead by. A bare link is counted apart because its page was not in the test prom
 - **A score to read, not to trust:** "who said …" for an invented quote passed 2 of 6, and all six answers say it does not know. The
   check knows some ways of saying so and not others.
 
+- **Much worse: pictures.** Of six it named one right, run 10 four or five, untrained Gemma 4 all six (*Gemma 4* above says why). None
+  of the 81 messages had carried its picture into the test, so the reading could not show it. Messages with a picture stay on run 10.
+
 On the card it is as quick as run 10: 30 tokens a second, 5 to 7 seconds for an ordinary reply with the persona cached, 7.9 GB.
+**Serves her replies since 31 December,** but for the ones to a picture.
 
 ### Lessons
 
@@ -361,10 +371,11 @@ Half the learning rate and a weaker merge are common advice too. Both lost here 
 
 In this order, cheapest first. Each answer decides the step after it.
 
-1. **Whether her replies move to the first Gemma 4 run** is the owner's decision. It read better than run 10, and the bot is ready for
-   it: `ollama cp kaia-lora:candidate-gemma4 kaia-lora`, then a restart, after keeping run 10 under a name of its own. Everything else
-   stays on Gemma 3: the two trade places on the card as her two models do now. Gemma 3 gets no more runs.
-2. **Read her real replies from it** after some days, for mix-ups and for giving in to a false claim. That says what step 3 is for.
+1. **Read her real replies from the first Gemma 4 run** after some days, for mix-ups and for giving in to a false claim. That says what
+   step 3 is for. Gemma 3 gets no more runs. Way back: `ollama cp kaia-lora:serving-r10 kaia-lora` and a restart.
+2. **Pictures in the next run.** Some hundred pictures with what untrained Gemma 4 says is in them, put in her words, among the
+   training rows, and six kept out to test on. The trainer reads text only so far, and the prompt has to hold the picture's patches.
+   Then messages with a picture need no model of their own.
 3. **The short second stage,** for the half of Gemma 4's understanding the run gave back. The pupil answers some 400 training messages through Ollama, once. A teacher reads each answer and
    leaves its odds for every word, and a few steps go towards those odds in place of a written reply. Two ways to start, the first one
    first: **stock as the pupil and the finished run as the teacher** (Kuaishou), or the finished run as the pupil with two teachers,

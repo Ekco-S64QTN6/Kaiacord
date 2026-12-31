@@ -21,7 +21,8 @@ one does after the model is reloaded or the cache rolls over.
 
 When her replies are on another model than the rest of her work
 (`models.replies`), only one of the two fits on the card, and every quip, opener
-or thought evicts the one people talk to. After such work has been quiet for
+or thought evicts the one people talk to; so does a picture, when `models.pictures`
+names another. After such work has been quiet for
 `RETURN_AFTER_S`, the replies model is loaded back with the persona, so the swap
 is paid by the background job and not by the next reply.
 """
@@ -125,7 +126,7 @@ def after_model_use(model_name: str, now=None):
         return None
     from utils.infrastructure.system.yaml_config import config
     replies = config.replies_model
-    if model_name == replies or replies == config.chat_model:
+    if model_name == replies:
         return None
     _other_used_at = time.time() if now is None else now
     if _return_task is not None and not _return_task.done():

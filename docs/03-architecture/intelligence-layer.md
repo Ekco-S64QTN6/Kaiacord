@@ -253,7 +253,7 @@ suffixed `.test`, so fixtures are never mistaken for production incidents.
    message names; each chunk is labelled by what it is (her conversation, her dream, her note, a
    document); see [Retrieval](rag-system.md).
 5. **Budget:** `optimize_context`.
-6. **Generate:** up to 3 passes with salvage, on the replies model (`models.replies`, or the chat
+6. **Generate:** up to 3 passes with salvage, on the replies model (`models.replies`; `models.pictures` when a picture came with the message; or the chat
    model when unset); a post of her own (`broadcast`, `overnight`, `letter`) on the chat model.
 7. **Filter:** the guards above, then send.
 

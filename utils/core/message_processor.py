@@ -2766,11 +2766,15 @@ class MessageProcessor:
         from utils.infrastructure.system.self_healing import SelfHealingSystem
         from utils.core.response_filter import EmergencyContaminationFilter
         
-        # A reply to someone is written by the replies model; a post of her own
-        # (a quip, the overnight log, the letter) by the chat model.
-        model = (self.config.chat_model
-                 if getattr(ctx.message, 'platform', 'discord') in UNADDRESSED_PLATFORMS
-                 else self.config.replies_model)
+        # A reply to someone is written by the replies model, or by the pictures
+        # model when there is a picture to look at; a post of her own (a quip, the
+        # overnight log, the letter) by the chat model.
+        if getattr(ctx.message, 'platform', 'discord') in UNADDRESSED_PLATFORMS:
+            model = self.config.chat_model
+        elif any(m.get("images") for m in messages):
+            model = self.config.pictures_model
+        else:
+            model = self.config.replies_model
         ctx.model = model
         options = self.reply_options(ctx)
         base_temp = options['temperature']

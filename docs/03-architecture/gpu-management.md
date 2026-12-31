@@ -41,7 +41,8 @@ read it and restart Ollama. `ollama list` must show the same models before the o
 ## Allocation
 
 One generation model is resident at a time, and everything else (embeddings, transcription) runs on the CPU. With
-`models.replies` unset the chat model never leaves; with it set, the two trade places as described above.
+`models.replies` unset the chat model never leaves; with it set, the two trade places as described above. `models.pictures` can name a
+third, for replies to a message with a picture in it, and it trades places the same way.
 
 ### 1. Residency
 - **The chat model** stays loaded, *provided every request asks for the same runner*. Ollama keeps one runner per model and reloads it whenever a request's
