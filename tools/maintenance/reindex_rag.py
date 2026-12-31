@@ -45,8 +45,9 @@ def _bot_running() -> bool:
 
 
 async def rebuild_rag(clear_storage: bool = False, file_path: str = None,
-                      force_cpu_embed: bool = False, force: bool = False):
-    """Rebuild or refresh the RAG index."""
+                      force_cpu_embed: bool = False, force: bool = False, prune_missing: bool = False):
+    """Rebuild or refresh the RAG index. `prune_missing`: files that are gone were taken
+    out on purpose, however many they are."""
     persist_dir = os.path.join(PROJECT_ROOT, "memory", "rag_storage")
 
     # memory/rag_storage has one live owner: the bot process. The shared
@@ -100,6 +101,7 @@ async def rebuild_rag(clear_storage: bool = False, file_path: str = None,
     log_info("Initializing KaiaRAG engine...")
     try:
         rag = KaiaRAG()
+        rag.allow_mass_prune = prune_missing
         # As the bot does first: NLTK's lazy corpus loader is not thread-safe,
         # and the parallel indexer raced it and skipped documents.
         await asyncio.to_thread(rag._preload_nltk)
@@ -146,13 +148,17 @@ if __name__ == "__main__":
     parser.add_argument("--cpu-embed", action="store_true",
                         help="Keep embeddings on CPU even with the bot stopped "
                              "(the default while it is running, to protect its VRAM)")
+    parser.add_argument("--prune-missing", action="store_true",
+                        help="Take files that are gone out of the index even when they are most of it "
+                             "(refused otherwise, as a missing disk looks the same)")
     args = parser.parse_args()
 
     if args.trigger:
         trigger_bot_reindex()
     else:
         ok = asyncio.run(rebuild_rag(clear_storage=args.clear, file_path=args.file,
-                                     force_cpu_embed=args.cpu_embed, force=args.force))
+                                     force_cpu_embed=args.cpu_embed, force=args.force,
+                                     prune_missing=args.prune_missing))
         # `rebuild_rag` returns False when it declines. Exiting 0 on a refusal
         # made a no-op indistinguishable from a rebuild for any caller.
         sys.exit(0 if ok is not False else 1)

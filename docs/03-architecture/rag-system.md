@@ -132,6 +132,8 @@ budget downstream.
 ### 4. Persistence (`kaia_rag_persistence.py`)
 - **JSON manifest** (`file_manifest.json`): each file's mtime, size, node ids and index. A file is
   re-indexed when its mtime or size changes.
+- **A missing disk is not a clean-out**: when 50 files or more, and over half of them, are gone at once,
+  nothing is removed until `reindex_rag.py --prune-missing` says it was meant.
 - **Reconcile**: every refresh removes nodes with no embedding, no source file, a deleted or
   excluded file, or persona text (`CLAUDE.md` §10, *The index*).
 - **Storage**: all indices live in `memory/rag_storage/`, one directory per index, written

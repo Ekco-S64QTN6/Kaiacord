@@ -40,7 +40,7 @@ from utils.core.kaia_rag_retriever import (
     thread_safe_rag_operation,
 )
 from utils.core.context_optimizer import Intent
-from utils.core.rag_utils import LINKED_ACCOUNTS, log_owner, log_speakers, name_now
+from utils.core.rag_utils import LINKED_ACCOUNTS, inside_folder, log_owner, log_speakers, name_now
 from utils.core.private_turn import diagnostic_detail
 
 
@@ -213,6 +213,7 @@ def _across(items: list, limit: int) -> list:
 
 _LEADING_ASK = re.compile(r"^(?:(?:provide|give|me|us|do|a|an|the|quick|short|brief|of|on|for)\s+)+")
 _DISK_CHUNK_CHARS = 4000          # about what the indexer's 1,000-token chunks hold
+_DISK_READ_CHARS = 10_000_000     # of one document asked for by name: twelve long novels
 
 
 def _missing_document_node(name: str) -> Dict[str, Any]:
@@ -368,6 +369,7 @@ class RAGQueryMixin:
 
     embed_model: Any    # set by KaiaRAG
     knowledge_base_dir: str
+    _data_lock: Any
 
     #: One llama_index index per type; built by KaiaRAG.
     indices: Dict[str, Any]
@@ -433,12 +435,13 @@ class RAGQueryMixin:
         for index in indices.values():
             try:
                 docstore = index.storage_context.docstore
-                if not docstore.document_exists(node_id):
-                    continue
-                found_in_docstore = True
+                # Read once: it can be deleted between being asked about and being read.
                 current = docstore.get_node(node_id, raise_error=False)
-                if current is not None and (getattr(current, "metadata", {}) or {}).get("_rag_replacement_stale"):
+                if current is None:
+                    continue
+                if (getattr(current, "metadata", {}) or {}).get("_rag_replacement_stale"):
                     return True
+                found_in_docstore = True
             except Exception as _lost:
                 # Fail closed if the candidate's authoritative store cannot be read.
                 swallowed(_lost)
@@ -807,6 +810,7 @@ class RAGQueryMixin:
                 if named and len(stem) > best_len:
                     full = os.path.abspath(os.path.join(dirpath, f))
                     if (not RAGIndexerMixin._is_excluded_path(full)
+                            and inside_folder(full, root)
                             and self._summary_path_allowed(
                                 full, strict_identity, allowed_user_ids
                             )):
@@ -816,7 +820,10 @@ class RAGQueryMixin:
     def _disk_document_nodes(self, path: str, query_words) -> List[Dict[str, Any]]:
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
+                text = fh.read(_DISK_READ_CHARS)
+                if fh.read(1):
+                    log_warning(f"[RAG] only the first {_DISK_READ_CHARS:,} characters of "
+                                f"{diagnostic_detail(os.path.basename(path))} were read")
         except OSError:
             return []
         title = os.path.splitext(os.path.basename(path))[0]
@@ -825,9 +832,10 @@ class RAGQueryMixin:
             if cur and len(cur) + len(para) > _DISK_CHUNK_CHARS:
                 chunks.append(cur)
                 cur = ""
-            while len(para) > _DISK_CHUNK_CHARS:            # one unbroken run (a transcript with no blank lines)
-                chunks.append(para[:_DISK_CHUNK_CHARS])
-                para = para[_DISK_CHUNK_CHARS:]
+            if len(para) > _DISK_CHUNK_CHARS:               # one unbroken run (a transcript with no blank lines)
+                whole = (len(para) - 1) // _DISK_CHUNK_CHARS * _DISK_CHUNK_CHARS
+                chunks.extend(para[at:at + _DISK_CHUNK_CHARS] for at in range(0, whole, _DISK_CHUNK_CHARS))
+                para = para[whole:]
             cur = f"{cur}\n\n{para}" if cur else para
         if cur.strip():
             chunks.append(cur)
@@ -952,6 +960,24 @@ class RAGQueryMixin:
             return QueryBundle(text, embedding=vector) if vector is not None else None
         return bundle
 
+    #: How long a reply waits for the index to be free before a repair is put off.
+    REPAIR_LOCK_S = 2.0
+
+    def _drop_stale_node(self, itype: str, node_id: str) -> bool:
+        """Take one orphaned node out of an index, in a worker thread. False when the
+        index is being written and does not come free in time."""
+        if not self._data_lock.acquire(timeout=self.REPAIR_LOCK_S):
+            return False
+        try:
+            with self._get_persistence_transaction_lock():
+                self._delete_nodes(itype, [node_id])
+                # The index changed; BM25 rebuilds on next use.
+                self.bm25_cache.pop(itype, None)
+                self.persist_needed = True
+        finally:
+            self._data_lock.release()
+        return True
+
     async def _execute_hybrid_retrieval(self, itype: str, query: str, retrieve_count: int, _retry_count: int = 0,
                                         bundle=None):
         """Perform hybrid (Vector + BM25) retrieval for a specific index type.
@@ -987,14 +1013,15 @@ class RAGQueryMixin:
                     stale_node_id = match.group(1)
                     log_warning(f"Detected stale Node ID {stale_node_id} in {itype} index. Repairing automatically...")
                     try:
-                        with self._data_lock:
-                            with self._get_persistence_transaction_lock():
-                                self._delete_nodes(itype, [stale_node_id])
+                        if not await asyncio.to_thread(self._drop_stale_node, itype, stale_node_id):
+                            # The index is being written: this reply is answered by
+                            # keyword, and the node goes the next time it is met.
+                            log_info(f"Repair of {itype} left for later: the index is being saved.")
+                            words = await self.bm25_for(itype)
+                            hits = await asyncio.to_thread(words.retrieve, query, top_k=retrieve_count) if words else []
+                            return [NodeWithScore(node=copy_node_with_retrieval_method(node, "bm25"), score=score)
+                                    for node, score in hits]
 
-                                # The index changed; BM25 rebuilds on next use.
-                                self.bm25_cache.pop(itype, None)
-                                self.persist_needed = True
-                            
                         log_success(f"Repaired {itype} index by removing stale Node {stale_node_id} in-memory. Retrying retrieval...")
                         
                         # Persist off the query path — once. A retrieval can repair
@@ -1581,14 +1608,12 @@ class RAGQueryMixin:
                 routing["names_period"] = bool(_NAMED_PERIOD.search(query_lower))
 
             if document or routing["strategy"] == "SUMMARIZATION":
-                results = self._get_summarization_nodes(
-                    os.path.splitext(os.path.basename(document))[0].lower(), target_path=document,
-                    strict_identity=strict_identity, allowed_user_ids=allowed_summary_ids,
-                    asked=" ".join(_name_words(own_lower)),
-                ) if document else self._get_summarization_nodes(
-                    own_lower, strict_identity=strict_identity,
-                    allowed_user_ids=allowed_summary_ids,
-                )
+                # In a thread: it walks the library and can read a whole book.
+                named = {"target_path": document, "asked": " ".join(_name_words(own_lower))} if document else {}
+                results = await asyncio.to_thread(
+                    self._get_summarization_nodes,
+                    os.path.splitext(os.path.basename(document))[0].lower() if document else own_lower,
+                    strict_identity=strict_identity, allowed_user_ids=allowed_summary_ids, **named)
                 if results:
                     results = _document_results(results)
                     self._last_retrieval_results = results
@@ -1634,7 +1659,8 @@ class RAGQueryMixin:
                 if _best_path:
                     log_info(f"[manifest fast path] matched '{diagnostic_detail(_best_path)}' with words {diagnostic_detail(_best_overlap)}")
                     log_debug(f"Manifest title fast path: '{diagnostic_detail(_best_path)}'")
-                    _fname_results = self._get_summarization_nodes(
+                    _fname_results = await asyncio.to_thread(
+                        self._get_summarization_nodes,
                         os.path.splitext(os.path.basename(_best_path))[0].lower(),
                         target_path=_best_path,
                         strict_identity=strict_identity,
@@ -1660,7 +1686,8 @@ class RAGQueryMixin:
                         _hint = _match.group(1).strip()
                         if len(_hint) >= 6:  # Ignore short accidental matches
                             log_debug(f"Filename-reference fast path triggered: '{diagnostic_detail(_hint)}'")
-                            _fname_results = self._get_summarization_nodes(
+                            _fname_results = await asyncio.to_thread(
+                                self._get_summarization_nodes,
                                 _hint, strict_identity=strict_identity,
                                 allowed_user_ids=allowed_summary_ids,
                             )

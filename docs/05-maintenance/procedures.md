@@ -55,7 +55,12 @@ venv/bin/python3 tools/maintenance/reindex_rag.py --trigger
 
 # Remove the index artefacts and rebuild (with the bot stopped)
 venv/bin/python3 tools/maintenance/reindex_rag.py --clear
+
+# Take many files out of the index that were removed on purpose (with the bot stopped)
+venv/bin/python3 tools/maintenance/reindex_rag.py --prune-missing
 ```
+When most of the library is suddenly gone (50 files or more, and over half), a refresh takes none of it
+out of the index and says so in the log: a disk that is not mounted looks the same as a clean-out.
 
 ### `clean_hallucinations.py`
 **Purpose**: Reports contaminated phrasing in the transcripts. With `--apply` it removes Kaia's matching lines only; a turn's first line keeps its `[time] Kaia:` prefix, so what follows is not reattributed to the previous speaker. User lines are never modified.  
@@ -90,7 +95,7 @@ the "My notes" section is kept as written.
 
 ### `ingest_manual_news.py`
 **Purpose**: Files a brief written by hand. Put it in `knowledge_base/news/daily/` first.  
-**Usage**: `venv/bin/python3 tools/maintenance/ingest_manual_news.py`
+**Usage**: `venv/bin/python3 tools/maintenance/ingest_manual_news.py [--apply] [--replace]`
 
 ## Diagnostics (`tools/diagnostics/`)
 

@@ -29,7 +29,7 @@ from llama_index.core import (
     VectorStoreIndex, StorageContext, load_index_from_storage, Document,
 )
 from utils.core.frontmatter import parse_frontmatter
-from utils.core.rag_utils import log_owner
+from utils.core.rag_utils import inside_folder, log_owner
 from utils.infrastructure.logging.swallowed import swallowed
 from llama_index.core.node_parser import SentenceSplitter
 
@@ -292,6 +292,9 @@ class ConversationTurnSplitter:
 
 class RAGIndexerMixin:
     """Mixin class providing document ingestion and indexing methods for KaiaRAG."""
+
+    knowledge_base_dir: str    # set by KaiaRAG, as the lock is
+    _data_lock: Any
 
     def _get_persistence_transaction_lock(self):
         from utils.core.rag_persistence_lock import persistence_transaction_lock
@@ -997,12 +1000,29 @@ class RAGIndexerMixin:
             log_action(f"RAG reconcile removed stale nodes: {', '.join(report)}")
         return changed
 
+    #: More than half of the library gone at once, and at least this many files, is a
+    #: missing disk until somebody says otherwise (`reindex_rag.py --prune-missing`).
+    MASS_PRUNE_FILES = 50
+    allow_mass_prune = False
+    _prune_refused = False
+
     def _prune_deleted_files(self) -> Set[str]:
         """Remove index entries for files that are gone, or must not be indexed."""
         updated_itypes = set()
+        known = list(self.indexed_files.keys())
+        gone = {p for p in known if not os.path.exists(p)}
+        # A disk that is not mounted looks like a library somebody emptied. The
+        # files come back; reading them all in again takes hours.
+        self._prune_refused = len(gone) >= self.MASS_PRUNE_FILES and len(gone) * 2 > len(known) \
+            and not self.allow_mass_prune
+        if self._prune_refused:
+            log_error(f"{len(gone)} of the {len(known)} documents in the index are not on disk. None of them was removed "
+                      "from it: is the library's disk there? If they were taken out on purpose, stop the bot and run "
+                      "tools/maintenance/reindex_rag.py --prune-missing")
+            gone = set()
         deleted_files = [
-            p for p in list(self.indexed_files.keys())
-            if not os.path.exists(p)
+            p for p in known
+            if p in gone
             or os.path.basename(p) == "kaia_persona.md"
             or self._is_excluded_path(p)
         ]
@@ -1157,6 +1177,8 @@ class RAGIndexerMixin:
                 if ext in supported_exts:
                     full_path = os.path.join(root, file)
                     norm_path = os.path.abspath(full_path)
+                    if os.path.islink(norm_path) and not inside_folder(norm_path, self.knowledge_base_dir):
+                        continue              # a link out of the library is not in it
                     mtime = os.path.getmtime(norm_path)
                     
                     itype = 'knowledge'
@@ -1557,6 +1579,10 @@ class RAGIndexerMixin:
             self._refresh_pending = False
             
             if not os.path.exists(self.knowledge_base_dir):
+                if self.indexed_files:
+                    log_error(f"The knowledge folder {self.knowledge_base_dir} is not there; the index is left as it is.")
+                    refresh_ok = False
+                    return False
                 os.makedirs(self.knowledge_base_dir)
                 return True
 
@@ -1571,6 +1597,8 @@ class RAGIndexerMixin:
             if not os.path.exists(corrupt_dir): os.makedirs(corrupt_dir)
 
             updated_itypes = await _await_thread_and_drain(self._prune_deleted_files)
+            if self._prune_refused:
+                refresh_ok = False
             updated_itypes |= await _await_thread_and_drain(self._reconcile_indices)
             stale_updated, stale_manifest_changed = await _await_thread_and_drain(self._cleanup_stale_file_nodes)
             updated_itypes |= stale_updated

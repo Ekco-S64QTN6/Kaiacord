@@ -12,6 +12,7 @@ Contains:
 
 import os
 import re
+import math
 import asyncio
 import heapq
 import threading
@@ -98,7 +99,9 @@ class SparseBM25(BM25Okapi):
                 held[word][0].append(n)
                 held[word][1].append(count)
         self.corpus_size = len(self.doc_len)
-        self.avgdl = sum(self.doc_len) / self.corpus_size
+        # Documents of nothing but stopwords hold no words: there is nothing to
+        # find in them, and nothing to divide by.
+        self.avgdl = (sum(self.doc_len) / self.corpus_size if self.corpus_size else 0) or 1.0
         self._slot = {word: n for n, word in enumerate(held)}
         self._starts = np.cumsum([0] + [len(docs) for docs, _ in held.values()])
         docs_of, counts_of = array("i"), array("i")
@@ -110,6 +113,17 @@ class SparseBM25(BM25Okapi):
         while held:                         # word by word: dropped whole, it holds every other thread up
             held.popitem()
         return found
+
+    def _calc_idf(self, found):
+        """As the library, but in an index of two or three documents a word can be in
+        half of them or more, and its weight comes to nothing or less: the very
+        document that holds it was then no match. There the weight is the smoothed one,
+        which is never below nought."""
+        if not found:
+            return
+        super()._calc_idf(found)
+        if self.average_idf <= 0:
+            self.idf = {word: math.log(1 + (self.corpus_size - n + 0.5) / (n + 0.5)) for word, n in found.items()}
 
     def get_scores(self, query):
         score = np.zeros(self.corpus_size)
@@ -268,10 +282,19 @@ class HybridRetriever:
 
         # 1 and 2. Vector and BM25 retrieval, the second in a thread while the
         # first waits for the query's embedding.
-        vector_nodes, bm25_results = await asyncio.gather(
+        found = await asyncio.gather(
             by_meaning(),
             asyncio.to_thread(self.bm25.retrieve, query, top_k=top_k*2),
+            return_exceptions=True,
         )
+        lost = [f for f in found if isinstance(f, BaseException)]
+        for error in lost:
+            # A node the vector index has and the store has not is mended by the
+            # caller, who searches again.
+            if not isinstance(error, Exception) or len(lost) == 2 or "not found in" in str(error):
+                raise error
+            log_warning(f"[RAG] one half of a search failed ({type(error).__name__}), answering from the other")
+        vector_nodes, bm25_results = ([] if isinstance(f, BaseException) else f for f in found)
 
         # 3. Reciprocal Rank Fusion
         combined_scores = {}

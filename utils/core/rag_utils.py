@@ -168,6 +168,12 @@ def reindex_trigger_path():
     return kb / ".trigger_reindex"
 
 
+def inside_folder(path: str, folder: str) -> bool:
+    """Whether `path`, with every link followed, is in `folder`."""
+    folder = os.path.realpath(folder)
+    return os.path.commonpath([folder, os.path.realpath(path)]) == folder
+
+
 def request_reindex() -> bool:
     """Ask the live bot to sweep the corpus on its next maintenance tick."""
     try:

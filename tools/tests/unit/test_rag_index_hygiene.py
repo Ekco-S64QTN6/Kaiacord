@@ -1589,3 +1589,172 @@ def test_keyword_memory_survives_an_embedding_outage(indexer):
     got = asyncio.run(rag.retrieve(question, user_id="7"))
     assert got.told["lines"] == [("Jerk chicken is my favorite food.", "october")]
     assert [r["content"] for r in got] == [food.text]
+
+
+# ── Small, empty and half-broken searches ────────────────────────────
+
+def test_a_word_in_most_of_a_small_index_still_finds_its_document():
+    """With two or three documents a word's weight came to nothing or less, and the one
+    that held it was no match."""
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever
+    for texts in (["pixel is a robotic cat", "gardens in the north"], ["pixel is a robotic cat"]):
+        found = SimpleBM25Retriever([TextNode(text=t) for t in texts]).retrieve("robotic cat")
+        assert found and found[0][0].text == texts[0] and found[0][1] > 0
+
+
+def test_documents_of_nothing_but_common_words_are_no_crash():
+    from utils.core.kaia_rag_retriever import SimpleBM25Retriever, SparseBM25
+    assert SparseBM25([[], []]).get_scores(["pixel"]).tolist() == [0.0, 0.0]
+    assert SimpleBM25Retriever([TextNode(text="and the of"), TextNode(text="it is")]).retrieve("pixel") == []
+
+
+class _Meaning:
+    """A vector index that answers, or fails, as told."""
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    def as_retriever(self, **_):
+        return self
+
+    async def aretrieve(self, _query):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+class _Words:
+    def __init__(self, answer):
+        self.answer = answer
+
+    def on_topic(self, _query, _node):
+        return True
+
+    def rare_words(self, _query):
+        return set()
+
+    def retrieve(self, _query, top_k=5):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def test_one_half_of_a_search_that_fails_leaves_the_other():
+    from llama_index.core.schema import NodeWithScore
+    from utils.core.kaia_rag_retriever import HybridRetriever
+    node = TextNode(text="tidal locking")
+    by_words, by_meaning = [(node, 2.0)], [NodeWithScore(node=node, score=0.9)]
+
+    def search(meaning, words):
+        return asyncio.run(HybridRetriever(_Meaning(meaning), _Words(words)).retrieve("tidal locking", 3))
+    assert [n.node.text for n in search(ConnectionError("away"), by_words)] == ["tidal locking"]
+    assert [n.node.text for n in search(by_meaning, ValueError("bad row"))] == ["tidal locking"]
+    with pytest.raises(ConnectionError):
+        search(ConnectionError("away"), ValueError("bad row"))
+    # A node the store has lost is for the caller to mend.
+    with pytest.raises(ValueError, match="not found in"):
+        search(ValueError("Node ID abc not found in fetched nodes."), by_words)
+
+
+def test_a_node_deleted_while_a_search_looks_at_it_is_not_answered_with(indexer):
+    """The store was asked whether it had the node and then for the node: deleted between
+    the two, what was no longer in the library went into the prompt."""
+    ix, kb = indexer
+    rag = _log_search(ix, kb)
+    node = TextNode(text="gone in a moment", metadata={"file_path": str(kb / "a.md")})
+    ix.indices["knowledge"].insert_nodes([node])
+    assert not rag._is_stale_replacement_node(node, set())
+    store = ix.indices["knowledge"].storage_context.docstore
+    store.document_exists = lambda _id: True                  # what it said a moment ago
+    store.delete_document(node.node_id)
+    assert rag._is_stale_replacement_node(node, set())
+
+
+@pytest.mark.asyncio
+async def test_a_reply_does_not_wait_for_a_long_save_to_mend_the_index(indexer, monkeypatch):
+    """The repair took the index's lock on the event loop: heartbeats, music and every
+    other reply stood still for as long as the save took."""
+    ix, kb = indexer
+
+    class Search(_Indexer, RAGQueryMixin):
+        REPAIR_LOCK_S = 0.05
+    rag = Search(kb)
+    rag.indices, rag.persist_needed = ix.indices, False
+    rag.embed_model = Settings.embed_model
+    for text in ("tidal locking keeps one face to the planet", "gardens in the north", "rain on the harbour"):
+        _add(ix, "knowledge", kb / f"{text[:5]}.md", text)
+    words = await rag.bm25_for("knowledge")
+    monkeypatch.setattr(rag, "indices", {"knowledge": _Meaning(ValueError("Node ID abc-1 not found in fetched nodes."))})
+
+    async def ready(_itype):
+        return words
+    monkeypatch.setattr(rag, "bm25_for", ready)
+    held, let_go = threading.Event(), threading.Event()
+
+    def saving():
+        with rag._data_lock:
+            held.set()
+            let_go.wait(5)
+    writer = threading.Thread(target=saving)
+    writer.start()
+    held.wait(2)
+    beats = []
+
+    async def heartbeat():
+        while True:
+            beats.append(time.monotonic())
+            await asyncio.sleep(0.005)
+    pulse = asyncio.create_task(heartbeat())
+    try:
+        found = await asyncio.wait_for(rag._execute_hybrid_retrieval("knowledge", "tidal locking", 3), 3)
+    finally:
+        pulse.cancel()
+        let_go.set()
+        writer.join()
+    assert [n.node.text for n in found] == ["tidal locking keeps one face to the planet"]
+    assert max(b - a for a, b in zip(beats, beats[1:])) < 0.05
+
+
+# ── A library that is not there ──────────────────────────────────────
+
+def _known(ix, kb, count):
+    for n in range(count):
+        ix.indexed_files[str(kb / "documents" / f"{n}.md")] = {"mtime": 1, "nodes": [], "itype": "knowledge"}
+
+
+def test_a_missing_disk_is_not_an_emptied_library(indexer, monkeypatch):
+    """Every document was taken out of the index, and reading them in again takes hours."""
+    ix, kb = indexer
+    _known(ix, kb, ix.MASS_PRUNE_FILES + 10)
+    kept = kb / "documents" / "0.md"
+    kept.parent.mkdir()
+    kept.write_text("here")
+    said = []
+    monkeypatch.setattr("utils.core.kaia_rag_indexer.log_error", said.append)
+    assert ix._prune_deleted_files() == set() and len(ix.indexed_files) == ix.MASS_PRUNE_FILES + 10
+    assert ix._prune_refused and "--prune-missing" in said[0]
+    ix.allow_mass_prune = True
+    ix._prune_deleted_files()
+    assert list(ix.indexed_files) == [str(kept)] and not ix._prune_refused
+
+
+def test_a_few_deleted_files_still_go(indexer):
+    ix, kb = indexer
+    _known(ix, kb, 12)
+    ix._prune_deleted_files()
+    assert ix.indexed_files == {} and not ix._prune_refused
+
+
+def test_a_link_out_of_the_library_is_not_part_of_it(indexer, tmp_path):
+    from utils.core.rag_utils import inside_folder
+    ix, kb = indexer
+    secret = tmp_path / "outside.md"
+    secret.write_text("# not hers\n\nwords " * 40)
+    docs = kb / "documents"
+    docs.mkdir()
+    (docs / "Topic - Real.md").write_text("# real\n\nwords " * 40)
+    (docs / "Topic - Out.md").symlink_to(secret)
+    (docs / "Topic - In.md").symlink_to(docs / "Topic - Real.md")
+    found = {os.path.basename(f if isinstance(f, str) else f[0]) for f in ix._find_changed_files()}
+    assert "Topic - Real.md" in found and "Topic - Out.md" not in found
+    assert inside_folder(str(docs / "Topic - In.md"), str(kb)) and not inside_folder(str(docs / "Topic - Out.md"), str(kb))
