@@ -103,7 +103,10 @@ def merge(base_dir: Path, adapter_dir: Path, out_dir: Path, strength: float = 1.
 
 
 def export(merged: Path, out: Path, tools: Path) -> list[Path]:
-    """The Q4_K_M and the picture and sound input, from the merged weights."""
+    """The Q4_K_M and the picture and sound input, from the merged weights.
+
+    The second is written as BF16, never F16: on the card this model's picture layer runs past the largest
+    number F16 holds, and the model is then shown noise. It answers all the same, and wrongly."""
     out.mkdir(parents=True, exist_ok=True)
     wide, finished, inputs = out / "bf16.gguf", out / "kaia_merged.Q4_K_M.gguf", out / "mmproj.gguf"
     convert = [sys.executable, str(tools / "convert_hf_to_gguf.py"), str(merged)]
@@ -112,8 +115,17 @@ def export(merged: Path, out: Path, tools: Path) -> list[Path]:
     subprocess.run([*convert, "--outtype", "bf16", "--outfile", str(wide)], check=True)
     subprocess.run([str(tools / "build" / "bin" / "llama-quantize"), str(wide), str(finished), "Q4_K_M"], check=True)
     wide.unlink()
-    subprocess.run([*convert, "--mmproj", "--outtype", "f16", "--outfile", str(inputs)], check=True)
+    subprocess.run([*convert, "--mmproj", "--outtype", "bf16", "--outfile", str(inputs)], check=True)
+    if narrow := f16_tensors(inputs, tools):
+        raise ValueError(f"{inputs.name} holds F16 weights, and pictures would reach her as noise: {narrow[:3]}")
     return [finished, inputs]
+
+
+def f16_tensors(path: Path, tools: Path) -> list[str]:
+    """The weights of a GGUF that are stored as F16."""
+    sys.path.insert(0, str(tools / "gguf-py"))
+    from gguf import GGUFReader
+    return [t.name for t in GGUFReader(str(path)).tensors if t.tensor_type.name == "F16"]
 
 
 def main() -> int:

@@ -31,9 +31,8 @@ models:
   replies: ""
 
   # The model for a reply to a message with a picture in it. Empty: the replies
-  # model. Gemma 4 12B has no eyes of its own, its language layers do the seeing,
-  # so a fine-tune of it on text alone sees badly: name another here when `replies`
-  # is one. The two take turns on the card, so such a reply takes some 12 s longer.
+  # model. For a replies model that sees badly; the two take turns on the card, so
+  # such a reply takes some 12 s longer.
   pictures: ""
 
   # Embedding model for RAG

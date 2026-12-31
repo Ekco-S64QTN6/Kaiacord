@@ -251,7 +251,23 @@ def test_a_jpeg_over_the_pixel_budget_is_decoded_small_not_skipped(size):
 
     assert out
     sent = Image.open(io.BytesIO(base64.b64decode(out))).size
-    assert max(sent) == MessageProcessor.VISION_MAX_EDGE
+    assert max(sent) <= MessageProcessor.VISION_MAX_EDGE
+    assert 0.6 < sent[0] * sent[1] / MessageProcessor.VISION_PIXELS < 1.01
+
+
+@pytest.mark.parametrize("size, expected", [
+    ((600, 400), (1097, 732)),      # a small screenshot: small print is lost at its own size
+    ((1920, 1080), (1195, 672)),    # a wide one has as many pixels as a square one
+    ((896, 896), (896, 896)),
+    ((50, 40), (200, 160)),         # an icon: enlarged, but only so far
+])
+def test_every_picture_is_sent_at_the_same_number_of_pixels(size, expected):
+    import base64
+    import io
+    from PIL import Image
+
+    out = _processor()._prepare_image_payload(_jpeg(*size), is_gif=False)
+    assert Image.open(io.BytesIO(base64.b64decode(out))).size == expected
 
 
 def test_an_image_that_did_not_load_is_named_in_the_prompt():

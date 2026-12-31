@@ -155,7 +155,7 @@ def test_a_camera_frame_reaches_the_model_on_the_message_with_its_note():
     user = seen["messages"][-1]
     assert len(user["images"]) == 1
     shown = Image.open(io.BytesIO(__import__("base64").b64decode(user["images"][0])))
-    assert max(shown.size) == MessageProcessor.VISION_MAX_EDGE
+    assert shown.size == (1195, 672)
     assert "[CAMERA:" in user["content"]
     assert "[CAMERA:" not in seen["messages"][0]["content"]
 

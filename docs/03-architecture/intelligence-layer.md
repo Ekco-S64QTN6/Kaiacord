@@ -117,7 +117,8 @@ the user's words; nothing in the file can end or forge a block, and a file that 
 says `Contents unknown`.
 
 **Pictures** go inline to the chat model on the user message, from the message's attachments and the
-images it links (`image_links.vision_sources`), scaled down off the event loop: at most four a turn,
+images it links (`image_links.vision_sources`), scaled off the event loop to about 896 × 896 pixels
+whatever their shape (a small one is enlarged, up to four times: Gemma 4 sees it at the size it comes): at most four a turn,
 10 MiB and 20 megapixels each, with redirects off and every hop checked again. With none of its own,
 a message gets the picture in the message it replies to, or the speaker's last one: up to fifteen
 minutes old for "look at this", a day for "that photo", never for "can you see why"

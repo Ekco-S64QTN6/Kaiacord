@@ -47,7 +47,7 @@ checkpoints and exports are local.
 | Train (short) | `03_train.py` | Unsloth + TRL under a short system prompt. Kept for comparison |
 | Merge | `04_merge_export.py` | Merges an adapter (`--adapter`) into the base model and exports a Q4_K_M GGUF plus the vision projector. `--strength 0.5` merges it at half its trained effect |
 | Merge (Gemma 4) | `04b_merge_gemma4.py` | The same for a Gemma 4 adapter, without Unsloth: the 24 GB of 16-bit weights are read tensor by tensor and written in parts, then a current llama.cpp makes the Q4_K_M and the picture and sound input. An adapter layer that finds no place in the base stops it. Under 3 minutes |
-| Smoke test | `05b_test_ollama.py` | Seven prompts printed for reading |
+| Smoke test | `05b_test_ollama.py` | Seven prompts printed for reading, and any pictures named after the model |
 | Persona check | `05c_evaluate_persona.py` | How often the live filters would have to change real content, compared with stock. It uses the short prompt, so it does not decide anything |
 
 `scripts/run_finetune.sh [--serving]` runs the check, the hardware check, training, the merge, `ollama create
@@ -137,11 +137,13 @@ its step run again on the other three. `--max-context` leaves out the longest pr
 An adapter of zeros, merged, exported and served, answered like stock Gemma 4 and named a picture right: check the export that way
 before a night is spent on a run.
 
-**It loses its sight.** Gemma 3 looks at a picture with an encoder of its own, which an adapter on the language layers leaves alone.
-Gemma 4 12B has none: the picture goes in as patches and those same language layers do the seeing. Trained on text alone, the first run
-called a woman by a pool a couch with a blanket, where the untrained model reads small print. Show a finished run pictures before it is
-served, and compare it with the model it was made from. Until pictures are part of the training, `models.pictures` names another model
-for the messages that carry one.
+**Its picture input must be BF16, never F16.** Gemma 3 looks at a picture with an encoder of its own; Gemma 4 12B only turns it into
+patches with one wide layer, and on the card the sums in that layer run past the largest number F16 holds
+([others met it too](https://github.com/ggml-org/llama.cpp/issues/24146)). The first export was F16, and the model described noise as
+fluently as a picture: a woman by a pool became a couch with a blanket. The same weights with a BF16 file see. `04b_merge_gemma4.py`
+writes BF16 and stops if a weight of the finished file is F16. Training on text alone did **not** take its sight, though the language
+layers do the seeing. Show every finished run some pictures before it is served (`05b_test_ollama.py MODEL picture …`), on the
+card, since the fault does not show on the processor.
 
 ## Judging a model
 
@@ -262,8 +264,10 @@ ahead by. A bare link is counted apart because its page was not in the test prom
 - **A score to read, not to trust:** "who said …" for an invented quote passed 2 of 6, and all six answers say it does not know. The
   check knows some ways of saying so and not others.
 
-- **Much worse: pictures.** Of six it named one right, run 10 four or five, untrained Gemma 4 all six (*Gemma 4* above says why). None
-  of the 81 messages had carried its picture into the test, so the reading could not show it. Messages with a picture stay on run 10.
+- **Pictures: as good as run 10.** With the first, faulty picture file it named one of six right; with a BF16 one, six of six, and on
+  twelve more it and run 10 are about level (nine and eight right, one answer each). What it misses untrained Gemma 4 misses too. It
+  adds a detail that is not there now and then: words on a mug, a roast that was bacon. None of the 81 messages had carried its picture
+  into the test, so the reading could not show the fault.
 
 On the card it is as quick as run 10: 30 tokens a second, 5 to 7 seconds for an ordinary reply with the persona cached, 7.9 GB.
 **Serves her replies since 31 December,** but for the ones to a picture.
@@ -373,9 +377,11 @@ In this order, cheapest first. Each answer decides the step after it.
 
 1. **Read her real replies from the first Gemma 4 run** after some days, for mix-ups and for giving in to a false claim. That says what
    step 3 is for. Gemma 3 gets no more runs. Way back: `ollama cp kaia-lora:serving-r10 kaia-lora` and a restart.
-2. **Pictures in the next run.** Some hundred pictures with what untrained Gemma 4 says is in them, put in her words, among the
-   training rows, and six kept out to test on. The trainer reads text only so far, and the prompt has to hold the picture's patches.
-   Then messages with a picture need no model of their own.
+2. **Let the untouched model read the prompt.** An [activated adapter](https://arxiv.org/abs/2504.12397) works only from the words that
+   open her turn, so stock reads the conversation and hers writes the reply: another way to the understanding the run gave back, with no
+   training stage. Our finished adapter converts in seconds and llama.cpp's own server switches it on by itself, but Ollama refuses
+   adapters, so it would mean serving her from llama-server. First the 81 messages with the adapter we have, the card free. It was
+   trained with itself on in the prompt too, so if that reads badly, train one with it off there (`serving.prefill`) before giving up.
 3. **The short second stage,** for the half of Gemma 4's understanding the run gave back. The pupil answers some 400 training messages through Ollama, once. A teacher reads each answer and
    leaves its odds for every word, and a few steps go towards those odds in place of a written reply. Two ways to start, the first one
    first: **stock as the pupil and the finished run as the teacher** (Kuaishou), or the finished run as the pupil with two teachers,

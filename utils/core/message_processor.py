@@ -1,5 +1,6 @@
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 import asyncio
+import math
 import os
 import time
 import re
@@ -3571,9 +3572,13 @@ class MessageProcessor:
         
         return await send_kaia_response(channel, clean_text, delivered=delivered)
 
-    # gemma3's vision encoder operates at 896x896. Sending anything larger costs transfer
-    # bandwidth and CPU decode time without giving the model more to see.
-    VISION_MAX_EDGE = 896
+    # Every picture is sent at about this many pixels, whatever its shape. More is thrown
+    # away by the model: Gemma 3 looks at 896x896, Gemma 4 at some 800x800. A smaller one
+    # is enlarged, because Gemma 4 gives a picture room by its size and Ollama passes it on
+    # as it comes: small print in a small screenshot is then misread, and confidently.
+    VISION_PIXELS = 896 * 896
+    VISION_MAX_ENLARGE = 4.0        # past this there is nothing left to bring out
+    VISION_MAX_EDGE = 3072          # a very long screenshot
     VISION_MAX_IMAGES = 4
     VISION_MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
     VISION_MAX_SOURCE_PIXELS = 20_000_000
@@ -3613,8 +3618,15 @@ class MessageProcessor:
         selected = candidates[:self.VISION_MAX_IMAGES]
         return selected, len(candidates) - len(selected)
 
+    @classmethod
+    def _vision_scale(cls, width: int, height: int) -> float:
+        """How much larger or smaller a picture of this size is sent."""
+        return min(math.sqrt(cls.VISION_PIXELS / max(1, width * height)),
+                   cls.VISION_MAX_ENLARGE,
+                   cls.VISION_MAX_EDGE / max(1, width, height))
+
     def _prepare_image_payload(self, data: bytes, is_gif: bool) -> str:
-        """Decode, downscale and base64-encode an image. Runs in a worker thread.
+        """Decode, scale and base64-encode an image. Runs in a worker thread.
 
         Returns "" if the image cannot be processed, matching the caller's contract.
         """
@@ -3627,11 +3639,8 @@ class MessageProcessor:
                 # phone photo or a long screenshot is read already near the size
                 # it is sent at; the pixel budget then applies to what is decoded.
                 if getattr(img, "format", None) == "JPEG":
-                    _long = max(img.width, img.height) or 1
-                    img.draft("RGB", (
-                        max(1, -(-img.width * self.VISION_MAX_EDGE // _long)),
-                        max(1, -(-img.height * self.VISION_MAX_EDGE // _long)),
-                    ))
+                    _sent = self._vision_scale(img.width, img.height)
+                    img.draft("RGB", (max(1, math.ceil(img.width * _sent)), max(1, math.ceil(img.height * _sent))))
                 if img.width * img.height > self.VISION_MAX_SOURCE_PIXELS:
                     log_warning("Image dimensions exceed the vision pixel budget; skipping attachment.")
                     return ""
@@ -3643,13 +3652,12 @@ class MessageProcessor:
                 # Drop alpha: JPEG cannot store it and the model does not use it.
                 frame = img.convert("RGB")
 
-                longest = max(frame.size)
-                if longest > self.VISION_MAX_EDGE:
-                    scale = self.VISION_MAX_EDGE / longest
-                    new_size = (max(1, int(frame.width * scale)), max(1, int(frame.height * scale)))
+                scale = self._vision_scale(*frame.size)
+                new_size = (max(1, round(frame.width * scale)), max(1, round(frame.height * scale)))
+                if new_size != frame.size:
                     frame = frame.resize(new_size, Image.Resampling.LANCZOS)
                     log_debug(
-                        f"Vision: downscaled {img.width}x{img.height} -> "
+                        f"Vision: scaled {img.width}x{img.height} -> "
                         f"{new_size[0]}x{new_size[1]} before encoding."
                     )
 

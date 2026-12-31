@@ -657,6 +657,26 @@ def test_a_gemma_4_adapter_is_added_to_its_own_layers_and_to_nothing_else(tmp_pa
         merger.merge(base, adapter, out)
 
 
+def test_the_picture_input_of_gemma_4_is_never_written_as_f16(tmp_path, monkeypatch):
+    merger = _load("ft_merge_gemma4_export_test", "04b_merge_gemma4.py")
+    asked = []
+
+    def run(command, check):
+        asked.append(command)
+        pathlib.Path(command[command.index("--outfile") + 1] if "--outfile" in command else command[2]).write_bytes(b"x")
+
+    monkeypatch.setattr(merger.subprocess, "run", run)
+    monkeypatch.setattr(merger, "f16_tensors", lambda path, tools: [])
+    merger.export(tmp_path / "merged", tmp_path / "out", tmp_path / "tools")
+    pictures = next(c for c in asked if "--mmproj" in c)
+    assert pictures[pictures.index("--outtype") + 1] == "bf16"
+
+    # What was asked for is not what counts: the finished file is read.
+    monkeypatch.setattr(merger, "f16_tensors", lambda path, tools: ["v.patch_embd.weight"])
+    with pytest.raises(ValueError, match="noise"):
+        merger.export(tmp_path / "merged", tmp_path / "out", tmp_path / "tools")
+
+
 def test_gemma_4_trains_in_folders_of_its_own_at_its_own_rate(tmp_path, monkeypatch):
     import json
     _torch, _model, trainer, run = _tiny_trainer(tmp_path, monkeypatch)
