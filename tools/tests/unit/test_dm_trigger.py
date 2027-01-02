@@ -315,3 +315,13 @@ async def test_a_reply_to_her_reaches_the_pipeline_marked_as_one(mock_processor,
     ctx = mock_processor._run_intelligence_pipeline.call_args[0][0]
     assert ctx.replies_to_her is hers
     assert (ctx.pointed_at is None) is hers
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("platform", ["bluesky", "broadcast"])
+async def test_only_a_message_on_discord_is_reacted_to(mock_processor, platform):
+    """A post from elsewhere and a draft of her own have no message an emoji could go on."""
+    from utils.infrastructure.system.messaging import MockChannel, MockMessage, MockUser
+    mock_processor._reactions = MagicMock(maybe_react=AsyncMock())
+    await mock_processor.process(MockMessage("thanks kaia", MockUser("1", "cara", "cara"), MockChannel(1), platform=platform))
+    mock_processor._reactions.maybe_react.assert_not_awaited()

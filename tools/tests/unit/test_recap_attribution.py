@@ -149,6 +149,18 @@ def test_a_recap_reads_the_room_it_was_asked_in(tmp_path):
 
 # ── Date provenance ───────────────────────────────────────────────────
 
+@pytest.fixture
+def in_year(monkeypatch):
+    import datetime as real
+
+    def pin(year):
+        class Clock(real.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(year, 11, 5, 12, tzinfo=tz)
+        monkeypatch.setattr(real, "datetime", Clock)
+    return pin
+
 @pytest.mark.parametrize("path,expected", [
     # The bug: an unanchored search over the whole path matched inside the
     # 19-digit Discord id (5195-57-16), raised ValueError on month 57, and
@@ -159,8 +171,14 @@ def test_a_recap_reads_the_room_it_was_asked_in(tmp_path):
     ("knowledge_base/user_logs/Ekco_177011971818782721/user_profile.md", ""),
     ("knowledge_base/books/dune.md", ""),
 ])
-def test_the_date_comes_from_the_filename_not_the_discord_id(path, expected):
+def test_the_date_comes_from_the_filename_not_the_discord_id(path, expected, in_year):
+    in_year(2026)
     assert ContextOptimizer._extract_date_from_path(path) == expected
+
+
+def test_a_day_of_another_year_says_which(in_year):
+    in_year(2027)
+    assert ContextOptimizer._extract_date_from_path(STARKIND_LOG) == "Sep 12 2026"
 
 
 def test_a_long_digit_run_alone_yields_no_date():

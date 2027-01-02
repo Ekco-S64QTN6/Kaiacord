@@ -81,3 +81,33 @@ def test_the_people_here_are_not_the_ones_from_a_feed(monkeypatch):
     monkeypatch.setattr(bs.bot_state, "relationships", {
         "1": {"display_name": "Ekco"}, "social_x": {"display_name": "Stranger"}, "2": {}})
     assert pronouns.people_here() == ["Ekco"]
+
+
+def test_what_a_dream_keeps_about_somebody_uses_what_they_go_by(tmp_path, monkeypatch):
+    """"he picks up on details most people miss" was kept about Cecily, and read back into replies to her."""
+    import asyncio
+    import json
+    from utils.core import memory_anchors, relationship_manager
+    from utils.core.kaia_dream import DreamEngine
+    from utils.infrastructure.gpu.gpu_manager import gpu_memory_manager
+    monkeypatch.setattr(pronouns, "known", lambda: {"cecily": "she/her"})
+    monkeypatch.setattr(relationship_manager, "resolve_user_id", lambda name: "1")
+    kept = {}
+    monkeypatch.setattr(relationship_manager, "save_event", lambda uid, event: kept.update(insight=event.summary))
+    monkeypatch.setattr(memory_anchors, "save_anchor", lambda **k: kept.update(anchor=k["anchor_text"]))
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    async def guard(model_name, coro, **kwargs):
+        return {"message": {"content": json.dumps({
+            "relationship_insight": {"user_name": "Cecily", "summary": "He picks up on details most people miss."},
+            "thematic_anchor": {"theme": "details", "user_name": "Cecily",
+                                "anchor_text": "Cecily keeps his tarot deck by the window."}})}}
+    monkeypatch.setattr(gpu_memory_manager, "run_with_gpu_guard", guard)
+    engine = DreamEngine.__new__(DreamEngine)
+    engine.chat_model, engine.ollama_client = "m", None
+    engine._log_growth_event_async = engine._update_continuity = nothing
+    asyncio.run(engine._extract_dream_insights("a talk with Cecily.", "user_logs/Cecily_1/x.md"))
+    assert kept == {"insight": "She picks up on details most people miss.",
+                    "anchor": "Cecily keeps her tarot deck by the window."}

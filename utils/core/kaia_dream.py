@@ -1028,7 +1028,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                     # characters from ingested books — 90 of them were for
                     # people who do not exist. An unresolvable name is dropped.
                     rel_user_id = None if stranger else resolve_user_id(rel_insight.get('user_name'))
-                    _summary = rel_insight.get('summary', '') or ''
+                    _summary = pronouns.settle(rel_insight.get('summary', '') or '', about=rel_insight['user_name'])
                     if rel_user_id and (self.REPORTED_INSIGHT.match(_summary) or self.DIAGNOSIS.search(_summary)):
                         # A note on a real person read back into every reply to them:
                         # "the narrator suspects…" and "likely driven by a desire for
@@ -1045,7 +1045,7 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         event = RelationshipEvent(
                             timestamp=time.time(),
                             event_type='insight',
-                            summary=rel_insight.get('summary', '')[:200],
+                            summary=_summary[:200],
                             emotional_weight=0.5,
                             topics=[]
                         )
@@ -1055,9 +1055,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         await self._log_growth_event_async({
                             "type": "relationship_insight",
                             "user": rel_insight['user_name'],
-                            "summary": rel_insight.get('summary', '')[:200]
+                            "summary": _summary[:200]
                         })
-                        log_info(f"👥 Relationship insight formed for {rel_insight['user_name']}: {rel_insight.get('summary', '')[:60]}...")
+                        log_info(f"👥 Relationship insight formed for {rel_insight['user_name']}: {_summary[:60]}...")
                 except Exception as _lost:
                     swallowed(_lost)
 
@@ -1100,6 +1100,9 @@ VOICE AND FORMAT RULES (always apply regardless of dream type):
                         # she included, can say what it was about.
                         log_info(f"⚓ Anchor not kept: doesn't say what it is about ({anchor.get('anchor_text', '')[:60]!r})")
                         return
+
+                    if anchor_user:
+                        anchor['anchor_text'] = pronouns.settle(anchor.get('anchor_text', ''), about=anchor_user)
 
                     # Base weight is 0.7, but emotionally salient dreams scale it up to 0.9!
                     init_weight = min(0.9, 0.6 + (salience / 10.0))

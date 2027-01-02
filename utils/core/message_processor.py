@@ -626,7 +626,8 @@ class MessageProcessor:
         # ── Emoji Reactions (independent of mention status) ───────────
         # Kaia can react to ANY message, even ones she's about to reply to.
         # Rate limits (4/hour, 120s cooldown, 30% gate) prevent overuse.
-        if not msg.author.bot:
+        # Only on Discord: a post from elsewhere, or a draft of her own, has nothing to react to.
+        if not is_social and not msg.author.bot:
             try:
                 if not hasattr(self, '_reactions'):
                     from utils.core.kaia_reactions import KaiaReactions
@@ -805,6 +806,11 @@ class MessageProcessor:
             log_warning("IntentParser not yet initialized. Skipping classification.")
             ctx.intent = None
             ctx.category = "general"
+            return
+
+        # Her own prompt for a post asks nothing: read as somebody's question, one that
+        # speaks of the other day was sent looking for a recap and found nothing.
+        if getattr(ctx.message, "platform", "discord") in UNADDRESSED_PLATFORMS:
             return
 
         # 1. Fast Path
