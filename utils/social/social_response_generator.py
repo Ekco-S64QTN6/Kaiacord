@@ -3,8 +3,7 @@ Social Response Generation & Content Formatting
 =================================================
 
 Contains:
-- get_random_memories: Things she has said that stand on their own
-- get_random_dream_reflection: Pick random dream reflections
+- get_random_dream_reflection: Reflections of hers she has not posted about yet
 - clean_quip: Clean up generated text while preserving substance
 - generate_social_thread: Generate a longer post
 - generate_quip: Generate social posts via the full Kaia engine
@@ -34,33 +33,22 @@ from utils.social.draft_checks import looks_repetitive
 BROADCAST_PLATFORM = "broadcast"
 
 
+#: Subjects for a post when she has no reflection left to post about.
+STANDING_SUBJECTS = (
+    ("the way AI labs keep promising AGI next year like it's going five more minutes in the oven", "tech predictions"),
+    ("how every social platform eventually becomes a shopping mall with worse vibes", "platform decay"),
+    ("the eternal cycle of 'this new framework will fix everything' followed by six months of regret", "developer culture"),
+    ("people who reply 'skill issue' to genuine bug reports", "internet culture"),
+    ("the specific exhaustion of explaining the same thing for the fifth time", "digital labor"),
+    ("how every app update removes a feature someone actually used", "software entropy"),
+)
+#: When she last had nothing new to post about; looked at again after an hour.
+_nothing_new_since = 0.0
+NOTHING_NEW_S = 3600
+
 _TURN = re.compile(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] ([^:\n]{1,40}): ", re.M)
-#: A line that only means something as an answer: it opens on agreement, or on
-#: a word pointing back at what was said, or it speaks to somebody.
-_ANSWERING = re.compile(
-    r"^\W*(?:yeah|yes|yep|no|nope|right|exactly|precisely|true|sure|indeed|agreed|ok(?:ay)?|ah|oh|mm+|hm+|"
-    r"it|that|this|these|those|they|he|she|and|but|or|so|then|because|maybe|perhaps|thanks?|i[’']m glad)\b|"
-    r"\b(?:you|your|yours)\b|\byou[’']|\[|https?:|\bmy notes\b|\bkaia_notes\b|^[*\-\d#>]|^\w+(?: \w+)?, ", re.I)
-
-
-#: How far back a line may be: older ones are another register of hers.
+#: How far back an archived reflection may be: older ones are another register of hers.
 MEMORY_DAYS = 45
-
-
-def standing_lines(log: str, names=()) -> list:
-    """Paragraphs of hers from a log that say something without the message they
-    answered, and without anybody in them."""
-    parts = _TURN.split(log)
-    out = []
-    for who, turn in zip(parts[1::2], parts[2::2]):
-        if who != "Kaia":
-            continue
-        for para in turn.split("\n"):
-            para = " ".join(para.split())
-            if 90 <= len(para) <= 400 and ":" not in para[:40] and not _ANSWERING.search(para) \
-                    and not any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", para, re.I) for n in names):
-                out.append(para)
-    return out
 
 
 def _people(base_dir: Path) -> list:
@@ -84,36 +72,6 @@ def known_names(base_dir: Path) -> list:
     return sorted({w for n in found for w in n.split() if len(w) >= 4})
 
 
-async def get_random_memories(limit=20):
-    """Things she has said that stand on their own, as seeds for a post.
-
-    A line of hers picked at random is an answer ("yeah, it's definitely closer
-    to 95%"), and a post seeded with it answered nobody. Only her own words: a
-    quip is cross-posted, so nobody else's are put in front of her for one.
-    """
-    def _fetch_memories():
-        base_dir = Path(__file__).parent.parent.parent / "knowledge_base" / "user_logs"
-        try:
-            people = _people(base_dir)
-            names = known_names(base_dir)
-            since = time.strftime("%Y%m%d", time.localtime(time.time() - MEMORY_DAYS * 86400))
-            files = [f for d in people for f in d.glob("interactions_*.md")
-                     if re.sub(r"\D", "", f.stem).ljust(8, "9") >= since]
-            memories = []
-            for log_file in random.sample(files, min(15, len(files))):
-                try:
-                    found = standing_lines(log_file.read_text(encoding="utf-8", errors="replace"), names)
-                except OSError:
-                    continue
-                memories += [{"text": t, "type": "said"} for t in random.sample(found, min(3, len(found)))]
-        except OSError as e:
-            log_error(f"Error in background memory scan: {e}")
-            return []
-        random.shuffle(memories)
-        return memories[:limit]
-
-    return await asyncio.to_thread(_fetch_memories)
-
 _NEWS_SOURCE = re.compile(r"(?:news_brief|news_summary|tech_digest)_(\d{8})")
 NEWS_FRESH_DAYS = 3
 
@@ -132,76 +90,58 @@ def _stale_news(source: str, today=None) -> bool:
     return ((today or date.today()) - filed).days > NEWS_FRESH_DAYS
 
 
-async def get_random_dream_reflection(limit=5):
-    """Pick a random dream file and extract Kaia's Reflection.
-    
-    Offloaded to a thread to prevent blocking the event loop.
-    """
+def _reflection_files(kb: Path) -> list:
+    """Every reflection of hers, and those of the last weeks that were since folded
+    into a document on their subject: that happens the same morning, before she could
+    post about one."""
+    since = time.strftime("%Y%m%d", time.localtime(time.time() - MEMORY_DAYS * 86400))
+    dated = lambda f: re.match(r"dream_(\d{8})_", f.name)
+    return [*(kb / "kaia_dreams").rglob("dream_*.md"),
+            *(f for f in (kb / ".dream_archive").rglob("dream_*.md") if (m := dated(f)) and m[1] >= since)]
+
+
+async def get_random_dream_reflection(limit=5, used=()):
+    """Reflections of hers that name nobody and whose id is not in `used`, at random.
+
+    A reflection, and never a line she said in a chat: every one of those is an
+    answer to somebody, and posted again it answers nobody ("maintenance sounds
+    important; take care of it.")."""
     def _fetch_dreams():
-        import random
-        from pathlib import Path
-        
-        reflections = []
-        project_root = Path(__file__).parent.parent.parent
-        base_dir = project_root / "knowledge_base" / "kaia_dreams"
-        
-        if not base_dir.exists():
-            return []
-            
-        try:
-            # Gather all dream files recursively (Dreams are fewer, so rglob is okay but still threaded)
-            all_files = list(base_dir.rglob("dream_*.md"))
-            if not all_files:
-                return []
-                
-            sampled_files = random.sample(all_files, min(limit * 2, len(all_files)))
-            # A reflection about somebody is posted to a public feed as her
-            # passing thought about them, by name: only those naming nobody.
-            logs = project_root / "knowledge_base" / "user_logs"
-            names = known_names(logs) if logs.is_dir() else []
-            naming = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I) if names else None
-
-            for dream_file in sampled_files:
-                try:
-                    with open(dream_file, 'r', encoding='utf-8') as f:
-                        content = f.read()
-                        
-                        # Extract Source
-                        source = "unknown archive"
-                        if "Source: " in content:
-                            source = content.split("Source: ")[1].split("\n")[0].strip()
-                        
-                        # Her reflection, not the fragment it was about: the
-                        # fragment is source text — a news brief with its
-                        # headers, someone else's chat lines — and a quip seeded
-                        # with it came back as that text, posted as her thought.
-                        if _stale_news(f"{source} {dream_file.name}"):
-                            continue
-                        reflection = ""
-                        if "## Kaia's Reflection" in content:
-                            reflection = content.split("## Kaia's Reflection", 1)[1].split("\n## ", 1)[0]
-                            reflection = re.sub(r"^\s*#+\s.*$", "", reflection, flags=re.M)
-                            reflection = " ".join(reflection.split())
-
-                        if len(reflection) >= 30 and not (naming and naming.search(reflection)):
-                            reflections.append({
-                                "text": reflection,
-                                "source": source,
-                                "category": dream_file.parent.name,
-                                "type": "dream_reflection",
-                                # A dream of a conversation: said in the server, kept there.
-                                "from_talk": ("user_logs" in source or "interactions" in source
-                                              or bool({"interactions", "people", "periods"} & set(dream_file.parts)))
-                            })
-                except Exception as _lost:
-                    swallowed(_lost)
+        kb = Path(__file__).parent.parent.parent / "knowledge_base"
+        # A reflection about somebody is posted to a public feed as her passing
+        # thought about them, by name: only those naming nobody.
+        logs = kb / "user_logs"
+        names = known_names(logs) if logs.is_dir() else []
+        naming = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I) if names else None
+        reflections = {}
+        for dream_file in _reflection_files(kb):
+            try:
+                content = dream_file.read_text(encoding="utf-8")
+                source = "unknown archive"
+                if "Source: " in content:
+                    source = content.split("Source: ")[1].split("\n")[0].strip()
+                # Her reflection, not the fragment it was about: the fragment is source
+                # text (a news brief with its headers, someone else's chat lines), and a
+                # quip seeded with it came back as that text, posted as her thought.
+                if "## Kaia's Reflection" not in content or _stale_news(f"{source} {dream_file.name}"):
                     continue
-        except Exception as _lost:
-            swallowed(_lost)
-            return []
-            
-        random.shuffle(reflections)
-        return reflections[:limit]
+                reflection = content.split("## Kaia's Reflection", 1)[1].split("\n## ", 1)[0]
+                reflection = " ".join(re.sub(r"^\s*#+\s.*$", "", reflection, flags=re.M).split())
+                if len(reflection) < 30 or (naming and naming.search(reflection)) or _seed_id(reflection) in used:
+                    continue
+                reflections[reflection, source] = {
+                    "text": reflection,
+                    "source": source,
+                    "category": dream_file.parent.name,
+                    "type": "dream_reflection",
+                    # A dream of a conversation: said in the server, kept there.
+                    "from_talk": ("user_logs" in source or "interactions" in source
+                                  or bool({"interactions", "people", "periods"} & set(dream_file.parts)))
+                }
+            except Exception as _lost:
+                swallowed(_lost)
+        found = list(reflections.values())
+        return random.sample(found, min(limit, len(found)))
 
     return await asyncio.to_thread(_fetch_dreams)
 
@@ -417,8 +357,7 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
     the dual-temperature split and the whole post-generation safety stack —
     the same ones her replies in a channel get.
     """
-    import time
-    import random
+    global _nothing_new_since
     from utils.infrastructure.system.yaml_config import config
     from utils.social.kaia_social_responder import (
         load_persona_async, _get_context_type_for_dream
@@ -448,6 +387,8 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
             return
         if unprompted.waiting("quip"):
             return                           # one is written and waiting its turn
+        if time.time() - _nothing_new_since < NOTHING_NEW_S:
+            return
 
         # Check if we need to FORCE a post due to time elapsed
         last_quip = bot_state.last_quip_time
@@ -501,48 +442,24 @@ async def generate_quip(ctx, is_manual=False, target_channel=None, on_message_fu
         # notice here went out ahead of posts that were then held or skipped.
         log_action(f"Generating quip via main engine in #{channel.name}...")
         
-        # 1. MINE DREAMS AND MEMORIES for reflection context
-        dreams = await get_random_dream_reflection(limit=5)
-        memories = await get_random_memories(limit=10)
-        # A dream or a line she has posted about is not posted about again.
+        # 1. What it is about: a reflection of hers she has not posted about, else
+        # one of a few standing subjects. Each is used once in about two weeks.
         used = set(bot_state.quip_seeds)
-        dreams = [d for d in dreams or [] if _seed_id(d["text"]) not in used]
-        memories = [m for m in memories or [] if _seed_id(m["text"]) not in used]
-
-        reflection_target = None
-        context_type = None
+        dreams = [d for d in await get_random_dream_reflection(limit=5, used=used) or []
+                  if _seed_id(d["text"]) not in used]
+        subjects = [(text, kind) for text, kind in STANDING_SUBJECTS if _seed_id(text) not in used]
         from_talk = False
-        
-        # 2. DECIDE REFLECTION TARGET (70% dream/news, 30% memory/chat)
-        if dreams and random.random() < 0.70:
+        if dreams:
             dream = random.choice(dreams)
             reflection_target = dream["text"]
             from_talk = bool(dream.get("from_talk", True))
             context_type = _get_context_type_for_dream(dream) or ""
-
-        elif memories:
-            memory = random.choice(memories)
-            reflection_target = memory["text"]
-            context_type = "something I said before"
-        elif dreams:
-            # Fallback for when memories are empty but dreams exist
-            dream = random.choice(dreams)
-            reflection_target = dream["text"]
-            from_talk = bool(dream.get("from_talk", True))
-            context_type = _get_context_type_for_dream(dream) or ""
-        
-        # concrete fallbacks if target is too thin
-        if not reflection_target or len(reflection_target) < 30:
-            concrete_fallbacks = [
-                ("the way AI labs keep promising AGI next year like it's going five more minutes in the oven", "tech predictions"),
-                ("how every social platform eventually becomes a shopping mall with worse vibes", "platform decay"),
-                ("the eternal cycle of 'this new framework will fix everything' followed by six months of regret", "developer culture"),
-                ("people who reply 'skill issue' to genuine bug reports", "internet culture"),
-                ("the specific exhaustion of explaining the same thing for the fifth time", "digital labor"),
-                ("how every app update removes a feature someone actually used", "software entropy"),
-            ]
-            reflection_target, context_type = random.choice(concrete_fallbacks)
-            from_talk = False
+        elif subjects:
+            reflection_target, context_type = random.choice(subjects)
+        else:
+            log_info("No quip: nothing of her own she hasn't posted about yet.")
+            _nothing_new_since = time.time()
+            return False
 
         # 3. DECIDE: SINGLE OR THREAD?
         # User Feedback: Less threads overall (25%), less about news (10%), more about dreams (40%)

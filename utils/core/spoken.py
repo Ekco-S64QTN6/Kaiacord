@@ -17,7 +17,16 @@ MAX_NUMBERS = 0.12
 _FENCED = re.compile(r"```.*?(?:```|\Z)", re.S)
 _QUOTED_LINE = re.compile(r"(?m)^\s*>.*$")
 _LINK = re.compile(r"<?https?://\S+")
+#: What a log keeps of a link, a picture or a file that came with the words.
+_CAME_WITH = re.compile(r"<?https?://|\[(?:shared (?:link|embed|file|image|video|Discord message)\b|sticker\])", re.I)
 _NUMBER = re.compile(r"^\W*\d[\d.,:%/]*\w{0,3}\W*$")
+
+
+def about_something_shown(text: str) -> bool:
+    """Whether the words came with a link, a picture or a file. They are a remark on
+    it ("when your phone becomes jewish", over a photo), and mean nothing later
+    without it."""
+    return bool(_CAME_WITH.search(text or ""))
 
 
 def spoken(text: str) -> str:

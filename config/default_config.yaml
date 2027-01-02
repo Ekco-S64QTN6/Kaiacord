@@ -305,7 +305,8 @@ unprompted:
   # The limit is spread over the day: a post waits while today's count is ahead
   # of an even share of the posting window so far (the whole day when quiet
   # hours are off), plus three. The letter and the overnight log have hours of
-  # their own: they count toward the limit but are not held to an even share.
+  # their own, and a correction should not wait: they count toward the limit but
+  # are not held to an even share.
   max_per_day: 8
   min_interval_minutes: 90
   shared_gap_minutes: 10

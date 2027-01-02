@@ -316,7 +316,7 @@ Everything she says unasked goes through `utils/core/unprompted.py` and one `unp
 Sources decide what to say and when to try; `unprompted.gate` decides whether it posts.
 
 - Call `gate` **before generating** (a closed gate costs no model call) and log the reason it gives;
-  `speak` checks again. A post with an hour of its own (`SCHEDULED`: the overnight log, the letter) is
+  `speak` checks again. A post with an hour of its own (`SCHEDULED`: overnight log, letter, correction) is
   not held by the day's pace, only by the daily limit.
 - **Said is when sent:** what a post changes (a topic used, a note kept) is written in `on_sent`,
   a platform reply's record after `was_sent`.

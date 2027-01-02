@@ -468,11 +468,11 @@ def gate(bot_state, source: str, now: Optional[float] = None, *, waiting_ok: boo
 
 #: How many posts the day may run ahead of an even share of its limit.
 PACE_SLACK = 3
-#: Posts with an hour of their own: a letter once a week, a log once a night.
-#: The pace asks a post to wait for later in the day, and these have no later:
-#: held past their few hours they are not late, they are lost. The daily limit
-#: still counts them.
-SCHEDULED = frozenset({"overnight", "letter"})
+#: Posts the day's pace does not hold; the daily limit still counts them. A letter
+#: once a week and a log once a night have an hour of their own: held past it they
+#: are not late, they are lost. A correction is looked for every few hours, and by
+#: then the sources that try every few minutes have taken whatever room there was.
+SCHEDULED = frozenset({"overnight", "letter", "correction"})
 
 
 def _window(day: datetime) -> tuple:

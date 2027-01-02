@@ -212,7 +212,7 @@ Videos with captions disabled will fail with a message saying so; there is nothi
 fetch in that case.
 
 ### 📢 Quip (`!quip`)
-A post of her own: a line or two, or now and then several paragraphs, on one of her reflections or something she has said. It goes to the channel and, where `unprompted.bluesky.quip` / `unprompted.x.quip` is on, to her feeds (Bluesky threads a long one). Nothing anyone else said is used for it. 10-minute cooldown for non-owners; one that comes to nothing says so and gives the cooldown back.
+A post of her own: a line or two, or now and then several paragraphs, on one of her reflections. It goes to the channel and, where `unprompted.bluesky.quip` / `unprompted.x.quip` is on, to her feeds (Bluesky threads a long one). Nothing anyone else said is used for it. 10-minute cooldown for non-owners; one that comes to nothing says so and gives the cooldown back.
 
 ### 🔍 Explain (`!explain [n]`)
 Where the last response's retrieved context came from, in an embed: each source by name with its score, retrieval method (hybrid, vector, BM25, whole document), folder and any audit flags.

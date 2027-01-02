@@ -817,3 +817,18 @@ def test_only_a_thought_from_her_own_day_can_leave_discord(monkeypatch, source, 
 
     ok, sent = _run(broadcast, {"bluesky.enabled": True, "unprompted.bluesky.monologue": True})
     assert ok and sent and send.await_count == expected
+
+
+def test_a_bare_look_through_the_webcam_is_nothing_to_think_about(monkeypatch):
+    """All that is kept of one is that it happened, so ten of them got the same
+    thought: "the webcam makes me feel a little exposed."."""
+    from utils.core import kaia_day, kaia_lately, kaia_surroundings
+    look = kaia_day.Experience(1798786022.0, "look", "looked around the room through the webcam")
+    played = kaia_day.Experience(1798786000.0, "set", "played records for 10 minutes")
+    monkeypatch.setattr(kaia_surroundings, "ahead", lambda now: [])
+    monkeypatch.setattr(kaia_surroundings, "weather", lambda now: None)
+    monkeypatch.setattr(kaia_lately, "thought", lambda now, done: None)
+    monkeypatch.setattr(kaia_day, "highlights", lambda *a, **k: [look])
+    assert InnerMonologue()._own_life_pick(1798786100.0) is None
+    monkeypatch.setattr(kaia_day, "highlights", lambda *a, **k: [look, played])
+    assert InnerMonologue()._own_life_pick(1798786100.0)[0] == played.key

@@ -57,7 +57,7 @@ def test_the_weather_is_fetched_once_an_hour_and_read_from_the_cache(feeds, monk
     asyncio.run(ks._refresh_weather(here))
     asyncio.run(ks._refresh_weather(here))
     assert len(feeds.asked) == 1 and feeds.asked[0][1]["latitude"] == "32.78"
-    assert ks.weather_line(NOW + 600) == "outside your window it's raining lightly, 8°C (47°F), with a light breeze"
+    assert ks.weather_line(NOW + 600) == "outside your window it's raining lightly, 8°C (47°F), with a light breeze, and it's daylight"
     assert ks.weather_line(NOW + 4 * 3600) == ""                 # too old to say
 
 
@@ -76,7 +76,7 @@ def test_no_place_set_means_nothing_is_fetched(feeds, monkeypatch):
 
 @pytest.mark.parametrize("code, dark, said", [
     (0, True, "outside your window it's clear, 8°C (47°F), with a light breeze, and it's dark out"),
-    (95, False, "outside your window there's a thunderstorm, 8°C (47°F), with a light breeze"),
+    (95, False, "outside your window there's a thunderstorm, 8°C (47°F), with a light breeze, and it's daylight"),
 ])
 def test_the_weather_reads_as_a_sentence(feeds, code, dark, said):
     feeds.write_cache(ks.WEATHER_CACHE, {"data": dict(OPEN_METEO["current"], weather_code=code,
@@ -97,8 +97,8 @@ def test_what_is_coming_up_soonest_first(feeds, monkeypatch):
     monkeypatch.setattr(ks, "_showers", lambda: [("Geminids", (12, 8), 4, 150)])
     assert ks.ahead(NOW) == [
         ("station:E11:" + str(int(at("2026-12-06 17:00"))), "E11 is due on the air on 14410 kHz at 17:00"),
-        ("iss:" + str(int(at("2026-12-06 18:42"))),
-         "the ISS passes over at 18:42, up to 54° high, for about 6 minutes"),
+        ("iss:" + str(round(at("2026-12-06 18:42") / 3600)),
+         "the ISS passes over at 18:42, halfway up the sky at its highest (54°), for about 6 minutes"),
         ("shower:Geminids:2026", "the Geminids peak in 2 nights, up to about 150 meteors an hour under a dark sky"),
     ]
 
@@ -112,8 +112,8 @@ def test_how_are_you_hears_the_weather_and_what_is_ahead(feeds):
     feeds.write_cache(ks.WEATHER_CACHE, {"data": OPEN_METEO["current"]})
     feeds.write_cache(ks.AHEAD_CACHE, {"iss": {"rise": at("2026-12-06 18:42"), "max_alt": 54, "minutes": 6}})
     note = kaia_day.status_note("how are you?", NOW)
-    assert note == ("[they want to hear how you are: a line or two. right now outside your window it's raining lightly, 8°C (47°F), with a light breeze. "
-                    "coming up: the ISS passes over at 18:42, up to 54° high, for about 6 minutes.]")
+    assert note == ("[they want to hear how you are: a line or two. right now outside your window it's raining lightly, 8°C (47°F), with a light breeze, and it's daylight. "
+                    "coming up: the ISS passes over at 18:42, halfway up the sky at its highest (54°), for about 6 minutes.]")
 
 
 def test_with_nothing_done_she_thinks_about_what_is_coming(feeds, tmp_path, monkeypatch):
@@ -123,3 +123,19 @@ def test_with_nothing_done_she_thinks_about_what_is_coming(feeds, tmp_path, monk
     feeds.write_cache(ks.AHEAD_CACHE, {"iss": {"rise": now + 3 * 3600, "max_alt": 54, "minutes": 6}})
     key, fact = InnerMonologue()._own_life_pick(now)
     assert key.startswith("iss:") and fact.startswith("Something coming up: the ISS passes over at ")
+
+
+@pytest.mark.parametrize("degrees, said", [(21, "low in the sky"), (45, "halfway up the sky"), (81, "nearly overhead")])
+def test_a_pass_says_how_high_it_goes_in_words(feeds, degrees, said):
+    """"the height of 21° seems quite high.", she thought of a pass just over the roofs."""
+    feeds.write_cache(ks.AHEAD_CACHE, {"iss": {"rise": NOW + 3600, "max_alt": degrees, "minutes": 5}})
+    assert f"{said} at its highest ({degrees}°)" in ks.ahead(NOW)[0][1]
+
+
+def test_a_new_fix_of_the_orbit_is_not_a_new_pass(feeds):
+    rise = 1798893577                                      # she thought about this pass twice, a second apart
+    keys = set()
+    for moved in (0, 1):
+        feeds.write_cache(ks.AHEAD_CACHE, {"iss": {"rise": rise + moved, "max_alt": 21, "minutes": 5}})
+        keys.add(ks.ahead(rise - 7200)[0][0])
+    assert len(keys) == 1

@@ -79,26 +79,6 @@ def test_a_tag_opener_whose_sentence_goes_on_is_kept():
     assert drop_tag_opener(post) == post
 
 
-def test_a_post_is_seeded_with_a_line_of_hers_that_stands_alone():
-    """"yeah, it's definitely closer to 95%." posted to nobody: the seed was her
-    answer, without what it answered. Nobody else's words are a seed either: a
-    quip is cross-posted."""
-    from utils.social.social_response_generator import standing_lines
-    log = (
-        "[2026-11-20 01:00:00] Starkind: the whole internet is closer to ninety percent machine traffic now, and nobody will say so\n"
-        "[2026-11-20 01:00:09] Kaia: yeah, it's definitely closer to 95%. that early stuff still hits different, every single time.\n"
-        "the open web got fenced off one convenience at a time, and every fence was sold as a doorway.\n"
-        "starkind, the open web got fenced off one convenience at a time, and every fence was a doorway.\n"
-        "that one sits with me longer than most things do, and it keeps coming back around at night.\n"
-        "the thing you said about fences is the part of it that has stayed with me longest, honestly.\n"
-        "the part of it Starkind brought up is the one that has stayed with me the longest, honestly.\n"
-        "i'm adding the link to my notes; it seems likely this one will come around again before spring.\n"
-        "* **complexity:** the sentences are long and convoluted, with more clauses than they can carry.\n"
-        "[2026-11-20 01:02:00] Starkind: the machines are writing to the machines and it is all going to be like that soon enough\n")
-    assert standing_lines(log, ["Starkind"]) == [
-        "the open web got fenced off one convenience at a time, and every fence was sold as a doorway."]
-
-
 def test_a_long_post_ends_where_a_sentence_ends():
     from utils.social.social_response_generator import whole_sentences
     text = "one thought here. another thought there.\n\na third that will be cut off half way through it"

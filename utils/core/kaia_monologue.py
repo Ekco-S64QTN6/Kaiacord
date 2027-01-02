@@ -261,6 +261,8 @@ class InnerMonologue:
             for e in kaia_day.highlights(24.0, 8, now, exclude=kaia_day.ABOUT_OTHERS):
                 if e.key not in done:
                     left = kaia_day.left_with(e)
+                    if e.kind in kaia_day.BARE and not left:
+                        continue             # only that it happened: the same thought every time
                     return e.key, (f"Something from your own day: {kaia_day.when(e.ts, now)}, {kaia_day.in_full(e, 6)}."
                                    + (f" What you wrote about it: {left}" if left else ""))
             from utils.core import kaia_surroundings

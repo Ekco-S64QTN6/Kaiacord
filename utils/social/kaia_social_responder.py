@@ -146,13 +146,20 @@ def _get_root_uri(mention: Dict[str, Any]) -> str:
 
 
 def _get_context_type_for_dream(dream: Dict[str, Any]) -> str:
-    """Derive a context framing string from a dream's metadata."""
-    source = str(dream.get('source') or dream.get('metadata', {}).get('source', '')).lower()
-    if any(k in source for k in ('book', 'epub', 'pdf')):
-        title = source.replace('_', ' ').replace('.md', '').title()
+    """What a reflection was about, by the name it goes by: a post that only says
+    "that passage" is about nothing to whoever reads it."""
+    from utils.core.kaia_day import source_title
+    source = str(dream.get('source') or dream.get('metadata', {}).get('source', ''))
+    stem = source.replace('\\', '/').rsplit('/', 1)[-1].lower()
+    title = source_title(source)[0] if source else ""
+    if re.match(r"book\b", stem) or stem.endswith(('.epub', '.pdf')):
         return f"reading a book called {title}"
-    elif 'dream' in source:
+    if stem.startswith('dream'):
         return "recalling a weird fever dream"
+    if title == "old conversations" or title.startswith("a conversation on"):
+        return title
+    if title and source != "unknown archive":
+        return f"reading {title}"
     return f"thinking about {dream.get('category', 'something')}"
 
 
@@ -474,7 +481,6 @@ async def mock_external_mention(on_message_func, content: str, author_name: str,
 
 # ── Response generation ──────────────────────────────────────────────────
 from utils.social.social_response_generator import (           # noqa: F401
-    get_random_memories,
     get_random_dream_reflection,
     clean_quip,
     generate_social_thread,

@@ -52,11 +52,9 @@ async def test_generate_quip_unbound_local_error_fix():
             
             # Mock internal functions to return EMPTY lists
             with patch('utils.social.kaia_social_responder.get_random_dream_reflection', new_callable=AsyncMock) as mock_dreams, \
-                 patch('utils.social.kaia_social_responder.get_random_memories', new_callable=AsyncMock) as mock_memories, \
                  patch('utils.social.kaia_social_responder.load_persona', return_value="system prompt"):
                 
                 mock_dreams.return_value = []
-                mock_memories.return_value = []
                 rag_instance.get_recent_highlights = AsyncMock(return_value=[])
                 
                 class MockCtx:
@@ -212,7 +210,6 @@ async def test_a_chat_model_not_yet_loaded_is_not_announced_in_the_channel():
     with patch('utils.infrastructure.system.yaml_config.config') as cfg, \
          patch('utils.infrastructure.system.bot_state.bot_state') as state, \
          patch('utils.social.kaia_social_responder.get_random_dream_reflection', new_callable=AsyncMock, return_value=[]), \
-         patch('utils.social.kaia_social_responder.get_random_memories', new_callable=AsyncMock, return_value=[]), \
          patch("utils.infrastructure.system.external_mention.process_external_mention",
                new_callable=AsyncMock, return_value="the fallback held."):
         cfg.chat_model = "gemma3:12b"
@@ -246,7 +243,6 @@ async def test_a_dream_is_posted_about_once(monkeypatch):
     channel.name = "kaia-opolis"
     drafted = AsyncMock(side_effect=["rust keeps its own calendar.", "static is a kind of weather.", "oven clocks lie."])
     monkeypatch.setattr(g, "get_random_dream_reflection", AsyncMock(return_value=dreams))
-    monkeypatch.setattr(g, "get_random_memories", AsyncMock(return_value=[]))
     monkeypatch.setattr(g.random, "random", lambda: 0.5)                    # a dream, and not a thread
     monkeypatch.setattr(g.random, "choice", lambda items: items[0])
     async def speak(*args, on_sent, **kwargs):
@@ -326,7 +322,6 @@ async def test_a_dream_of_a_conversation_is_not_for_strangers(monkeypatch, from_
     dream = {"text": "somebody told me about a storm they drove through, and i keep hearing it.", "source": "x",
              "category": "y", "type": "dream_reflection", "from_talk": from_talk}
     monkeypatch.setattr(g, "get_random_dream_reflection", AsyncMock(return_value=[dream]))
-    monkeypatch.setattr(g, "get_random_memories", AsyncMock(return_value=[]))
     monkeypatch.setattr(g.random, "random", lambda: 0.5)
     sent = []
 
@@ -355,3 +350,55 @@ async def test_a_dream_says_whether_it_came_of_talk(tmp_path, monkeypatch):
     monkeypatch.setattr(g, "__file__", str(tmp_path / "utils" / "social" / "g.py"))
     found = {d["category"]: d["from_talk"] for d in await g.get_random_dream_reflection(limit=5)}
     assert found == {"books": False, "interactions": True, "documents": True}
+
+
+@pytest.mark.asyncio
+async def test_with_nothing_new_of_her_own_there_is_no_quip(monkeypatch):
+    """It fell back on old answers of hers, posted again to nobody."""
+    from types import SimpleNamespace
+    from utils.core import unprompted
+    from utils.social import social_response_generator as g
+    drafted = AsyncMock(return_value="x")
+    monkeypatch.setattr("utils.infrastructure.system.external_mention.process_external_mention", drafted)
+    looked = AsyncMock(return_value=[])
+    monkeypatch.setattr(g, "get_random_dream_reflection", looked)
+    monkeypatch.setattr(g, "_nothing_new_since", 0.0)
+    monkeypatch.setattr(unprompted, "gate", lambda *a, **k: (True, ""))
+    state = MagicMock(quip_seeds=[g._seed_id(text) for text, _ in g.STANDING_SUBJECTS], is_generating=False,
+                      last_quip_time=1.0)
+    channel = AsyncMock()
+    channel.name = "kaia-opolis"
+    ctx = MagicMock(bot_state=state, config=SimpleNamespace(social_max_interval_hours=2))
+    assert await generate_quip(ctx, target_channel=channel) is False
+    assert await generate_quip(ctx, target_channel=channel) is None          # nor looked for again at the next tick
+    assert looked.await_count == 1 and not drafted.called
+
+
+@pytest.mark.asyncio
+async def test_a_reflection_filed_away_is_still_hers_to_post_about(tmp_path, monkeypatch):
+    import time as _time
+    from utils.social import social_response_generator as g
+    body = "# d\nSource: Lore - Tides.md\n## Kaia's Reflection\nthe {} on that road has a rhythm to it, and i keep it."
+    day = lambda n: _time.strftime("%Y%m%d", _time.localtime(_time.time() - n * 86400))
+    for folder, name, what in (("kaia_dreams/other", "dream_1_a.md", "rain"),
+                               (".dream_archive/other", f"dream_{day(3)}_0400_b.md", "wind"),
+                               (".dream_archive/other", f"dream_{day(90)}_0400_c.md", "snow")):
+        at = tmp_path / "knowledge_base" / folder
+        at.mkdir(parents=True, exist_ok=True)
+        (at / name).write_text(body.format(what), encoding="utf-8")
+    monkeypatch.setattr(g, "__file__", str(tmp_path / "utils" / "social" / "g.py"))
+    found = await g.get_random_dream_reflection()
+    assert sorted(d["text"].split()[1] for d in found) == ["rain", "wind"]
+    left = await g.get_random_dream_reflection(used={g._seed_id(d["text"]) for d in found if "rain" in d["text"]})
+    assert [d["text"].split()[1] for d in left] == ["wind"]
+
+
+@pytest.mark.parametrize("source, said", [
+    ("books/Book - Postsingular by Rudy Rucker.md", "reading a book called Postsingular by Rudy Rucker"),
+    ("Lore - The Patryns and the Labyrinth.md", "reading The Patryns and the Labyrinth"),
+    ("interactions_20261225.md", "old conversations"),
+    ("dream_20260923_033318_x.md", "recalling a weird fever dream"),
+])
+def test_a_post_is_told_what_the_reflection_was_about(source, said):
+    from utils.social.kaia_social_responder import _get_context_type_for_dream
+    assert _get_context_type_for_dream({"source": source, "category": "other"}) == said

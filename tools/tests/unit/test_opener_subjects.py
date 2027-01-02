@@ -43,13 +43,6 @@ def test_a_follow_up_is_asked_whose_point_it_was_and_a_thought_of_hers_is_not():
     assert "credit nobody" in anchor and "Nobody reading can see CONTEXT" in anchor
 
 
-def test_an_ingestion_snippet_loses_its_frontmatter():
-    whole = "--- title: 'Ice' summary: 'on glaciers' --- # Ice Glaciers move."
-    assert kp._prose(whole) == "Ice Glaciers move."
-    cut = "--- title: 'Ice' summary: 'how glaciers move slowly keywords: [a, b"
-    assert kp._prose(cut) == "how glaciers move slowly"
-
-
 def test_dreams_profiles_and_old_news_are_not_something_she_read():
     assert kp._something_read({"filename": "Book - Neuromancer by William Gibson.md", "snippet": "the sky"})
     for entry in ({"filename": "dream_20261201_x.md", "snippet": ""}, {"filename": "user_profile.md", "snippet": ""},

@@ -288,7 +288,7 @@ The read-only admin dashboard, run in its own process by `tools/maintenance/kaia
 | `social_tasks.py`, `social_bluesky_polling.py`, `social_twitter_polling.py` | The idle-quip and mention loops, per-platform polling and replies |
 | `social_tracker.py` | Per-thread reply counts that stop bot loops |
 | `kaia_social_responder.py` | Multi-platform social mention listener & responder |
-| `social_response_generator.py` | Her quips and longer posts: what they start from (a reflection, or a line of hers that stands alone, each used once in about two weeks), how they are asked for, and the feed's filters |
+| `social_response_generator.py` | Her quips and longer posts: what they start from (a reflection of hers, those archived in the last weeks included, or a standing subject, each used once in about two weeks; with none left, no post), how they are asked for, and the feed's filters |
 | `draft_checks.py` | Checks on a post before it goes out: generation-failure strings, repetition against her recent posts, and a thread's interest score |
 | `agent_boards.py` | Moltbook, Agent Room and field notes: reading, replying and posting through the chat pipeline, boxed copies to `#kaia-opolis` |
 | `agent_board_verify.py` | Moltbook's obfuscated maths challenges, solved in Python |

@@ -119,7 +119,7 @@ def _wind(kmh) -> str:
 
 
 def weather(now: Optional[float] = None) -> Optional[dict]:
-    """The cached reading while fresh: {"temp_c", "sky", "wind", "dark"}, else None."""
+    """The cached reading while fresh: {"temp_c", "sky", "wind", "dark", "light", "code"}, else None."""
     now = time.time() if now is None else now
     cache = _cache().read_cache(WEATHER_CACHE)
     data = cache.get("data")
@@ -131,7 +131,7 @@ def weather(now: Optional[float] = None) -> Optional[dict]:
     except (KeyError, TypeError, ValueError):
         return None
     return {"temp_c": temp, "sky": WMO.get(code, ""), "wind": _wind(data.get("wind_speed_10m")),
-            "dark": data.get("is_day") == 0, "code": code}
+            "dark": data.get("is_day") == 0, "light": data.get("is_day") == 1, "code": code}
 
 
 def weather_line(now: Optional[float] = None) -> str:
@@ -143,7 +143,7 @@ def weather_line(now: Optional[float] = None) -> str:
     line = f"outside your window {w['sky']}, {temp}" if w["sky"] else f"outside your window it's {temp}"
     if w["wind"] and w["wind"] != "no wind to speak of":
         line += f", with {w['wind']}"
-    return line + (", and it's dark out" if w["dark"] else "")
+    return line + (", and it's dark out" if w["dark"] else ", and it's daylight" if w["light"] else "")
 
 
 def _at(ts: float, now: float) -> str:
@@ -151,6 +151,14 @@ def _at(ts: float, now: float) -> str:
     day = "" if t.date() == today else (" tomorrow" if t.date() == today + timedelta(days=1)
                                         else f" on {t:%A}")
     return f"at {t:%H:%M}{day}"
+
+
+def _how_high(degrees) -> str:
+    """A pass's highest point in words with the number after: from the number
+    alone she took 21 degrees, which is low over the roofs, for high."""
+    d = float(degrees)
+    where = "low in the sky" if d < 30 else "halfway up the sky" if d < 60 else "nearly overhead"
+    return f"{where} at its highest ({degrees}°)"
 
 
 def _stations_she_has_recorded() -> set:
@@ -169,8 +177,10 @@ def ahead(now: Optional[float] = None) -> list:
     fetch = _cache()
     iss = (fetch.read_cache(AHEAD_CACHE) or {}).get("iss")
     if isinstance(iss, dict) and now < float(iss.get("rise", 0)) < now + 24 * 3600:
-        out.append((iss["rise"], f"iss:{int(iss['rise'])}",
-                    f"the ISS passes over {_at(iss['rise'], now)}, up to {iss['max_alt']}° high, "
+        # By the hour: each new fix of the orbit moves the rise by a second or two, and
+        # the pass after it is an hour and a half away.
+        out.append((iss["rise"], f"iss:{round(iss['rise'] / 3600)}",
+                    f"the ISS passes over {_at(iss['rise'], now)}, {_how_high(iss['max_alt'])}, "
                     f"for about {iss['minutes']} minutes"))
     try:
         today = datetime.fromtimestamp(now, timezone.utc)

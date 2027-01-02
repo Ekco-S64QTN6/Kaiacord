@@ -20,6 +20,7 @@ What stays here is what is particular to starting a conversation:
 
 import asyncio
 from difflib import SequenceMatcher
+import glob
 import hashlib
 import json
 import re
@@ -40,7 +41,7 @@ from utils.infrastructure.logging.swallowed import swallowed
 from utils.core import chat_turns
 from utils.core.kaia_day import when
 from utils.core.sanitizer import excerpt, user_authored_text
-from utils.core.spoken import spoken
+from utils.core.spoken import about_something_shown, spoken
 from utils.infrastructure.system.messaging import is_discord_channel_id
 from utils.infrastructure.monitoring.telemetry_paths import telemetry_path
 
@@ -263,17 +264,47 @@ class ProactiveTrigger:
 _SAYS_YOU = re.compile(r"\b(?:you|your|yours|you['\u2019](?:re|ve|d|ll))\b", re.IGNORECASE)
 
 
-def _prose(snippet: str) -> str:
-    """An ingestion snippet without its frontmatter: `title`/`summary` values
-    survive, the YAML around them does not."""
-    text = re.sub(r"^\s*---\s.*?\s---\s+", "", snippet or "", count=1, flags=re.S)
-    if text.lstrip().startswith("---"):              # cut off before the block closed
-        m = re.search(r"\bsummary:\s*['\"]?(.+)", text, re.S)
-        text = re.split(r"\s(?:keywords|category|document_type|source_type):", m[1])[0] if m else ""
-    return " ".join(re.sub(r"(?:^|\s)#+\s", " ", text).split())
-
-
 _DREAMT = re.compile(r"^dream_|kaia_reflection|Consolidated Dream Reflection|Internal Reflection|# Dream Reflection")
+
+
+def _answered(answer: Optional[str]) -> str:
+    """What came of a line she is about to bring up. Given the line alone she took a
+    question she had answered for one she never did."""
+    said = excerpt(answer or "", 300)
+    return f" You answered: \"{said}\"" if said else " It was said to the room, not to you."
+
+
+_NEWS_ITEM = re.compile(r"(?m)^- (.+)$")
+
+
+def _fragment(filename: str, limit: int = 300, kb: str = "knowledge_base") -> str:
+    """Something a document she read says, in whole sentences: one story of a news
+    brief or a tech digest, the summary of anything else. "" when there is no more
+    to go on than its title.
+
+    The start of the file will not do: a brief opens on its headlines run together
+    and cut off, and the end of one was told as part of the next."""
+    from utils.core.frontmatter import parse_frontmatter
+    from utils.core.written_style import whole_sentences
+    path = next((p for p in Path(kb).rglob(glob.escape(filename))
+                 if not any(part.startswith((".", "_")) for part in p.relative_to(kb).parts)), None)
+    if path is None:
+        return ""
+    meta, body = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+    if re.match(r"(?:news_brief|tech_digest)_\d", filename):
+        stories = []
+        for item in _NEWS_ITEM.findall(body):
+            # "- Headline. What it is about. - *Source*", "- **Title** — what it is · [Source: …](…)"
+            item = re.split(r"\s+·\s+\[?Source:|\s+-\s+\*[^*]+\*\s*$", item)[0].replace("**", "")
+            if len(item) > 40 and "Highly discussed item" not in item:
+                stories.append(item.strip())
+        return whole_sentences(secrets.choice(stories), limit) if stories else ""
+    words = lambda t: set(re.findall(r"\w+", str(t or "").lower()))
+    title = words((meta or {}).get("title")) | words(filename)
+    sentences = re.split(r"(?<=[.!?])\s+", " ".join(str((meta or {}).get("summary") or "").split()))
+    while sentences and len(words(sentences[0]) - title) < 6:       # the title over again
+        sentences.pop(0)
+    return whole_sentences(" ".join(sentences), limit)
 
 
 def _something_read(entry) -> bool:
@@ -513,18 +544,21 @@ class ProactiveEngine:
                     continue
                 if not is_around(bot_state, user_id=user_dir.name.rsplit('_', 1)[-1], now=now):
                     continue
-                for turn in chat_turns.recent(user_dir, now - 30 * 86400, now):
-                    words = spoken(turn.text)          # something said, not a link or a paste
-                    if (not turn.hers and len(words) > 30 and '[REMEMBER_COMMAND]' not in turn.text
-                            and _content_id("said", words) not in told):
-                        said.append((turn, words, user_dir))
+                turns = chat_turns.recent(user_dir, now - 30 * 86400, now)
+                for turn, after in zip(turns, turns[1:] + [None]):
+                    if turn.hers or about_something_shown(turn.text) or '[REMEMBER_COMMAND]' in turn.text:
+                        continue
+                    words = spoken(turn.text)          # something said, not a paste
+                    if len(words) > 30 and _content_id("said", words) not in told:
+                        answer = after.text if turn.direct and after is not None and after.hers else ""
+                        said.append((turn, words, user_dir, answer))
             if not said:
                 return None
 
             # The nearer it is, the likelier: a day old is thirty times a month.
-            weights = [int(100 * max(1.0, 31.0 - (now - t.ts) / 86400)) for t, _, _ in said]
+            weights = [int(100 * max(1.0, 31.0 - (now - t.ts) / 86400)) for t, *_ in said]
             pick = secrets.randbelow(sum(weights))
-            for weight, (turn, content, user_dir) in zip(weights, said):
+            for weight, (turn, content, user_dir, answer) in zip(weights, said):
                 pick -= weight
                 if pick < 0:
                     break
@@ -533,7 +567,7 @@ class ProactiveEngine:
 
             context = (
                 f"You're thinking about a past conversation with {display_name}. "
-                f"{when(turn.ts).capitalize()} they said: \"{excerpt(content, 500)}\"."
+                f"{when(turn.ts).capitalize()} they said: \"{excerpt(content, 500)}\"{_answered(answer)}"
                 f"\nMention it casually."
             )
             return (context, "personal_memory", _content_id("said", content), display_name)
@@ -646,23 +680,18 @@ class ProactiveEngine:
             if not available:
                 available = list(recent)
 
-            entry = secrets.choice(available)
-            if isinstance(entry, dict):
-                filename = entry.get('filename', str(entry))
-                snippet = _prose(entry.get('snippet', ''))[:300]
-            else:
-                filename = str(entry)
-                snippet = ''
+            # One with something in it: from a title alone she makes up the rest.
+            filename = fragment = ""
+            while available and not fragment:
+                entry = available.pop(secrets.randbelow(len(available)))
+                filename = entry.get('filename', '') if isinstance(entry, dict) else str(entry)
+                fragment = _fragment(filename)
+            if not fragment:
+                return None
 
-            # Clean up filename for display
-            display_name = filename.replace('_', ' ').replace('.md', '')
-
+            from utils.core.kaia_day import source_title
             context = (
-                f"You recently read something related to: '{display_name}'. "
-            )
-            if snippet:
-                context += f"A fragment: \"{snippet[:200]}\". "
-            context += (
+                f"You recently read {source_title(filename)[0]}. From it: \"{fragment}\"\n"
                 "Mention one interesting angle casually. "
                 "Connect it to something relatable — "
                 "don't just summarize technical details."
@@ -928,12 +957,13 @@ class ProactiveEngine:
             told = self._broadcast_ids()
             substantive_msgs = []
             for ch_id, mem in bot_state.all_channel_memory_snapshot().items():
+                mem = list(mem)
                 # Board, feed and stream conversations share channel_memory with
                 # Discord's, and a stranger from one means nothing to the server.
                 # The id tells them apart; a turn saved without `external` exists.
                 if not is_discord_channel_id(ch_id):
                     continue
-                for msg in mem:
+                for msg, after in zip(mem, mem[1:] + [None]):
                     if msg.get('role') != 'user':
                         continue
                     if msg.get('external'):
@@ -948,6 +978,8 @@ class ProactiveEngine:
                     # "Author: <enriched message>" — keep only what they typed,
                     # without the quoted post, fetched page or links.
                     author, _, content = msg.get('content', '').partition(': ')
+                    if about_something_shown(content):
+                        continue
                     content = spoken(user_authored_text(content))
                     # Skip reactions, pasted links, and Kaia's own channel logs
                     if len(content) < 60 or author.lower().startswith('kaia'):
@@ -958,9 +990,11 @@ class ProactiveEngine:
                     substantive_msgs.append({
                         'content_id': content_id,
                         'author': author,
-                        'content': content[:300],
+                        'content': content,
                         'ts': ts,
                         'channel_id': ch_id,
+                        'answer': after.get('content', '') if after and after.get('role') == 'assistant'
+                        and not after.get('unprompted') and not after.get('event') else '',
                     })
 
             if not substantive_msgs:
@@ -987,13 +1021,13 @@ class ProactiveEngine:
                     break
 
             author = chosen['author'] or 'someone'
-            content_snippet = chosen['content'][:200]
+            content_snippet = excerpt(chosen['content'], 300)
 
             # Build a context that grounds the proactive post in real conversation
             self._said_in = {chosen['content_id']: chosen['channel_id']}
             context = (
                 f"You've been thinking about something {author} said recently: "
-                f"\"{content_snippet}\"."
+                f"\"{content_snippet}\"{_answered(chosen['answer'])}"
                 f"\nYou want to add a thought, a question, or a follow-up "
                 f"observation about it. Don't repeat what they said — "
                 f"build on it or take it somewhere new."
@@ -1257,7 +1291,7 @@ class ProactiveEngine:
             return absence_trigger
 
         # ── Weighted Source Selection ───────────────────────────────
-        candidates = self._gather_candidate_sources(bot_state)
+        candidates = await asyncio.to_thread(self._gather_candidate_sources, bot_state)   # reads a month of logs
 
         if not candidates:
             self.last_skip_reason = "no source had anything to offer"

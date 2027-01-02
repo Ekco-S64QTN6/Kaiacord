@@ -135,8 +135,9 @@ idle remark when a channel has gone quiet, an observation about a conversation s
 passing thought, and a morning write-up of what her night shift saw. All of these go through one
 gate, configured in a single `unprompted:` block: one daily limit, spread over the day, a minimum gap per kind of post
 (so a quip never uses up a passing thought's turn), a short spacing between any two posts, and
-one set of posting hours. The overnight log and the Sunday letter have an hour of their own, so the
-day's pace does not hold them back; the daily limit still counts them. A post held only by that spacing waits in a queue. The next post
+one set of posting hours. The overnight log and the Sunday letter have an hour of their own, and a correction
+of something she got wrong should not wait for a quieter day, so the day's pace does not hold them back; the
+daily limit still counts them. A post held only by that spacing waits in a queue. The next post
 checks the remaining allowance after Discord acknowledges the preceding one.
 
 Each post carries a short label that fits it (*Unspooling* when she revisits
@@ -151,8 +152,11 @@ A dream or a passing thought about someone can become how she opens a
 conversation with them (once a day at most, and only while they're around), and says who it is for.
 
 Whoever reads a post has none of what prompted it, so she is asked to name what she is talking about,
-and a thought that was hers is credited to nobody. Her idle posts start from one of her reflections or
-from something she has said that stands on its own; nothing anyone else said is retrieved for one. An
+and a thought that was hers is credited to nobody. Her idle posts start from one of her reflections that names nobody (or, with none
+left, from a few standing subjects), never from a line of a conversation: hers there are answers to somebody.
+When she has nothing she hasn't posted about, there is no idle post. An opener about something somebody said to her
+comes with what she answered, one about the news with a single story, and a remark that came with a link or
+a picture is not brought up without it. An
 opener is shown what people said in the channel, never her own lines (her posts, her replies or a
 summary of them), so a post doesn't retell one; and a post that opens like two of her last five, even after a name ("ekco, it's funny"),
 is drafted again. So is one that begins with a stock way in that any of those five used, however it is worded: that
